@@ -1,0 +1,73 @@
+#include "storage/Migrations.hpp"
+
+#include "core/Log.hpp"
+#include "core/Paths.hpp"
+#include "core/Version.hpp"
+
+namespace rsf {
+
+namespace fs = std::filesystem;
+
+namespace {
+// Generic driver: version 0 means "file written before versioning existed".
+template <class Step>
+MigrationResult migrate(Json& j, const char* versionKey, int current, Step step) {
+  if (!j.is_object()) return MigrationResult::Invalid;
+  int v = jint(j, versionKey, 0);
+  if (v > current) return MigrationResult::TooNew;
+  if (v == current) return MigrationResult::UpToDate;
+  while (v < current) {
+    step(j, v);
+    ++v;
+    j[versionKey] = v;
+  }
+  return MigrationResult::Migrated;
+}
+}  // namespace
+
+MigrationResult migrateSettings(Json& j) {
+  return migrate(j, "schemaVersion", kSettingsSchemaVersion, [](Json& doc, int from) {
+    if (from == 0) {
+      // Pre-release files stored volumes at the top level.
+      if (doc.contains("musicVolume") && !doc.contains("audio"))
+        doc["audio"] = Json{{"music", doc["musicVolume"]}};
+    }
+  });
+}
+
+MigrationResult migrateCareer(Json& j) {
+  return migrate(j, "saveVersion", kCareerSaveVersion, [](Json& doc, int from) {
+    if (from == 0) {
+      if (!doc.contains("inbox")) doc["inbox"] = Json::array();
+      if (!doc.contains("finances")) doc["finances"] = Json::object();
+    }
+  });
+}
+
+MigrationResult migrateMediaLibrary(Json& j) {
+  return migrate(j, "schemaVersion", kMediaSchemaVersion, [](Json& doc, int from) {
+    if (from == 0 && !doc.contains("items")) doc["items"] = Json::array();
+  });
+}
+
+bool backupBeforeMigration(const fs::path& file, int fromVersion) {
+  std::error_code ec;
+  fs::path bak = file;
+  bak += ".v" + std::to_string(fromVersion) + ".bak";
+  fs::copy_file(file, bak, fs::copy_options::overwrite_existing, ec);
+  if (ec) log::warn("Falha ao criar backup de %s: %s", pathToUtf8(file).c_str(), ec.message().c_str());
+  return !ec;
+}
+
+void backupBrokenFile(const fs::path& file) {
+  std::error_code ec;
+  fs::path bad = file;
+  bad += ".corrompido";
+  fs::rename(file, bad, ec);
+  if (ec) {
+    fs::copy_file(file, bad, fs::copy_options::overwrite_existing, ec);
+  }
+  log::warn("Arquivo ilegível preservado como %s", pathToUtf8(bad).c_str());
+}
+
+}  // namespace rsf

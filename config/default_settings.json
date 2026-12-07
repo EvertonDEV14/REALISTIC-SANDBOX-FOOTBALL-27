@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "display": {
+    "windowMode": "windowed",
+    "windowWidth": 1600,
+    "windowHeight": 900,
+    "vsync": true,
+    "fpsLimit": 60,
+    "showFps": false,
+    "reduceMotion": false
+  },
+  "audio": {
+    "master": 0.8,
+    "music": 0.6,
+    "effects": 0.8,
+    "muteWhenUnfocused": true
+  },
+  "controls": {
+    "hints": "auto"
+  },
+  "match": {
+    "halfLengthMinutes": 5,
+    "difficulty": 2,
+    "weather": "clear",
+    "timeOfDay": "night"
+  }
+}

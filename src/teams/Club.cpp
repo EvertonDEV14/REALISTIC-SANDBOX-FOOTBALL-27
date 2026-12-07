@@ -1,0 +1,175 @@
+#include "teams/Club.hpp"
+
+#include <algorithm>
+
+namespace rsf {
+
+const Kit* Club::kitByType(KitType t) const {
+  for (const auto& k : kits)
+    if (k.type == t) return &k;
+  return nullptr;
+}
+
+const Kit* Club::kitById(const std::string& kid) const {
+  for (const auto& k : kits)
+    if (k.id == kid) return &k;
+  return nullptr;
+}
+
+const Kit& Club::homeKit() const {
+  if (const Kit* k = kitByType(KitType::Home)) return *k;
+  if (!kits.empty()) return kits.front();
+  static Kit fallback;
+  return fallback;
+}
+
+std::vector<const Kit*> Club::outfieldKits() const {
+  std::vector<const Kit*> out;
+  for (const auto& k : kits)
+    if (k.type != KitType::Goalkeeper) out.push_back(&k);
+  return out;
+}
+
+const Kit* Club::goalkeeperKit() const { return kitByType(KitType::Goalkeeper); }
+
+namespace {
+const char* kKnown[] = {"schemaVersion", "id", "name", "fullName", "shortName", "country", "city", "region",
+                        "leagueId", "colors", "crest", "crestImage", "kits", "stadiumId", "info", "media",
+                        "source", "custom"};
+bool known(const std::string& k) {
+  for (const char* x : kKnown)
+    if (k == x) return true;
+  return false;
+}
+}  // namespace
+
+void ensureDefaultKits(Club& c) {
+  if (!c.kitByType(KitType::Home)) {
+    Kit k;
+    k.id = "home";
+    k.name = "Principal";
+    k.type = KitType::Home;
+    k.primary = c.primary;
+    k.secondary = c.secondary;
+    k.tertiary = c.secondary;
+    k.shorts = c.primary.isLight() ? c.secondary : Rgb{255, 255, 255};
+    k.socks = c.primary;
+    c.kits.insert(c.kits.begin(), k);
+  }
+  if (!c.kitByType(KitType::Away)) {
+    Kit k;
+    k.id = "away";
+    k.name = "Reserva";
+    k.type = KitType::Away;
+    k.primary = c.primary.isLight() ? c.secondary : Rgb{255, 255, 255};
+    k.secondary = c.primary;
+    k.tertiary = c.primary;
+    k.shorts = k.primary;
+    k.socks = k.primary;
+    c.kits.push_back(k);
+  }
+  if (!c.kitByType(KitType::Goalkeeper)) {
+    Kit k;
+    k.id = "gk";
+    k.name = "Goleiro";
+    k.type = KitType::Goalkeeper;
+    k.primary = Rgb{0x1F, 0xAA, 0x59};
+    if (colorDistance(k.primary, c.primary) < 150) k.primary = Rgb{0xF2, 0xC2, 0x00};
+    k.secondary = Rgb{255, 255, 255};
+    k.tertiary = k.secondary;
+    k.shorts = k.primary;
+    k.socks = k.primary;
+    c.kits.push_back(k);
+  }
+}
+
+bool clubFromJson(const Json& j, Club& c, std::string* err) {
+  if (!j.is_object()) {
+    if (err) *err = "clube inválido";
+    return false;
+  }
+  c = Club{};
+  c.id = jstr(j, "id");
+  c.name = jstr(j, "name");
+  if (c.id.empty() || c.name.empty()) {
+    if (err) *err = "clube sem id ou nome";
+    return false;
+  }
+  c.fullName = jstr(j, "fullName", c.name);
+  c.shortName = jstr(j, "shortName");
+  c.country = jstr(j, "country", "ZZZ");
+  c.city = jstr(j, "city");
+  c.region = jstr(j, "region");
+  c.leagueId = jstr(j, "leagueId");
+  if (const Json* col = jobj(j, "colors")) {
+    c.primary = Rgb::hex(jstr(*col, "primary"), c.primary);
+    c.secondary = Rgb::hex(jstr(*col, "secondary"), c.secondary);
+  }
+  CrestSpec fb;
+  fb.primary = c.primary;
+  fb.secondary = c.secondary;
+  fb.text = c.shortName;
+  c.crest = crestFromJson(j.contains("crest") ? j["crest"] : Json(), fb);
+  c.crestImage = jstr(j, "crestImage");
+  if (const Json* kits = jarr(j, "kits")) {
+    for (const auto& kj : *kits) {
+      Kit k;
+      if (kitFromJson(kj, k)) c.kits.push_back(k);
+    }
+  }
+  ensureDefaultKits(c);
+  c.stadiumId = jstr(j, "stadiumId");
+  if (const Json* info = jobj(j, "info")) {
+    c.info.founded = jint(*info, "founded", 0);
+    if (const Json* n = jarr(*info, "nicknames"))
+      for (const auto& x : *n)
+        if (x.is_string()) c.info.nicknames.push_back(x.get<std::string>());
+    c.info.headCoach = jstr(*info, "headCoach");
+    c.info.president = jstr(*info, "president");
+    c.info.notes = jstr(*info, "notes");
+  }
+  if (const Json* media = jobj(j, "media")) {
+    c.audio.anthem = jstr(*media, "anthem");
+    c.audio.chant = jstr(*media, "chant");
+  }
+  c.source = jstr(j, "source");
+  c.custom = jbool(j, "custom", false);
+  for (auto it = j.begin(); it != j.end(); ++it)
+    if (!known(it.key())) c.extra[it.key()] = *it;
+  return true;
+}
+
+Json clubToJson(const Club& c) {
+  Json j = Json::object();
+  j["schemaVersion"] = 1;
+  j["id"] = c.id;
+  j["name"] = c.name;
+  j["fullName"] = c.fullName;
+  j["shortName"] = c.shortName;
+  j["country"] = c.country;
+  j["city"] = c.city;
+  j["region"] = c.region;
+  j["leagueId"] = c.leagueId;
+  j["colors"] = Json{{"primary", c.primary.toHex()}, {"secondary", c.secondary.toHex()}};
+  j["crest"] = crestToJson(c.crest);
+  j["crestImage"] = nullableString(c.crestImage);
+  Json kits = Json::array();
+  for (const auto& k : c.kits) kits.push_back(kitToJson(k));
+  j["kits"] = kits;
+  j["stadiumId"] = c.stadiumId;
+  Json info = Json::object();
+  info["founded"] = c.info.founded > 0 ? Json(c.info.founded) : Json(nullptr);
+  info["nicknames"] = c.info.nicknames;
+  info["headCoach"] = nullableString(c.info.headCoach);
+  info["president"] = nullableString(c.info.president);
+  if (!c.info.notes.empty()) info["notes"] = c.info.notes;
+  j["info"] = info;
+  j["media"] = Json{{"anthem", nullableString(c.audio.anthem)}, {"chant", nullableString(c.audio.chant)}};
+  j["source"] = c.source;
+  if (c.custom) j["custom"] = true;
+  for (auto it = c.extra.begin(); it != c.extra.end(); ++it)
+    if (!j.contains(it.key())) j[it.key()] = *it;
+  return j;
+}
+
+}  // namespace rsf
