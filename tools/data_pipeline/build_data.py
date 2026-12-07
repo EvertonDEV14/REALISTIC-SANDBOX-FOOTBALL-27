@@ -49,7 +49,13 @@ def slug(text: str) -> str:
 
 def latin_only(text: str) -> str:
     """Drops non-Latin-script runs (e.g. Cyrillic native spellings) so names fit the game fonts."""
-    kept = "".join(ch for ch in text if ord(ch) < 0x250 or 0x2B0 <= ord(ch) < 0x2100)
+    def latin(ch: str) -> bool:
+        o = ord(ch)
+        return (o < 0x250                      # Basic Latin .. Latin Extended-B
+                or 0x2B0 <= o < 0x300          # spacing modifier letters (e.g. ʻ)
+                or 0x1E00 <= o < 0x1F00        # Latin Extended Additional
+                or 0x2000 <= o < 0x2070)       # general punctuation
+    kept = "".join(ch for ch in text if latin(ch))
     return re.sub(r"\s+", " ", kept).strip()
 
 
