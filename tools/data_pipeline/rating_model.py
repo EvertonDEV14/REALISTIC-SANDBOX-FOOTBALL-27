@@ -81,15 +81,19 @@ RATING_BANDS = [
 ATTR_KEYS = [a[0] for a in DETAIL_ATTRIBUTES]
 
 
+def weighted(attrs: dict, weights: dict) -> int:
+    """Exact integer rounding shared with the game (src/players/RatingModel.cpp):
+    weights are hundredths, result = (sum(w100 * attr) + 50) // 100, clamped to 1..99."""
+    total = sum(round(wt * 100) * attrs[k] for k, wt in weights.items())
+    return max(1, min(99, (total + 50) // 100))
+
+
 def overall(attrs: dict, pos: str) -> int:
-    w = POSITIONS[pos][3]
-    v = sum(attrs[k] * wt for k, wt in w.items())
-    return max(1, min(99, int(v + 0.5)))
+    return weighted(attrs, POSITIONS[pos][3])
 
 
 def face(attrs: dict, key: str) -> int:
-    w = FACE_STATS[key]["weights"]
-    return max(1, min(99, int(sum(attrs[k] * wt for k, wt in w.items()) + 0.5)))
+    return weighted(attrs, FACE_STATS[key]["weights"])
 
 
 def to_json() -> dict:
@@ -99,7 +103,7 @@ def to_json() -> dict:
         assert abs(sum(f["weights"].values()) - 1.0) < 1e-6, key
     return {
         "schemaVersion": 1,
-        "description": "Modelo de avaliação RSF27: overall 1-99 calculado a partir de 28 atributos detalhados com pesos por posição.",
+        "description": "Modelo de avaliação RSF27: overall 1-99 calculado a partir de 28 atributos detalhados com pesos por posição. Cálculo exato: pesos em centésimos, resultado = (soma(peso*100 * atributo) + 50) div 100, limitado a 1..99.",
         "attributes": [{"key": k, "label": l, "group": g} for k, l, g in DETAIL_ATTRIBUTES],
         "faceStats": [{"key": k, "label": v["label"], "short": v["short"], "weights": v["weights"]} for k, v in FACE_STATS.items()],
         "goalkeeperFaceStats": [{"key": k, "label": v["label"], "short": v["short"], "weights": v["weights"]} for k, v in GK_FACE_STATS.items()],

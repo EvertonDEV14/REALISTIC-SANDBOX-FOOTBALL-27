@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "description": "Modelo de avaliação RSF27: overall 1-99 calculado a partir de 28 atributos detalhados com pesos por posição.",
+ "description": "Modelo de avaliação RSF27: overall 1-99 calculado a partir de 28 atributos detalhados com pesos por posição. Cálculo exato: pesos em centésimos, resultado = (soma(peso*100 * atributo) + 50) div 100, limitado a 1..99.",
  "attributes": [
   {
    "key": "acceleration",
