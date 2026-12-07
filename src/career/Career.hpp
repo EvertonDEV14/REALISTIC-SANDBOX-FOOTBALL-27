@@ -5,6 +5,7 @@
 #include "core/Date.hpp"
 #include "core/Json.hpp"
 #include "players/Player.hpp"
+#include "teams/Formation.hpp"
 
 namespace rsf {
 
@@ -87,6 +88,22 @@ bool createCareer(const Database& db, const NewCareerOptions& opt, CareerSave& o
 
 // Objective given by the board from the club's strength rank inside the league.
 std::string boardObjectiveFor(int strengthRank, int clubs);
+
+// Estimated budgets for a club of a country with a given team overall
+// (RSF27 estimates, never presented as real club finances).
+CareerFinances estimateFinances(const std::string& country, int teamOvr);
+
+struct ClubStrength {
+  std::string clubId;
+  TeamRatings ratings;
+};
+// Strength of every club of a league (best XI in 4-3-3), strongest first.
+std::vector<ClubStrength> leagueStrengthTable(const Database& db, const std::string& leagueId);
+// 1-based strength rank of a club inside a strength table (0 when absent).
+int strengthRank(const std::vector<ClubStrength>& table, const std::string& clubId);
+
+// Board strictness labels (0..4).
+const char* boardStrictnessLabel(int level);
 
 Json careerToJson(const CareerSave& c);
 bool careerFromJson(const Json& j, CareerSave& out, std::string* err);

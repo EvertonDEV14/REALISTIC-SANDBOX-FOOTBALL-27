@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "career/Career.hpp"
+#include "career/CareerMenuScreen.hpp"
 #include "core/Log.hpp"
 #include "menus/MainMenuScreen.hpp"
 #include "menus/SettingsScreen.hpp"
@@ -24,6 +26,20 @@ std::shared_ptr<MatchSetup> sampleMatch(App& app, const char* home, const char* 
   return m;
 }
 
+// Creates and saves a career used by the hub screenshots.
+std::string sampleCareer(App& app) {
+  NewCareerOptions opt;
+  opt.managerName = "Treinador RSF";
+  opt.clubId = "eng-arsenal";
+  CareerSave c;
+  std::string err;
+  if (!createCareer(app.db(), opt, c, &err) || !app.careers().save(c, &err)) {
+    log::error("Tour: carreira de exemplo: %s", err.c_str());
+    return {};
+  }
+  return c.id;
+}
+
 class ScreenshotTour : public AppDriver {
  public:
   explicit ScreenshotTour(std::filesystem::path dir) : dir_(std::move(dir)) {
@@ -39,6 +55,15 @@ class ScreenshotTour : public AppDriver {
         {"10-pr-uniformes", [](App& a) { a.resetTo(makeKitSelectScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras"))); }, 0.8f},
         {"11-pr-escalacao", [](App& a) { a.resetTo(makeLineupScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras"))); }, 0.8f},
         {"12-pr-prejogo", [](App& a) { a.resetTo(makePreMatchScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras"))); }, 0.8f},
+        {"13-carreira-menu", [this](App& a) { careerId_ = sampleCareer(a); a.resetTo(makeCareerMenuScreen()); }, 0.8f},
+        {"14-carreira-nova-liga", [](App& a) { a.resetTo(makeNewCareerScreen(0)); }, 0.8f},
+        {"15-carreira-nova-clube", [](App& a) { a.resetTo(makeNewCareerScreen(1, "eng-arsenal")); }, 0.8f},
+        {"16-carreira-nova-config", [](App& a) { a.resetTo(makeNewCareerScreen(2, "eng-arsenal")); }, 0.8f},
+        {"17-hub-central", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Central)); }, 0.8f},
+        {"18-hub-elenco", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Squad)); }, 0.8f},
+        {"19-hub-temporada", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Season)); }, 0.8f},
+        {"20-hub-escritorio", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Office)); }, 0.8f},
+        {"21-hub-desenvolvimento", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Development)); }, 0.8f},
     };
   }
 
@@ -84,6 +109,7 @@ class ScreenshotTour : public AppDriver {
   }
 
   std::filesystem::path dir_;
+  std::string careerId_;
   std::vector<Step> steps_;
   size_t index_ = 0;
   bool started_ = false, loadingShot_ = false;

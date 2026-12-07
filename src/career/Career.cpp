@@ -33,6 +33,21 @@ void seasonDates(const League& l, const Date& reference, Date& start, Date& end)
   end = Date{reference.year + 1, 5, 30};
 }
 
+InboxMessage message(const std::string& id, const Date& d, const std::string& from, const std::string& category,
+                     const std::string& subject, const std::string& body) {
+  return InboxMessage{id, d, from, category, subject, body, false};
+}
+}  // namespace
+
+std::string boardObjectiveFor(int rank, int clubs) {
+  if (clubs <= 0) return "Fazer uma boa temporada";
+  double r = static_cast<double>(rank) / clubs;
+  if (rank <= 3) return "Brigar pelo título";
+  if (r <= 0.35) return "Classificar para competições continentais";
+  if (r <= 0.70) return "Terminar na metade de cima da tabela";
+  return "Evitar o rebaixamento";
+}
+
 CareerFinances estimateFinances(const std::string& country, int teamOvr) {
   CareerFinances f;
   f.currency = str::currencyForCountry(country);
@@ -59,19 +74,24 @@ CareerFinances estimateFinances(const std::string& country, int teamOvr) {
   return f;
 }
 
-InboxMessage message(const std::string& id, const Date& d, const std::string& from, const std::string& category,
-                     const std::string& subject, const std::string& body) {
-  return InboxMessage{id, d, from, category, subject, body, false};
+std::vector<ClubStrength> leagueStrengthTable(const Database& db, const std::string& leagueId) {
+  std::vector<ClubStrength> out;
+  const League* league = db.league(leagueId);
+  if (!league) return out;
+  for (const auto& cid : league->clubs) out.push_back({cid, clubStrength(db.squad(cid))});
+  std::stable_sort(out.begin(), out.end(), [](const ClubStrength& a, const ClubStrength& b) { return a.ratings.ovr > b.ratings.ovr; });
+  return out;
 }
-}  // namespace
 
-std::string boardObjectiveFor(int rank, int clubs) {
-  if (clubs <= 0) return "Fazer uma boa temporada";
-  double r = static_cast<double>(rank) / clubs;
-  if (rank <= 3) return "Brigar pelo título";
-  if (r <= 0.35) return "Classificar para competições continentais";
-  if (r <= 0.70) return "Terminar na metade de cima da tabela";
-  return "Evitar o rebaixamento";
+int strengthRank(const std::vector<ClubStrength>& table, const std::string& clubId) {
+  for (size_t i = 0; i < table.size(); ++i)
+    if (table[i].clubId == clubId) return static_cast<int>(i) + 1;
+  return 0;
+}
+
+const char* boardStrictnessLabel(int level) {
+  static const char* kLabels[] = {"Muito paciente", "Paciente", "Equilibrada", "Exigente", "Muito exigente"};
+  return kLabels[std::clamp(level, 0, 4)];
 }
 
 bool createCareer(const Database& db, const NewCareerOptions& opt, CareerSave& c, std::string* err) {
@@ -112,18 +132,17 @@ bool createCareer(const Database& db, const NewCareerOptions& opt, CareerSave& c
   c.squad = squad;
 
   // Board objective from the strength ranking inside the league.
-  std::vector<std::pair<int, std::string>> strength;
-  for (const auto& cid : league->clubs) strength.push_back({clubStrength(db.squad(cid)).ovr, cid});
-  std::stable_sort(strength.begin(), strength.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-  int rank = 1;
-  for (size_t i = 0; i < strength.size(); ++i)
-    if (strength[i].second == club->id) rank = static_cast<int>(i) + 1;
+  auto strength = leagueStrengthTable(db, league->id);
+  int rank = std::max(1, strengthRank(strength, club->id));
   c.objective = boardObjectiveFor(rank, static_cast<int>(strength.size()));
   TeamRatings tr = clubStrength(squad);
   c.finances = estimateFinances(club->country, tr.ovr);
 
   c.fixtures = generateDoubleRoundRobin(league->clubs, hashString(c.id), c.seasonStart, c.seasonEnd);
   for (const auto& cid : league->clubs) c.table.push_back(StandingRow{cid});
+  // The career starts in the week of the club's debut (still in pre-season),
+  // so the debut shows up in the hub's seven-day agenda.
+  if (const Fixture* first = c.nextFixture()) c.currentDate = std::min(first->date.addDays(-6), c.seasonStart.addDays(-1));
 
   // Welcome messages
   const Date d = c.currentDate;

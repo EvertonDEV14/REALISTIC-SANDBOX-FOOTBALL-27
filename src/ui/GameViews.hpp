@@ -17,6 +17,11 @@ void countryBar(const Database& db, const std::string& countryCode, Rectangle r,
 // Competition label with the league badge (or a custom text when league is null).
 void leagueBar(const League* league, std::string_view fallback, Rectangle r, bool arrows, bool active = false);
 
+// Large selectable card background (lime when focused).
+void selectionCard(Rectangle r, bool focused);
+// League card: badge, names, country, season, period and promoted clubs.
+void leagueCard(const Database& db, const League& l, Rectangle r, bool focused);
+
 // Club card used in the team selection screens: name, crest, stars and ATT/MID/DEF.
 void clubCard(const Club& club, const TeamRatings& ratings, Rectangle r, bool active, bool arrows);
 // ATT / MID / DEF numbers (optionally OVR) laid out in a row.

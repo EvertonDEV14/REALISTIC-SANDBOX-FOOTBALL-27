@@ -162,7 +162,7 @@ bool tile(WidgetId id, Rectangle r, std::string_view title, std::string_view sub
               ts(Face::Display, titleSize, text), HAlign::Left, VAlign::Middle, titleSize * 0.65f);
   drawWrapped(subtitle, {b.x + 24, b.y + b.height - 30 - 30, b.width - 48, 44}, ts(Face::BodyMedium, 19, sub), 1.15f);
   if (!badgeText.empty()) {
-    float bw = textWidth(badgeText, ts(Face::Heading, 18, WHITE)) + 20;
+    float bw = textWidth(utf8::upper(badgeText), ts(Face::Heading, 19, WHITE)) + 26;
     badge({b.x + b.width - bw - 16, b.y + 18, bw, 28}, badgeText, enabled ? theme::tabRed : theme::panelLighter, WHITE);
   }
   if (act && !enabled) {

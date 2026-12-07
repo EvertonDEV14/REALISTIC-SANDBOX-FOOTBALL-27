@@ -48,6 +48,64 @@ void leagueBar(const League* league, std::string_view fallback, Rectangle r, boo
   }
 }
 
+void selectionCard(Rectangle r, bool focused) {
+  if (focused) {
+    draw::shadow(r, 8, 22, Color{225, 242, 92, 60});
+    draw::rounded(r, 8, theme::lime);
+  } else {
+    draw::shadow(r, 8, 16, Color{0, 0, 0, 150});
+    draw::rounded(r, 8, Color{26, 31, 46, 240});
+    draw::gradientV({r.x + 1, r.y + 1, r.width - 2, std::min(200.0f, r.height * 0.4f)}, Color{255, 255, 255, 14},
+                    Color{255, 255, 255, 0});
+    draw::roundedOutline(r, 8, 1.0f, Color{255, 255, 255, 26});
+  }
+}
+
+void leagueCard(const Database& db, const League& l, Rectangle r, bool focused) {
+  selectionCard(r, focused);
+  Color text = focused ? theme::textOnLime : theme::text;
+  Color soft = focused ? Color{40, 48, 20, 255} : theme::textSoft;
+  float bs = std::min(190.0f, r.height * 0.3f);
+  Rectangle badge{r.x + (r.width - bs) / 2, r.y + 40, bs, bs};
+  draw::circle({badge.x + bs / 2, badge.y + bs / 2}, bs * 0.56f, focused ? Color{255, 255, 255, 120} : Color{255, 255, 255, 14});
+  drawLeagueBadge(l.shortName, theme::fromRgb(l.primary), theme::fromRgb(l.secondary), l.logoImage, badge);
+  float y = badge.y + bs + 30;
+  drawTextBox(utf8::upper(l.shortName.empty() ? l.name : l.shortName), {r.x + 20, y, r.width - 40, 54},
+              ts(Face::Display, 50, text), HAlign::Center, VAlign::Middle, 30);
+  y += 56;
+  std::string sub = l.name != l.shortName ? l.name : str::fmt("%dª divisão", l.tier);
+  drawTextBox(sub, {r.x + 20, y, r.width - 40, 30}, ts(Face::BodyMedium, 22, soft), HAlign::Center, VAlign::Middle, 16);
+  y += 44;
+  const Country* c = db.country(l.country);
+  float fw = 54, fh = 36;
+  std::string cn = c ? c->name : l.country;
+  float tw = textWidth(cn, ts(Face::Heading, 26, text));
+  float fx = r.x + (r.width - fw - 12 - tw) / 2;
+  drawFlag(c, {fx, y, fw, fh});
+  drawTextBox(cn, {fx + fw + 12, y, tw + 4, fh}, ts(Face::Heading, 26, text), HAlign::Left);
+  y += 56;
+  draw::rect({r.x + 40, y, r.width - 80, 1}, focused ? Color{10, 15, 31, 60} : Color{255, 255, 255, 30});
+  y += 16;
+  auto line = [&](const std::string& k, const std::string& v) {
+    drawTextBox(utf8::upper(k), {r.x + 34, y, r.width * 0.45f, 30}, ts(Face::Label, 21, soft), HAlign::Left);
+    drawTextBox(v, {r.x + r.width * 0.4f, y, r.width * 0.6f - 34, 30}, ts(Face::BodySemi, 22, text), HAlign::Right,
+                VAlign::Middle, 15);
+    y += 36;
+  };
+  line("Temporada", l.season);
+  line("Clubes", std::to_string(l.clubs.size()));
+  if (l.seasonStart && l.seasonEnd) line("Período", l.seasonStart->br() + " a " + l.seasonEnd->br());
+  if (!l.promoted.empty() && y + 60 < r.y + r.height) {
+    std::vector<std::string> names;
+    for (const auto& id : l.promoted)
+      if (const Club* cl = db.club(id)) names.push_back(cl->name);
+    drawTextBox("PROMOVIDOS", {r.x + 34, y, r.width - 68, 26}, ts(Face::Label, 21, soft), HAlign::Left);
+    y += 28;
+    drawWrapped(str::join(names, ", "), {r.x + 34, y, r.width - 68, std::min(56.0f, r.y + r.height - y - 8)},
+                ts(Face::Body, 21, text), 1.25f);
+  }
+}
+
 void ratingTriplet(const TeamRatings& t, Rectangle r, Color text, Color caption, bool withOverall) {
   int n = withOverall ? 4 : 3;
   const char* caps[4] = {"ATA", "MEI", "DEF", "GER"};
@@ -56,7 +114,7 @@ void ratingTriplet(const TeamRatings& t, Rectangle r, Color text, Color caption,
   for (int i = 0; i < n; ++i) {
     Rectangle c{r.x + i * w, r.y, w, r.height};
     drawTextBox(caps[i], {c.x, c.y, c.width, c.height * 0.34f}, ts(Face::Heading, c.height * 0.27f, caption), HAlign::Center);
-    drawTextBox(vals[i] > 0 ? std::to_string(vals[i]) : std::string("\xE2\x80\x94"), {c.x, c.y + c.height * 0.3f, c.width, c.height * 0.7f},
+    drawTextBox(vals[i] > 0 ? std::to_string(vals[i]) : std::string("—"), {c.x, c.y + c.height * 0.3f, c.width, c.height * 0.7f},
                 ts(Face::Display, c.height * 0.62f, text), HAlign::Center);
   }
 }
@@ -227,7 +285,7 @@ void playerDetail(const Database& db, const Player& p, const Kit* kit, Rectangle
   const Country* nat = db.country(p.nationality);
   drawFlag(nat, {tx, y + 92, 42, 28});
   std::string natName = nat ? nat->name : p.nationality;
-  drawTextBox(natName + "  \xE2\x80\xA2  " + ageLabel(p, today), {tx + 54, y + 90, r.x + r.width - tx - 200, 32},
+  drawTextBox(natName + "  •  " + ageLabel(p, today), {tx + 54, y + 90, r.x + r.width - tx - 200, 32},
               ts(Face::BodyMedium, 22, theme::textSoft), HAlign::Left, VAlign::Middle, 16);
   widgets::ratingBox({r.x + r.width - 150, y + 6, 120, 110}, ovr, "GER");
   y += as + 20;
@@ -252,7 +310,7 @@ void playerDetail(const Database& db, const Player& p, const Kit* kit, Rectangle
   };
   std::vector<Fact> facts = {
       {"Clube", std::string(clubName)},
-      {"Número", p.number > 0 ? std::to_string(p.number) : std::string("\xE2\x80\x94")},
+      {"Número", p.number > 0 ? std::to_string(p.number) : std::string("—")},
       {"Nascimento", p.birthDate ? p.birthDate->br() : std::string("Não verificado")},
       {"Altura", p.heightCm > 0 ? str::fmt("%d cm", p.heightCm) : std::string("Não verificada")},
       {"Posições", positionsLabel(p)},

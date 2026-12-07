@@ -46,7 +46,7 @@ std::vector<CareerSummary> CareerStore::list() const {
       out.push_back(s);
       continue;
     }
-    s.id = jstr(j, "id", s.id);
+    // The file name is the id used by load(); the stored id is informative only.
     s.name = jstr(j, "name", s.id);
     if (const Json* m = jobj(j, "manager")) s.managerName = jstr(*m, "name");
     s.clubId = jstr(j, "clubId");

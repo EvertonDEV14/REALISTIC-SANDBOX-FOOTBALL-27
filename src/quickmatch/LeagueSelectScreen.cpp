@@ -8,6 +8,7 @@
 #include "graphics/Text.hpp"
 #include "graphics/Theme.hpp"
 #include "quickmatch/QuickMatchScreens.hpp"
+#include "ui/GameViews.hpp"
 #include "ui/Widgets.hpp"
 
 namespace rsf {
@@ -48,7 +49,7 @@ class LeagueSelectScreen : public Screen {
         }
       }
       if (custom) drawCustomCard(db, r, focused, enabled);
-      else drawLeagueCard(db, *db.league(ids[static_cast<size_t>(i)]), r, focused);
+      else views::leagueCard(db, *db.league(ids[static_cast<size_t>(i)]), r, focused);
     }
     drawWrapped("Os clubes de cada lado podem ser trocados de liga de forma independente na próxima tela.", {x0, 880, total, 40},
                 ts(Face::Body, 24, theme::textMuted), 1.3f, HAlign::Center);
@@ -71,64 +72,8 @@ class LeagueSelectScreen : public Screen {
   }
 
  private:
-  static void cardBase(Rectangle r, bool focused) {
-    Rectangle b = r;
-    if (focused) {
-      draw::shadow(b, 8, 22, Color{225, 242, 92, 60});
-      draw::rounded(b, 8, theme::lime);
-    } else {
-      draw::shadow(b, 8, 16, Color{0, 0, 0, 150});
-      draw::rounded(b, 8, Color{26, 31, 46, 240});
-      draw::gradientV({b.x + 1, b.y + 1, b.width - 2, 200}, Color{255, 255, 255, 14}, Color{255, 255, 255, 0});
-      draw::roundedOutline(b, 8, 1.0f, Color{255, 255, 255, 26});
-    }
-  }
-
-  void drawLeagueCard(const Database& db, const League& l, Rectangle r, bool focused) {
-    cardBase(r, focused);
-    Color text = focused ? theme::textOnLime : theme::text;
-    Color soft = focused ? Color{40, 48, 20, 255} : theme::textSoft;
-    float bs = 190;
-    Rectangle badge{r.x + (r.width - bs) / 2, r.y + 40, bs, bs};
-    draw::circle({badge.x + bs / 2, badge.y + bs / 2}, bs * 0.56f, focused ? Color{255, 255, 255, 120} : Color{255, 255, 255, 14});
-    drawLeagueBadge(l.shortName, theme::fromRgb(l.primary), theme::fromRgb(l.secondary), l.logoImage, badge);
-    float y = badge.y + bs + 30;
-    drawTextBox(utf8::upper(l.shortName.empty() ? l.name : l.shortName), {r.x + 20, y, r.width - 40, 54},
-                ts(Face::Display, 50, text), HAlign::Center, VAlign::Middle, 30);
-    y += 56;
-    std::string sub = l.name != l.shortName ? l.name : str::fmt("%dª divisão", l.tier);
-    drawTextBox(sub, {r.x + 20, y, r.width - 40, 30}, ts(Face::BodyMedium, 22, soft), HAlign::Center, VAlign::Middle, 16);
-    y += 44;
-    const Country* c = db.country(l.country);
-    float fw = 54, fh = 36;
-    std::string cn = c ? c->name : l.country;
-    float tw = textWidth(cn, ts(Face::Heading, 26, text));
-    float fx = r.x + (r.width - fw - 12 - tw) / 2;
-    drawFlag(c, {fx, y, fw, fh});
-    drawTextBox(cn, {fx + fw + 12, y, tw + 4, fh}, ts(Face::Heading, 26, text), HAlign::Left);
-    y += 56;
-    draw::rect({r.x + 40, y, r.width - 80, 1}, focused ? Color{10, 15, 31, 60} : Color{255, 255, 255, 30});
-    y += 16;
-    auto line = [&](const std::string& k, const std::string& v) {
-      drawTextBox(utf8::upper(k), {r.x + 34, y, r.width * 0.45f, 30}, ts(Face::Label, 21, soft), HAlign::Left);
-      drawTextBox(v, {r.x + r.width * 0.4f, y, r.width * 0.6f - 34, 30}, ts(Face::BodySemi, 22, text), HAlign::Right, VAlign::Middle, 15);
-      y += 36;
-    };
-    line("Temporada", l.season);
-    line("Clubes", std::to_string(l.clubs.size()));
-    if (l.seasonStart && l.seasonEnd) line("Período", l.seasonStart->br() + " a " + l.seasonEnd->br());
-    if (!l.promoted.empty()) {
-      std::vector<std::string> names;
-      for (const auto& id : l.promoted)
-        if (const Club* cl = db.club(id)) names.push_back(cl->name);
-      drawTextBox("PROMOVIDOS", {r.x + 34, y, r.width - 68, 26}, ts(Face::Label, 21, soft), HAlign::Left);
-      y += 28;
-      drawWrapped(str::join(names, ", "), {r.x + 34, y, r.width - 68, 56}, ts(Face::Body, 21, text), 1.25f);
-    }
-  }
-
   void drawCustomCard(const Database& db, Rectangle r, bool focused, bool enabled) {
-    cardBase(r, focused && enabled);
+    views::selectionCard(r, focused && enabled);
     if (focused && !enabled) draw::roundedOutline(r, 8, 2.0f, theme::panelBorder);
     Color text = focused && enabled ? theme::textOnLime : (enabled ? theme::text : theme::textDisabled);
     Color soft = focused && enabled ? Color{40, 48, 20, 255} : theme::textMuted;
