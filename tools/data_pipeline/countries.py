@@ -15,12 +15,24 @@ def R(x, y, w, h, c): return {"t": "rect", "x": x, "y": y, "w": w, "h": h, "c": 
 def C(cx, cy, r, c): return {"t": "circle", "cx": cx, "cy": cy, "r": r, "c": c}
 def ST(cx, cy, r, c): return {"t": "star", "cx": cx, "cy": cy, "r": r, "c": c}
 def CR(cx, cy, r, c, bg, dx=0.25): return {"t": "crescent", "cx": cx, "cy": cy, "r": r, "c": c, "bg": bg, "dx": dx}
-def X(c, t, cx=0.5, cy=0.5): return {"t": "cross", "c": c, "w": t, "cx": cx, "cy": cy}
-def SA(c, t): return {"t": "saltire", "c": c, "w": t}
+def X(c, t, cx=0.5, cy=0.5, box=None):
+    """Cross centred at (cx, cy); bars span the whole flag or only `box` = [x, y, w, h].
+    Bar thickness `t` is relative to the flag height."""
+    d = {"t": "cross", "c": c, "w": t, "cx": cx, "cy": cy}
+    if box:
+        d["box"] = list(box)
+    return d
+def SA(c, t, box=None):
+    """Diagonal cross from the corners of the flag (or of `box`)."""
+    d = {"t": "saltire", "c": c, "w": t}
+    if box:
+        d["box"] = list(box)
+    return d
 def T(pts, c): return {"t": "tri", "pts": pts, "c": c}
 def D(cx, cy, w, h, c): return {"t": "diamond", "cx": cx, "cy": cy, "w": w, "h": h, "c": c}
 
-UNION_CANTON = [R(0, 0, 0.5, 0.5, "#012169"), SA("#FFFFFF", 0.06), X("#FFFFFF", 0.1, 0.25, 0.25), X("#C8102E", 0.06, 0.25, 0.25)]
+CANTON = (0, 0, 0.5, 0.5)
+UNION_CANTON = [R(0, 0, 0.5, 0.5, "#012169"), SA("#FFFFFF", 0.06, CANTON), X("#FFFFFF", 0.1, 0.25, 0.25, CANTON), X("#C8102E", 0.06, 0.25, 0.25, CANTON)]
 
 # code, Portuguese name, aliases (English names used by sources), flag primitives
 COUNTRIES = [
@@ -55,7 +67,7 @@ COUNTRIES = [
     ("FRA", "França", ["France"], [S("v", ["#0055A4", "#FFFFFF", "#EF4135"])]),
     ("GAB", "Gabão", ["Gabon"], [S("h", ["#009E60", "#FCD116", "#3A75C4"])]),
     ("GAM", "Gâmbia", ["Gambia", "The Gambia"], [S("h", ["#CE1126", "#FFFFFF", "#0C1C8C", "#FFFFFF", "#3A7728"], [6, 1, 4, 1, 6])]),
-    ("GEO", "Geórgia", ["Georgia"], [S("h", ["#FFFFFF"]), X("#FF0000", 0.2), X("#FF0000", 0.06, 0.2, 0.2), X("#FF0000", 0.06, 0.8, 0.2), X("#FF0000", 0.06, 0.2, 0.8), X("#FF0000", 0.06, 0.8, 0.8)]),
+    ("GEO", "Geórgia", ["Georgia"], [S("h", ["#FFFFFF"]), X("#FF0000", 0.2), X("#FF0000", 0.05, 0.2, 0.2, (0.13, 0.09, 0.14, 0.22)), X("#FF0000", 0.05, 0.8, 0.2, (0.73, 0.09, 0.14, 0.22)), X("#FF0000", 0.05, 0.2, 0.8, (0.13, 0.69, 0.14, 0.22)), X("#FF0000", 0.05, 0.8, 0.8, (0.73, 0.69, 0.14, 0.22))]),
     ("GER", "Alemanha", ["Germany"], [S("h", ["#000000", "#DD0000", "#FFCE00"])]),
     ("GHA", "Gana", ["Ghana"], [S("h", ["#CE1126", "#FCD116", "#006B3F"]), ST(0.5, 0.5, 0.16, "#000000")]),
     ("GLP", "Guadalupe", ["Guadeloupe"], [S("h", ["#000000", "#2E8B57"], [3, 1]), C(0.5, 0.38, 0.17, "#FFD700")]),
@@ -95,7 +107,7 @@ COUNTRIES = [
     ("SEN", "Senegal", ["Senegal"], [S("v", ["#00853F", "#FDEF42", "#E31B23"]), ST(0.5, 0.5, 0.14, "#00853F")]),
     ("SRB", "Sérvia", ["Serbia", "SER"], [S("h", ["#C6363C", "#0C4076", "#FFFFFF"]), C(0.35, 0.45, 0.14, "#C6363C")]),
     ("SUI", "Suíça", ["Switzerland"], [S("h", ["#DA291C"]), R(0.425, 0.2, 0.15, 0.6, "#FFFFFF"), R(0.3, 0.4, 0.4, 0.2, "#FFFFFF")]),
-    ("SVK", "Eslováquia", ["Slovakia"], [S("h", ["#FFFFFF", "#0B4EA2", "#EE1C25"]), R(0.22, 0.22, 0.16, 0.48, "#EE1C25"), X("#FFFFFF", 0.06, 0.3, 0.42)]),
+    ("SVK", "Eslováquia", ["Slovakia"], [S("h", ["#FFFFFF", "#0B4EA2", "#EE1C25"]), R(0.22, 0.22, 0.16, 0.48, "#EE1C25"), X("#FFFFFF", 0.05, 0.3, 0.42, (0.25, 0.27, 0.10, 0.36))]),
     ("SVN", "Eslovênia", ["Slovenia"], [S("h", ["#FFFFFF", "#005DA4", "#ED1C24"]), R(0.22, 0.15, 0.14, 0.32, "#005DA4")]),
     ("SWE", "Suécia", ["Sweden"], [S("h", ["#006AA7"]), X("#FECC02", 0.2, 0.36)]),
     ("TOG", "Togo", ["Togo"], [S("h", ["#006A4E", "#FFCE00"] * 2 + ["#006A4E"]), R(0, 0, 0.4, 0.6, "#D21034"), ST(0.2, 0.3, 0.17, "#FFFFFF")]),
