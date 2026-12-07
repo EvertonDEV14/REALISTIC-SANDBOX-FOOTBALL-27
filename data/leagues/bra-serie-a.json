@@ -4,6 +4,8 @@
  "shortName": "Brasileirão",
  "country": "BRA",
  "season": "2026",
+ "seasonStart": "2026-01-28",
+ "seasonEnd": "2026-12-02",
  "tier": 1,
  "format": "Pontos corridos, 38 rodadas",
  "promoted": [

@@ -4,6 +4,8 @@
  "shortName": "La Liga",
  "country": "ESP",
  "season": "2026/27",
+ "seasonStart": "2026-08-15",
+ "seasonEnd": "2027-05-30",
  "tier": 1,
  "format": "Pontos corridos, 38 rodadas",
  "promoted": [

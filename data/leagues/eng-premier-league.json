@@ -4,6 +4,8 @@
  "shortName": "Premier League",
  "country": "ENG",
  "season": "2026/27",
+ "seasonStart": "2026-08-21",
+ "seasonEnd": "2027-05-30",
  "tier": 1,
  "format": "Pontos corridos, 38 rodadas",
  "promoted": [
@@ -11,7 +13,11 @@
   "eng-ipswich-town",
   "eng-hull-city"
  ],
- "relegatedLastSeason": [],
+ "relegatedLastSeason": [
+  "West Ham United",
+  "Burnley",
+  "Wolverhampton Wanderers"
+ ],
  "colors": [
   "#3D195B",
   "#00FF85"
