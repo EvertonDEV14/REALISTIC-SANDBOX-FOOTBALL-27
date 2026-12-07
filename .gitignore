@@ -1,0 +1,28 @@
+# Build output
+/build*/
+/out/
+/dist/
+/cmake-build-*/
+CMakeUserPresets.json
+*.o
+*.obj
+*.exe
+*.pdb
+*.ilk
+
+# User data (never commit personal saves, imports or logs)
+/saves/*
+!/saves/README.md
+!/saves/.gitkeep
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
