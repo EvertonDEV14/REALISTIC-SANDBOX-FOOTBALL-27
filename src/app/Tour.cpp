@@ -1,0 +1,97 @@
+#include "app/Tour.hpp"
+
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "core/Log.hpp"
+#include "menus/MainMenuScreen.hpp"
+#include "menus/SettingsScreen.hpp"
+#include "quickmatch/QuickMatchScreens.hpp"
+#include "ui/Ui.hpp"
+
+namespace rsf {
+
+namespace {
+
+std::shared_ptr<MatchSetup> sampleMatch(App& app, const char* home, const char* away) {
+  auto m = std::make_shared<MatchSetup>();
+  m->collection = "bra-serie-a";
+  m->home.collection = m->away.collection = "bra-serie-a";
+  m->home.clubId = home;
+  m->away.clubId = away;
+  prepareMatchDefaults(app.db(), *m, app.settings());
+  return m;
+}
+
+class ScreenshotTour : public AppDriver {
+ public:
+  explicit ScreenshotTour(std::filesystem::path dir) : dir_(std::move(dir)) {
+    steps_ = {
+        {"02-menu-principal", [](App& a) { a.resetTo(makeMainMenuScreen()); }, 1.6f},
+        {"03-config-video", [](App& a) { a.resetTo(makeSettingsScreen(0)); }, 0.8f},
+        {"04-config-audio", [](App& a) { a.resetTo(makeSettingsScreen(1)); }, 0.8f},
+        {"05-config-controles", [](App& a) { a.resetTo(makeSettingsScreen(2)); }, 0.8f},
+        {"06-config-partida", [](App& a) { a.resetTo(makeSettingsScreen(3)); }, 0.8f},
+        {"07-config-sobre", [](App& a) { a.resetTo(makeSettingsScreen(4)); }, 0.8f},
+        {"08-pr-liga", [](App& a) { a.resetTo(makeQuickMatchLeagueScreen()); }, 0.8f},
+        {"09-pr-clubes", [](App& a) { a.resetTo(makeTeamSelectScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras"))); }, 0.8f},
+        {"10-pr-uniformes", [](App& a) { a.resetTo(makeKitSelectScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras"))); }, 0.8f},
+        {"11-pr-escalacao", [](App& a) { a.resetTo(makeLineupScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras"))); }, 0.8f},
+        {"12-pr-prejogo", [](App& a) { a.resetTo(makePreMatchScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras"))); }, 0.8f},
+    };
+  }
+
+  bool afterDraw(App& app) override {
+    float dt = ui().dt();
+    elapsed_ += dt;
+    if (!loadingShot_ && elapsed_ > 0.35f) {
+      capture(app, "01-carregando");
+      loadingShot_ = true;
+    }
+    if (!app.db().ready()) return true;
+    if (index_ >= steps_.size()) return false;
+    Step& s = steps_[index_];
+    if (!started_) {
+      // Wait for the startup hand-over to the main menu before driving.
+      if (!app.top() || std::string(app.top()->name()) == "loading" || app.navigating()) return true;
+      s.setup(app);
+      started_ = true;
+      wait_ = 0;
+      return true;
+    }
+    if (app.navigating()) return true;
+    wait_ += dt;
+    if (wait_ >= s.wait) {
+      capture(app, s.name);
+      ++index_;
+      started_ = false;
+    }
+    return true;
+  }
+
+ private:
+  struct Step {
+    std::string name;
+    std::function<void(App&)> setup;
+    float wait;
+  };
+  void capture(App& app, const std::string& name) {
+    std::string err;
+    auto file = dir_ / (name + ".png");
+    if (!app.captureScreen(file, &err)) log::error("Tour: %s", err.c_str());
+    else log::info("Tour: %s", name.c_str());
+  }
+
+  std::filesystem::path dir_;
+  std::vector<Step> steps_;
+  size_t index_ = 0;
+  bool started_ = false, loadingShot_ = false;
+  float wait_ = 0, elapsed_ = 0;
+};
+
+}  // namespace
+
+std::unique_ptr<AppDriver> makeScreenshotTour(const std::filesystem::path& folder) { return std::make_unique<ScreenshotTour>(folder); }
+
+}  // namespace rsf

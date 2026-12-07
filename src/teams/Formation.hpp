@@ -43,6 +43,9 @@ struct TeamRatings {
   float stars = 0.5f;  // 0.5 .. 5.0
 };
 
+// Keeps the same starting players and moves them to the best slots of another formation.
+Lineup changeFormation(const std::vector<Player>& squad, const Lineup& current, const Formation& f);
+
 TeamRatings teamRatings(const std::vector<Player>& squad, const Lineup& lineup);
 float starsForOverall(int ovr);
 // Convenience: ratings of the automatically chosen best XI in 4-3-3.

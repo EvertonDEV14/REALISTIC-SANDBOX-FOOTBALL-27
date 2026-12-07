@@ -166,6 +166,35 @@ Lineup autoLineup(const std::vector<Player>& squad, const Formation& f, int benc
   return l;
 }
 
+Lineup changeFormation(const std::vector<Player>& squad, const Lineup& current, const Formation& f) {
+  Lineup l = current;
+  l.formationId = f.id;
+  std::vector<int> players;
+  for (int idx : current.starters)
+    if (idx >= 0 && idx < static_cast<int>(squad.size())) players.push_back(idx);
+  l.starters.fill(-1);
+  const int m = static_cast<int>(players.size());
+  if (m == 0) return l;
+  auto score = [&](int player, int slot) {
+    const Player& p = squad[static_cast<size_t>(player)];
+    return 400 - (ratingInSlot(p, f.slots[static_cast<size_t>(slot)].pos) * 4 + (p.playsAt(f.slots[static_cast<size_t>(slot)].pos) ? 2 : 0));
+  };
+  if (m == 11) {
+    std::vector<std::vector<int>> cost(11, std::vector<int>(11));
+    for (int i = 0; i < 11; ++i)
+      for (int j = 0; j < 11; ++j) cost[i][j] = score(players[static_cast<size_t>(j)], i);
+    auto assign = hungarian(cost, 11, 11);
+    for (int i = 0; i < 11; ++i) l.starters[static_cast<size_t>(i)] = players[static_cast<size_t>(assign[static_cast<size_t>(i)])];
+  } else {
+    std::vector<std::vector<int>> cost(static_cast<size_t>(m), std::vector<int>(11));
+    for (int j = 0; j < m; ++j)
+      for (int i = 0; i < 11; ++i) cost[static_cast<size_t>(j)][static_cast<size_t>(i)] = score(players[static_cast<size_t>(j)], i);
+    auto assign = hungarian(cost, m, 11);
+    for (int j = 0; j < m; ++j) l.starters[static_cast<size_t>(assign[static_cast<size_t>(j)])] = players[static_cast<size_t>(j)];
+  }
+  return l;
+}
+
 float starsForOverall(int ovr) {
   if (ovr >= 82) return 5.0f;
   if (ovr >= 79) return 4.5f;
