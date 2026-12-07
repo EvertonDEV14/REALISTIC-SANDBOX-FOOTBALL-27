@@ -1,0 +1,80 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-atletico-madrid",
+ "name": "Atlético de Madrid",
+ "fullName": "Atlético Madrid",
+ "shortName": "ATM",
+ "country": "ESP",
+ "city": "Madri",
+ "region": "Comunidade de Madri",
+ "leagueId": "esp-la-liga",
+ "colors": {
+  "primary": "#CB3524",
+  "secondary": "#272E61"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "round",
+  "pattern": "band",
+  "primary": "#CB3524",
+  "secondary": "#272E61",
+  "accent": "#F2F4F8",
+  "text": "ATM"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "stripes",
+   "primary": "#CB3524",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#272E61",
+   "socks": "#272E61",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#CB3524",
+   "tertiary": "#CB3524",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#E91E63",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#E91E63",
+   "socks": "#E91E63",
+   "image": null
+  }
+ ],
+ "stadiumId": "esp-metropolitano",
+ "info": {
+  "founded": 1903,
+  "nicknames": [
+   "Nowrap",
+   "Rojiblancos",
+   "Colchoneros",
+   "Indios"
+  ],
+  "headCoach": "Diego Simeone",
+  "president": "Enrique Cerezo"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Atlético Madrid (acesso 2026-12-07)"
+}

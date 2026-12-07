@@ -1,0 +1,89 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-coventry-city",
+ "name": "Coventry City",
+ "fullName": "Coventry City F.C.",
+ "shortName": "COV",
+ "country": "ENG",
+ "city": "Coventry",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#62B5E5",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "classic",
+  "pattern": "chevron",
+  "primary": "#62B5E5",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "COV"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#62B5E5",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#62B5E5",
+   "socks": "#62B5E5",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#F5F3F1",
+   "secondary": "#62B5E5",
+   "tertiary": "#62B5E5",
+   "shorts": "#F5F3F1",
+   "socks": "#F5F3F1",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#E795DF",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#E795DF",
+   "socks": "#E795DF",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#00A6D6",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#00A6D6",
+   "socks": "#00A6D6",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-coventry-building-society-arena",
+ "info": {
+  "founded": 1883,
+  "nicknames": [
+   "The Sky Blues"
+  ],
+  "headCoach": "Frank Lampard",
+  "president": "Doug King"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Coventry City F.C. (acesso 2026-12-07)"
+}

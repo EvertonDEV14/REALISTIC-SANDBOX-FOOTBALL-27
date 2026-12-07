@@ -1,0 +1,12 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-arena-do-gremio",
+ "name": "Arena do Grêmio",
+ "city": "Porto Alegre",
+ "region": "Rio Grande do Sul",
+ "country": "BRA",
+ "capacity": 60540,
+ "surface": "natural",
+ "image": null,
+ "source": "Wikipedia (en): temporada 2026 / 2026–27, tabela de estádios"
+}

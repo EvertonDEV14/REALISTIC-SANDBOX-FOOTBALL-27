@@ -1,0 +1,89 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-atletico-mg",
+ "name": "Atlético Mineiro",
+ "fullName": "Clube Atlético Mineiro",
+ "shortName": "CAM",
+ "country": "BRA",
+ "city": "Belo Horizonte",
+ "region": "Minas Gerais",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#111111",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "round",
+  "pattern": "stripes",
+  "primary": "#111111",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "CAM"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "stripes",
+   "primary": "#111111",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#FF6600",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#E91E63",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#E91E63",
+   "socks": "#E91E63",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-arena-mrv",
+ "info": {
+  "founded": 1908,
+  "nicknames": [
+   "Galo"
+  ],
+  "headCoach": "Eduardo Domínguez",
+  "president": "Sérgio Coelho"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Clube Atlético Mineiro (acesso 2026-12-07)"
+}

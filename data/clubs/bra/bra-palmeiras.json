@@ -1,0 +1,91 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-palmeiras",
+ "name": "Palmeiras",
+ "fullName": "SE Palmeiras",
+ "shortName": "PAL",
+ "country": "BRA",
+ "city": "São Paulo",
+ "region": "São Paulo",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#006437",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "modern",
+  "pattern": "sash",
+  "primary": "#006437",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "PAL"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#006437",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#006437",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#006437",
+   "tertiary": "#006437",
+   "shorts": "#006437",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#0041A9",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#0041A9",
+   "socks": "#0041A9",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#7B2FBE",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#7B2FBE",
+   "socks": "#7B2FBE",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-nubank-parque",
+ "info": {
+  "founded": 1914,
+  "nicknames": [
+   "Alviverde",
+   "Verdão",
+   "Periquito",
+   "Porco"
+  ],
+  "headCoach": "Abel Ferreira"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): SE Palmeiras (acesso 2026-12-07)"
+}

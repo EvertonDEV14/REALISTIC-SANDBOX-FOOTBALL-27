@@ -1,0 +1,90 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-ipswich-town",
+ "name": "Ipswich Town",
+ "fullName": "Ipswich Town F.C.",
+ "shortName": "IPS",
+ "country": "ENG",
+ "city": "Ipswich",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#0333A0",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "round",
+  "pattern": "chevron",
+  "primary": "#0333A0",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "IPS"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#0333A0",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#0333A0",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#F7EBC8",
+   "secondary": "#0333A0",
+   "tertiary": "#0333A0",
+   "shorts": "#111111",
+   "socks": "#F7EBC8",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#FF7A00",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FF7A00",
+   "socks": "#FF7A00",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-portman-road",
+ "info": {
+  "founded": 1878,
+  "nicknames": [
+   "The Blues",
+   "The Tractor Boys"
+  ],
+  "headCoach": "Gary O'Neil",
+  "president": "Mark Ashton"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Ipswich Town F.C. (acesso 2026-12-07)"
+}

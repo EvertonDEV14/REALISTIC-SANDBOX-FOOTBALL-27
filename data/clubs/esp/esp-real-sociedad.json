@@ -1,0 +1,90 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-real-sociedad",
+ "name": "Real Sociedad",
+ "fullName": "Real Sociedad",
+ "shortName": "RSO",
+ "country": "ESP",
+ "city": "San Sebastián",
+ "region": "País Basco",
+ "leagueId": "esp-la-liga",
+ "colors": {
+  "primary": "#0067B1",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "round",
+  "pattern": "band",
+  "primary": "#0067B1",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "RSO"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "stripes",
+   "primary": "#0067B1",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#0067B1",
+   "tertiary": "#0067B1",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#B61D2F",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#B61D2F",
+   "socks": "#B61D2F",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#00A6D6",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#00A6D6",
+   "socks": "#00A6D6",
+   "image": null
+  }
+ ],
+ "stadiumId": "esp-anoeta",
+ "info": {
+  "founded": 1909,
+  "nicknames": [
+   "Txuri-Urdin",
+   "La Real / Reala / Erreala"
+  ],
+  "headCoach": "Pellegrino Matarazzo",
+  "president": "Jokin Aperribay"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Real Sociedad (acesso 2026-12-07)"
+}

@@ -1,0 +1,12 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-metropolitano",
+ "name": "Metropolitano",
+ "city": "Madri",
+ "region": "Comunidade de Madri",
+ "country": "ESP",
+ "capacity": 70813,
+ "surface": "natural",
+ "image": null,
+ "source": "Wikipedia (en): temporada 2026 / 2026–27, tabela de estádios"
+}

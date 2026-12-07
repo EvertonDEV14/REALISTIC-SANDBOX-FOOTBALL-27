@@ -1,0 +1,80 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-vitoria",
+ "name": "Vitória",
+ "fullName": "Esporte Clube Vitória",
+ "shortName": "VIT",
+ "country": "BRA",
+ "city": "Salvador",
+ "region": "Bahia",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#E30613",
+  "secondary": "#111111"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "badge",
+  "pattern": "sash",
+  "primary": "#E30613",
+  "secondary": "#111111",
+  "accent": "#F2F4F8",
+  "text": "VIT"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "hoops",
+   "primary": "#E30613",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#E30613",
+   "tertiary": "#E30613",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#00A6D6",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#00A6D6",
+   "socks": "#00A6D6",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-barradao",
+ "info": {
+  "founded": 1899,
+  "nicknames": [
+   "Leão da Barra",
+   "Nêgo",
+   "Rubro-negro",
+   "Colossal"
+  ],
+  "headCoach": "Rafael Lacerda",
+  "president": "Fábio Rios Mota"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Esporte Clube Vitória (acesso 2026-12-07)"
+}

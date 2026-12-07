@@ -1,0 +1,90 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-arsenal",
+ "name": "Arsenal",
+ "fullName": "Arsenal F.C.",
+ "shortName": "ARS",
+ "country": "ENG",
+ "city": "Londres",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#EF0107",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "badge",
+  "pattern": "chevron",
+  "primary": "#EF0107",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "ARS"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "sleeves",
+   "primary": "#EF0107",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#EF0107",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#0D1B5C",
+   "secondary": "#EF0107",
+   "tertiary": "#EF0107",
+   "shorts": "#0D1B5C",
+   "socks": "#0D1B5C",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#FAF7B4",
+   "secondary": "#13223F",
+   "tertiary": "#13223F",
+   "shorts": "#13223F",
+   "socks": "#13223F",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#00A6D6",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#00A6D6",
+   "socks": "#00A6D6",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-emirates-stadium",
+ "info": {
+  "founded": 1886,
+  "nicknames": [
+   "The Gunners",
+   "[[Arsenal F.C. supporters",
+   "Gooners]]"
+  ],
+  "headCoach": "Mikel Arteta"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Arsenal F.C. (acesso 2026-12-07)"
+}

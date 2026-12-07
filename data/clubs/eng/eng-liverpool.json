@@ -1,0 +1,89 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-liverpool",
+ "name": "Liverpool",
+ "fullName": "Liverpool F.C.",
+ "shortName": "LIV",
+ "country": "ENG",
+ "city": "Liverpool",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#C8102E",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "modern",
+  "pattern": "band",
+  "primary": "#C8102E",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "LIV"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#C8102E",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#C8102E",
+   "socks": "#C8102E",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#C8102E",
+   "tertiary": "#C8102E",
+   "shorts": "#DD0000",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#C8102E",
+   "tertiary": "#C8102E",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#1FAA59",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#1FAA59",
+   "socks": "#1FAA59",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-anfield",
+ "info": {
+  "founded": 1892,
+  "nicknames": [
+   "The Reds"
+  ],
+  "headCoach": "Andoni Iraola",
+  "president": "Tom Werner"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Liverpool F.C. (acesso 2026-12-07)"
+}

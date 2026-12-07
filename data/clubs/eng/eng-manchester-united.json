@@ -1,0 +1,89 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-manchester-united",
+ "name": "Manchester United",
+ "fullName": "Manchester United F.C.",
+ "shortName": "MUN",
+ "country": "ENG",
+ "city": "Manchester",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#DA291C",
+  "secondary": "#111111"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "classic",
+  "pattern": "stripes",
+  "primary": "#DA291C",
+  "secondary": "#111111",
+  "accent": "#F2F4F8",
+  "text": "MUN"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#DA291C",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#1E40AF",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#1E40AF",
+   "socks": "#1E40AF",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#FAF9F6",
+   "secondary": "#DA291C",
+   "tertiary": "#DA291C",
+   "shorts": "#FAF9F6",
+   "socks": "#FAF9F6",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#E91E63",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#E91E63",
+   "socks": "#E91E63",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-old-trafford",
+ "info": {
+  "founded": 1878,
+  "nicknames": [
+   "The Red Devils",
+   "United"
+  ],
+  "headCoach": "Mauricio Pochettino"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Manchester United F.C. (acesso 2026-12-07)"
+}

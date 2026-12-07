@@ -1,0 +1,21 @@
+{
+ "schemaVersion": 1,
+ "id": "rsf27-default",
+ "name": "Universo Padrão 2026/27",
+ "description": "Brasileirão Série A 2026, Premier League 2026/27 e La Liga 2026/27 com elencos reais.",
+ "era": 2026,
+ "seasonLabel": "2026/27",
+ "referenceDate": "2026-12-01",
+ "leagues": [
+  "bra-serie-a",
+  "eng-premier-league",
+  "esp-la-liga"
+ ],
+ "dataPaths": {
+  "clubs": "data/clubs",
+  "players": "data/players",
+  "leagues": "data/leagues",
+  "stadiums": "data/stadiums"
+ },
+ "sources": "Fatos (elencos, números, nacionalidades, datas de nascimento, alturas, posições, estádios, técnicos) extraídos da Wikipédia em inglês em 2026-12-07. Avaliações e atributos são estimativas próprias do RSF27, não oficiais."
+}

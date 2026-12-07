@@ -1,0 +1,80 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-racing-santander",
+ "name": "Racing Santander",
+ "fullName": "Racing de Santander",
+ "shortName": "RAC",
+ "country": "ESP",
+ "city": "Santander",
+ "region": "Cantábria",
+ "leagueId": "esp-la-liga",
+ "colors": {
+  "primary": "#368F28",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "modern",
+  "pattern": "plain",
+  "primary": "#368F28",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "RAC"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#368F28",
+   "tertiary": "#368F28",
+   "shorts": "#111111",
+   "socks": "#368F28",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#2D422C",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#2D422C",
+   "socks": "#021D01",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#E91E63",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#E91E63",
+   "socks": "#E91E63",
+   "image": null
+  }
+ ],
+ "stadiumId": "esp-el-sardinero",
+ "info": {
+  "founded": 1913,
+  "nicknames": [
+   "lang",
+   "es",
+   "Racinguistas",
+   "Verdiblancos"
+  ],
+  "headCoach": "José Alberto",
+  "president": "Manolo Higuera"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Racing de Santander (acesso 2026-12-07)"
+}

@@ -1,0 +1,89 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-fulham",
+ "name": "Fulham",
+ "fullName": "Fulham F.C.",
+ "shortName": "FUL",
+ "country": "ENG",
+ "city": "Londres",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#FFFFFF",
+  "secondary": "#111111"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "shield",
+  "pattern": "band",
+  "primary": "#FFFFFF",
+  "secondary": "#111111",
+  "accent": "#1A1F2B",
+  "text": "FUL"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#111111",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#C8102E",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#C8102E",
+   "socks": "#C8102E",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#ADD8E6",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#ADD8E6",
+   "socks": "#ADD8E6",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#F2C200",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#F2C200",
+   "socks": "#F2C200",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-craven-cottage",
+ "info": {
+  "founded": 1879,
+  "nicknames": [
+   "The Cottagers"
+  ],
+  "headCoach": "Álvaro Arbeloa",
+  "president": "Shahid Khan"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Fulham F.C. (acesso 2026-12-07)"
+}

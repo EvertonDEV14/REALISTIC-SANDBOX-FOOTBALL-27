@@ -1,0 +1,89 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-leeds-united",
+ "name": "Leeds United",
+ "fullName": "Leeds United F.C.",
+ "shortName": "LEE",
+ "country": "ENG",
+ "city": "Leeds",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#FFFFFF",
+  "secondary": "#1D428A"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "classic",
+  "pattern": "chevron",
+  "primary": "#FFFFFF",
+  "secondary": "#1D428A",
+  "accent": "#1A1F2B",
+  "text": "LEE"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#1D428A",
+   "tertiary": "#1D428A",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFCD00",
+   "secondary": "#1D428A",
+   "tertiary": "#1D428A",
+   "shorts": "#1D428A",
+   "socks": "#FFCD00",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#1D428A",
+   "secondary": "#FFCD00",
+   "tertiary": "#FFCD00",
+   "shorts": "#1D428A",
+   "socks": "#1D428A",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#FF7A00",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FF7A00",
+   "socks": "#FF7A00",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-elland-road",
+ "info": {
+  "founded": 1919,
+  "nicknames": [
+   "The Whites"
+  ],
+  "headCoach": "Daniel Farke",
+  "president": "Paraag Marathe"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Leeds United F.C. (acesso 2026-12-07)"
+}

@@ -1,0 +1,79 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-manchester-city",
+ "name": "Manchester City",
+ "fullName": "Manchester City F.C.",
+ "shortName": "MCI",
+ "country": "ENG",
+ "city": "Manchester",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#6CABDD",
+  "secondary": "#1C2C5B"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "modern",
+  "pattern": "plain",
+  "primary": "#6CABDD",
+  "secondary": "#1C2C5B",
+  "accent": "#F2F4F8",
+  "text": "MCI"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#6CABDD",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#1C2C5B",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#FCCD10",
+   "tertiary": "#FCCD10",
+   "shorts": "#111111",
+   "socks": "#FCCD10",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#F2C200",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#F2C200",
+   "socks": "#F2C200",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-city-of-manchester-stadium",
+ "info": {
+  "founded": 1880,
+  "nicknames": [
+   "The Citizens",
+   "The Blues",
+   "The Sky Blues"
+  ],
+  "headCoach": "Enzo Maresca",
+  "president": "Khaldoon Al Mubarak"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Manchester City F.C. (acesso 2026-12-07)"
+}

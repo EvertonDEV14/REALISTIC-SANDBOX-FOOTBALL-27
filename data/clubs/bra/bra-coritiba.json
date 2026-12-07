@@ -1,0 +1,89 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-coritiba",
+ "name": "Coritiba",
+ "fullName": "Coritiba Foot Ball Club",
+ "shortName": "CFC",
+ "country": "BRA",
+ "city": "Curitiba",
+ "region": "Paraná",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#00544D",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "round",
+  "pattern": "sash",
+  "primary": "#00544D",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "CFC"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "chestband",
+   "primary": "#FFFFFF",
+   "secondary": "#00544D",
+   "tertiary": "#00544D",
+   "shorts": "#111111",
+   "socks": "#DDDDDD",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#00544D",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#002217",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#003366",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#003366",
+   "socks": "#003366",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-estadio-couto-pereira",
+ "info": {
+  "founded": 1909,
+  "nicknames": [
+   "Coxa",
+   "Glorioso"
+  ],
+  "president": "Glenn Stenger"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Coritiba Foot Ball Club (acesso 2026-12-07)"
+}

@@ -1,0 +1,2871 @@
+{
+ "schemaVersion": 1,
+ "note": "Bandeiras simplificadas (provisórias) desenhadas pelo jogo.",
+ "countries": [
+  {
+   "code": "ALB",
+   "name": "Albânia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#E41E20"
+     ]
+    },
+    {
+     "t": "diamond",
+     "cx": 0.5,
+     "cy": 0.5,
+     "w": 0.22,
+     "h": 0.45,
+     "c": "#000000"
+    }
+   ]
+  },
+  {
+   "code": "ALG",
+   "name": "Argélia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#006233",
+      "#FFFFFF"
+     ]
+    },
+    {
+     "t": "crescent",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.26,
+     "c": "#D21034",
+     "bg": null,
+     "dx": 0.22
+    },
+    {
+     "t": "star",
+     "cx": 0.56,
+     "cy": 0.5,
+     "r": 0.11,
+     "c": "#D21034"
+    }
+   ]
+  },
+  {
+   "code": "ANG",
+   "name": "Angola",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#CC092F",
+      "#000000"
+     ]
+    },
+    {
+     "t": "star",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.16,
+     "c": "#FFCB00"
+    }
+   ]
+  },
+  {
+   "code": "ARG",
+   "name": "Argentina",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#74ACDF",
+      "#FFFFFF",
+      "#74ACDF"
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.1,
+     "c": "#F6B40E"
+    }
+   ]
+  },
+  {
+   "code": "AUS",
+   "name": "Austrália",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#012169"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 0.5,
+     "h": 0.5,
+     "c": "#012169"
+    },
+    {
+     "t": "saltire",
+     "c": "#FFFFFF",
+     "w": 0.06
+    },
+    {
+     "t": "cross",
+     "c": "#FFFFFF",
+     "w": 0.1,
+     "cx": 0.25,
+     "cy": 0.25
+    },
+    {
+     "t": "cross",
+     "c": "#C8102E",
+     "w": 0.06,
+     "cx": 0.25,
+     "cy": 0.25
+    },
+    {
+     "t": "star",
+     "cx": 0.25,
+     "cy": 0.75,
+     "r": 0.12,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.75,
+     "cy": 0.3,
+     "r": 0.07,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.85,
+     "cy": 0.55,
+     "r": 0.07,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.7,
+     "cy": 0.8,
+     "r": 0.07,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "AUT",
+   "name": "Áustria",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#C8102E",
+      "#FFFFFF",
+      "#C8102E"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "BEL",
+   "name": "Bélgica",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#000000",
+      "#FDDA24",
+      "#EF3340"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "BFA",
+   "name": "Burkina Faso",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#EF2B2D",
+      "#009E49"
+     ]
+    },
+    {
+     "t": "star",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.17,
+     "c": "#FCD116"
+    }
+   ]
+  },
+  {
+   "code": "BIH",
+   "name": "Bósnia e Herzegovina",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#002395"
+     ]
+    },
+    {
+     "t": "tri",
+     "pts": [
+      0.3,
+      0,
+      0.75,
+      0,
+      0.75,
+      1
+     ],
+     "c": "#FECB00"
+    },
+    {
+     "t": "star",
+     "cx": 0.28,
+     "cy": 0.1,
+     "r": 0.05,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.4,
+     "cy": 0.35,
+     "r": 0.05,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.52,
+     "cy": 0.6,
+     "r": 0.05,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.64,
+     "cy": 0.85,
+     "r": 0.05,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "BOL",
+   "name": "Bolívia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#D52B1E",
+      "#F9E300",
+      "#007934"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "BRA",
+   "name": "Brasil",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#009C3B"
+     ]
+    },
+    {
+     "t": "diamond",
+     "cx": 0.5,
+     "cy": 0.5,
+     "w": 0.84,
+     "h": 0.76,
+     "c": "#FFDF00"
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.2,
+     "c": "#002776"
+    }
+   ]
+  },
+  {
+   "code": "BUL",
+   "name": "Bulgária",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF",
+      "#00966E",
+      "#D62612"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "CAN",
+   "name": "Canadá",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#D80621",
+      "#FFFFFF",
+      "#D80621"
+     ],
+     "weights": [
+      1,
+      2,
+      1
+     ]
+    },
+    {
+     "t": "star",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.2,
+     "c": "#D80621"
+    }
+   ]
+  },
+  {
+   "code": "CHI",
+   "name": "Chile",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF",
+      "#D52B1E"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 0.333,
+     "h": 0.5,
+     "c": "#0039A6"
+    },
+    {
+     "t": "star",
+     "cx": 0.1665,
+     "cy": 0.25,
+     "r": 0.11,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "CIV",
+   "name": "Costa do Marfim",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#F77F00",
+      "#FFFFFF",
+      "#009E60"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "CMR",
+   "name": "Camarões",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#007A5E",
+      "#CE1126",
+      "#FCD116"
+     ]
+    },
+    {
+     "t": "star",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.13,
+     "c": "#FCD116"
+    }
+   ]
+  },
+  {
+   "code": "COD",
+   "name": "RD Congo",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#007FFF"
+     ]
+    },
+    {
+     "t": "tri",
+     "pts": [
+      0,
+      0.85,
+      0.85,
+      0,
+      1,
+      0
+     ],
+     "c": "#F7D618"
+    },
+    {
+     "t": "tri",
+     "pts": [
+      0,
+      1,
+      0,
+      0.85,
+      1,
+      0.15
+     ],
+     "c": "#F7D618"
+    },
+    {
+     "t": "tri",
+     "pts": [
+      0,
+      0.92,
+      0.92,
+      0,
+      1,
+      0.08
+     ],
+     "c": "#CE1021"
+    },
+    {
+     "t": "tri",
+     "pts": [
+      0,
+      1,
+      0.08,
+      1,
+      1,
+      0.08
+     ],
+     "c": "#CE1021"
+    },
+    {
+     "t": "star",
+     "cx": 0.15,
+     "cy": 0.2,
+     "r": 0.12,
+     "c": "#F7D618"
+    }
+   ]
+  },
+  {
+   "code": "COL",
+   "name": "Colômbia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FCD116",
+      "#003893",
+      "#CE1126"
+     ],
+     "weights": [
+      2,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "code": "CPV",
+   "name": "Cabo Verde",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#003893",
+      "#FFFFFF",
+      "#CF2027",
+      "#FFFFFF",
+      "#003893"
+     ],
+     "weights": [
+      6,
+      1,
+      1,
+      1,
+      3
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.38,
+     "cy": 0.62,
+     "r": 0.17,
+     "c": "#F7D116"
+    },
+    {
+     "t": "circle",
+     "cx": 0.38,
+     "cy": 0.62,
+     "r": 0.12,
+     "c": "#003893"
+    }
+   ]
+  },
+  {
+   "code": "CRO",
+   "name": "Croácia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FF0000",
+      "#FFFFFF",
+      "#171796"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0.42,
+     "y": 0.3,
+     "w": 0.16,
+     "h": 0.36,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "rect",
+     "x": 0.42,
+     "y": 0.3,
+     "w": 0.053,
+     "h": 0.09,
+     "c": "#FF0000"
+    },
+    {
+     "t": "rect",
+     "x": 0.526,
+     "y": 0.3,
+     "w": 0.053,
+     "h": 0.09,
+     "c": "#FF0000"
+    },
+    {
+     "t": "rect",
+     "x": 0.473,
+     "y": 0.39,
+     "w": 0.053,
+     "h": 0.09,
+     "c": "#FF0000"
+    },
+    {
+     "t": "rect",
+     "x": 0.42,
+     "y": 0.48,
+     "w": 0.053,
+     "h": 0.09,
+     "c": "#FF0000"
+    },
+    {
+     "t": "rect",
+     "x": 0.526,
+     "y": 0.48,
+     "w": 0.053,
+     "h": 0.09,
+     "c": "#FF0000"
+    },
+    {
+     "t": "rect",
+     "x": 0.473,
+     "y": 0.57,
+     "w": 0.053,
+     "h": 0.09,
+     "c": "#FF0000"
+    }
+   ]
+  },
+  {
+   "code": "CZE",
+   "name": "República Tcheca",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF",
+      "#D7141A"
+     ]
+    },
+    {
+     "t": "tri",
+     "pts": [
+      0,
+      0,
+      0.5,
+      0.5,
+      0,
+      1
+     ],
+     "c": "#11457E"
+    }
+   ]
+  },
+  {
+   "code": "DEN",
+   "name": "Dinamarca",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#C8102E"
+     ]
+    },
+    {
+     "t": "cross",
+     "c": "#FFFFFF",
+     "w": 0.14,
+     "cx": 0.37,
+     "cy": 0.5
+    }
+   ]
+  },
+  {
+   "code": "DOM",
+   "name": "República Dominicana",
+   "flag": [
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 0.5,
+     "h": 0.5,
+     "c": "#002D62"
+    },
+    {
+     "t": "rect",
+     "x": 0.5,
+     "y": 0,
+     "w": 0.5,
+     "h": 0.5,
+     "c": "#CE1126"
+    },
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0.5,
+     "w": 0.5,
+     "h": 0.5,
+     "c": "#CE1126"
+    },
+    {
+     "t": "rect",
+     "x": 0.5,
+     "y": 0.5,
+     "w": 0.5,
+     "h": 0.5,
+     "c": "#002D62"
+    },
+    {
+     "t": "cross",
+     "c": "#FFFFFF",
+     "w": 0.14,
+     "cx": 0.5,
+     "cy": 0.5
+    }
+   ]
+  },
+  {
+   "code": "ECU",
+   "name": "Equador",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFDD00",
+      "#034EA2",
+      "#ED1C24"
+     ],
+     "weights": [
+      2,
+      1,
+      1
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.12,
+     "c": "#7A5C2E"
+    }
+   ]
+  },
+  {
+   "code": "EGY",
+   "name": "Egito",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#CE1126",
+      "#FFFFFF",
+      "#000000"
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.09,
+     "c": "#C09300"
+    }
+   ]
+  },
+  {
+   "code": "ENG",
+   "name": "Inglaterra",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF"
+     ]
+    },
+    {
+     "t": "cross",
+     "c": "#CE1124",
+     "w": 0.2,
+     "cx": 0.5,
+     "cy": 0.5
+    }
+   ]
+  },
+  {
+   "code": "ESP",
+   "name": "Espanha",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#AA151B",
+      "#F1BF00",
+      "#AA151B"
+     ],
+     "weights": [
+      1,
+      2,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "code": "FIN",
+   "name": "Finlândia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF"
+     ]
+    },
+    {
+     "t": "cross",
+     "c": "#002F6C",
+     "w": 0.27,
+     "cx": 0.36,
+     "cy": 0.5
+    }
+   ]
+  },
+  {
+   "code": "FRA",
+   "name": "França",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#0055A4",
+      "#FFFFFF",
+      "#EF4135"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "GAB",
+   "name": "Gabão",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#009E60",
+      "#FCD116",
+      "#3A75C4"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "GAM",
+   "name": "Gâmbia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#CE1126",
+      "#FFFFFF",
+      "#0C1C8C",
+      "#FFFFFF",
+      "#3A7728"
+     ],
+     "weights": [
+      6,
+      1,
+      4,
+      1,
+      6
+     ]
+    }
+   ]
+  },
+  {
+   "code": "GEO",
+   "name": "Geórgia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF"
+     ]
+    },
+    {
+     "t": "cross",
+     "c": "#FF0000",
+     "w": 0.2,
+     "cx": 0.5,
+     "cy": 0.5
+    },
+    {
+     "t": "cross",
+     "c": "#FF0000",
+     "w": 0.06,
+     "cx": 0.2,
+     "cy": 0.2
+    },
+    {
+     "t": "cross",
+     "c": "#FF0000",
+     "w": 0.06,
+     "cx": 0.8,
+     "cy": 0.2
+    },
+    {
+     "t": "cross",
+     "c": "#FF0000",
+     "w": 0.06,
+     "cx": 0.2,
+     "cy": 0.8
+    },
+    {
+     "t": "cross",
+     "c": "#FF0000",
+     "w": 0.06,
+     "cx": 0.8,
+     "cy": 0.8
+    }
+   ]
+  },
+  {
+   "code": "GER",
+   "name": "Alemanha",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#000000",
+      "#DD0000",
+      "#FFCE00"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "GHA",
+   "name": "Gana",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#CE1126",
+      "#FCD116",
+      "#006B3F"
+     ]
+    },
+    {
+     "t": "star",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.16,
+     "c": "#000000"
+    }
+   ]
+  },
+  {
+   "code": "GLP",
+   "name": "Guadalupe",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#000000",
+      "#2E8B57"
+     ],
+     "weights": [
+      3,
+      1
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.38,
+     "r": 0.17,
+     "c": "#FFD700"
+    }
+   ]
+  },
+  {
+   "code": "GNB",
+   "name": "Guiné-Bissau",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FCD116",
+      "#009E49"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 0.33,
+     "h": 1,
+     "c": "#CE1126"
+    },
+    {
+     "t": "star",
+     "cx": 0.165,
+     "cy": 0.5,
+     "r": 0.13,
+     "c": "#000000"
+    }
+   ]
+  },
+  {
+   "code": "GRE",
+   "name": "Grécia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#0D5EAF",
+      "#FFFFFF",
+      "#0D5EAF",
+      "#FFFFFF",
+      "#0D5EAF",
+      "#FFFFFF",
+      "#0D5EAF",
+      "#FFFFFF",
+      "#0D5EAF"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 0.37,
+     "h": 0.555,
+     "c": "#0D5EAF"
+    },
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0.222,
+     "w": 0.37,
+     "h": 0.111,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "rect",
+     "x": 0.1295,
+     "y": 0,
+     "w": 0.111,
+     "h": 0.555,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "GUI",
+   "name": "Guiné",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#CE1126",
+      "#FCD116",
+      "#009460"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "HAI",
+   "name": "Haiti",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#00209F",
+      "#D21034"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0.38,
+     "y": 0.33,
+     "w": 0.24,
+     "h": 0.34,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "HUN",
+   "name": "Hungria",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#CE2939",
+      "#FFFFFF",
+      "#477050"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "IDN",
+   "name": "Indonésia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FF0000",
+      "#FFFFFF"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "IRL",
+   "name": "Irlanda",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#169B62",
+      "#FFFFFF",
+      "#FF883E"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "ISL",
+   "name": "Islândia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#02529C"
+     ]
+    },
+    {
+     "t": "cross",
+     "c": "#FFFFFF",
+     "w": 0.22,
+     "cx": 0.36,
+     "cy": 0.5
+    },
+    {
+     "t": "cross",
+     "c": "#DC1E35",
+     "w": 0.11,
+     "cx": 0.36,
+     "cy": 0.5
+    }
+   ]
+  },
+  {
+   "code": "ISR",
+   "name": "Israel",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF",
+      "#0038B8",
+      "#FFFFFF",
+      "#FFFFFF",
+      "#FFFFFF",
+      "#0038B8",
+      "#FFFFFF"
+     ],
+     "weights": [
+      1,
+      1,
+      1,
+      2,
+      1,
+      1,
+      1
+     ]
+    },
+    {
+     "t": "star",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.14,
+     "c": "#0038B8"
+    }
+   ]
+  },
+  {
+   "code": "ITA",
+   "name": "Itália",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#009246",
+      "#FFFFFF",
+      "#CE2B37"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "JAM",
+   "name": "Jamaica",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#009B3A"
+     ]
+    },
+    {
+     "t": "tri",
+     "pts": [
+      0,
+      0,
+      0.5,
+      0.5,
+      0,
+      1
+     ],
+     "c": "#000000"
+    },
+    {
+     "t": "tri",
+     "pts": [
+      1,
+      0,
+      0.5,
+      0.5,
+      1,
+      1
+     ],
+     "c": "#000000"
+    },
+    {
+     "t": "saltire",
+     "c": "#FED100",
+     "w": 0.12
+    }
+   ]
+  },
+  {
+   "code": "JPN",
+   "name": "Japão",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF"
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.3,
+     "c": "#BC002D"
+    }
+   ]
+  },
+  {
+   "code": "KEN",
+   "name": "Quênia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#000000",
+      "#FFFFFF",
+      "#BB0000",
+      "#FFFFFF",
+      "#006600"
+     ],
+     "weights": [
+      6,
+      1,
+      6,
+      1,
+      6
+     ]
+    },
+    {
+     "t": "diamond",
+     "cx": 0.5,
+     "cy": 0.5,
+     "w": 0.16,
+     "h": 0.7,
+     "c": "#BB0000"
+    }
+   ]
+  },
+  {
+   "code": "KOR",
+   "name": "Coreia do Sul",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF"
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.25,
+     "c": "#CD2E3A"
+    },
+    {
+     "t": "rect",
+     "x": 0.25,
+     "y": 0.5,
+     "w": 0.5,
+     "h": 0.25,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.25,
+     "c": "#0047A0"
+    },
+    {
+     "t": "halfcircle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.25,
+     "c": "#CD2E3A"
+    }
+   ]
+  },
+  {
+   "code": "MAR",
+   "name": "Marrocos",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#C1272D"
+     ]
+    },
+    {
+     "t": "star",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.22,
+     "c": "#006233"
+    },
+    {
+     "t": "star",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.13,
+     "c": "#C1272D"
+    }
+   ]
+  },
+  {
+   "code": "MEX",
+   "name": "México",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#006847",
+      "#FFFFFF",
+      "#CE1126"
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.13,
+     "c": "#8C6239"
+    }
+   ]
+  },
+  {
+   "code": "MKD",
+   "name": "Macedônia do Norte",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#D20000"
+     ]
+    },
+    {
+     "t": "saltire",
+     "c": "#FFE600",
+     "w": 0.12
+    },
+    {
+     "t": "cross",
+     "c": "#FFE600",
+     "w": 0.14,
+     "cx": 0.5,
+     "cy": 0.5
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.2,
+     "c": "#D20000"
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.15,
+     "c": "#FFE600"
+    }
+   ]
+  },
+  {
+   "code": "MLI",
+   "name": "Mali",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#14B53A",
+      "#FCD116",
+      "#CE1126"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "MOZ",
+   "name": "Moçambique",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#007168",
+      "#FFFFFF",
+      "#000000",
+      "#FFFFFF",
+      "#FCE100"
+     ],
+     "weights": [
+      6,
+      1,
+      6,
+      1,
+      6
+     ]
+    },
+    {
+     "t": "tri",
+     "pts": [
+      0,
+      0,
+      0.45,
+      0.5,
+      0,
+      1
+     ],
+     "c": "#D21034"
+    },
+    {
+     "t": "star",
+     "cx": 0.15,
+     "cy": 0.5,
+     "r": 0.14,
+     "c": "#FCE100"
+    }
+   ]
+  },
+  {
+   "code": "MTN",
+   "name": "Mauritânia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#D01C1F",
+      "#00A95C",
+      "#D01C1F"
+     ],
+     "weights": [
+      1,
+      6,
+      1
+     ]
+    },
+    {
+     "t": "crescent",
+     "cx": 0.5,
+     "cy": 0.56,
+     "r": 0.24,
+     "c": "#FFD700",
+     "bg": null,
+     "dx": -0.25
+    },
+    {
+     "t": "star",
+     "cx": 0.5,
+     "cy": 0.34,
+     "r": 0.09,
+     "c": "#FFD700"
+    }
+   ]
+  },
+  {
+   "code": "NED",
+   "name": "Holanda",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#AE1C28",
+      "#FFFFFF",
+      "#21468B"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "NGA",
+   "name": "Nigéria",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#008751",
+      "#FFFFFF",
+      "#008751"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "NIR",
+   "name": "Irlanda do Norte",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF"
+     ]
+    },
+    {
+     "t": "cross",
+     "c": "#CC0000",
+     "w": 0.2,
+     "cx": 0.5,
+     "cy": 0.5
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.12,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.08,
+     "c": "#CC0000"
+    }
+   ]
+  },
+  {
+   "code": "NOR",
+   "name": "Noruega",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#BA0C2F"
+     ]
+    },
+    {
+     "t": "cross",
+     "c": "#FFFFFF",
+     "w": 0.25,
+     "cx": 0.36,
+     "cy": 0.5
+    },
+    {
+     "t": "cross",
+     "c": "#00205B",
+     "w": 0.12,
+     "cx": 0.36,
+     "cy": 0.5
+    }
+   ]
+  },
+  {
+   "code": "NZL",
+   "name": "Nova Zelândia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#012169"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 0.5,
+     "h": 0.5,
+     "c": "#012169"
+    },
+    {
+     "t": "saltire",
+     "c": "#FFFFFF",
+     "w": 0.06
+    },
+    {
+     "t": "cross",
+     "c": "#FFFFFF",
+     "w": 0.1,
+     "cx": 0.25,
+     "cy": 0.25
+    },
+    {
+     "t": "cross",
+     "c": "#C8102E",
+     "w": 0.06,
+     "cx": 0.25,
+     "cy": 0.25
+    },
+    {
+     "t": "star",
+     "cx": 0.75,
+     "cy": 0.25,
+     "r": 0.08,
+     "c": "#C8102E"
+    },
+    {
+     "t": "star",
+     "cx": 0.85,
+     "cy": 0.5,
+     "r": 0.08,
+     "c": "#C8102E"
+    },
+    {
+     "t": "star",
+     "cx": 0.7,
+     "cy": 0.5,
+     "r": 0.07,
+     "c": "#C8102E"
+    },
+    {
+     "t": "star",
+     "cx": 0.75,
+     "cy": 0.8,
+     "r": 0.08,
+     "c": "#C8102E"
+    }
+   ]
+  },
+  {
+   "code": "PAN",
+   "name": "Panamá",
+   "flag": [
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 0.5,
+     "h": 0.5,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "rect",
+     "x": 0.5,
+     "y": 0,
+     "w": 0.5,
+     "h": 0.5,
+     "c": "#DA121A"
+    },
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0.5,
+     "w": 0.5,
+     "h": 0.5,
+     "c": "#072357"
+    },
+    {
+     "t": "rect",
+     "x": 0.5,
+     "y": 0.5,
+     "w": 0.5,
+     "h": 0.5,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.25,
+     "cy": 0.25,
+     "r": 0.12,
+     "c": "#072357"
+    },
+    {
+     "t": "star",
+     "cx": 0.75,
+     "cy": 0.75,
+     "r": 0.12,
+     "c": "#DA121A"
+    }
+   ]
+  },
+  {
+   "code": "PAR",
+   "name": "Paraguai",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#D52B1E",
+      "#FFFFFF",
+      "#0038A8"
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.1,
+     "c": "#2E7D32"
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.07,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "PER",
+   "name": "Peru",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#D91023",
+      "#FFFFFF",
+      "#D91023"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "POL",
+   "name": "Polônia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF",
+      "#DC143C"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "POR",
+   "name": "Portugal",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#006600",
+      "#FF0000"
+     ],
+     "weights": [
+      2,
+      3
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.4,
+     "cy": 0.5,
+     "r": 0.2,
+     "c": "#FFE900"
+    },
+    {
+     "t": "circle",
+     "cx": 0.4,
+     "cy": 0.5,
+     "r": 0.13,
+     "c": "#FF0000"
+    },
+    {
+     "t": "circle",
+     "cx": 0.4,
+     "cy": 0.5,
+     "r": 0.09,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "ROU",
+   "name": "Romênia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#002B7F",
+      "#FCD116",
+      "#CE1126"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "RUS",
+   "name": "Rússia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF",
+      "#0039A6",
+      "#D52B1E"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "SCO",
+   "name": "Escócia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#005EB8"
+     ]
+    },
+    {
+     "t": "saltire",
+     "c": "#FFFFFF",
+     "w": 0.14
+    }
+   ]
+  },
+  {
+   "code": "SEN",
+   "name": "Senegal",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#00853F",
+      "#FDEF42",
+      "#E31B23"
+     ]
+    },
+    {
+     "t": "star",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.14,
+     "c": "#00853F"
+    }
+   ]
+  },
+  {
+   "code": "SRB",
+   "name": "Sérvia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#C6363C",
+      "#0C4076",
+      "#FFFFFF"
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.35,
+     "cy": 0.45,
+     "r": 0.14,
+     "c": "#C6363C"
+    }
+   ]
+  },
+  {
+   "code": "SUI",
+   "name": "Suíça",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#DA291C"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0.425,
+     "y": 0.2,
+     "w": 0.15,
+     "h": 0.6,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "rect",
+     "x": 0.3,
+     "y": 0.4,
+     "w": 0.4,
+     "h": 0.2,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "SVK",
+   "name": "Eslováquia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF",
+      "#0B4EA2",
+      "#EE1C25"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0.22,
+     "y": 0.22,
+     "w": 0.16,
+     "h": 0.48,
+     "c": "#EE1C25"
+    },
+    {
+     "t": "cross",
+     "c": "#FFFFFF",
+     "w": 0.06,
+     "cx": 0.3,
+     "cy": 0.42
+    }
+   ]
+  },
+  {
+   "code": "SVN",
+   "name": "Eslovênia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF",
+      "#005DA4",
+      "#ED1C24"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0.22,
+     "y": 0.15,
+     "w": 0.14,
+     "h": 0.32,
+     "c": "#005DA4"
+    }
+   ]
+  },
+  {
+   "code": "SWE",
+   "name": "Suécia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#006AA7"
+     ]
+    },
+    {
+     "t": "cross",
+     "c": "#FECC02",
+     "w": 0.2,
+     "cx": 0.36,
+     "cy": 0.5
+    }
+   ]
+  },
+  {
+   "code": "TOG",
+   "name": "Togo",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#006A4E",
+      "#FFCE00",
+      "#006A4E",
+      "#FFCE00",
+      "#006A4E"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 0.4,
+     "h": 0.6,
+     "c": "#D21034"
+    },
+    {
+     "t": "star",
+     "cx": 0.2,
+     "cy": 0.3,
+     "r": 0.17,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "TUR",
+   "name": "Turquia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#E30A17"
+     ]
+    },
+    {
+     "t": "crescent",
+     "cx": 0.38,
+     "cy": 0.5,
+     "r": 0.25,
+     "c": "#FFFFFF",
+     "bg": null,
+     "dx": 0.25
+    },
+    {
+     "t": "star",
+     "cx": 0.58,
+     "cy": 0.5,
+     "r": 0.1,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "UKR",
+   "name": "Ucrânia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#0057B7",
+      "#FFD700"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "URU",
+   "name": "Uruguai",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF",
+      "#0038A8",
+      "#FFFFFF",
+      "#0038A8",
+      "#FFFFFF",
+      "#0038A8",
+      "#FFFFFF",
+      "#0038A8",
+      "#FFFFFF"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 0.36,
+     "h": 0.555,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "circle",
+     "cx": 0.18,
+     "cy": 0.277,
+     "r": 0.14,
+     "c": "#FCD116"
+    }
+   ]
+  },
+  {
+   "code": "USA",
+   "name": "Estados Unidos",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#B22234",
+      "#FFFFFF",
+      "#B22234",
+      "#FFFFFF",
+      "#B22234",
+      "#FFFFFF",
+      "#B22234",
+      "#FFFFFF",
+      "#B22234",
+      "#FFFFFF",
+      "#B22234",
+      "#FFFFFF",
+      "#B22234"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 0.4,
+     "h": 0.54,
+     "c": "#3C3B6E"
+    },
+    {
+     "t": "star",
+     "cx": 0.1,
+     "cy": 0.13,
+     "r": 0.05,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.2,
+     "cy": 0.13,
+     "r": 0.05,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.3,
+     "cy": 0.13,
+     "r": 0.05,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.15,
+     "cy": 0.27,
+     "r": 0.05,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.25,
+     "cy": 0.27,
+     "r": 0.05,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.1,
+     "cy": 0.41,
+     "r": 0.05,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.2,
+     "cy": 0.41,
+     "r": 0.05,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.3,
+     "cy": 0.41,
+     "r": 0.05,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "UZB",
+   "name": "Uzbequistão",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#0099B5",
+      "#CE1126",
+      "#FFFFFF",
+      "#CE1126",
+      "#1EB53A"
+     ],
+     "weights": [
+      10,
+      1,
+      10,
+      1,
+      10
+     ]
+    },
+    {
+     "t": "crescent",
+     "cx": 0.15,
+     "cy": 0.17,
+     "r": 0.13,
+     "c": "#FFFFFF",
+     "bg": null,
+     "dx": 0.25
+    }
+   ]
+  },
+  {
+   "code": "VEN",
+   "name": "Venezuela",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFCC00",
+      "#00247D",
+      "#CF142B"
+     ]
+    },
+    {
+     "t": "star",
+     "cx": 0.35,
+     "cy": 0.55,
+     "r": 0.04,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.42,
+     "cy": 0.45,
+     "r": 0.04,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.5,
+     "cy": 0.42,
+     "r": 0.04,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.58,
+     "cy": 0.45,
+     "r": 0.04,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.65,
+     "cy": 0.55,
+     "r": 0.04,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "WAL",
+   "name": "País de Gales",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FFFFFF",
+      "#00B140"
+     ]
+    },
+    {
+     "t": "diamond",
+     "cx": 0.5,
+     "cy": 0.5,
+     "w": 0.42,
+     "h": 0.5,
+     "c": "#C8102E"
+    }
+   ]
+  },
+  {
+   "code": "KSA",
+   "name": "Arábia Saudita",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#006C35"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0.25,
+     "y": 0.6,
+     "w": 0.5,
+     "h": 0.06,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "QAT",
+   "name": "Catar",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#FFFFFF",
+      "#8A1538"
+     ],
+     "weights": [
+      1,
+      2
+     ]
+    }
+   ]
+  },
+  {
+   "code": "IRN",
+   "name": "Irã",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#239F40",
+      "#FFFFFF",
+      "#DA0000"
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.08,
+     "c": "#DA0000"
+    }
+   ]
+  },
+  {
+   "code": "TUN",
+   "name": "Tunísia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#E70013"
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.25,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "crescent",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.18,
+     "c": "#E70013",
+     "bg": "#FFFFFF",
+     "dx": 0.25
+    }
+   ]
+  },
+  {
+   "code": "CRC",
+   "name": "Costa Rica",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#002B7F",
+      "#FFFFFF",
+      "#CE1126",
+      "#FFFFFF",
+      "#002B7F"
+     ],
+     "weights": [
+      1,
+      1,
+      2,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "code": "HON",
+   "name": "Honduras",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#0073CF",
+      "#FFFFFF",
+      "#0073CF"
+     ]
+    },
+    {
+     "t": "star",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.06,
+     "c": "#0073CF"
+    }
+   ]
+  },
+  {
+   "code": "CHN",
+   "name": "China",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#EE1C25"
+     ]
+    },
+    {
+     "t": "star",
+     "cx": 0.17,
+     "cy": 0.25,
+     "r": 0.15,
+     "c": "#FFFF00"
+    }
+   ]
+  },
+  {
+   "code": "RSA",
+   "name": "África do Sul",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#E03C31",
+      "#FFFFFF",
+      "#007749",
+      "#FFFFFF",
+      "#001489"
+     ],
+     "weights": [
+      5,
+      1,
+      4,
+      1,
+      5
+     ]
+    },
+    {
+     "t": "tri",
+     "pts": [
+      0,
+      0,
+      0.42,
+      0.5,
+      0,
+      1
+     ],
+     "c": "#FFB81C"
+    },
+    {
+     "t": "tri",
+     "pts": [
+      0,
+      0.08,
+      0.34,
+      0.5,
+      0,
+      0.92
+     ],
+     "c": "#000000"
+    }
+   ]
+  },
+  {
+   "code": "CUB",
+   "name": "Cuba",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#002A8F",
+      "#FFFFFF",
+      "#002A8F",
+      "#FFFFFF",
+      "#002A8F"
+     ]
+    },
+    {
+     "t": "tri",
+     "pts": [
+      0,
+      0,
+      0.45,
+      0.5,
+      0,
+      1
+     ],
+     "c": "#CF142B"
+    },
+    {
+     "t": "star",
+     "cx": 0.15,
+     "cy": 0.5,
+     "r": 0.13,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "GUA",
+   "name": "Guatemala",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "v",
+     "colors": [
+      "#4997D0",
+      "#FFFFFF",
+      "#4997D0"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "SLV",
+   "name": "El Salvador",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#0F47AF",
+      "#FFFFFF",
+      "#0F47AF"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "MNE",
+   "name": "Montenegro",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#C40308"
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.2,
+     "c": "#D4AF37"
+    }
+   ]
+  },
+  {
+   "code": "LUX",
+   "name": "Luxemburgo",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#ED2939",
+      "#FFFFFF",
+      "#00A1DE"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "ARM",
+   "name": "Armênia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#D90012",
+      "#0033A0",
+      "#F2A800"
+     ]
+    }
+   ]
+  },
+  {
+   "code": "IND",
+   "name": "Índia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FF9933",
+      "#FFFFFF",
+      "#138808"
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.11,
+     "c": "#000080"
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.08,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "CGO",
+   "name": "Congo",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#009543"
+     ]
+    },
+    {
+     "t": "tri",
+     "pts": [
+      1,
+      0,
+      1,
+      1,
+      0,
+      1
+     ],
+     "c": "#DC241F"
+    },
+    {
+     "t": "tri",
+     "pts": [
+      0.35,
+      1,
+      1,
+      0.35,
+      1,
+      0.55
+     ],
+     "c": "#FBDE4A"
+    }
+   ]
+  },
+  {
+   "code": "BEN",
+   "name": "Benin",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#FCD116",
+      "#E8112D"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 0.4,
+     "h": 1,
+     "c": "#008751"
+    }
+   ]
+  },
+  {
+   "code": "ZAM",
+   "name": "Zâmbia",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#198A00"
+     ]
+    },
+    {
+     "t": "rect",
+     "x": 0.7,
+     "y": 0.45,
+     "w": 0.1,
+     "h": 0.55,
+     "c": "#DE2010"
+    },
+    {
+     "t": "rect",
+     "x": 0.8,
+     "y": 0.45,
+     "w": 0.1,
+     "h": 0.55,
+     "c": "#000000"
+    },
+    {
+     "t": "rect",
+     "x": 0.9,
+     "y": 0.45,
+     "w": 0.1,
+     "h": 0.55,
+     "c": "#EF7D00"
+    }
+   ]
+  },
+  {
+   "code": "SUR",
+   "name": "Suriname",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#377E3F",
+      "#FFFFFF",
+      "#B40A2D",
+      "#FFFFFF",
+      "#377E3F"
+     ],
+     "weights": [
+      2,
+      1,
+      4,
+      1,
+      2
+     ]
+    },
+    {
+     "t": "star",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.15,
+     "c": "#ECC81D"
+    }
+   ]
+  },
+  {
+   "code": "CUW",
+   "name": "Curaçao",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#002B7F",
+      "#F9E814",
+      "#002B7F"
+     ],
+     "weights": [
+      5,
+      1,
+      2
+     ]
+    },
+    {
+     "t": "star",
+     "cx": 0.13,
+     "cy": 0.2,
+     "r": 0.07,
+     "c": "#FFFFFF"
+    },
+    {
+     "t": "star",
+     "cx": 0.25,
+     "cy": 0.32,
+     "r": 0.09,
+     "c": "#FFFFFF"
+    }
+   ]
+  },
+  {
+   "code": "ZZZ",
+   "name": "Indefinido",
+   "flag": [
+    {
+     "t": "stripes",
+     "dir": "h",
+     "colors": [
+      "#3A4256"
+     ]
+    },
+    {
+     "t": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.18,
+     "c": "#7C879E"
+    }
+   ]
+  }
+ ]
+}

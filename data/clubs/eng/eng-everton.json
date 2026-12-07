@@ -1,0 +1,92 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-everton",
+ "name": "Everton",
+ "fullName": "Everton F.C.",
+ "shortName": "EVE",
+ "country": "ENG",
+ "city": "Liverpool",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#003399",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "pointed",
+  "pattern": "chevron",
+  "primary": "#003399",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "EVE"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#003399",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#003399",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#003399",
+   "tertiary": "#003399",
+   "shorts": "#090040",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#006400",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#006400",
+   "socks": "#006400",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#E91E63",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#E91E63",
+   "socks": "#E91E63",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-hill-dickinson-stadium",
+ "info": {
+  "founded": 1878,
+  "nicknames": [
+   "The Blues",
+   "The Toffees",
+   "The People's Club",
+   "The School of Science"
+  ],
+  "headCoach": "David Moyes",
+  "president": "Dan Friedkin"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Everton F.C. (acesso 2026-12-07)"
+}

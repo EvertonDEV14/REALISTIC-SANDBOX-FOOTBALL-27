@@ -1,0 +1,80 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-real-madrid",
+ "name": "Real Madrid",
+ "fullName": "Real Madrid CF",
+ "shortName": "RMA",
+ "country": "ESP",
+ "city": "Madri",
+ "region": "Comunidade de Madri",
+ "leagueId": "esp-la-liga",
+ "colors": {
+  "primary": "#FFFFFF",
+  "secondary": "#FEBE10"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "classic",
+  "pattern": "sash",
+  "primary": "#FFFFFF",
+  "secondary": "#FEBE10",
+  "accent": "#1A1F2B",
+  "text": "RMA"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#FEBE10",
+   "tertiary": "#FEBE10",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#162E32",
+   "secondary": "#FEBE10",
+   "tertiary": "#FEBE10",
+   "shorts": "#162E32",
+   "socks": "#162E32",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#7B2FBE",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#7B2FBE",
+   "socks": "#7B2FBE",
+   "image": null
+  }
+ ],
+ "stadiumId": "esp-santiago-bernabeu",
+ "info": {
+  "founded": 1902,
+  "nicknames": [
+   "Nowrap",
+   "Los Blancos",
+   "Los Merengues",
+   "Los Vikingos"
+  ],
+  "headCoach": "José Mourinho",
+  "president": "Florentino Pérez"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Real Madrid CF (acesso 2026-12-07)"
+}

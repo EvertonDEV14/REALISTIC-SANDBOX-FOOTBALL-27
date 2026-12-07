@@ -1,0 +1,92 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-sevilla",
+ "name": "Sevilla",
+ "fullName": "Sevilla FC",
+ "shortName": "SEV",
+ "country": "ESP",
+ "city": "Sevilha",
+ "region": "Andaluzia",
+ "leagueId": "esp-la-liga",
+ "colors": {
+  "primary": "#E20001",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "badge",
+  "pattern": "plain",
+  "primary": "#E20001",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "SEV"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#E20001",
+   "tertiary": "#E20001",
+   "shorts": "#FFFFFF",
+   "socks": "#E20001",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#E20001",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#E20001",
+   "socks": "#E20001",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#E20001",
+   "tertiary": "#E20001",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#FF7A00",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FF7A00",
+   "socks": "#FF7A00",
+   "image": null
+  }
+ ],
+ "stadiumId": "esp-ramon-sanchez-pizjuan",
+ "info": {
+  "founded": 1890,
+  "nicknames": [
+   "Los Nervionenses",
+   "Los Hispalenses {{small",
+   "Palanganas",
+   "Blanquirrojos {{small"
+  ],
+  "headCoach": "Luis García Plaza",
+  "president": "José María del Nido Carrasco"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Sevilla FC (acesso 2026-12-07)"
+}

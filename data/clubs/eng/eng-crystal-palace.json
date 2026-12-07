@@ -1,0 +1,89 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-crystal-palace",
+ "name": "Crystal Palace",
+ "fullName": "Crystal Palace F.C.",
+ "shortName": "CRY",
+ "country": "ENG",
+ "city": "Londres",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#1B458F",
+  "secondary": "#C4122E"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "classic",
+  "pattern": "halves",
+  "primary": "#1B458F",
+  "secondary": "#C4122E",
+  "accent": "#F2F4F8",
+  "text": "CRY"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "stripes",
+   "primary": "#C4122E",
+   "secondary": "#1B458F",
+   "tertiary": "#1B458F",
+   "shorts": "#1B458F",
+   "socks": "#1B458F",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#C4122E",
+   "tertiary": "#C4122E",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#1B458F",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#1B458F",
+   "socks": "#1B458F",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#F2C200",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#F2C200",
+   "socks": "#F2C200",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-selhurst-park",
+ "info": {
+  "founded": 1905,
+  "nicknames": [
+   "The Eagles * The Glaziers{{efn-ua"
+  ],
+  "headCoach": "Thomas Frank",
+  "president": "Steve Parish"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Crystal Palace F.C. (acesso 2026-12-07)"
+}

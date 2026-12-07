@@ -1,0 +1,79 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-real-betis",
+ "name": "Real Betis",
+ "fullName": "Real Betis",
+ "shortName": "BET",
+ "country": "ESP",
+ "city": "Sevilha",
+ "region": "Andaluzia",
+ "leagueId": "esp-la-liga",
+ "colors": {
+  "primary": "#00954C",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "round",
+  "pattern": "sash",
+  "primary": "#00954C",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "BET"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "stripes",
+   "primary": "#00954C",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#00954C",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#005C29",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#005C29",
+   "socks": "#005C29",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#F2C200",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#F2C200",
+   "socks": "#F2C200",
+   "image": null
+  }
+ ],
+ "stadiumId": "esp-estadio-la-cartuja",
+ "info": {
+  "founded": 1907,
+  "nicknames": [
+   "Heliopolitanos",
+   "El Glorioso",
+   "Béticos"
+  ],
+  "headCoach": "Manuel Pellegrini",
+  "president": "Ángel Haro"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Real Betis (acesso 2026-12-07)"
+}

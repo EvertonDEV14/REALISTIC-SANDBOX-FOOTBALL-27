@@ -1,0 +1,77 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-chelsea",
+ "name": "Chelsea",
+ "fullName": "Chelsea F.C.",
+ "shortName": "CHE",
+ "country": "ENG",
+ "city": "Londres",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#034694",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "round",
+  "pattern": "band",
+  "primary": "#034694",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "CHE"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#034694",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#034694",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#F0D104",
+   "tertiary": "#F0D104",
+   "shorts": "#111111",
+   "socks": "#F0D104",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#7B2FBE",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#7B2FBE",
+   "socks": "#7B2FBE",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-stamford-bridge",
+ "info": {
+  "founded": 1905,
+  "nicknames": [
+   "The Blues"
+  ],
+  "headCoach": "Xabi Alonso",
+  "president": "Vacant"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Chelsea F.C. (acesso 2026-12-07)"
+}

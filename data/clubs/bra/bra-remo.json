@@ -1,0 +1,92 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-remo",
+ "name": "Remo",
+ "fullName": "Clube do Remo",
+ "shortName": "REM",
+ "country": "BRA",
+ "city": "Belém",
+ "region": "Pará",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#111533",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "shield",
+  "pattern": "stripes",
+  "primary": "#111533",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "REM"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#111533",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#111533",
+   "tertiary": "#111533",
+   "shorts": "#111533",
+   "socks": "#111533",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#C00020",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#C00020",
+   "socks": "#C00020",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#1FAA59",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#1FAA59",
+   "socks": "#1FAA59",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-mangueirao",
+ "info": {
+  "founded": 1905,
+  "nicknames": [
+   "Leão Azul",
+   "O Mais Querido",
+   "Filho da Glória e do Triunfo",
+   "Clube de Periçá"
+  ],
+  "headCoach": "Thiago Carpini",
+  "president": "Glauber Gonçalves"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Clube do Remo (acesso 2026-12-07)"
+}

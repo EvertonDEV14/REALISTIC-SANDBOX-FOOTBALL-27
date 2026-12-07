@@ -1,0 +1,12 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-city-of-manchester-stadium",
+ "name": "City of Manchester Stadium",
+ "city": "Manchester",
+ "region": "Inglaterra",
+ "country": "ENG",
+ "capacity": 61038,
+ "surface": "natural",
+ "image": null,
+ "source": "Wikipedia (en): temporada 2026 / 2026–27, tabela de estádios"
+}

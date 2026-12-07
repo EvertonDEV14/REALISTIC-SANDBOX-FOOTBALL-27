@@ -1,0 +1,43 @@
+{
+ "id": "eng-premier-league",
+ "name": "Premier League",
+ "shortName": "Premier League",
+ "country": "ENG",
+ "season": "2026/27",
+ "tier": 1,
+ "format": "Pontos corridos, 38 rodadas",
+ "promoted": [
+  "eng-coventry-city",
+  "eng-ipswich-town",
+  "eng-hull-city"
+ ],
+ "relegatedLastSeason": [],
+ "colors": [
+  "#3D195B",
+  "#00FF85"
+ ],
+ "schemaVersion": 1,
+ "clubs": [
+  "eng-arsenal",
+  "eng-aston-villa",
+  "eng-bournemouth",
+  "eng-brentford",
+  "eng-brighton",
+  "eng-chelsea",
+  "eng-coventry-city",
+  "eng-crystal-palace",
+  "eng-everton",
+  "eng-fulham",
+  "eng-hull-city",
+  "eng-ipswich-town",
+  "eng-leeds-united",
+  "eng-liverpool",
+  "eng-manchester-city",
+  "eng-manchester-united",
+  "eng-newcastle-united",
+  "eng-nottingham-forest",
+  "eng-sunderland",
+  "eng-tottenham"
+ ],
+ "source": "Wikipedia (en): 2026–27 Premier League (acesso 2026-12-07)"
+}

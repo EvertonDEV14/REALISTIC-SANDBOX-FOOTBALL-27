@@ -1,0 +1,49 @@
+{
+ "id": "bra-serie-a",
+ "name": "Campeonato Brasileiro Série A",
+ "shortName": "Brasileirão",
+ "country": "BRA",
+ "season": "2026",
+ "tier": 1,
+ "format": "Pontos corridos, 38 rodadas",
+ "promoted": [
+  "bra-coritiba",
+  "bra-athletico-pr",
+  "bra-chapecoense",
+  "bra-remo"
+ ],
+ "relegatedLastSeason": [
+  "Ceará",
+  "Fortaleza",
+  "Juventude",
+  "Sport"
+ ],
+ "colors": [
+  "#0B8A3E",
+  "#F2C200"
+ ],
+ "schemaVersion": 1,
+ "clubs": [
+  "bra-athletico-pr",
+  "bra-atletico-mg",
+  "bra-bahia",
+  "bra-botafogo",
+  "bra-chapecoense",
+  "bra-corinthians",
+  "bra-coritiba",
+  "bra-cruzeiro",
+  "bra-flamengo",
+  "bra-fluminense",
+  "bra-gremio",
+  "bra-internacional",
+  "bra-mirassol",
+  "bra-palmeiras",
+  "bra-bragantino",
+  "bra-remo",
+  "bra-santos",
+  "bra-sao-paulo",
+  "bra-vasco",
+  "bra-vitoria"
+ ],
+ "source": "Wikipedia (en): 2026 Campeonato Brasileiro Série A (acesso 2026-12-07)"
+}

@@ -1,0 +1,80 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-vasco",
+ "name": "Vasco da Gama",
+ "fullName": "CR Vasco da Gama",
+ "shortName": "VAS",
+ "country": "BRA",
+ "city": "Rio de Janeiro",
+ "region": "Rio de Janeiro",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#111111",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "badge",
+  "pattern": "plain",
+  "primary": "#111111",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "VAS"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "sash",
+   "primary": "#111111",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "sash",
+   "primary": "#FFFFFF",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#F2C200",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#F2C200",
+   "socks": "#F2C200",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-sao-januario",
+ "info": {
+  "founded": 1898,
+  "nicknames": [
+   "Gigante da Colina",
+   "Camisas Negras",
+   "A Cruz de Malta/Cruzmaltino",
+   "Legítimo Clube do Povo"
+  ],
+  "headCoach": "Pedro Emanuel",
+  "president": "Pedrinho"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): CR Vasco da Gama (acesso 2026-12-07)"
+}

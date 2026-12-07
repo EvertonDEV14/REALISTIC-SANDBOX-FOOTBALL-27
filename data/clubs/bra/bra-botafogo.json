@@ -1,0 +1,91 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-botafogo",
+ "name": "Botafogo",
+ "fullName": "Botafogo FR",
+ "shortName": "BOT",
+ "country": "BRA",
+ "city": "Rio de Janeiro",
+ "region": "Rio de Janeiro",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#111111",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "round",
+  "pattern": "plain",
+  "primary": "#111111",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "BOT"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "stripes",
+   "primary": "#111111",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#FF7A00",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FF7A00",
+   "socks": "#FF7A00",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-estadio-olimpico-nilton-santos",
+ "info": {
+  "founded": 1894,
+  "nicknames": [
+   "Fogo",
+   "Fogão",
+   "Estrela Solitária",
+   "O Glorioso"
+  ],
+  "president": "João Paulo Magalhães Lins"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Botafogo FR (acesso 2026-12-07)"
+}

@@ -1,0 +1,89 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-hull-city",
+ "name": "Hull City",
+ "fullName": "Hull City A.F.C.",
+ "shortName": "HUL",
+ "country": "ENG",
+ "city": "Kingston upon Hull",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#F5A12D",
+  "secondary": "#111111"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "round",
+  "pattern": "stripes",
+  "primary": "#F5A12D",
+  "secondary": "#111111",
+  "accent": "#F2F4F8",
+  "text": "HUL"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "stripes",
+   "primary": "#F5A12D",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#111111",
+   "socks": "#F5A12D",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#111111",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#305CDE",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#E91E63",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#E91E63",
+   "socks": "#E91E63",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-mkm-stadium",
+ "info": {
+  "founded": 1904,
+  "nicknames": [
+   "The Tigers"
+  ],
+  "headCoach": "Sergej Jakirović",
+  "president": "Acun Ilıcalı"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Hull City A.F.C. (acesso 2026-12-07)"
+}

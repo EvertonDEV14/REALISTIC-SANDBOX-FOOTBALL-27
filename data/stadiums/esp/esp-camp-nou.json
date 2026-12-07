@@ -1,0 +1,12 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-camp-nou",
+ "name": "Camp Nou",
+ "city": "Barcelona",
+ "region": "Catalunha",
+ "country": "ESP",
+ "capacity": 62652,
+ "surface": "natural",
+ "image": null,
+ "source": "Wikipedia (en): temporada 2026 / 2026–27, tabela de estádios"
+}

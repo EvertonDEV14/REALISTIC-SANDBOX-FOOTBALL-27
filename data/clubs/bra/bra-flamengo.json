@@ -1,0 +1,92 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-flamengo",
+ "name": "Flamengo",
+ "fullName": "CR Flamengo",
+ "shortName": "FLA",
+ "country": "BRA",
+ "city": "Rio de Janeiro",
+ "region": "Rio de Janeiro",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#C8102E",
+  "secondary": "#111111"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "pointed",
+  "pattern": "halves",
+  "primary": "#C8102E",
+  "secondary": "#111111",
+  "accent": "#F2F4F8",
+  "text": "FLA"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "hoops",
+   "primary": "#C8102E",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#FFFFFF",
+   "socks": "#C8102E",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#C8102E",
+   "tertiary": "#C8102E",
+   "shorts": "#111111",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#8B0A1E",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#111111",
+   "socks": "#8B0A1E",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#1FAA59",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#1FAA59",
+   "socks": "#1FAA59",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-maracana",
+ "info": {
+  "founded": 1895,
+  "nicknames": [
+   "Rubro-Negro",
+   "Mengão",
+   "Malvadão",
+   "Urubu"
+  ],
+  "headCoach": "Leonardo Jardim",
+  "president": "Luiz Eduardo Baptista"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): CR Flamengo (acesso 2026-12-07)"
+}

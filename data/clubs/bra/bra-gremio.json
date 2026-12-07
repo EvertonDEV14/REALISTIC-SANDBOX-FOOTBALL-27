@@ -1,0 +1,79 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-gremio",
+ "name": "Grêmio",
+ "fullName": "Grêmio FBPA",
+ "shortName": "GRE",
+ "country": "BRA",
+ "city": "Porto Alegre",
+ "region": "Rio Grande do Sul",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#0D80BF",
+  "secondary": "#111111"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "modern",
+  "pattern": "halves",
+  "primary": "#0D80BF",
+  "secondary": "#111111",
+  "accent": "#F2F4F8",
+  "text": "GRE"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "tristripes",
+   "primary": "#0D80BF",
+   "secondary": "#111111",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FAF9F5",
+   "secondary": "#0D80BF",
+   "tertiary": "#0D80BF",
+   "shorts": "#FAF9F5",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#F2C200",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#F2C200",
+   "socks": "#F2C200",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-arena-do-gremio",
+ "info": {
+  "founded": 1903,
+  "nicknames": [
+   "Imortal Tricolor",
+   "Tricolor dos Pampas",
+   "Clube de Todos"
+  ],
+  "headCoach": "Renato Portaluppi",
+  "president": "Odorico Roman"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Grêmio FBPA (acesso 2026-12-07)"
+}

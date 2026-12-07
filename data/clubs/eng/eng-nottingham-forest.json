@@ -1,0 +1,80 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-nottingham-forest",
+ "name": "Nottingham Forest",
+ "fullName": "Nottingham Forest F.C.",
+ "shortName": "NFO",
+ "country": "ENG",
+ "city": "West Bridgford",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#DD0000",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "classic",
+  "pattern": "chevron",
+  "primary": "#DD0000",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "NFO"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#DD0000",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#DD0000",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#0A3023",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#0A3023",
+   "socks": "#0A3023",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#1FAA59",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#1FAA59",
+   "socks": "#1FAA59",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-city-ground",
+ "info": {
+  "founded": 1865,
+  "nicknames": [
+   "Forest",
+   "The Garibaldis",
+   "The Reds",
+   "The Tricky Trees"
+  ],
+  "headCoach": "Oliver Glasner",
+  "president": "Nicholas Randall KC"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Nottingham Forest F.C. (acesso 2026-12-07)"
+}

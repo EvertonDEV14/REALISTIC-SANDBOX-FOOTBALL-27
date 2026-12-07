@@ -1,0 +1,577 @@
+{
+ "schemaVersion": 1,
+ "description": "Modelo de avaliação RSF27: overall 1-99 calculado a partir de 28 atributos detalhados com pesos por posição.",
+ "attributes": [
+  {
+   "key": "acceleration",
+   "label": "Aceleração",
+   "group": "pace"
+  },
+  {
+   "key": "sprintSpeed",
+   "label": "Velocidade",
+   "group": "pace"
+  },
+  {
+   "key": "positioning",
+   "label": "Posicionamento ofensivo",
+   "group": "shooting"
+  },
+  {
+   "key": "finishing",
+   "label": "Finalização",
+   "group": "shooting"
+  },
+  {
+   "key": "shotPower",
+   "label": "Força do chute",
+   "group": "shooting"
+  },
+  {
+   "key": "longShots",
+   "label": "Chute de longe",
+   "group": "shooting"
+  },
+  {
+   "key": "vision",
+   "label": "Visão de jogo",
+   "group": "passing"
+  },
+  {
+   "key": "crossing",
+   "label": "Cruzamento",
+   "group": "passing"
+  },
+  {
+   "key": "shortPassing",
+   "label": "Passe curto",
+   "group": "passing"
+  },
+  {
+   "key": "longPassing",
+   "label": "Passe longo",
+   "group": "passing"
+  },
+  {
+   "key": "agility",
+   "label": "Agilidade",
+   "group": "dribbling"
+  },
+  {
+   "key": "reactions",
+   "label": "Reação",
+   "group": "dribbling"
+  },
+  {
+   "key": "ballControl",
+   "label": "Controle de bola",
+   "group": "dribbling"
+  },
+  {
+   "key": "dribbling",
+   "label": "Drible",
+   "group": "dribbling"
+  },
+  {
+   "key": "composure",
+   "label": "Compostura",
+   "group": "dribbling"
+  },
+  {
+   "key": "interceptions",
+   "label": "Interceptação",
+   "group": "defending"
+  },
+  {
+   "key": "heading",
+   "label": "Cabeceio",
+   "group": "defending"
+  },
+  {
+   "key": "marking",
+   "label": "Marcação",
+   "group": "defending"
+  },
+  {
+   "key": "tackling",
+   "label": "Desarme",
+   "group": "defending"
+  },
+  {
+   "key": "jumping",
+   "label": "Impulsão",
+   "group": "physical"
+  },
+  {
+   "key": "stamina",
+   "label": "Fôlego",
+   "group": "physical"
+  },
+  {
+   "key": "strength",
+   "label": "Força",
+   "group": "physical"
+  },
+  {
+   "key": "aggression",
+   "label": "Agressividade",
+   "group": "physical"
+  },
+  {
+   "key": "gkDiving",
+   "label": "Elasticidade",
+   "group": "goalkeeping"
+  },
+  {
+   "key": "gkHandling",
+   "label": "Manejo",
+   "group": "goalkeeping"
+  },
+  {
+   "key": "gkKicking",
+   "label": "Reposição",
+   "group": "goalkeeping"
+  },
+  {
+   "key": "gkReflexes",
+   "label": "Reflexos",
+   "group": "goalkeeping"
+  },
+  {
+   "key": "gkPositioning",
+   "label": "Posicionamento (GOL)",
+   "group": "goalkeeping"
+  }
+ ],
+ "faceStats": [
+  {
+   "key": "pace",
+   "label": "Ritmo",
+   "short": "RIT",
+   "weights": {
+    "acceleration": 0.45,
+    "sprintSpeed": 0.55
+   }
+  },
+  {
+   "key": "shooting",
+   "label": "Finalização",
+   "short": "FIN",
+   "weights": {
+    "positioning": 0.2,
+    "finishing": 0.45,
+    "shotPower": 0.2,
+    "longShots": 0.15
+   }
+  },
+  {
+   "key": "passing",
+   "label": "Passe",
+   "short": "PAS",
+   "weights": {
+    "vision": 0.25,
+    "crossing": 0.2,
+    "shortPassing": 0.35,
+    "longPassing": 0.2
+   }
+  },
+  {
+   "key": "dribbling",
+   "label": "Drible",
+   "short": "DRI",
+   "weights": {
+    "agility": 0.15,
+    "reactions": 0.1,
+    "ballControl": 0.3,
+    "dribbling": 0.35,
+    "composure": 0.1
+   }
+  },
+  {
+   "key": "defending",
+   "label": "Defesa",
+   "short": "DEF",
+   "weights": {
+    "interceptions": 0.25,
+    "heading": 0.1,
+    "marking": 0.3,
+    "tackling": 0.35
+   }
+  },
+  {
+   "key": "physical",
+   "label": "Físico",
+   "short": "FÍS",
+   "weights": {
+    "jumping": 0.1,
+    "stamina": 0.25,
+    "strength": 0.45,
+    "aggression": 0.2
+   }
+  }
+ ],
+ "goalkeeperFaceStats": [
+  {
+   "key": "diving",
+   "label": "Elasticidade",
+   "short": "ELA",
+   "weights": {
+    "gkDiving": 1.0
+   }
+  },
+  {
+   "key": "handling",
+   "label": "Manejo",
+   "short": "MAN",
+   "weights": {
+    "gkHandling": 1.0
+   }
+  },
+  {
+   "key": "kicking",
+   "label": "Reposição",
+   "short": "REP",
+   "weights": {
+    "gkKicking": 1.0
+   }
+  },
+  {
+   "key": "reflexes",
+   "label": "Reflexos",
+   "short": "REF",
+   "weights": {
+    "gkReflexes": 1.0
+   }
+  },
+  {
+   "key": "speed",
+   "label": "Velocidade",
+   "short": "VEL",
+   "weights": {
+    "acceleration": 0.5,
+    "sprintSpeed": 0.5
+   }
+  },
+  {
+   "key": "gkPositioning",
+   "label": "Posicionamento",
+   "short": "POS",
+   "weights": {
+    "gkPositioning": 1.0
+   }
+  }
+ ],
+ "positions": [
+  {
+   "code": "GK",
+   "short": "GOL",
+   "name": "Goleiro",
+   "line": "goalkeeper",
+   "weights": {
+    "gkDiving": 0.21,
+    "gkHandling": 0.21,
+    "gkKicking": 0.05,
+    "gkReflexes": 0.23,
+    "gkPositioning": 0.21,
+    "reactions": 0.09
+   }
+  },
+  {
+   "code": "CB",
+   "short": "ZAG",
+   "name": "Zagueiro",
+   "line": "defense",
+   "weights": {
+    "marking": 0.16,
+    "tackling": 0.17,
+    "interceptions": 0.13,
+    "heading": 0.11,
+    "strength": 0.11,
+    "reactions": 0.07,
+    "jumping": 0.05,
+    "aggression": 0.06,
+    "shortPassing": 0.05,
+    "ballControl": 0.04,
+    "sprintSpeed": 0.03,
+    "composure": 0.02
+   }
+  },
+  {
+   "code": "RB",
+   "short": "LD",
+   "name": "Lateral-direito",
+   "line": "defense",
+   "weights": {
+    "tackling": 0.13,
+    "marking": 0.1,
+    "interceptions": 0.11,
+    "crossing": 0.1,
+    "sprintSpeed": 0.09,
+    "acceleration": 0.06,
+    "stamina": 0.09,
+    "shortPassing": 0.08,
+    "reactions": 0.07,
+    "ballControl": 0.07,
+    "heading": 0.04,
+    "dribbling": 0.06
+   }
+  },
+  {
+   "code": "LB",
+   "short": "LE",
+   "name": "Lateral-esquerdo",
+   "line": "defense",
+   "weights": {
+    "tackling": 0.13,
+    "marking": 0.1,
+    "interceptions": 0.11,
+    "crossing": 0.1,
+    "sprintSpeed": 0.09,
+    "acceleration": 0.06,
+    "stamina": 0.09,
+    "shortPassing": 0.08,
+    "reactions": 0.07,
+    "ballControl": 0.07,
+    "heading": 0.04,
+    "dribbling": 0.06
+   }
+  },
+  {
+   "code": "RWB",
+   "short": "ALD",
+   "name": "Ala direito",
+   "line": "defense",
+   "weights": {
+    "crossing": 0.13,
+    "stamina": 0.11,
+    "sprintSpeed": 0.09,
+    "acceleration": 0.06,
+    "dribbling": 0.09,
+    "ballControl": 0.08,
+    "shortPassing": 0.1,
+    "tackling": 0.1,
+    "interceptions": 0.09,
+    "marking": 0.07,
+    "reactions": 0.08
+   }
+  },
+  {
+   "code": "LWB",
+   "short": "ALE",
+   "name": "Ala esquerdo",
+   "line": "defense",
+   "weights": {
+    "crossing": 0.13,
+    "stamina": 0.11,
+    "sprintSpeed": 0.09,
+    "acceleration": 0.06,
+    "dribbling": 0.09,
+    "ballControl": 0.08,
+    "shortPassing": 0.1,
+    "tackling": 0.1,
+    "interceptions": 0.09,
+    "marking": 0.07,
+    "reactions": 0.08
+   }
+  },
+  {
+   "code": "CDM",
+   "short": "VOL",
+   "name": "Volante",
+   "line": "midfield",
+   "weights": {
+    "interceptions": 0.14,
+    "marking": 0.1,
+    "tackling": 0.14,
+    "shortPassing": 0.14,
+    "longPassing": 0.1,
+    "ballControl": 0.08,
+    "reactions": 0.07,
+    "strength": 0.07,
+    "stamina": 0.06,
+    "aggression": 0.05,
+    "vision": 0.05
+   }
+  },
+  {
+   "code": "CM",
+   "short": "MC",
+   "name": "Meio-campista",
+   "line": "midfield",
+   "weights": {
+    "shortPassing": 0.17,
+    "longPassing": 0.13,
+    "vision": 0.13,
+    "ballControl": 0.14,
+    "reactions": 0.08,
+    "dribbling": 0.07,
+    "stamina": 0.06,
+    "interceptions": 0.05,
+    "composure": 0.07,
+    "longShots": 0.05,
+    "tackling": 0.05
+   }
+  },
+  {
+   "code": "CAM",
+   "short": "MEI",
+   "name": "Meia ofensivo",
+   "line": "midfield",
+   "weights": {
+    "shortPassing": 0.16,
+    "vision": 0.14,
+    "ballControl": 0.15,
+    "dribbling": 0.13,
+    "positioning": 0.08,
+    "reactions": 0.07,
+    "finishing": 0.07,
+    "longShots": 0.06,
+    "agility": 0.05,
+    "composure": 0.05,
+    "acceleration": 0.04
+   }
+  },
+  {
+   "code": "RM",
+   "short": "MD",
+   "name": "Meia direita",
+   "line": "midfield",
+   "weights": {
+    "crossing": 0.12,
+    "dribbling": 0.14,
+    "ballControl": 0.13,
+    "shortPassing": 0.12,
+    "vision": 0.07,
+    "longPassing": 0.04,
+    "acceleration": 0.07,
+    "sprintSpeed": 0.07,
+    "stamina": 0.06,
+    "reactions": 0.07,
+    "positioning": 0.06,
+    "finishing": 0.05
+   }
+  },
+  {
+   "code": "LM",
+   "short": "ME",
+   "name": "Meia esquerda",
+   "line": "midfield",
+   "weights": {
+    "crossing": 0.12,
+    "dribbling": 0.14,
+    "ballControl": 0.13,
+    "shortPassing": 0.12,
+    "vision": 0.07,
+    "longPassing": 0.04,
+    "acceleration": 0.07,
+    "sprintSpeed": 0.07,
+    "stamina": 0.06,
+    "reactions": 0.07,
+    "positioning": 0.06,
+    "finishing": 0.05
+   }
+  },
+  {
+   "code": "RW",
+   "short": "PD",
+   "name": "Ponta direita",
+   "line": "attack",
+   "weights": {
+    "crossing": 0.09,
+    "dribbling": 0.16,
+    "ballControl": 0.14,
+    "finishing": 0.1,
+    "positioning": 0.08,
+    "shortPassing": 0.09,
+    "vision": 0.06,
+    "acceleration": 0.08,
+    "sprintSpeed": 0.07,
+    "agility": 0.05,
+    "reactions": 0.06,
+    "longShots": 0.02
+   }
+  },
+  {
+   "code": "LW",
+   "short": "PE",
+   "name": "Ponta esquerda",
+   "line": "attack",
+   "weights": {
+    "crossing": 0.09,
+    "dribbling": 0.16,
+    "ballControl": 0.14,
+    "finishing": 0.1,
+    "positioning": 0.08,
+    "shortPassing": 0.09,
+    "vision": 0.06,
+    "acceleration": 0.08,
+    "sprintSpeed": 0.07,
+    "agility": 0.05,
+    "reactions": 0.06,
+    "longShots": 0.02
+   }
+  },
+  {
+   "code": "ST",
+   "short": "ATA",
+   "name": "Atacante",
+   "line": "attack",
+   "weights": {
+    "finishing": 0.18,
+    "positioning": 0.13,
+    "shotPower": 0.1,
+    "heading": 0.1,
+    "ballControl": 0.1,
+    "dribbling": 0.07,
+    "reactions": 0.08,
+    "acceleration": 0.05,
+    "sprintSpeed": 0.06,
+    "strength": 0.05,
+    "composure": 0.04,
+    "longShots": 0.04
+   }
+  }
+ ],
+ "bands": [
+  {
+   "min": 90,
+   "max": 99,
+   "label": "Excepcional"
+  },
+  {
+   "min": 85,
+   "max": 89,
+   "label": "Nível mundial"
+  },
+  {
+   "min": 80,
+   "max": 84,
+   "label": "Alto nível"
+  },
+  {
+   "min": 75,
+   "max": 79,
+   "label": "Muito bom"
+  },
+  {
+   "min": 70,
+   "max": 74,
+   "label": "Bom"
+  },
+  {
+   "min": 60,
+   "max": 69,
+   "label": "Intermediário"
+  },
+  {
+   "min": 50,
+   "max": 59,
+   "label": "Em desenvolvimento"
+  },
+  {
+   "min": 1,
+   "max": 49,
+   "label": "Iniciante"
+  }
+ ]
+}

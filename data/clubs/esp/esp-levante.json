@@ -1,0 +1,78 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-levante",
+ "name": "Levante",
+ "fullName": "Levante UD",
+ "shortName": "LEV",
+ "country": "ESP",
+ "city": "Valência",
+ "region": "Comunidade Valenciana",
+ "leagueId": "esp-la-liga",
+ "colors": {
+  "primary": "#003E7E",
+  "secondary": "#B4053F"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "badge",
+  "pattern": "halves",
+  "primary": "#003E7E",
+  "secondary": "#B4053F",
+  "accent": "#F2F4F8",
+  "text": "LEV"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "stripes",
+   "primary": "#B4053F",
+   "secondary": "#003E7E",
+   "tertiary": "#003E7E",
+   "shorts": "#003E7E",
+   "socks": "#003E7E",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#B4053F",
+   "tertiary": "#B4053F",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#F2C200",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#F2C200",
+   "socks": "#F2C200",
+   "image": null
+  }
+ ],
+ "stadiumId": "esp-ciutat-de-valencia",
+ "info": {
+  "founded": 1909,
+  "nicknames": [
+   "Granotes",
+   "Los Azulgranas"
+  ],
+  "headCoach": "Luís Castro",
+  "president": "Pablo Sánchez"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Levante UD (acesso 2026-12-07)"
+}

@@ -1,0 +1,79 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-athletico-pr",
+ "name": "Athletico Paranaense",
+ "fullName": "Club Athletico Paranaense",
+ "shortName": "CAP",
+ "country": "BRA",
+ "city": "Curitiba",
+ "region": "Paraná",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#C8102E",
+  "secondary": "#111111"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "pointed",
+  "pattern": "plain",
+  "primary": "#C8102E",
+  "secondary": "#111111",
+  "accent": "#F2F4F8",
+  "text": "CAP"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "stripes",
+   "primary": "#C8102E",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#CFCEC8",
+   "secondary": "#C8102E",
+   "tertiary": "#C8102E",
+   "shorts": "#CFCEC8",
+   "socks": "#CFCEC8",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#FF7A00",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FF7A00",
+   "socks": "#FF7A00",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-arena-da-baixada",
+ "info": {
+  "founded": 1924,
+  "nicknames": [
+   "Furacão",
+   "Rubro-Negro",
+   "El Paranaense"
+  ],
+  "headCoach": "Odair Hellmann",
+  "president": "Mario Celso Petraglia"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Club Athletico Paranaense (acesso 2026-12-07)"
+}

@@ -1,0 +1,47 @@
+{
+ "id": "esp-la-liga",
+ "name": "La Liga",
+ "shortName": "La Liga",
+ "country": "ESP",
+ "season": "2026/27",
+ "tier": 1,
+ "format": "Pontos corridos, 38 rodadas",
+ "promoted": [
+  "esp-racing-santander",
+  "esp-deportivo",
+  "esp-malaga"
+ ],
+ "relegatedLastSeason": [
+  "Mallorca",
+  "Girona",
+  "Oviedo"
+ ],
+ "colors": [
+  "#FF4B44",
+  "#1E1E3C"
+ ],
+ "schemaVersion": 1,
+ "clubs": [
+  "esp-alaves",
+  "esp-athletic",
+  "esp-atletico-madrid",
+  "esp-barcelona",
+  "esp-celta",
+  "esp-deportivo",
+  "esp-elche",
+  "esp-espanyol",
+  "esp-getafe",
+  "esp-levante",
+  "esp-malaga",
+  "esp-osasuna",
+  "esp-racing-santander",
+  "esp-rayo-vallecano",
+  "esp-real-betis",
+  "esp-real-madrid",
+  "esp-real-sociedad",
+  "esp-sevilla",
+  "esp-valencia",
+  "esp-villarreal"
+ ],
+ "source": "Wikipedia (en): 2026–27 La Liga (acesso 2026-12-07)"
+}

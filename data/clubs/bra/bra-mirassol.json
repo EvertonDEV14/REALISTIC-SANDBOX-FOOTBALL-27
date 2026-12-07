@@ -1,0 +1,88 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-mirassol",
+ "name": "Mirassol",
+ "fullName": "Mirassol Futebol Clube",
+ "shortName": "MIR",
+ "country": "BRA",
+ "city": "Mirassol",
+ "region": "São Paulo",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#FFE100",
+  "secondary": "#00843D"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "modern",
+  "pattern": "plain",
+  "primary": "#FFE100",
+  "secondary": "#00843D",
+  "accent": "#F2F4F8",
+  "text": "MIR"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#FFE100",
+   "secondary": "#00843D",
+   "tertiary": "#00843D",
+   "shorts": "#FFE100",
+   "socks": "#FFE100",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#00843D",
+   "tertiary": "#00843D",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#03210A",
+   "secondary": "#FFE100",
+   "tertiary": "#FFE100",
+   "shorts": "#03210A",
+   "socks": "#03210A",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#E91E63",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#E91E63",
+   "socks": "#E91E63",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-estadio-jose-maria-de-campos-maia",
+ "info": {
+  "founded": 1925,
+  "nicknames": [
+   "Leão da Alta Araraquarense"
+  ],
+  "president": "Edson Ermenegildo"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Mirassol Futebol Clube (acesso 2026-12-07)"
+}

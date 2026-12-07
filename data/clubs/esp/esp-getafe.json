@@ -1,0 +1,90 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-getafe",
+ "name": "Getafe",
+ "fullName": "Getafe CF",
+ "shortName": "GET",
+ "country": "ESP",
+ "city": "Getafe",
+ "region": "Comunidade de Madri",
+ "leagueId": "esp-la-liga",
+ "colors": {
+  "primary": "#005999",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "modern",
+  "pattern": "band",
+  "primary": "#005999",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "GET"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#005999",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#005999",
+   "socks": "#005999",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#7B0018",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#7B0018",
+   "socks": "#7B0018",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#C2DAFF",
+   "secondary": "#005999",
+   "tertiary": "#005999",
+   "shorts": "#C2DAFF",
+   "socks": "#C2DAFF",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#1FAA59",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#1FAA59",
+   "socks": "#1FAA59",
+   "image": null
+  }
+ ],
+ "stadiumId": "esp-coliseum",
+ "info": {
+  "founded": 1983,
+  "nicknames": [
+   "Geta",
+   "Azulones"
+  ],
+  "headCoach": "José Bordalás",
+  "president": "Ángel Torres"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Getafe CF (acesso 2026-12-07)"
+}

@@ -1,0 +1,12 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-estadio-la-cartuja",
+ "name": "Estadio La Cartuja",
+ "city": "Sevilha",
+ "region": "Andaluzia",
+ "country": "ESP",
+ "capacity": 70000,
+ "surface": "natural",
+ "image": null,
+ "source": "Wikipedia (en): temporada 2026 / 2026–27, tabela de estádios"
+}

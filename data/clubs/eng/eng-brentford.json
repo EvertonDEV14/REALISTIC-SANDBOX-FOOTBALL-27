@@ -1,0 +1,89 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-brentford",
+ "name": "Brentford",
+ "fullName": "Brentford F.C.",
+ "shortName": "BRE",
+ "country": "ENG",
+ "city": "Londres",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#E30613",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "round",
+  "pattern": "band",
+  "primary": "#E30613",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "BRE"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "stripes",
+   "primary": "#E30613",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#000080",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#000080",
+   "socks": "#000080",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#FFED29",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#FFED29",
+   "socks": "#FFED29",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#F2C200",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#F2C200",
+   "socks": "#F2C200",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-brentford-community-stadium",
+ "info": {
+  "founded": 1889,
+  "nicknames": [
+   "The Bees"
+  ],
+  "headCoach": "Keith Andrews",
+  "president": "Cliff Crown"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Brentford F.C. (acesso 2026-12-07)"
+}

@@ -1,0 +1,92 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-chapecoense",
+ "name": "Chapecoense",
+ "fullName": "Associação Chapecoense de Futebol",
+ "shortName": "CHA",
+ "country": "BRA",
+ "city": "Chapecó",
+ "region": "Santa Catarina",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#007744",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "modern",
+  "pattern": "sash",
+  "primary": "#007744",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "CHA"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#007744",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#007744",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#007744",
+   "tertiary": "#007744",
+   "shorts": "#007744",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#00503A",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#00503A",
+   "socks": "#00503A",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#00A6D6",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#00A6D6",
+   "socks": "#00A6D6",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-arena-conda",
+ "info": {
+  "founded": 1973,
+  "nicknames": [
+   "Verdão",
+   "Furacão do Oeste",
+   "Chape",
+   "Chape terror"
+  ],
+  "headCoach": "Vinícius Bergantin",
+  "president": "Alex Passos"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Associação Chapecoense de Futebol (acesso 2026-12-07)"
+}

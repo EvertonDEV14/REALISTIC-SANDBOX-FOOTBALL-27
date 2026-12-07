@@ -1,0 +1,78 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-athletic",
+ "name": "Athletic Club",
+ "fullName": "Athletic Bilbao",
+ "shortName": "ATH",
+ "country": "ESP",
+ "city": "Bilbao",
+ "region": "País Basco",
+ "leagueId": "esp-la-liga",
+ "colors": {
+  "primary": "#EE2523",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "shield",
+  "pattern": "stripes",
+  "primary": "#EE2523",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "ATH"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "stripes",
+   "primary": "#EE2523",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#EE2523",
+   "tertiary": "#EE2523",
+   "shorts": "#EE2523",
+   "socks": "#EE2523",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#FF7A00",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FF7A00",
+   "socks": "#FF7A00",
+   "image": null
+  }
+ ],
+ "stadiumId": "esp-san-mames",
+ "info": {
+  "founded": 1898,
+  "nicknames": [
+   "Lehoiak",
+   "Zuri-Gorriak"
+  ],
+  "headCoach": "Edin Terzić",
+  "president": "Jon Uriarte"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Athletic Bilbao (acesso 2026-12-07)"
+}

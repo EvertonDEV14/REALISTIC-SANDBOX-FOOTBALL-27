@@ -1,0 +1,91 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-bragantino",
+ "name": "Red Bull Bragantino",
+ "fullName": "Red Bull Bragantino",
+ "shortName": "RBB",
+ "country": "BRA",
+ "city": "Bragança Paulista",
+ "region": "São Paulo",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#E2001A",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "classic",
+  "pattern": "halves",
+  "primary": "#E2001A",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "RBB"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#E2001A",
+   "tertiary": "#E2001A",
+   "shorts": "#E2001A",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#E2001A",
+   "tertiary": "#E2001A",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#A40004",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#A40004",
+   "socks": "#A40004",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#F2C200",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#F2C200",
+   "socks": "#F2C200",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-estadio-cicero-de-souza-marques",
+ "info": {
+  "founded": 2020,
+  "nicknames": [
+   "Massa Bruta",
+   "Braga",
+   "Braga Boys"
+  ],
+  "headCoach": "Vagner Mancini",
+  "president": "Diego Cerri"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Red Bull Bragantino (acesso 2026-12-07)"
+}

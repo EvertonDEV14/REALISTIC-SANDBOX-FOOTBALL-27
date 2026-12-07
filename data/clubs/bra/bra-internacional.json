@@ -1,0 +1,92 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-internacional",
+ "name": "Internacional",
+ "fullName": "SC Internacional",
+ "shortName": "INT",
+ "country": "BRA",
+ "city": "Porto Alegre",
+ "region": "Rio Grande do Sul",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#E30613",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "pointed",
+  "pattern": "band",
+  "primary": "#E30613",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "INT"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#E30613",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#E30613",
+   "tertiary": "#E30613",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#640102",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#640102",
+   "socks": "#640102",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#FF7A00",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FF7A00",
+   "socks": "#FF7A00",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-estadio-beira-rio",
+ "info": {
+  "founded": 1909,
+  "nicknames": [
+   "Inter",
+   "Colorado",
+   "Clube do Povo",
+   "Celeiro de Ases"
+  ],
+  "headCoach": "Eduardo Baptista",
+  "president": "Alessandro Barcellos"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): SC Internacional (acesso 2026-12-07)"
+}

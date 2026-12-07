@@ -1,0 +1,80 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-santos",
+ "name": "Santos",
+ "fullName": "Santos FC",
+ "shortName": "SAN",
+ "country": "BRA",
+ "city": "Santos",
+ "region": "São Paulo",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#FFFFFF",
+  "secondary": "#111111"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "round",
+  "pattern": "band",
+  "primary": "#FFFFFF",
+  "secondary": "#111111",
+  "accent": "#1A1F2B",
+  "text": "SAN"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "stripes",
+   "primary": "#111111",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#F2C200",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#F2C200",
+   "socks": "#F2C200",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-vila-belmiro",
+ "info": {
+  "founded": 1912,
+  "nicknames": [
+   "Peixe",
+   "Alvinegro",
+   "Alvinegro Praiano",
+   "Santástico"
+  ],
+  "headCoach": "Cuca",
+  "president": "Marcelo Teixeira"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Santos FC (acesso 2026-12-07)"
+}

@@ -1,0 +1,77 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-villarreal",
+ "name": "Villarreal",
+ "fullName": "Villarreal CF",
+ "shortName": "VIL",
+ "country": "ESP",
+ "city": "Vila-real",
+ "region": "Comunidade Valenciana",
+ "leagueId": "esp-la-liga",
+ "colors": {
+  "primary": "#FFE667",
+  "secondary": "#005187"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "modern",
+  "pattern": "stripes",
+  "primary": "#FFE667",
+  "secondary": "#005187",
+  "accent": "#F2F4F8",
+  "text": "VIL"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#FFE667",
+   "secondary": "#005187",
+   "tertiary": "#005187",
+   "shorts": "#FFE667",
+   "socks": "#FFE667",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#CBCBCB",
+   "secondary": "#1880FF",
+   "tertiary": "#1880FF",
+   "shorts": "#CBCBCB",
+   "socks": "#CBCBCB",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#F2C200",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#F2C200",
+   "socks": "#F2C200",
+   "image": null
+  }
+ ],
+ "stadiumId": "esp-estadio-de-la-ceramica",
+ "info": {
+  "founded": 1923,
+  "nicknames": [
+   "El Submarino Amarillo"
+  ],
+  "headCoach": "Iñigo Pérez",
+  "president": "Fernando Roig"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Villarreal CF (acesso 2026-12-07)"
+}

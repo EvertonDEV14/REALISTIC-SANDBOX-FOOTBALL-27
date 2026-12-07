@@ -1,0 +1,77 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-osasuna",
+ "name": "Osasuna",
+ "fullName": "CA Osasuna",
+ "shortName": "OSA",
+ "country": "ESP",
+ "city": "Pamplona",
+ "region": "Navarra",
+ "leagueId": "esp-la-liga",
+ "colors": {
+  "primary": "#D91A21",
+  "secondary": "#0A346F"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "round",
+  "pattern": "plain",
+  "primary": "#D91A21",
+  "secondary": "#0A346F",
+  "accent": "#F2F4F8",
+  "text": "OSA"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#D91A21",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#0A346F",
+   "socks": "#0A346F",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#F0EFEB",
+   "secondary": "#D91A21",
+   "tertiary": "#D91A21",
+   "shorts": "#F0EFEB",
+   "socks": "#F0EFEB",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#F2C200",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#F2C200",
+   "socks": "#F2C200",
+   "image": null
+  }
+ ],
+ "stadiumId": "esp-el-sadar",
+ "info": {
+  "founded": 1920,
+  "nicknames": [
+   "Gorritxoak / Los Rojillos"
+  ],
+  "headCoach": "Jagoba Arrasate",
+  "president": "Luis Sabalza"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): CA Osasuna (acesso 2026-12-07)"
+}

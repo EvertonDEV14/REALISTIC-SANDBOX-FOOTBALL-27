@@ -1,0 +1,90 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-aston-villa",
+ "name": "Aston Villa",
+ "fullName": "Aston Villa F.C.",
+ "shortName": "AVL",
+ "country": "ENG",
+ "city": "Birmingham",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#670E36",
+  "secondary": "#95BFE5"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "classic",
+  "pattern": "band",
+  "primary": "#670E36",
+  "secondary": "#95BFE5",
+  "accent": "#F2F4F8",
+  "text": "AVL"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "sleeves",
+   "primary": "#670E36",
+   "secondary": "#95BFE5",
+   "tertiary": "#95BFE5",
+   "shorts": "#FFFFFF",
+   "socks": "#95BFE5",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#95BFE5",
+   "tertiary": "#95BFE5",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#BBD5F2",
+   "secondary": "#670E36",
+   "tertiary": "#670E36",
+   "shorts": "#670E36",
+   "socks": "#670E36",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#E91E63",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#E91E63",
+   "socks": "#E91E63",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-villa-park",
+ "info": {
+  "founded": 1874,
+  "nicknames": [
+   "The Villans",
+   "The Lions"
+  ],
+  "headCoach": "Unai Emery",
+  "president": "Nassef Sawiris"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Aston Villa F.C. (acesso 2026-12-07)"
+}

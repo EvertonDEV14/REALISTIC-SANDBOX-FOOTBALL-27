@@ -1,0 +1,90 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-bournemouth",
+ "name": "Bournemouth",
+ "fullName": "AFC Bournemouth",
+ "shortName": "BOU",
+ "country": "ENG",
+ "city": "Bournemouth",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#DA291C",
+  "secondary": "#111111"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "shield",
+  "pattern": "band",
+  "primary": "#DA291C",
+  "secondary": "#111111",
+  "accent": "#F2F4F8",
+  "text": "BOU"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "stripes",
+   "primary": "#DA291C",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#6A1B9A",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#6A1B9A",
+   "socks": "#6A1B9A",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#FAF9F6",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#111111",
+   "socks": "#FAF9F6",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#F2C200",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#F2C200",
+   "socks": "#F2C200",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-dean-court",
+ "info": {
+  "founded": 1899,
+  "nicknames": [
+   "The Cherries",
+   "Boscombe"
+  ],
+  "headCoach": "Marco Rose",
+  "president": "Bill Foley"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): AFC Bournemouth (acesso 2026-12-07)"
+}

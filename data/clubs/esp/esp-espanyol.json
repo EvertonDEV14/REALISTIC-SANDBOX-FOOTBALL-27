@@ -1,0 +1,79 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-espanyol",
+ "name": "Espanyol",
+ "fullName": "RCD Espanyol",
+ "shortName": "ESP",
+ "country": "ESP",
+ "city": "Cornellà de Llobregat",
+ "region": "Catalunha",
+ "leagueId": "esp-la-liga",
+ "colors": {
+  "primary": "#007FC8",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "shield",
+  "pattern": "sash",
+  "primary": "#007FC8",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "ESP"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "stripes",
+   "primary": "#007FC8",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#007FC8",
+   "socks": "#007FC8",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#1E1E1E",
+   "secondary": "#007FC8",
+   "tertiary": "#007FC8",
+   "shorts": "#1E1E1E",
+   "socks": "#1E1E1E",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  }
+ ],
+ "stadiumId": "esp-rcde-stadium",
+ "info": {
+  "founded": 1900,
+  "nicknames": [
+   "Nowrap",
+   "Periquitos }} {{Nowrap",
+   "Blanc-i-blaus"
+  ],
+  "headCoach": "Eder Sarabia",
+  "president": "Alan Pace"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): RCD Espanyol (acesso 2026-12-07)"
+}

@@ -1,0 +1,92 @@
+{
+ "schemaVersion": 1,
+ "id": "esp-rayo-vallecano",
+ "name": "Rayo Vallecano",
+ "fullName": "Rayo Vallecano",
+ "shortName": "RAY",
+ "country": "ESP",
+ "city": "Madri",
+ "region": "Comunidade de Madri",
+ "leagueId": "esp-la-liga",
+ "colors": {
+  "primary": "#E53027",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "modern",
+  "pattern": "chevron",
+  "primary": "#E53027",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "RAY"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "sash",
+   "primary": "#FFFFFF",
+   "secondary": "#E53027",
+   "tertiary": "#E53027",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#E53027",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#E53027",
+   "socks": "#E53027",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#F1C463",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#F1C463",
+   "socks": "#F1C463",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#FF7A00",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FF7A00",
+   "socks": "#FF7A00",
+   "image": null
+  }
+ ],
+ "stadiumId": "esp-campo-de-futbol-de-vallecas",
+ "info": {
+  "founded": 1924,
+  "nicknames": [
+   "Los Franjirrojos",
+   "Rayito",
+   "Orgullo de la clase obrera",
+   "El Matagigantes"
+  ],
+  "headCoach": "Beñat San José",
+  "president": "Raúl Martín Presa"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Rayo Vallecano (acesso 2026-12-07)"
+}

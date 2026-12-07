@@ -1,0 +1,91 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-bahia",
+ "name": "Bahia",
+ "fullName": "Esporte Clube Bahia",
+ "shortName": "BAH",
+ "country": "BRA",
+ "city": "Salvador",
+ "region": "Bahia",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#0033A0",
+  "secondary": "#E30613"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "modern",
+  "pattern": "chevron",
+  "primary": "#0033A0",
+  "secondary": "#E30613",
+  "accent": "#F2F4F8",
+  "text": "BAH"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "chestband",
+   "primary": "#FFFFFF",
+   "secondary": "#0033A0",
+   "tertiary": "#E30613",
+   "shorts": "#0033A0",
+   "socks": "#E30613",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#0033A0",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#000070",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#000070",
+   "socks": "#000070",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#E91E63",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#E91E63",
+   "socks": "#E91E63",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-arena-fonte-nova",
+ "info": {
+  "founded": 1931,
+  "nicknames": [
+   "Esquadrão de Aço",
+   "Tricolor Baiano",
+   "Bahêa"
+  ],
+  "headCoach": "Rogério Ceni",
+  "president": "Emerson Ferretti"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Esporte Clube Bahia (acesso 2026-12-07)"
+}

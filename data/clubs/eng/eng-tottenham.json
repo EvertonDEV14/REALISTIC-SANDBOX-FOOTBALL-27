@@ -1,0 +1,89 @@
+{
+ "schemaVersion": 1,
+ "id": "eng-tottenham",
+ "name": "Tottenham Hotspur",
+ "fullName": "Tottenham Hotspur F.C.",
+ "shortName": "TOT",
+ "country": "ENG",
+ "city": "Londres",
+ "region": "Inglaterra",
+ "leagueId": "eng-premier-league",
+ "colors": {
+  "primary": "#132257",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "badge",
+  "pattern": "sash",
+  "primary": "#132257",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "TOT"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#132257",
+   "tertiary": "#132257",
+   "shorts": "#132257",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#6A1B9A",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#6A1B9A",
+   "socks": "#6A1B9A",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#1FAA59",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#1FAA59",
+   "socks": "#1FAA59",
+   "image": null
+  }
+ ],
+ "stadiumId": "eng-tottenham-hotspur-stadium",
+ "info": {
+  "founded": 1882,
+  "nicknames": [
+   "The Lilywhites"
+  ],
+  "headCoach": "Roberto De Zerbi",
+  "president": "Peter Charrington"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Tottenham Hotspur F.C. (acesso 2026-12-07)"
+}

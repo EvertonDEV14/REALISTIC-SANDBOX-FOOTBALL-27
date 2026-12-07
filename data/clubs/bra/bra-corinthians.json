@@ -1,0 +1,92 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-corinthians",
+ "name": "Corinthians",
+ "fullName": "SC Corinthians Paulista",
+ "shortName": "COR",
+ "country": "BRA",
+ "city": "São Paulo",
+ "region": "São Paulo",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#111111",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "modern",
+  "pattern": "band",
+  "primary": "#111111",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "COR"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#FCFAF5",
+   "secondary": "#111111",
+   "tertiary": "#111111",
+   "shorts": "#111111",
+   "socks": "#FCFAF5",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FCFAF5",
+   "socks": "#111111",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#0070F9",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#0070F9",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#1FAA59",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#1FAA59",
+   "socks": "#1FAA59",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-neo-quimica-arena",
+ "info": {
+  "founded": 1910,
+  "nicknames": [
+   "Timão",
+   "Coringão",
+   "Campeão dos Campeões",
+   "Time do Povo"
+  ],
+  "headCoach": "Clarence Seedorf",
+  "president": "Osmar Stabile"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): SC Corinthians Paulista (acesso 2026-12-07)"
+}

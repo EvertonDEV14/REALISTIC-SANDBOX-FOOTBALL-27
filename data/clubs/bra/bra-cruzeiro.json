@@ -1,0 +1,80 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-cruzeiro",
+ "name": "Cruzeiro",
+ "fullName": "Cruzeiro EC",
+ "shortName": "CRU",
+ "country": "BRA",
+ "city": "Belo Horizonte",
+ "region": "Minas Gerais",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#1A3EA8",
+  "secondary": "#FFFFFF"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "badge",
+  "pattern": "halves",
+  "primary": "#1A3EA8",
+  "secondary": "#FFFFFF",
+  "accent": "#F2F4F8",
+  "text": "CRU"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "plain",
+   "primary": "#1A3EA8",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#1A3EA8",
+   "tertiary": "#1A3EA8",
+   "shorts": "#1A3EA8",
+   "socks": "#1A3EA8",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#00A6D6",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#00A6D6",
+   "socks": "#00A6D6",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-mineirao",
+ "info": {
+  "founded": 1921,
+  "nicknames": [
+   "Raposa",
+   "Celeste",
+   "Cabuloso{{efn",
+   "name=CabulosoNote"
+  ],
+  "headCoach": "Artur Jorge",
+  "president": "Lidson Potsch"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Cruzeiro EC (acesso 2026-12-07)"
+}

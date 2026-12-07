@@ -1,0 +1,92 @@
+{
+ "schemaVersion": 1,
+ "id": "bra-fluminense",
+ "name": "Fluminense",
+ "fullName": "Fluminense FC",
+ "shortName": "FLU",
+ "country": "BRA",
+ "city": "Rio de Janeiro",
+ "region": "Rio de Janeiro",
+ "leagueId": "bra-serie-a",
+ "colors": {
+  "primary": "#7A0026",
+  "secondary": "#006341"
+ },
+ "crest": {
+  "type": "procedural",
+  "shape": "pointed",
+  "pattern": "sash",
+  "primary": "#7A0026",
+  "secondary": "#006341",
+  "accent": "#F2F4F8",
+  "text": "FLU"
+ },
+ "crestImage": null,
+ "kits": [
+  {
+   "id": "home",
+   "name": "Principal",
+   "type": "home",
+   "pattern": "tristripes",
+   "primary": "#7A0026",
+   "secondary": "#006341",
+   "tertiary": "#FFFFFF",
+   "shorts": "#FFFFFF",
+   "socks": "#FFFFFF",
+   "image": null
+  },
+  {
+   "id": "away",
+   "name": "Reserva",
+   "type": "away",
+   "pattern": "plain",
+   "primary": "#FFFFFF",
+   "secondary": "#7A0026",
+   "tertiary": "#7A0026",
+   "shorts": "#9F0000",
+   "socks": "#9F0000",
+   "image": null
+  },
+  {
+   "id": "third",
+   "name": "Terceiro",
+   "type": "third",
+   "pattern": "plain",
+   "primary": "#005659",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#005659",
+   "socks": "#005659",
+   "image": null
+  },
+  {
+   "id": "gk",
+   "name": "Goleiro",
+   "type": "goalkeeper",
+   "pattern": "plain",
+   "primary": "#111111",
+   "secondary": "#FFFFFF",
+   "tertiary": "#FFFFFF",
+   "shorts": "#111111",
+   "socks": "#111111",
+   "image": null
+  }
+ ],
+ "stadiumId": "bra-maracana",
+ "info": {
+  "founded": 1902,
+  "nicknames": [
+   "Tricolor",
+   "Flu",
+   "Fluzão",
+   "Nense"
+  ],
+  "headCoach": "Marcão (interim)",
+  "president": "Mattheus Montenegro"
+ },
+ "media": {
+  "anthem": null,
+  "chant": null
+ },
+ "source": "Wikipedia (en): Fluminense FC (acesso 2026-12-07)"
+}
