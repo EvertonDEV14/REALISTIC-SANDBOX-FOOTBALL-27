@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 #include "app/App.hpp"
 #include "core/Strings.hpp"
@@ -9,6 +10,8 @@
 #include "customization/ColorPicker.hpp"
 #include "customization/EditorWidgets.hpp"
 #include "customization/MediaDialogs.hpp"
+#include "customization/PlayerEditorScreen.hpp"
+#include "customization/SquadActions.hpp"
 #include "customization/StadiumEditorScreen.hpp"
 #include "graphics/Draw.hpp"
 #include "graphics/Renderers.hpp"
@@ -16,6 +19,8 @@
 #include "graphics/TextureCache.hpp"
 #include "graphics/Theme.hpp"
 #include "matchday/MatchBuilder.hpp"
+#include "players/PlayerFactory.hpp"
+#include "players/RatingModel.hpp"
 #include "render/PreviewStage.hpp"
 #include "render/VenuePreview.hpp"
 #include "ui/Widgets.hpp"
@@ -29,7 +34,7 @@ constexpr int kMaxKits = 8;
 constexpr int kFoundedUnknown = 1849;  // slider value shown as a dash (year unknown)
 
 const std::vector<std::string>& tabLabels() {
-  static const std::vector<std::string> t{"Identidade", "Uniformes", "Estádio", "Torcida", "Sons"};
+  static const std::vector<std::string> t{"Identidade", "Uniformes", "Estádio", "Torcida", "Sons", "Elenco"};
   return t;
 }
 
@@ -98,7 +103,8 @@ class ClubEditorScreen : public Screen {
       case 1: kitsTab(app); break;
       case 2: stadiumTab(app); break;
       case 3: supportersTab(app); break;
-      default: soundsTab(app); break;
+      case 4: soundsTab(app); break;
+      default: squadTab(app); break;
     }
 
     widgets::hintBar({{Action::PrevTab, "Aba anterior"}, {Action::NextTab, "Próxima aba"}, {Action::Back, "Voltar"}});
@@ -632,6 +638,157 @@ class ClubEditorScreen : public Screen {
                 {note.x + 24, note.y + 72, note.width - 48, note.height - 96}, ts(Face::Body, 22, theme::textSoft), 1.4f);
   }
 
+  // ---------------------------------------------------------------------------
+  // Squad (saved at once: the player editor and these actions write the
+  // squad file directly)
+  // ---------------------------------------------------------------------------
+  void squadTab(App& app) {
+    Ui& u = ui();
+    if (isNew_) {
+      Rectangle r{64, 244, 1792, 260};
+      widgets::panel(r);
+      drawWrapped("Salve o clube primeiro. Depois disso você pode criar jogadores, editar cada um deles e completar o elenco com "
+                  "jogadores genéricos.",
+                  draw::shrink(r, 48), ts(Face::Body, 26, theme::textSoft), 1.35f, HAlign::Center);
+      return;
+    }
+    Database& db = app.db();
+    const std::vector<Player>& squad = db.squad(clubId_);
+    // goalkeepers first, then defenders, midfielders and forwards; by number
+    std::vector<size_t> order(squad.size());
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+      const Player& pa = squad[a];
+      const Player& pb = squad[b];
+      int la = static_cast<int>(posLine(pa.mainPos())), lb = static_cast<int>(posLine(pb.mainPos()));
+      if (la != lb) return la < lb;
+      int na = pa.number > 0 ? pa.number : 1000, nb = pb.number > 0 ? pb.number : 1000;
+      return na < nb;
+    });
+    const Kit& home = club_.homeKit();
+    const Kit* keeperKit = club_.goalkeeperKit();
+    const RatingModel& rm = ratingModel();
+
+    Rectangle listR{64, 244, 1100, 744};
+    WidgetId listId = wid("ce.squad");
+    u.setDefaultFocus(listId);
+    const Player* sel = nullptr;
+    if (squad.empty()) {
+      widgets::panel(listR);
+      drawWrapped("O clube ainda não tem jogadores. Crie jogadores um a um ou use \xE2\x80\x9C" "Completar elenco\xE2\x80\x9D para gerar "
+                  "jogadores genéricos e fictícios.",
+                  draw::shrink(listR, 70), ts(Face::Body, 24, theme::textMuted), 1.35f, HAlign::Center);
+    } else {
+      squadList_.selected = std::clamp(squadList_.selected, 0, static_cast<int>(order.size()) - 1);
+      auto res = widgets::list(listId, listR, static_cast<int>(order.size()), 78, squadList_, [&](int i, Rectangle row, bool s, bool foc) {
+        const Player& p = squad[order[static_cast<size_t>(i)]];
+        draw::rounded({row.x, row.y + 3, row.width, row.height - 6}, 8,
+                      s && foc ? Color{255, 255, 255, 22} : (i % 2 ? theme::rowAlt : Color{0, 0, 0, 0}));
+        if (s) draw::rect({row.x, row.y + 10, 4, row.height - 20}, theme::lime);
+        const Kit* kit = p.isGoalkeeper() && keeperKit ? keeperKit : &home;
+        drawPlayerAvatar(p, kit, {row.x + 16, row.y + 8, 62, 62});
+        drawTextBox(p.number > 0 ? std::to_string(p.number) : std::string("\xE2\x80\x94"), {row.x + 88, row.y, 60, row.height},
+                    ts(Face::Heading, 30, theme::textSoft), HAlign::Center);
+        drawTextBox(p.name, {row.x + 160, row.y + 8, row.width - 460, 36}, ts(Face::BodySemi, 24, theme::text), HAlign::Left,
+                    VAlign::Middle, 16);
+        const PositionDef& pd = rm.position(p.mainPos());
+        std::string sub = pd.name;
+        std::string country = db.countryName(p.nationality);
+        if (!country.empty()) sub += "  \xC2\xB7  " + country;
+        if (std::optional<int> age = p.age(db.universe().referenceDate)) sub += str::fmt("  \xC2\xB7  %d anos", *age);
+        drawTextBox(sub, {row.x + 160, row.y + 44, row.width - 460, 26}, ts(Face::Body, 19, theme::textMuted), HAlign::Left,
+                    VAlign::Middle, 14);
+        if (isGenericPlayer(p)) widgets::badge({row.x + row.width - 290, row.y + 23, 150, 32}, "GENÉRICO", theme::warning, theme::textOnLime);
+        else if (p.custom) widgets::badge({row.x + row.width - 290, row.y + 23, 150, 32}, "CRIADO", theme::lime, theme::textOnLime);
+        drawTextBox(pd.shortLabel, {row.x + row.width - 128, row.y, 50, row.height}, ts(Face::Heading, 22, theme::textSoft), HAlign::Right);
+        widgets::ratingPill({row.x + row.width - 70, row.y + 22, 56, 34}, p.overall());
+      });
+      sel = &squad[order[static_cast<size_t>(squadList_.selected)]];
+      if (res.activated >= 0) {
+        app.push(makePlayerEditorScreen(clubId_, squad[order[static_cast<size_t>(res.activated)]].id));
+        return;
+      }
+    }
+
+    // ---- summary and actions ----
+    float x = 1196, w = 660;
+    Rectangle sum{x, 244, w, 236};
+    widgets::panel(sum);
+    int byLine[4] = {0, 0, 0, 0};
+    for (const Player& p : squad) ++byLine[static_cast<int>(posLine(p.mainPos()))];
+    drawTextBox(squad.size() == 1 ? std::string("1 jogador") : str::fmt("%zu jogadores", squad.size()), {sum.x + 24, sum.y + 16, w - 48, 52},
+                ts(Face::Display, 44, theme::text), HAlign::Left);
+    drawTextBox(str::fmt("GOL %d  \xC2\xB7  DEF %d  \xC2\xB7  MEI %d  \xC2\xB7  ATA %d", byLine[0], byLine[1], byLine[2], byLine[3]),
+                {sum.x + 24, sum.y + 74, w - 48, 34}, ts(Face::Heading, 24, theme::textSoft), HAlign::Left);
+    int level = squadLevel(squad);
+    drawTextBox(level > 0 ? str::fmt("Geral médio dos 14 melhores: %d", level) : std::string("Sem jogadores."), {sum.x + 24, sum.y + 112, w - 48, 32},
+                ts(Face::Body, 21, theme::textMuted), HAlign::Left);
+    std::string warn;
+    if (squad.size() < 11) warn = "Partidas exigem pelo menos 11 jogadores.";
+    else if (byLine[0] == 0) warn = "Nenhum goleiro: um jogador de linha vai para o gol.";
+    if (!warn.empty()) drawTextBox(warn, {sum.x + 24, sum.y + 150, w - 48, 32}, ts(Face::Body, 21, theme::warning), HAlign::Left);
+    else drawTextBox("Pronto para as partidas.", {sum.x + 24, sum.y + 150, w - 48, 32}, ts(Face::Body, 21, theme::success), HAlign::Left);
+
+    float by = 500;
+    widgets::ButtonOpts add;
+    add.style = widgets::Style::Primary;
+    add.icon = Icon::Plus;
+    if (widgets::button(wid("ce.playernew"), {x, by, w, 64}, "Novo jogador", add)) {
+      app.push(makePlayerEditorScreen(clubId_, {}));
+      return;
+    }
+    by += 76;
+    widgets::ButtonOpts edit;
+    edit.icon = Icon::Edit;
+    edit.enabled = sel != nullptr;
+    edit.disabledReason = "Nenhum jogador selecionado.";
+    if (widgets::button(wid("ce.playeredit"), {x, by, w, 64}, "Editar jogador", edit) && sel) {
+      app.push(makePlayerEditorScreen(clubId_, sel->id));
+      return;
+    }
+    by += 76;
+    widgets::ButtonOpts del;
+    del.style = widgets::Style::Danger;
+    del.icon = Icon::Trash;
+    del.enabled = sel && sel->custom;
+    del.disabledReason = "Só jogadores criados no editor podem ser removidos; os originais podem ser editados.";
+    if (widgets::button(wid("ce.playerdel"), {x, by, w, 64}, "Remover do elenco", del) && sel && sel->custom) {
+      std::string id = sel->id, nm = sel->name;
+      app.confirm("Remover jogador", "\xE2\x80\x9C" + nm + "\xE2\x80\x9D sai do elenco e é excluído.", "Remover",
+                  [&app, id] {
+                    std::string err;
+                    if (!removeCustomPlayer(app.db(), id, &err)) app.toast("Não foi possível remover: " + err, ToastKind::Error);
+                    else app.toast("Jogador removido do elenco.", ToastKind::Success);
+                  },
+                  true);
+    }
+    by += 76;
+    std::vector<Pos> missing = missingSquadPositions(squad);
+    widgets::ButtonOpts fill;
+    fill.icon = Icon::Users;
+    fill.enabled = !missing.empty();
+    fill.disabledReason = "O elenco já tem goleiros, defensores, meio-campistas e atacantes suficientes.";
+    std::string fillLabel = missing.empty() ? std::string("Completar elenco") : str::fmt("Completar elenco (+%zu)", missing.size());
+    if (widgets::button(wid("ce.squadfill"), {x, by, w, 64}, fillLabel, fill) && !missing.empty()) {
+      std::string id = clubId_;
+      app.confirm("Completar elenco",
+                  str::fmt("Serão criados %zu jogadores genéricos e fictícios (\xE2\x80\x9CGenérico 1\xE2\x80\x9D, "
+                           "\xE2\x80\x9CGenérico 2\xE2\x80\x9D...) até o elenco ter 2 goleiros, 6 defensores, 6 meio-campistas e 4 "
+                           "atacantes. Eles podem ser editados ou removidos depois.",
+                           missing.size()),
+                  "Completar", [&app, id] {
+                    std::string err;
+                    int n = completeSquad(app.db(), id, &err);
+                    if (n < 0) app.toast("Não foi possível completar: " + err, ToastKind::Error);
+                    else app.toast(str::fmt("%d jogadores genéricos adicionados ao elenco.", n), ToastKind::Success);
+                  });
+    }
+    by += 84;
+    drawWrapped("O elenco é salvo na hora (não depende do botão Salvar) e vale a partir da próxima partida. Jogadores originais "
+                "editados voltam ao original com \xE2\x80\x9CRestaurar original\xE2\x80\x9D na lista de clubes.",
+                {x, by, w, 1000 - by}, ts(Face::Body, 20, theme::textMuted), 1.35f);
+  }
+
   std::string clubId_;
   int tab_ = 0;
   bool loaded_ = false;
@@ -648,6 +805,7 @@ class ClubEditorScreen : public Screen {
   bool night_ = false;
   int stadiumView_ = 0;
   int crowdView_ = static_cast<int>(render::VenueView::HomeStand);
+  widgets::ListState squadList_;
 };
 
 }  // namespace

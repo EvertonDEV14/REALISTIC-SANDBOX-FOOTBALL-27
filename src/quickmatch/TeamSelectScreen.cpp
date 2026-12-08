@@ -188,8 +188,9 @@ class TeamSelectScreen : public Screen {
       size_t players = app.db().squad(t->clubId).size();
       if (players >= 11) continue;
       const Club* c = app.db().club(t->clubId);
-      app.toast(str::fmt("%s tem %zu %s no elenco: uma partida precisa de pelo menos 11.", c ? c->name.c_str() : t->clubId.c_str(), players,
-                         players == 1 ? "jogador" : "jogadores"),
+      app.toast(str::fmt("%s tem %zu %s no elenco: uma partida precisa de pelo menos 11 (crie ou complete o elenco na aba Elenco "
+                         "do editor de clube).",
+                         c ? c->name.c_str() : t->clubId.c_str(), players, players == 1 ? "jogador" : "jogadores"),
                 ToastKind::Warning);
       ui().cue(Cue::Error);
       return;

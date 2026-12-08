@@ -135,6 +135,8 @@ class PlayerEditorScreen : public Screen {
     else if (name == "pitch") pitch_ = static_cast<float>(value);
     else if (name == "face-mode") pickFacePanel(std::clamp(value, 0, 2));
     else if (name == "paint-demo") paintDemo();
+    else if (name == "demo-player") demoPlayer();
+    else if (name == "save") pendingSave_ = true;  // done in the next frame (needs the app)
     else return false;
     return true;
   }
@@ -146,6 +148,10 @@ class PlayerEditorScreen : public Screen {
   void frame(App& app) override {
     Ui& u = ui();
     parseBirth();
+    if (pendingSave_) {
+      pendingSave_ = false;
+      save(app);
+    }
     std::string title = isNew_ ? "Novo jogador" : "Editor de jogador";
     std::string sub = p_.name.empty() ? std::string("Sem nome") : p_.name;
     if (const Club* c = app.db().club(clubId_)) sub += "  \xC2\xB7  " + c->name;
@@ -1211,6 +1217,19 @@ class PlayerEditorScreen : public Screen {
     top.opacity = 0.9f;
   }
 
+  // Screenshot tour: an example player filled in through the editor.
+  void demoPlayer() {
+    p_.name = "Jogador Exemplo";
+    p_.shortName = "Exemplo";
+    p_.fullName = "Jogador Exemplo da Silva";
+    birthText_ = "14/03/2002";
+    p_.heightCm = 176;
+    setMainPos(Pos::CAM);
+    toggleSecondary(Pos::CM);
+    p_.look.hair = HairStyle::Curly;
+    p_.look.beard = BeardStyle::Stubble;
+  }
+
   // ---------------------------------------------------------------------------
   // Body, boots, gloves and miniface
   // ---------------------------------------------------------------------------
@@ -1275,6 +1294,7 @@ class PlayerEditorScreen : public Screen {
   int tab_ = 0;
   bool loaded_ = false;
   bool isNew_ = false;
+  bool pendingSave_ = false;
   Player p_;
   Appearance storedLook_;
   std::string origLookJson_, saved_;

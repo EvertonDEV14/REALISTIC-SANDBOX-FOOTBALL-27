@@ -233,6 +233,17 @@ class ScreenshotTour : public AppDriver {
            tourCommand(a, "pitch", 4);
          },
          2.0f},
+        {"22za-clube-elenco", [](App& a) { a.resetTo(makeClubEditorScreen("bra-flamengo", ClubEditorTab::Squad)); }, 1.5f},
+        {"22zb-jogadores", [](App& a) { a.resetTo(makePlayerBrowserScreen()); }, 1.5f},
+        {"22zc-jogador-novo", [](App& a) { a.resetTo(makePlayerEditorScreen("bra-palmeiras", {})); }, 1.5f},
+        // the example player is saved through the editor and shows up in the squad
+        {"22zd-jogador-salvo",
+         [](App& a) {
+           tourCommand(a, "demo-player", 0);
+           tourCommand(a, "save", 0);
+         },
+         1.0f},
+        {"22ze-elenco-com-novo", [](App& a) { a.resetTo(makeClubEditorScreen("bra-palmeiras", ClubEditorTab::Squad)); }, 1.5f},
         // Match: presentation (normal length), play, penalty, pause, half time, full time.
         {"23-partida-estadio",
          [this](App& a) {

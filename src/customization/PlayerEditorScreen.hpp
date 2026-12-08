@@ -6,6 +6,10 @@
 
 namespace rsf {
 
+// Every player of the universe: search by name or club, filter by league or
+// players created in the editor, details, edit, new player, remove created.
+std::unique_ptr<Screen> makePlayerBrowserScreen();
+
 enum class PlayerEditorTab : int { Data = 0, Attributes, Face, Hair, Body };
 
 // Player editor: personal data and positions, the 28 attributes (with a

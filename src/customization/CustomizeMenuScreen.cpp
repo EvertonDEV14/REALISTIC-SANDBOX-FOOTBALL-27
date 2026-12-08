@@ -11,6 +11,7 @@
 #include "customization/EquipmentScreen.hpp"
 #include "customization/MediaDialogs.hpp"
 #include "customization/MediaManagerScreen.hpp"
+#include "customization/PlayerEditorScreen.hpp"
 #include "customization/StadiumEditorScreen.hpp"
 #include "equipment/Equipment.hpp"
 #include "graphics/Draw.hpp"
@@ -44,7 +45,7 @@ class CustomizeMenuScreen : public Screen {
 
   void frame(App& app) override {
     Ui& u = ui();
-    widgets::header("Personalização", "Clubes, estádios, equipamentos, sons e arquivos importados", "Salvo automaticamente em saves/");
+    widgets::header("Personalização", "Clubes, jogadores, estádios, equipamentos, sons e arquivos importados", "Salvo automaticamente em saves/");
 
     // ---- Section tiles (3 per row) ----
     constexpr float kX = 64, kY = 236, kGap = 24, kW = (1920 - 2 * kX - 2 * kGap) / 3, kH = 250;
@@ -120,6 +121,17 @@ class CustomizeMenuScreen : public Screen {
                                   clubsEdited) +
                              "Nome, escudo, cores, uniformes, estádio, torcida, faixas e sons.",
                          Icon::Shield, [] { return makeClubBrowserScreen(); }});
+    size_t players = 0, playersCreated = 0, looks = 0;
+    for (const Club* c : app.db().allClubs())
+      for (const Player& p : app.db().squad(c->id)) {
+        ++players;
+        if (p.custom) ++playersCreated;
+        if (p.look.custom) ++looks;
+      }
+    sections_.push_back({"cz.players", "Jogadores",
+                         str::fmt("%zu jogadores (%zu criados, %zu com aparência própria). ", players, playersCreated, looks) +
+                             "Dados, atributos, rosto, cabelo pintado, chuteiras e miniface.",
+                         Icon::User, [] { return makePlayerBrowserScreen(); }});
     sections_.push_back({"cz.stadiums", "Estádios",
                          str::fmt("%zu estádios (%zu criados, %zu editados). ", app.db().stadiums().size(), stadiumsCreated, stadiumsEdited) +
                              "Estrutura, gramado, cadeiras, foto, modelo 3D e som, com prévia 3D.",
