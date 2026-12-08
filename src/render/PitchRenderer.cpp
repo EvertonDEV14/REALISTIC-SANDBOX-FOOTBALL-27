@@ -1,0 +1,80 @@
+#include "render/PitchRenderer.hpp"
+
+#include <string>
+
+#include "render/Gfx.hpp"
+#include "rlgl.h"
+
+namespace rsf::render {
+
+int pitchPatternFromKey(const std::string& key) {
+  if (key == "checker") return 1;
+  if (key == "circles") return 2;
+  if (key == "diagonal") return 3;
+  if (key == "plain") return 4;
+  return 0;
+}
+
+bool PitchRenderer::init(const PitchLook& look, bool grassDetail, bool anisotropic) {
+  shutdown();
+  look_ = look;
+  detail_ = grassDetail;
+  // A grid (not one big quad) keeps per-vertex fog and interpolation precise.
+  gfx::MeshBuilder b;
+  const float hx = 66.0f, hz = 47.0f;
+  const int nx = 12, nz = 8;
+  for (int j = 0; j <= nz; ++j)
+    for (int i = 0; i <= nx; ++i) {
+      float x = -hx + 2 * hx * i / nx, z = -hz + 2 * hz * j / nz;
+      b.vertex({x, 0.0f, z}, {0, 1, 0}, {x, z}, WHITE);
+    }
+  for (int j = 0; j < nz; ++j)
+    for (int i = 0; i < nx; ++i) {
+      auto a = static_cast<uint16_t>(j * (nx + 1) + i);
+      // counter-clockwise seen from above
+      b.quadIdx(a, static_cast<uint16_t>(a + nx + 1), static_cast<uint16_t>(a + nx + 2), static_cast<uint16_t>(a + 1));
+    }
+  mesh_ = b.build(false);
+  Image n = gfx::noiseImage(256, 1234u, 8, 4);
+  noise_ = gfx::textureFromImage(n, true, true, anisotropic);
+  UnloadImage(n);
+  material_ = LoadMaterialDefault();
+  return mesh_.vaoId != 0;
+}
+
+void PitchRenderer::shutdown() {
+  gfx::unloadMesh(mesh_);
+  if (noise_.id) UnloadTexture(noise_);
+  noise_ = Texture2D{};
+  if (material_.maps) MemFree(material_.maps);
+  material_ = Material{};
+}
+
+void PitchRenderer::draw(const ShaderLib& lib, const GroundShadows* shadows, float wear) const {
+  if (!mesh_.vaoId) return;
+  const Shader& sh = lib.pitch;
+  gfx::setVec3(sh, lib.pitchU.grassA, look_.grassA);
+  gfx::setVec3(sh, lib.pitchU.grassB, look_.grassB);
+  gfx::setFloat(sh, lib.pitchU.pattern, static_cast<float>(look_.pattern));
+  gfx::setVec3(sh, lib.pitchU.lineColor, look_.lines);
+  gfx::setFloat(sh, lib.pitchU.wear, wear);
+  gfx::setFloat(sh, lib.pitchU.detailOn, detail_ ? 1.0f : 0.0f);
+  gfx::setFloat(sh, lib.pitchU.techArea, look_.technicalAreas ? 1.0f : 0.0f);
+  bool sh_on = shadows && shadows->enabled() && shadows->lightCount() > 0;
+  gfx::setFloat(sh, lib.pitchU.shadowOn, sh_on ? 1.0f : 0.0f);
+  Material m = material_;
+  m.shader = sh;
+  m.maps[MATERIAL_MAP_DIFFUSE].texture = noise_;
+  m.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
+  if (sh_on) {
+    gfx::setMatrix(sh, lib.pitchU.shadowVP, shadows->viewProj());
+    gfx::setVec4(sh, lib.pitchU.shadowWeights, shadows->weights());
+    m.maps[MATERIAL_MAP_SPECULAR].texture = shadows->texture();
+  } else {
+    m.maps[MATERIAL_MAP_SPECULAR].texture = noise_;
+  }
+  DrawMesh(mesh_, m, MatrixIdentity());
+  m.maps[MATERIAL_MAP_SPECULAR].texture = Texture2D{};
+}
+
+}  // namespace rsf::render
