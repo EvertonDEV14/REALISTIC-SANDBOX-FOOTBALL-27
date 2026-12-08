@@ -635,6 +635,10 @@ bool MatchScreen::command(std::string_view c) {
     int team = std::max(0, m.config().humanTeam);
     float x = static_cast<float>(m.attackDir(team)) * (52.5f - 11.0f);
     match::MatchAccess::startRestart(m, RestartKind::Penalty, team, Vector2{x, 0.0f});
+  } else if (c == "corner") {
+    int team = std::max(0, m.config().humanTeam);
+    float x = static_cast<float>(m.attackDir(team)) * (52.5f - 0.35f);
+    match::MatchAccess::startRestart(m, RestartKind::Corner, team, Vector2{x, 34.0f - 0.35f});
   } else if (c == "pause") {
     paused_ = true;
   } else if (c == "view-options") {

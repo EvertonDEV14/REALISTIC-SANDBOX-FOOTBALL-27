@@ -10,7 +10,7 @@ COMO JOGAR
    executável não tem assinatura digital), clique em "Mais informações" e depois
    em "Executar assim mesmo".
 4. Para jogar: menu principal > Partida Rápida > liga > clubes > uniformes >
-   escalação > pré-jogo > Jogar.
+   escalação > pré-jogo > Iniciar partida.
 
 REQUISITOS
 - Windows 10 ou 11, 64 bits.

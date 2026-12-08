@@ -260,6 +260,7 @@ class ScreenshotTour : public AppDriver {
         {"28-partida-inicio", [](App& a) { matchScreenCommand(a.top(), "skip-intro"); }, 3.0f},
         {"29-partida-jogo", [](App&) {}, 6.0f},
         {"30-partida-penalti", [](App& a) { matchScreenCommand(a.top(), "penalty"); }, 7.5f},
+        {"30b-partida-escanteio", [](App& a) { matchScreenCommand(a.top(), "corner"); }, 11.0f},
         {"31-partida-pausa", [](App& a) { matchScreenCommand(a.top(), "pause"); }, 0.4f},
         {"31b-partida-camera-hud", [](App& a) { matchScreenCommand(a.top(), "view-options"); }, 0.5f},
         {"32-partida-intervalo",

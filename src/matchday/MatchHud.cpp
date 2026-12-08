@@ -408,6 +408,28 @@ void MatchHud::draw(const Match& m, const controls::HumanController& hc, const c
     draw::rounded(r, 8, alphaOf(Color{12, 15, 26, 210}, a));
     drawTextBox(hint, r, ts(Face::Heading, 26, alphaOf(theme::text, a)), HAlign::Center, VAlign::Middle, 18);
   }
+  // Any other restart of the player's team waits for the player: say how to take it.
+  const match::RestartState& rs = m.restart;
+  if (!penaltyView && controlled >= 0 && (m.phase() == Phase::Restart || m.phase() == Phase::Kickoff) &&
+      rs.team == m.config().humanTeam && rs.ready && rs.taker == controlled && rs.kind != RestartKind::Penalty &&
+      rs.timer - rs.readyTime > 1.2f) {
+    auto key = [&](controls::Cmd c) { return "[" + controls::bindingLabel(map.get(c, 0)) + "]"; };
+    std::string pass = key(controls::Cmd::Pass), lofted = key(controls::Cmd::LoftedPass), shoot = key(controls::Cmd::Shoot);
+    std::string hint;
+    switch (rs.kind) {
+      case RestartKind::Kickoff: hint = "Saída de bola: mire com o mouse e passe com " + pass; break;
+      case RestartKind::ThrowIn: hint = "Lateral: mire no companheiro e cobre com " + pass + " (longo: " + lofted + ")"; break;
+      case RestartKind::Corner: hint = "Escanteio: mire na área e cruze com " + lofted + " ou passe curto com " + pass; break;
+      case RestartKind::GoalKick: hint = "Tiro de meta: passe com " + pass + " ou lance longo com " + lofted; break;
+      case RestartKind::IndirectFreeKick: hint = "Tiro livre indireto: passe com " + pass + " ou lance com " + lofted; break;
+      case RestartKind::FreeKick: hint = "Tiro livre: passe com " + pass + ", lance com " + lofted + " ou chute com " + shoot; break;
+      default: hint = "Reinício: passe com " + pass; break;
+    }
+    float k = std::clamp((rs.timer - rs.readyTime - 1.2f) / 0.3f, 0.0f, 1.0f) * a;
+    Rectangle r{(canvas::kWidth - 1000 * s) * 0.5f, canvas::kHeight - 300 * s, 1000 * s, 46 * s};  // above the radar
+    draw::rounded(r, 8 * s, alphaOf(Color{12, 15, 26, 210}, k));
+    drawTextBox(hint, r, ts(Face::Heading, 26 * s, alphaOf(theme::text, k)), HAlign::Center, VAlign::Middle, 18 * s);
+  }
 }
 
 // ---------------------------------------------------------------------------

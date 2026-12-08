@@ -22,7 +22,7 @@ de 1.700 jogadores reais. Todas as avaliações são estimativas próprias do jo
    aplicativo não é reconhecido, clique em *Mais informações* → *Executar assim
    mesmo* (o executável não tem assinatura digital).
 4. No menu principal, escolha **Partida Rápida** → liga → clubes → uniformes →
-   escalação → pré-jogo → **Jogar**.
+   escalação → pré-jogo → **Iniciar partida**.
 
 Requisitos: Windows 10/11 64 bits e vídeo com OpenGL 3.3. Instruções completas
 no arquivo `LEIA-ME.txt` dentro do pacote.
