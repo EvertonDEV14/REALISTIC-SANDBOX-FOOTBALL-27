@@ -65,6 +65,10 @@ Partida (teclado e mouse; todos os comandos podem ser trocados em
 | Radar / câmera aberta ou próxima | Tab / V |
 | Diagnóstico de desempenho | F3 |
 
+Nas cobranças do seu time (saída de bola, lateral, escanteio, tiro de meta,
+falta e pênalti) você controla o cobrador e a partida espera a cobrança; a
+tela mostra quais teclas usar.
+
 O controle (gamepad) navega pelos menus, mas não é necessário: a partida é
 jogada com teclado e mouse.
 

@@ -36,6 +36,9 @@ CONTROLES DA PARTIDA (padrão; troque em Configurações > Controles)
 - E: trocar de jogador. Sem a bola: botão esquerdo pressiona, botão direito
   contém, C chama a pressão de um companheiro, Q faz o goleiro sair.
 - Esc ou P: pausa. Tab: radar. V: câmera aberta ou próxima.
+- Cobranças do seu time (saída de bola, lateral, escanteio, tiro de meta,
+  falta e pênalti): você controla o cobrador e a partida espera a cobrança;
+  a tela mostra quais teclas usar.
 - F3: diagnóstico de desempenho (FPS, tempo de quadro, triângulos, níveis de
   detalhe, torcida e sombras).
 

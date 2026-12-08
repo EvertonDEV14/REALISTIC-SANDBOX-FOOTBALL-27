@@ -10,22 +10,29 @@ simulada ou captura de tela).
   ficam no mesmo mundo 3D (metros, origem no centro do campo, X = comprimento,
   Z = largura, Y = altura). Assim gols/rede/estádio e jogadores têm a mesma
   câmera, profundidade e iluminação (sem "colagem" 2D sobre 3D).
-- **Jogadores 2.5D**: personagens articulados gerados por código (malhas suaves
+- **Jogadores**: personagens articulados gerados por código (malhas suaves
   por parte do corpo, esqueleto próprio, animação procedural sincronizada com a
-  distância percorrida para os pés não deslizarem), sombreamento em degraus e
-  contorno — visual de ilustração 2D em alta resolução, sem pixel art. Cada
-  jogador recebe uma textura própria (uniforme, número, rosto, cabelo).
+  distância percorrida para os pés não deslizarem), luz difusa com brilho de
+  contorno (*rim light*). Cada jogador tem uma textura própria de rosto e
+  cabelo; uniforme e número são desenhados no shader. Dois níveis de detalhe,
+  escolhidos pela altura do jogador na tela.
 - **Simulação com passo fixo** (60 Hz, bola com subpassos de 240 Hz) separada da
-  renderização (interpolação). O motor de partida (`src/match`, `src/ai`,
-  `src/physics`) não depende de janela nem de GPU: roda em testes, sem tela,
+  renderização (interpolação). O motor de partida (`src/match`, `src/ai`) não
+  depende de janela nem de GPU: roda em testes, sem tela,
   partidas inteiras IA x IA.
-- **Rede**: tecido massa-mola (Verlet + restrições de distância) com pontos
-  fixos nos postes/travessão/suportes; resolução e iterações por qualidade; a
-  rede dorme quando parada (custo zero).
-- **Sombras**: projeção planar exata sobre o gramado (campo plano) — uma por
-  refletor; no Ultra, suavizadas por desfoque em textura intermediária.
-- **Torcida**: milhares de torcedores em poucos desenhos (malha única por setor),
-  animados no shader com fase/atraso individuais e excitação por setor.
+- **Rede**: quatro membranas (fundo, teto e laterais), cada uma uma malha
+  massa-mola que se move ao longo da própria normal: a bola empurra a rede na
+  posição real (a mesma da física do jogo) e ela volta com ondas amortecidas,
+  com um pouco de vento. Resolução por qualidade; na Mínima a rede é estática.
+- **Sombras**: projeção planar exata sobre o gramado (campo plano), desenhada
+  numa textura vista de cima com até quatro luzes (uma por canal de cor), para
+  as sombras dos refletores se sobreporem corretamente. Número de luzes e
+  tamanho da textura por qualidade; sem sombras projetadas, fica uma sombra
+  suave de contato.
+- **Torcida**: milhares de torcedores desenhados com instâncias na GPU (figura
+  completa no anel inferior, simplificada nos superiores) e animados no shader
+  com fase individual e a excitação da torcida. Sem desenho instanciado (GLSL
+  ES ou driver sem suporte), uma malha por setor.
 - **Áudio**: efeitos e ambiente de estádio sintetizados pelo próprio jogo (sem
   gravações protegidas); todos substituíveis por arquivos importados.
 - **IA facial**: interface independente de provedor. Provedores: "Nenhum"
@@ -38,15 +45,15 @@ simulada ou captura de tela).
 ## Estrutura
 
 ```
-src/match/         motor: tipos, campo, bola, jogadores, partida, regras, eventos, estatísticas, chutes
-src/physics/       colisões, rede (tecido)
-src/ai/            IA de equipe, jogadores, decisões com bola, goleiros, árbitro, bolas paradas
-src/render/        shaders, gramado, gols/rede, estádio, torcida, bandeiras, jogadores, bola, sombras, partículas, qualidade
-src/presentation/  câmeras, introdução, escalações
-src/hud/           placar, radar, painéis, menu de pausa, resumo
-src/controls/      mapeamento de comandos e tela de controles
+src/match/         motor: tipos, bola (física e colisões), jogadores, partida, regras, eventos, chutes
+src/ai/            IA de equipe, portador da bola, goleiros, bolas paradas, árbitro e assistentes
+src/render/        shaders, gramado, gols e rede, estádio, torcida, bandeiras, jogadores, bola, sombras, câmera, qualidade
+src/matchday/      tela da partida, sessão, apresentação (entrada e escalações), HUD, pausa e resumo
+src/controls/      mapeamento de comandos e controle do jogador humano (tela em src/menus/ControlsScreen)
 src/audio/         áudio da partida e da torcida (+ síntese)
 src/customization/ editores (clubes, uniformes, estádios, jogadores, rosto, cabelo, equipamentos, sons)
+src/players/       aparência, pintura de cabelo e gerador de jogadores
+src/equipment/     bolas e chuteiras; src/imports/: importação de modelos e mídia
 ```
 
 ## Blocos e critérios
