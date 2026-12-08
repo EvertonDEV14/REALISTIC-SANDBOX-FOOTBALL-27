@@ -3,6 +3,7 @@
 #include <cstring>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "app/App.hpp"
 #include "app/Tour.hpp"
@@ -46,9 +47,11 @@ void showFatal(const std::string& message) {
 int main(int argc, char** argv) {
   std::optional<std::filesystem::path> root, saves;
   rsf::AppOptions opts;
-  for (int i = 1; i < argc; ++i) {
-    std::string a = argv[i];
-    auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : nullptr; };
+  const std::vector<std::string> args = rsf::commandLineUtf8(argc, argv);
+  const int count = static_cast<int>(args.size());
+  for (int i = 1; i < count; ++i) {
+    const std::string& a = args[i];
+    auto next = [&]() -> const char* { return i + 1 < count ? args[++i].c_str() : nullptr; };
     if (a == "--root") {
       if (const char* v = next()) root = rsf::pathFromUtf8(v);
     } else if (a == "--saves") {

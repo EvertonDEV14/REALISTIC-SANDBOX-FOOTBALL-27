@@ -74,6 +74,16 @@ class MediaLibrary {
   // Copies a validated file into the library. `probe` comes from MediaValidator.
   std::optional<MediaItem> addFile(const std::filesystem::path& source, MediaKind kind, const MediaProbe& probe,
                                    std::string* err);
+
+  // Two-step import for background import jobs:
+  // 1) prepareImport touches no library state and may run on any thread: it
+  //    checks the extension and copies the file to saves/media/<folder>/<id>.<ext>.
+  // 2) commitImport (main thread) registers the item and saves the catalogue.
+  // discardPrepared deletes a prepared copy that was never committed.
+  static std::optional<MediaItem> prepareImport(const AppPaths& paths, const std::filesystem::path& source, MediaKind kind,
+                                                const MediaProbe& probe, const std::string& id, std::string* err);
+  bool commitImport(MediaItem item, std::string* err);
+  static void discardPrepared(const AppPaths& paths, const MediaItem& item);
   // Deletes the file and its entry, and clears global slots using it.
   bool remove(const std::string& id, std::string* err);
   bool rename(const std::string& id, const std::string& label, std::string* err);

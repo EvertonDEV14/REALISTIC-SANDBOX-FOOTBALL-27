@@ -73,7 +73,7 @@ TEST_CASE("mídia: validação e importação de imagem e áudio") {
   unsigned char* png = ExportImageToMemory(img, ".png", &size);
   UnloadImage(img);
   REQUIRE(png != nullptr);
-  auto pngPath = src / "Escudo do Clube ção.png";
+  auto pngPath = src / pathFromUtf8("Escudo do Clube ção.png");
   REQUIRE(writeFileBytes(pngPath, png, static_cast<size_t>(size)));
   MemFree(png);
   auto v = validateImageFile(pngPath);

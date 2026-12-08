@@ -7,6 +7,7 @@
 #include "career/Career.hpp"
 #include "career/CareerMenuScreen.hpp"
 #include "core/Log.hpp"
+#include "customization/CustomizeMenuScreen.hpp"
 #include "menus/MainMenuScreen.hpp"
 #include "menus/SettingsScreen.hpp"
 #include "quickmatch/QuickMatchScreens.hpp"
@@ -64,6 +65,7 @@ class ScreenshotTour : public AppDriver {
         {"19-hub-temporada", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Season)); }, 0.8f},
         {"20-hub-escritorio", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Office)); }, 0.8f},
         {"21-hub-desenvolvimento", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Development)); }, 0.8f},
+        {"22-personalizacao", [](App& a) { a.resetTo(makeCustomizeMenuScreen()); }, 0.8f},
     };
   }
 

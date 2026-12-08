@@ -12,6 +12,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <shellapi.h>
 #endif
 
 namespace rsf {
@@ -24,6 +25,34 @@ fs::path pathFromUtf8(std::string_view utf8) {
 std::string pathToUtf8(const fs::path& p) {
   std::u8string u8 = p.u8string();
   return std::string(u8.begin(), u8.end());
+}
+
+#ifdef _WIN32
+std::string utf8FromWide(std::wstring_view wide) {
+  if (wide.empty()) return {};
+  const int len = static_cast<int>(wide.size());
+  int n = WideCharToMultiByte(CP_UTF8, 0, wide.data(), len, nullptr, 0, nullptr, nullptr);
+  if (n <= 0) return {};
+  std::string out(static_cast<size_t>(n), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, wide.data(), len, out.data(), n, nullptr, nullptr);
+  return out;
+}
+#endif
+
+std::vector<std::string> commandLineUtf8(int argc, char** argv) {
+#ifdef _WIN32
+  int n = 0;
+  if (LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &n)) {
+    std::vector<std::string> out;
+    out.reserve(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) out.push_back(utf8FromWide(wargv[i]));
+    LocalFree(wargv);
+    return out;
+  }
+#endif
+  std::vector<std::string> out;
+  for (int i = 0; i < argc; ++i) out.emplace_back(argv[i] ? argv[i] : "");
+  return out;
 }
 
 bool readFileBytes(const fs::path& p, std::vector<unsigned char>& out, std::string* err) {

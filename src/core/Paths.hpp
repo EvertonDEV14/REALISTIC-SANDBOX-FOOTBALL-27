@@ -13,6 +13,16 @@ namespace fs = std::filesystem;
 fs::path pathFromUtf8(std::string_view utf8);
 std::string pathToUtf8(const fs::path& p);
 
+#ifdef _WIN32
+// UTF-16 text from Windows APIs as UTF-8.
+std::string utf8FromWide(std::wstring_view wide);
+#endif
+
+// Program arguments as UTF-8. On Windows main() receives them in the ANSI code
+// page (a folder named "João" would not survive), so they are read
+// again from the wide command line.
+std::vector<std::string> commandLineUtf8(int argc, char** argv);
+
 // Reads a whole file through the filesystem API (Unicode-safe on Windows).
 bool readFileBytes(const fs::path& p, std::vector<unsigned char>& out, std::string* err = nullptr);
 bool readFileText(const fs::path& p, std::string& out, std::string* err = nullptr);

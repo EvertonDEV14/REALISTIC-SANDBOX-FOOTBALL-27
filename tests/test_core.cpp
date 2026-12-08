@@ -61,9 +61,22 @@ TEST_CASE("datas: conversões, dia da semana e idade") {
   CHECK_EQ(d->longPt(), std::string("sexta-feira, 21 de agosto de 2026"));
 }
 
+#ifdef _WIN32
+// Windows gives main() its arguments in the ANSI code page; the game reads the
+// wide command line instead and converts it with this helper.
+TEST_CASE("windows: texto largo vira UTF-8 (argumentos com acentos)") {
+  CHECK_EQ(utf8FromWide(L"Jo\u00e3o"), std::string("João"));
+  CHECK_EQ(utf8FromWide(L"C:\\Jogos\\S\u00e3o Paulo\\gol \U0001F600"), std::string("C:\\Jogos\\São Paulo\\gol 😀"));
+  CHECK(utf8FromWide(L"").empty());
+  CHECK_EQ(pathToUtf8(pathFromUtf8(utf8FromWide(L"a\u00e7\u00e3o.json"))), std::string("ação.json"));
+}
+#endif
+
 TEST_CASE("json: gravação atômica e leitura") {
   auto dir = rsftest::tempDir("json");
-  auto file = dir / "pasta com espaço" / "ação.json";
+  // Non-ASCII names go through pathFromUtf8: a narrow literal would be read in the
+  // ANSI code page on Windows, which is exactly the bug this test guards against.
+  auto file = dir / pathFromUtf8("pasta com espaço") / pathFromUtf8("ação.json");
   Json j{{"nome", "Grêmio"}, {"valor", 3}};
   std::string err;
   REQUIRE(saveJsonFile(file, j, &err, true));

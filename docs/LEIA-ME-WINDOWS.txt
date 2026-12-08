@@ -1,0 +1,41 @@
+REALISTIC SANDBOX FOOTBALL 27 — versão para Windows (64 bits)
+=============================================================
+
+COMO JOGAR
+1. Extraia o arquivo .zip INTEIRO para uma pasta (por exemplo, Documentos\RSF27).
+   Não execute o jogo de dentro do .zip: ele precisa das pastas "data", "assets"
+   e "config" ao lado do executável.
+2. Abra "REALISTIC SANDBOX FOOTBALL 27.exe".
+3. Se o Windows SmartScreen avisar que o aplicativo não é reconhecido (o
+   executável não tem assinatura digital), clique em "Mais informações" e depois
+   em "Executar assim mesmo".
+
+REQUISITOS
+- Windows 10 ou 11, 64 bits.
+- Placa de vídeo com suporte a OpenGL 3.3 (praticamente qualquer PC dos
+  últimos 10 anos). Atualize o driver de vídeo se a janela não abrir.
+
+CONTROLES
+- Mouse: clique nos botões, abas e listas; roda do mouse rola as listas.
+- Teclado: setas navegam, Enter confirma, Esc volta, Q/E trocam de aba,
+  R e F executam as ações indicadas na barra inferior, Tab abre a ação
+  principal da tela.
+- Controle (gamepad): direcional/analógico navega, A confirma, B volta,
+  LB/RB trocam de aba.
+- F11 ou Alt+Enter: tela cheia. F12: captura de tela (salva em saves\screenshots).
+
+ONDE FICAM OS SEUS DADOS
+Configurações, carreiras, clubes editados e arquivos importados ficam na pasta
+"saves", ao lado do executável. Se essa pasta não puder ser gravada, o jogo usa
+%APPDATA%\RealisticSandboxFootball27. Para levar seu progresso para outro PC, copie a pasta "saves".
+
+ETAPA ATUAL (prévia da Etapa 1)
+Disponível: menu principal, Configurações, Partida Rápida até o pré-jogo e a
+base do Modo Carreira (criar, continuar, hub com elenco, calendário,
+classificação, mensagens e finanças estimadas).
+Em desenvolvimento: Personalização (editor de clubes e elencos, biblioteca de
+imagens e áudios) — chega na próxima atualização deste pacote.
+A disputa das partidas em campo será implementada na Etapa 2.
+
+Avaliações e atributos são estimativas próprias do RSF27, não dados oficiais.
+Licenças de terceiros: THIRD_PARTY_NOTICES.md

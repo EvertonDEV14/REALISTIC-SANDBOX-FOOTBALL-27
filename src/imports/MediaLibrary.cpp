@@ -137,8 +137,8 @@ bool MediaLibrary::save(std::string* err) const {
   return saveJsonFile(paths_.media() / "library.json", j, err, true);
 }
 
-std::optional<MediaItem> MediaLibrary::addFile(const fs::path& source, MediaKind kind, const MediaProbe& probe,
-                                               std::string* err) {
+std::optional<MediaItem> MediaLibrary::prepareImport(const AppPaths& paths, const fs::path& source, MediaKind kind,
+                                                     const MediaProbe& probe, const std::string& id, std::string* err) {
   std::string ext = str::lowerAscii(pathToUtf8(source.extension()));
   bool ok = isImageKind(kind) ? isSupportedImageExtension(ext) : isSupportedAudioExtension(ext);
   if (!ok) {
@@ -147,7 +147,7 @@ std::optional<MediaItem> MediaLibrary::addFile(const fs::path& source, MediaKind
   }
   if (ext == ".jpeg") ext = ".jpg";
   MediaItem m;
-  m.id = makeUniqueId(mediaKindKey(kind));
+  m.id = id;
   m.kind = kind;
   m.format = ext.substr(1);
   m.originalName = pathToUtf8(source.filename());
@@ -155,9 +155,8 @@ std::optional<MediaItem> MediaLibrary::addFile(const fs::path& source, MediaKind
   m.width = probe.width;
   m.height = probe.height;
   m.durationSeconds = probe.durationSeconds;
-  m.importedAt = nowIso();
   fs::path rel = fs::path("media") / mediaKindFolder(kind) / (m.id + ext);
-  fs::path dest = paths_.saves / rel;
+  fs::path dest = paths.saves / rel;
   std::error_code ec;
   fs::create_directories(dest.parent_path(), ec);
   std::vector<unsigned char> bytes;
@@ -169,14 +168,33 @@ std::optional<MediaItem> MediaLibrary::addFile(const fs::path& source, MediaKind
   }
   m.sizeBytes = static_cast<long long>(bytes.size());
   m.file = rel.generic_string();
+  return m;
+}
+
+bool MediaLibrary::commitImport(MediaItem m, std::string* err) {
+  m.importedAt = nowIso();
   items_.push_back(m);
   if (!save(err)) {
     items_.pop_back();
-    fs::remove(dest, ec);
-    return std::nullopt;
+    discardPrepared(paths_, m);
+    return false;
   }
   log::info("Mídia importada: %s -> %s", m.originalName.c_str(), m.file.c_str());
-  return m;
+  return true;
+}
+
+void MediaLibrary::discardPrepared(const AppPaths& paths, const MediaItem& item) {
+  if (item.file.empty()) return;
+  std::error_code ec;
+  fs::remove(paths.resolveSavesRelative(item.file), ec);
+}
+
+std::optional<MediaItem> MediaLibrary::addFile(const fs::path& source, MediaKind kind, const MediaProbe& probe,
+                                               std::string* err) {
+  auto m = prepareImport(paths_, source, kind, probe, makeUniqueId(mediaKindKey(kind)), err);
+  if (!m) return std::nullopt;
+  if (!commitImport(*m, err)) return std::nullopt;
+  return items_.back();
 }
 
 bool MediaLibrary::remove(const std::string& id, std::string* err) {

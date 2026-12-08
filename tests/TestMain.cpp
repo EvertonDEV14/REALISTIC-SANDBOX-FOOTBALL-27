@@ -3,6 +3,7 @@
 
 #include "TestFramework.hpp"
 #include "core/Log.hpp"
+#include "core/Paths.hpp"
 #include "raylib.h"
 
 namespace rsftest {
@@ -16,10 +17,11 @@ std::filesystem::path tempDir(const std::string& name) {
 }  // namespace rsftest
 
 int main(int argc, char** argv) {
+  const std::vector<std::string> args = rsf::commandLineUtf8(argc, argv);
   const char* filter = nullptr;
-  for (int i = 1; i < argc; ++i) {
-    if (std::strcmp(argv[i], "--root") == 0 && i + 1 < argc) rsftest::root() = argv[++i];
-    else filter = argv[i];
+  for (size_t i = 1; i < args.size(); ++i) {
+    if (args[i] == "--root" && i + 1 < args.size()) rsftest::root() = rsf::pathFromUtf8(args[++i]);
+    else filter = args[i].c_str();
   }
   SetTraceLogLevel(LOG_WARNING);
   int failedCases = 0, ran = 0;
