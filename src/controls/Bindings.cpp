@@ -216,6 +216,37 @@ std::vector<Conflict> findConflicts(const ControlMap& m) {
   return out;
 }
 
+AssignCheck checkAssign(const ControlMap& m, Cmd cmd, int slot, const Binding& b) {
+  AssignCheck r;
+  slot = slot == 0 ? 0 : 1;
+  if (m.get(cmd, slot) == b) {
+    r.unchanged = true;
+    return r;
+  }
+  if (b.empty()) return r;
+  r.otherSlot = m.get(cmd, 1 - slot) == b;
+  for (const auto& c : kTable) {
+    if (c.cmd == cmd) continue;
+    for (int s = 0; s < 2; ++s) {
+      if (!(m.get(c.cmd, s) == b)) continue;
+      if (contextsOverlap(info(cmd).ctx, c.ctx)) r.clashes.push_back({c.cmd, s});
+      else r.shared.push_back(c.cmd);
+    }
+  }
+  return r;
+}
+
+void applyAssign(ControlMap& m, Cmd cmd, int slot, const Binding& b, bool swapClashes) {
+  slot = slot == 0 ? 0 : 1;
+  AssignCheck chk = checkAssign(m, cmd, slot, b);
+  if (chk.unchanged) return;
+  Binding previous = m.get(cmd, slot);
+  if (chk.otherSlot) m.set(cmd, 1 - slot, previous);
+  m.set(cmd, slot, b);
+  if (swapClashes)
+    for (const auto& [c, s] : chk.clashes) m.set(c, s, previous);
+}
+
 std::vector<Cmd> unboundCommands(const ControlMap& m) {
   std::vector<Cmd> out;
   for (const auto& c : kTable) {

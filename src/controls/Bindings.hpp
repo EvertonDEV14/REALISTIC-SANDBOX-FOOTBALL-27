@@ -68,6 +68,17 @@ std::vector<Conflict> findConflicts(const ControlMap& m);
 // Commands without any binding.
 std::vector<Cmd> unboundCommands(const ControlMap& m);
 
+// What happens if `b` becomes key `slot` of `cmd` (remapping screen).
+struct AssignCheck {
+  bool unchanged = false;                    // it already is
+  bool otherSlot = false;                    // it is the command's other key: the two are swapped
+  std::vector<std::pair<Cmd, int>> clashes;  // used by commands active at the same time (conflict)
+  std::vector<Cmd> shared;                   // used by commands never active together (allowed)
+};
+AssignCheck checkAssign(const ControlMap& m, Cmd cmd, int slot, const Binding& b);
+// Applies it. With swapClashes the clashing commands get the key `cmd` had before.
+void applyAssign(ControlMap& m, Cmd cmd, int slot, const Binding& b, bool swapClashes);
+
 // ---- Runtime queries (raylib input) ----
 bool down(const ControlMap& m, Cmd c);
 bool pressed(const ControlMap& m, Cmd c);

@@ -8,6 +8,7 @@
 #include "leagues/Database.hpp"
 #include "match/Match.hpp"
 #include "match/TeamSheetBuilder.hpp"
+#include "raylib.h"
 #include "raymath.h"
 #include "render/MatchCamera.hpp"
 #include "controls/Bindings.hpp"
@@ -251,4 +252,55 @@ TEST_CASE("câmera: enquadramento constante em todo o campo e pênalti atrás da
   CHECK(c.target.x > 41.5f);
   CHECK(c.position.y > 2.0f);
   CHECK(cam.mode() == render::CamMode::Penalty);
+}
+
+TEST_CASE("controles: padrão sem conflitos, troca de teclas e JSON") {
+  using namespace controls;
+  ControlMap m = defaultControls();
+  CHECK(findConflicts(m).empty());
+  CHECK(unboundCommands(m).empty());
+  // Space is shared by "Proteger a bola" (attack) and "Desarme" (defense): allowed
+  CHECK(m.get(Cmd::Shield, 0) == m.get(Cmd::Tackle, 0));
+  // X ("Carrinho", defense) on "Cavadinha" (attack): never active together
+  AssignCheck shared = checkAssign(m, Cmd::ChipMod, 0, key(KEY_X));
+  CHECK(shared.clashes.empty());
+  REQUIRE(shared.shared.size() == 1);
+  CHECK(shared.shared[0] == Cmd::Slide);
+  // Space on "Carrinho" clashes with "Desarme" (both defense)
+  AssignCheck defense = checkAssign(m, Cmd::Slide, 0, key(KEY_SPACE));
+  REQUIRE(defense.clashes.size() == 1);
+  CHECK(defense.clashes[0].first == Cmd::Tackle);
+
+  // W on "Chutar" clashes with movement (always active)
+  AssignCheck chk = checkAssign(m, Cmd::Shoot, 0, key(KEY_W));
+  REQUIRE(chk.clashes.size() == 1);
+  CHECK(chk.clashes[0].first == Cmd::MoveUp);
+  ControlMap swapped = m;
+  applyAssign(swapped, Cmd::Shoot, 0, key(KEY_W), true);
+  CHECK(swapped.get(Cmd::Shoot, 0) == key(KEY_W));
+  CHECK(swapped.get(Cmd::MoveUp, 0) == mouse(MOUSE_BUTTON_LEFT));  // got the old key
+  for (const Conflict& c : findConflicts(swapped)) CHECK(!(c.binding == key(KEY_W)));
+  ControlMap kept = m;
+  applyAssign(kept, Cmd::Shoot, 0, key(KEY_W), false);
+  CHECK(!findConflicts(kept).empty());
+
+  // the command's own alternative key: the two slots swap
+  ControlMap own = m;
+  AssignCheck self = checkAssign(own, Cmd::Pause, 0, key(KEY_P));
+  CHECK(self.otherSlot);
+  applyAssign(own, Cmd::Pause, 0, key(KEY_P), false);
+  CHECK(own.get(Cmd::Pause, 0) == key(KEY_P));
+  CHECK(own.get(Cmd::Pause, 1) == key(KEY_ESCAPE));
+
+  // clearing a key leaves the command unbound and it is reported
+  ControlMap cleared = m;
+  applyAssign(cleared, Cmd::ThroughPass, 0, Binding{}, false);
+  auto unbound = unboundCommands(cleared);
+  REQUIRE(unbound.size() == 1);
+  CHECK(unbound[0] == Cmd::ThroughPass);
+
+  // JSON round trip keeps the custom keys
+  ControlMap back = controlsFromJson(controlsToJson(swapped), defaultControls());
+  CHECK(back == swapped);
+  CHECK_EQ(bindingLabel(mouse(MOUSE_BUTTON_RIGHT)), std::string("Botão direito"));
 }

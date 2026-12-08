@@ -12,6 +12,7 @@
 #include "customization/CustomizeMenuScreen.hpp"
 #include "menus/MainMenuScreen.hpp"
 #include "matchday/MatchScreen.hpp"
+#include "menus/ControlsScreen.hpp"
 #include "menus/SettingsScreen.hpp"
 #include "quickmatch/QuickMatchScreens.hpp"
 #include "ui/Ui.hpp"
@@ -100,6 +101,7 @@ class ScreenshotTour : public AppDriver {
          9.0f},
         {"35-cpu-jogo-2", [](App&) {}, 10.0f},
         {"36-cpu-jogo-3", [](App&) {}, 12.0f},
+        {"37-controles", [](App& a) { a.resetTo(makeControlsScreen()); }, 0.8f},
     };
     // RSF_TOUR_FROM=23 starts the tour at the first step whose name is >= "23" (quicker checks).
     if (const char* from = std::getenv("RSF_TOUR_FROM")) {

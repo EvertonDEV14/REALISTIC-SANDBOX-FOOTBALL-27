@@ -21,6 +21,7 @@
 #include "matchday/MatchIntro.hpp"
 #include "matchday/MatchSession.hpp"
 #include "match/MatchAccess.hpp"
+#include "menus/ControlsScreen.hpp"
 #include "menus/MainMenuScreen.hpp"
 #include "raymath.h"
 #include "render/MatchCamera.hpp"
@@ -75,11 +76,17 @@ class CommandsDialog : public Dialog {
       drawTextBox(keys, {r.x + r.width * 0.55f, r.y, r.width * 0.45f - 14, r.height}, ts(Face::Heading, 22, theme::limeText),
                   HAlign::Right, VAlign::Middle, 14);
     }
-    drawTextBox("Para trocar uma tecla, use Configurações > Controles no menu principal.", {c.x, c.y + c.height - 60, c.width - 300, 60},
-                ts(Face::Body, 22, theme::textSoft), HAlign::Left);
+    drawTextBox("Esc sempre abre a pausa. As teclas também podem ser trocadas em Configurações > Controles.",
+                {c.x, c.y + c.height - 60, c.width - 600, 60}, ts(Face::Body, 21, theme::textSoft), HAlign::Left, VAlign::Middle, 15);
     widgets::ButtonOpts bo;
     bo.style = widgets::Style::Primary;
+    widgets::ButtonOpts edit;
+    edit.icon = Icon::Keyboard;
     bool done = widgets::button(wid("cmd.done"), {c.x + c.width - 260, c.y + c.height - 60, 260, 60}, "Fechar", bo);
+    if (widgets::button(wid("cmd.edit"), {c.x + c.width - 560, c.y + c.height - 60, 280, 60}, "Trocar teclas", edit)) {
+      app.push(makeControlsScreen());  // the match stays paused underneath
+      done = true;
+    }
     if (u.interactive() && u.in().pressed(Action::Back)) {
       u.in().consume(Action::Back);
       done = true;
@@ -385,7 +392,8 @@ void MatchScreen::updatePlay(App& app, float dt) {
   const controls::ControlMap& map = prefs.bindings;
   match::Match& m = session_->match();
   bool dialog = app.hasDialog();
-  if (stage_ == Stage::Play && !dialog && controls::pressed(map, controls::Cmd::Pause)) {
+  // Esc always pauses, whatever the Pause command is bound to
+  if (stage_ == Stage::Play && !dialog && (controls::pressed(map, controls::Cmd::Pause) || IsKeyPressed(KEY_ESCAPE))) {
     paused_ = !paused_;
     app.input().consume(Action::Back);
     app.input().consume(Action::Menu);

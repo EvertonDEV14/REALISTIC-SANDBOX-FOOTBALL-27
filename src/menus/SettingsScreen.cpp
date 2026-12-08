@@ -9,6 +9,7 @@
 #include "core/Utf8.hpp"
 #include "core/Version.hpp"
 #include "customization/MediaManagerScreen.hpp"
+#include "menus/ControlsScreen.hpp"
 #include "graphics/Canvas.hpp"
 #include "graphics/Draw.hpp"
 #include "graphics/Text.hpp"
@@ -241,6 +242,17 @@ class SettingsScreen : public Screen {
     }
     describe(idHints, "Ícones de botões",
              "Automático mostra os ícones do teclado ou do controle conforme o último dispositivo usado.");
+    WidgetId idMatchKeys = wid("set.matchkeys");
+    {
+      widgets::ButtonOpts o;
+      o.style = widgets::Style::Primary;
+      o.icon = Icon::Keyboard;
+      if (widgets::button(idMatchKeys, nextRow(list), "Controles da partida (teclado e mouse)", o)) app.push(makeControlsScreen());
+    }
+    describe(idMatchKeys, "Controles da partida",
+             "Veja todos os comandos da partida e troque qualquer tecla ou botão do mouse. O jogo avisa quando uma tecla já está "
+             "em uso e permite restaurar o padrão (W A S D para mover, Shift para correr, mouse para mirar, botão esquerdo para "
+             "chutar e direito para passar).");
     Rectangle status = nextRow(list, 64);
     widgets::card(status, theme::panelLight);
     drawIcon(Icon::Gamepad, {status.x + 20, status.y + 14, 36, 36}, app.input().gamepadConnected() ? theme::success : theme::textMuted);
