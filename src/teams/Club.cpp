@@ -35,13 +35,24 @@ const Kit* Club::goalkeeperKit() const { return kitByType(KitType::Goalkeeper); 
 namespace {
 const char* kKnown[] = {"schemaVersion", "id", "name", "fullName", "shortName", "country", "city", "region",
                         "leagueId", "colors", "crest", "crestImage", "kits", "stadiumId", "info", "media",
-                        "source", "custom"};
+                        "source", "custom", "matchday"};
 bool known(const std::string& k) {
   for (const char* x : kKnown)
     if (k == x) return true;
   return false;
 }
 }  // namespace
+
+bool ClubMatchday::isDefault() const {
+  ClubMatchday d;
+  return crowd.clubShare == d.crowd.clubShare && crowd.customColors == d.crowd.customColors && crowd.flags == d.crowd.flags &&
+         banners.empty() && flagPattern == d.flagPattern;
+}
+
+const char* flagPatternLabel(int p) {
+  static const char* k[] = {"Faixas verticais", "Faixas horizontais", "Diagonal", "Quartos", "Cruz"};
+  return k[std::clamp(p, 0, kFlagPatternCount - 1)];
+}
 
 void ensureDefaultKits(Club& c) {
   if (!c.kitByType(KitType::Home)) {
@@ -131,6 +142,26 @@ bool clubFromJson(const Json& j, Club& c, std::string* err) {
   if (const Json* media = jobj(j, "media")) {
     c.audio.anthem = jstr(*media, "anthem");
     c.audio.chant = jstr(*media, "chant");
+    c.audio.goal = jstr(*media, "goal");
+  }
+  if (const Json* md = jobj(j, "matchday")) {
+    if (const Json* cr = jobj(*md, "crowd")) {
+      c.matchday.crowd.clubShare = std::clamp(static_cast<float>(jnum(*cr, "clubShare", 0.7)), 0.0f, 1.0f);
+      c.matchday.crowd.customColors = jbool(*cr, "customColors", false);
+      c.matchday.crowd.colorA = Rgb::hex(jstr(*cr, "colorA"), c.primary);
+      c.matchday.crowd.colorB = Rgb::hex(jstr(*cr, "colorB"), c.secondary);
+      c.matchday.crowd.flags = std::clamp(static_cast<float>(jnum(*cr, "flags", 0.035)), 0.0f, 0.2f);
+    }
+    if (const Json* bs = jarr(*md, "banners"))
+      for (const auto& b : *bs) {
+        if (!b.is_object() || c.matchday.banners.size() >= 12) continue;
+        BannerSpec spec;
+        spec.text = jstr(b, "text");
+        spec.background = Rgb::hex(jstr(b, "background"), c.primary);
+        spec.color = Rgb::hex(jstr(b, "color"), c.secondary);
+        if (!spec.text.empty()) c.matchday.banners.push_back(spec);
+      }
+    c.matchday.flagPattern = std::clamp(jint(*md, "flagPattern", 0), 0, kFlagPatternCount - 1);
   }
   c.source = jstr(j, "source");
   c.custom = jbool(j, "custom", false);
@@ -164,7 +195,22 @@ Json clubToJson(const Club& c) {
   info["president"] = nullableString(c.info.president);
   if (!c.info.notes.empty()) info["notes"] = c.info.notes;
   j["info"] = info;
-  j["media"] = Json{{"anthem", nullableString(c.audio.anthem)}, {"chant", nullableString(c.audio.chant)}};
+  j["media"] = Json{{"anthem", nullableString(c.audio.anthem)},
+                    {"chant", nullableString(c.audio.chant)},
+                    {"goal", nullableString(c.audio.goal)}};
+  if (!c.matchday.isDefault()) {
+    Json banners = Json::array();
+    for (const auto& b : c.matchday.banners)
+      banners.push_back(Json{{"text", b.text}, {"background", b.background.toHex()}, {"color", b.color.toHex()}});
+    j["matchday"] = Json{{"crowd",
+                          {{"clubShare", c.matchday.crowd.clubShare},
+                           {"customColors", c.matchday.crowd.customColors},
+                           {"colorA", c.matchday.crowd.colorA.toHex()},
+                           {"colorB", c.matchday.crowd.colorB.toHex()},
+                           {"flags", c.matchday.crowd.flags}}},
+                         {"banners", banners},
+                         {"flagPattern", c.matchday.flagPattern}};
+  }
   j["source"] = c.source;
   if (c.custom) j["custom"] = true;
   for (auto it = c.extra.begin(); it != c.extra.end(); ++it)

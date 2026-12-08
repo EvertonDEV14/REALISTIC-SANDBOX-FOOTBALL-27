@@ -26,6 +26,16 @@ struct Kit {
   KitPattern pattern = KitPattern::Plain;
   Rgb primary{255, 255, 255}, secondary{20, 20, 20}, tertiary{20, 20, 20}, shorts{255, 255, 255}, socks{255, 255, 255};
   std::string image;  // imported shirt image (relative to saves/), empty = drawn by the game
+  // Match details (3D kit): number color, sleeves and an optional texture
+  // wrapped around the shirt of the 3D players.
+  bool numberAuto = true;
+  Rgb numberColor{255, 255, 255};
+  bool sleevesAuto = true;
+  Rgb sleeves{255, 255, 255};
+  std::string texture;  // relative to saves/ (PNG/JPG), empty = pattern only
+
+  Rgb effectiveNumberColor() const;
+  Rgb effectiveSleeves() const;
 
   // Colors that dominate visually (used for clash checks and pitch icons).
   Rgb dominant() const;

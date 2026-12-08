@@ -5,6 +5,7 @@
 
 #include "core/Date.hpp"
 #include "core/Json.hpp"
+#include "players/Appearance.hpp"
 #include "players/Attributes.hpp"
 #include "players/Position.hpp"
 
@@ -25,6 +26,7 @@ struct Player {
   int captainRank = 0;            // 1 = captain, 2 = vice... 0 = none
   std::string onLoanFrom;
   std::string miniface;           // imported image (path relative to saves/), empty = generated avatar
+  Appearance look;                // 3D look (generated from the id unless customized)
   std::string source;
   bool custom = false;            // created in the editor
   Json extra = Json::object();    // unknown fields kept for forward compatibility
@@ -39,6 +41,8 @@ struct Player {
   int overallAt(Pos p) const;    // raw attribute-based rating at another position
   std::optional<int> age(const Date& on) const;
   int faceStat(size_t index) const;  // the six headline stats (goalkeeper set for GKs)
+  // Saved look, or the deterministic generated one.
+  Appearance appearance() const { return look.custom ? look : generatedAppearance(id); }
 };
 
 bool playerFromJson(const Json& j, Player& out, std::string* err);

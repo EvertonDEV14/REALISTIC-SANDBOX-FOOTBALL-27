@@ -39,6 +39,19 @@ Rgb Kit::dominant() const {
 
 Rgb Kit::accent() const { return secondary; }
 
+Rgb Kit::effectiveNumberColor() const {
+  if (!numberAuto) return numberColor;
+  // Secondary color when it reads well on the shirt, otherwise black or white.
+  Rgb base = dominant();
+  if (colorDistance(secondary, base) > 260.0f) return secondary;
+  return base.isLight() ? Rgb{20, 22, 30} : Rgb{250, 250, 250};
+}
+
+Rgb Kit::effectiveSleeves() const {
+  if (!sleevesAuto) return sleeves;
+  return pattern == KitPattern::Sleeves ? secondary : primary;
+}
+
 bool kitFromJson(const Json& j, Kit& k) {
   if (!j.is_object()) return false;
   k = Kit{};
@@ -53,6 +66,15 @@ bool kitFromJson(const Json& j, Kit& k) {
   k.shorts = Rgb::hex(jstr(j, "shorts"), k.primary);
   k.socks = Rgb::hex(jstr(j, "socks"), k.primary);
   k.image = jstr(j, "image");
+  if (j.contains("numberColor") && j["numberColor"].is_string()) {
+    k.numberAuto = false;
+    k.numberColor = Rgb::hex(j["numberColor"].get<std::string>(), k.numberColor);
+  }
+  if (j.contains("sleeves") && j["sleeves"].is_string()) {
+    k.sleevesAuto = false;
+    k.sleeves = Rgb::hex(j["sleeves"].get<std::string>(), k.primary);
+  }
+  k.texture = jstr(j, "texture");
   return true;
 }
 
@@ -66,7 +88,10 @@ Json kitToJson(const Kit& k) {
               {"tertiary", k.tertiary.toHex()},
               {"shorts", k.shorts.toHex()},
               {"socks", k.socks.toHex()},
-              {"image", nullableString(k.image)}};
+              {"image", nullableString(k.image)},
+              {"numberColor", k.numberAuto ? Json(nullptr) : Json(k.numberColor.toHex())},
+              {"sleeves", k.sleevesAuto ? Json(nullptr) : Json(k.sleeves.toHex())},
+              {"texture", nullableString(k.texture)}};
 }
 
 float kitContrast(const Kit& a, const Kit& b) {

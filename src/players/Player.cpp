@@ -22,7 +22,7 @@ int Player::faceStat(size_t index) const { return ratingModel().faceStat(attribu
 namespace {
 const char* kKnownKeys[] = {"id", "name", "shortName", "fullName", "nationality", "birthDate", "heightCm",
                             "positions", "number", "attributes", "potential", "captainRank", "onLoanFrom",
-                            "miniface", "source", "custom"};
+                            "miniface", "source", "custom", "appearance"};
 
 bool isKnown(const std::string& k) {
   for (const char* x : kKnownKeys)
@@ -65,6 +65,7 @@ bool playerFromJson(const Json& j, Player& p, std::string* err) {
   p.miniface = jstr(j, "miniface");
   p.source = jstr(j, "source");
   p.custom = jbool(j, "custom", false);
+  p.look = appearanceFromJson(j.contains("appearance") ? j["appearance"] : Json(), p.id);
   for (auto it = j.begin(); it != j.end(); ++it)
     if (!isKnown(it.key())) p.extra[it.key()] = *it;
   return true;
@@ -92,6 +93,7 @@ Json playerToJson(const Player& p) {
   j["miniface"] = nullableString(p.miniface);
   j["source"] = p.source;
   if (p.custom) j["custom"] = true;
+  if (p.look.custom) j["appearance"] = appearanceToJson(p.look);
   for (auto it = p.extra.begin(); it != p.extra.end(); ++it)
     if (!j.contains(it.key())) j[it.key()] = *it;
   return j;

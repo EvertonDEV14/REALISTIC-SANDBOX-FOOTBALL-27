@@ -19,9 +19,34 @@ struct ClubInfo {
 
 // Club-specific audio (media library paths relative to saves/).
 struct ClubAudio {
-  std::string anthem;
-  std::string chant;
+  std::string anthem;  // played during the match presentation
+  std::string chant;   // crowd chant loop at home matches
+  std::string goal;    // sound/music after the club scores
 };
+
+// Supporters of the club as shown in the stadium.
+struct CrowdLook {
+  float clubShare = 0.7f;  // share of fans wearing club colors (0..1)
+  bool customColors = false;
+  Rgb colorA{200, 30, 40}, colorB{255, 255, 255};  // used when customColors
+  float flags = 0.035f;    // share of fans waving flags (0..0.2)
+};
+
+struct BannerSpec {
+  std::string text;  // up to 28 characters
+  Rgb background{20, 40, 120};
+  Rgb color{255, 255, 255};
+};
+
+// Match-day identity: crowd, banners and the flag waved in the stands.
+struct ClubMatchday {
+  CrowdLook crowd;
+  std::vector<BannerSpec> banners;  // empty = generated from the club name and colors
+  int flagPattern = 0;              // 0 vertical bands, 1 horizontal, 2 diagonal, 3 quarters, 4 cross
+  bool isDefault() const;
+};
+const char* flagPatternLabel(int p);
+inline constexpr int kFlagPatternCount = 5;
 
 struct Club {
   std::string id;
@@ -40,6 +65,7 @@ struct Club {
   std::string stadiumId;
   ClubInfo info;
   ClubAudio audio;
+  ClubMatchday matchday;
   std::string source;
   bool custom = false;  // created by the player in the editor
   Json extra = Json::object();
