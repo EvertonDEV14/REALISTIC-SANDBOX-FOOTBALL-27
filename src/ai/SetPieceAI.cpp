@@ -1,0 +1,332 @@
+// Restarts: kick-off, throw-ins, corners (box organisation), goal kicks,
+// free kicks (wall) and penalties: positions of both teams and the CPU
+// taker's decision.
+#include <algorithm>
+
+#include "ai/AiCommon.hpp"
+
+namespace rsf::match {
+
+using namespace ai;
+
+namespace {
+
+float sgn(float v) { return v >= 0.0f ? 1.0f : -1.0f; }
+
+// Keeps a position at least `r` metres from the ball spot.
+Vector2 keepAway(Vector2 p, Vector2 spot, float r) {
+  Vector2 d{p.x - spot.x, p.y - spot.y};
+  float l = len(d);
+  if (l >= r) return p;
+  if (l < 0.01f) d = Vector2{1.0f, 0.0f}, l = 1.0f;
+  return Vector2{spot.x + d.x / l * r, spot.y + d.y / l * r};
+}
+
+void cpuTake(Match& m) {
+  const RestartState& r = m.restart;
+  int i = r.taker;
+  MatchPlayer& p = m.players[i];
+  PlayerCommand& c = m.commands[i];
+  int t = p.team;
+  float dir = static_cast<float>(m.attackDir(t));
+  Vector2 g = m.oppGoal(t);
+  Rng& rng = m.rng();
+  c.kick = true;
+  switch (r.kind) {
+    case RestartKind::Kickoff: {
+      // first pass to the nearest teammate
+      int best = -1;
+      float bd = 1e9f;
+      for (int k = 0; k < kPlayersPerTeam; ++k) {
+        int j = m.first(t) + k;
+        if (j == i || !m.players[j].active) continue;
+        float d = dist(m.players[j].body.pos, p.body.pos);
+        if (d < bd) bd = d, best = j;
+      }
+      Vector2 tp = best >= 0 ? m.players[best].body.pos : Vector2{-dir * 8.0f, 0.0f};
+      c.order = KickOrder{KickType::Pass, tp, 0.35f, best, -1.0f};
+      break;
+    }
+    case RestartKind::Penalty: {
+      float side = chance(rng, 0.5f) ? 1.0f : -1.0f;
+      float z = chance(rng, 0.12f) ? frand(rng, -0.6f, 0.6f) : side * (kGoalHalfWidth - 0.45f - frand(rng, 0.0f, 1.1f));
+      c.order = KickOrder{KickType::Penalty, Vector2{g.x, z}, frand(rng, 0.62f, 0.86f), -1, frand(rng, 0.05f, 0.75f)};
+      break;
+    }
+    case RestartKind::Corner: {
+      // cross to the best header in the box (near post, spot or far post)
+      int best = -1;
+      float bq = -1e9f;
+      for (int k = 0; k < kPlayersPerTeam; ++k) {
+        int j = m.first(t) + k;
+        const MatchPlayer& q = m.players[j];
+        if (j == i || !q.active || q.keeper) continue;
+        if (!inPenaltyArea(q.body.pos, m.attackDir(t))) continue;
+        float space;
+        nearestOpponent(m, t, q.body.pos, &space);
+        float v = q.sk.heading * 2.0f + q.sk.jumping + space * 0.3f + frand(rng, 0.0f, 1.0f);
+        if (v > bq) bq = v, best = j;
+      }
+      if (best >= 0 && chance(rng, 0.88f)) {
+        Vector2 tp = m.players[best].body.pos;
+        c.order = KickOrder{KickType::Cross, tp, 0.6f, best, -1.0f};
+      } else {
+        // short corner
+        int near = -1;
+        float nd = 1e9f;
+        for (int k = 0; k < kPlayersPerTeam; ++k) {
+          int j = m.first(t) + k;
+          if (j == i || !m.players[j].active) continue;
+          float d = dist(m.players[j].body.pos, r.spot);
+          if (d < nd) nd = d, near = j;
+        }
+        Vector2 tp = near >= 0 ? m.players[near].body.pos : Vector2{g.x - dir * 16.0f, 0.0f};
+        c.order = KickOrder{KickType::Pass, tp, 0.4f, near, -1.0f};
+      }
+      break;
+    }
+    case RestartKind::FreeKick: {
+      float d = dist(r.spot, g);
+      bool central = std::fabs(r.spot.y) < 20.0f;
+      if (d < 30.0f && central && chance(rng, 0.75f)) {
+        // curled shot over/around the wall towards the keeper's weaker side
+        int gk = m.keeperOf(other(t));
+        float gz = gk >= 0 ? m.players[gk].body.pos.y : 0.0f;
+        float side = gz > 0 ? -1.0f : 1.0f;
+        c.order = KickOrder{KickType::Finesse, Vector2{g.x, side * (kGoalHalfWidth - 0.5f)}, frand(rng, 0.65f, 0.85f), -1,
+                            frand(rng, 0.6f, 0.9f)};
+        break;
+      }
+      [[fallthrough]];
+    }
+    default: {
+      // pass: the best option by space
+      int best = -1;
+      float bv = -1e9f;
+      bool longThrow = false;
+      for (int k = 0; k < kPlayersPerTeam; ++k) {
+        int j = m.first(t) + k;
+        const MatchPlayer& q = m.players[j];
+        if (j == i || !q.active) continue;
+        float d = dist(q.body.pos, p.body.pos);
+        float maxD = r.kind == RestartKind::ThrowIn ? 26.0f : 45.0f;
+        if (d < 4.0f || d > maxD) continue;
+        if (q.keeper && r.kind != RestartKind::GoalKick) continue;
+        float space;
+        nearestOpponent(m, t, q.body.pos, &space);
+        float safe = laneSafety(m, t, p.body.pos, q.body.pos, 14.0f, r.kind == RestartKind::GoalKick && d > 25.0f);
+        float v = space * 0.15f + safe + threat(m, t, q.body.pos) * 1.5f + frand(rng, 0.0f, 0.3f);
+        if (v > bv) bv = v, best = j, longThrow = d > 15.0f;
+      }
+      if (best < 0) {
+        c.order = KickOrder{r.kind == RestartKind::ThrowIn ? KickType::ThrowLong : KickType::Lofted,
+                            Vector2{p.body.pos.x + dir * 25.0f, p.body.pos.y * 0.5f}, 0.6f, -1, -1.0f};
+        break;
+      }
+      Vector2 tp = m.players[best].body.pos;
+      KickType kt = KickType::Pass;
+      if (r.kind == RestartKind::ThrowIn) kt = longThrow ? KickType::ThrowLong : KickType::ThrowShort;
+      else if (r.kind == RestartKind::GoalKick) kt = dist(tp, p.body.pos) > 25.0f ? KickType::GoalKick : KickType::Pass;
+      else if (dist(tp, p.body.pos) > 30.0f) kt = KickType::Lofted;
+      c.order = KickOrder{kt, tp, 0.5f, best, -1.0f};
+      break;
+    }
+  }
+  face(c, c.order.target);
+}
+
+// Target positions for one restart.
+void positions(Match& m, std::array<Vector2, 22>& tgt, std::array<bool, 22>& has) {
+  const RestartState& r = m.restart;
+  int att = r.team, def = other(att);
+  float dirAtt = static_cast<float>(m.attackDir(att));
+  Vector2 spot = r.spot;
+  Vector2 attGoal = m.oppGoal(att);  // goal being attacked
+  for (int i = 0; i < 22; ++i) {
+    if (!m.players[i].active) continue;
+    tgt[i] = m.shapePosition(i);
+    has[i] = true;
+  }
+  auto boxPlayers = [&](int team, int count, std::vector<int>& out, bool excludeTaker) {
+    std::vector<std::pair<float, int>> v;
+    for (int k = 0; k < kPlayersPerTeam; ++k) {
+      int j = m.first(team) + k;
+      const MatchPlayer& q = m.players[j];
+      if (!q.active || q.keeper || (excludeTaker && j == r.taker)) continue;
+      v.push_back({-(q.sk.heading * 2.0f + q.sk.jumping + q.body.height), j});
+    }
+    std::sort(v.begin(), v.end());
+    for (int k = 0; k < count && k < static_cast<int>(v.size()); ++k) out.push_back(v[k].second);
+  };
+  switch (r.kind) {
+    case RestartKind::Corner: {
+      std::vector<int> attackers;
+      boxPlayers(att, 5, attackers, true);
+      const Vector2 slots[5] = {{-3.0f, 2.5f}, {-11.0f, 0.0f}, {-6.0f, -3.5f}, {-7.0f, 4.0f}, {-17.0f, -6.0f}};
+      float zs = sgn(spot.y);  // corner side
+      for (size_t k = 0; k < attackers.size(); ++k) {
+        Vector2 s = slots[k];
+        tgt[attackers[k]] = Vector2{attGoal.x + dirAtt * s.x, zs * s.y};
+      }
+      // defenders: three on the six-yard line (zonal), the rest mark
+      int mk = 0;
+      std::vector<int> defenders;
+      boxPlayers(def, 7, defenders, false);
+      for (size_t k = 0; k < defenders.size(); ++k) {
+        int j = defenders[k];
+        if (k < 3) {
+          tgt[j] = Vector2{attGoal.x - dirAtt * 5.8f, zs * (3.5f - 3.5f * static_cast<float>(k))};
+        } else if (mk < static_cast<int>(attackers.size())) {
+          Vector2 a = tgt[attackers[mk++]];
+          tgt[j] = Vector2{a.x + dirAtt * 0.9f, a.y * 0.92f};
+        } else {
+          tgt[j] = Vector2{attGoal.x - dirAtt * 15.0f, zs * 2.0f};
+        }
+      }
+      break;
+    }
+    case RestartKind::FreeKick:
+    case RestartKind::IndirectFreeKick: {
+      float d = dist(spot, attGoal);
+      if (d < 36.0f) {
+        // wall: size by distance and angle
+        int n = d < 22.0f ? 5 : (d < 28.0f ? 4 : 3);
+        if (std::fabs(spot.y) > 18.0f) n = 2;
+        Vector2 toGoal = norm(Vector2{attGoal.x - spot.x, attGoal.y - spot.y});
+        Vector2 center{spot.x + toGoal.x * kWallDistance, spot.y + toGoal.y * kWallDistance};
+        Vector2 side = perp(toGoal);
+        // shift the wall to cover the near post side
+        float shift = -sgn(spot.y) * 0.35f * static_cast<float>(n) * 0.6f;
+        if (std::fabs(spot.y) < 3.0f) shift = 0.0f;
+        center = Vector2{center.x + side.x * shift, center.y + side.y * shift};
+        std::vector<std::pair<float, int>> cand;
+        for (int k = 0; k < kPlayersPerTeam; ++k) {
+          int j = m.first(def) + k;
+          const MatchPlayer& q = m.players[j];
+          if (!q.active || q.keeper) continue;
+          cand.push_back({dist(q.body.pos, center), j});
+        }
+        std::sort(cand.begin(), cand.end());
+        m.restart.wallCount = 0;
+        for (int k = 0; k < n && k < static_cast<int>(cand.size()); ++k) {
+          int j = cand[k].second;
+          float off = (static_cast<float>(k) - 0.5f * static_cast<float>(n - 1)) * 0.62f;
+          tgt[j] = Vector2{center.x + side.x * off, center.y + side.y * off};
+          m.restart.wall[m.restart.wallCount++] = j;
+        }
+        m.restart.wallCenter = center;
+        // attackers into the box
+        std::vector<int> attackers;
+        boxPlayers(att, 4, attackers, true);
+        for (size_t k = 0; k < attackers.size(); ++k) {
+          float z = (static_cast<float>(k) - 1.5f) * 5.0f;
+          tgt[attackers[k]] = Vector2{attGoal.x - dirAtt * (12.0f + 2.0f * static_cast<float>(k % 2)), z};
+        }
+      }
+      break;
+    }
+    case RestartKind::Penalty: {
+      // everybody outside the area and behind the ball
+      float edgeX = attGoal.x - dirAtt * (kPenaltyAreaDepth + 2.0f);
+      int a = 0;
+      for (int i = 0; i < 22; ++i) {
+        if (!m.players[i].active || i == r.taker || m.players[i].keeper) continue;
+        float z = (static_cast<float>(a % 10) - 4.5f) * 3.2f;
+        float x = edgeX - dirAtt * static_cast<float>(a / 10) * 2.0f;
+        if (std::fabs(z) < 9.0f) x -= dirAtt * 1.5f;  // outside the arc
+        tgt[i] = Vector2{x, z};
+        a++;
+      }
+      break;
+    }
+    case RestartKind::GoalKick: {
+      // opponents out of the penalty area
+      for (int i = 0; i < 22; ++i) {
+        if (!m.players[i].active || m.teamOf(i) != def) continue;
+        Vector2 p = tgt[i];
+        if (inPenaltyArea(p, -m.attackDir(att))) p.x = -m.attackDir(att) * (kHalfLength - kPenaltyAreaDepth - 1.5f);
+        tgt[i] = p;
+      }
+      break;
+    }
+    case RestartKind::ThrowIn: {
+      // two teammates come short to offer
+      std::vector<std::pair<float, int>> near;
+      for (int k = 0; k < kPlayersPerTeam; ++k) {
+        int j = m.first(att) + k;
+        if (j == r.taker || !m.players[j].active || m.players[j].keeper) continue;
+        near.push_back({dist(m.players[j].body.pos, spot), j});
+      }
+      std::sort(near.begin(), near.end());
+      for (int k = 0; k < 2 && k < static_cast<int>(near.size()); ++k) {
+        int j = near[k].second;
+        float ax = spot.x + (k == 0 ? 6.0f : -7.0f) * dirAtt;
+        float az = spot.y - sgn(spot.y) * (k == 0 ? 7.0f : 12.0f);
+        tgt[j] = Vector2{ax, az};
+      }
+      break;
+    }
+    default: break;
+  }
+  // Kick-off: each team in its own half; opponents out of the circle.
+  if (r.kind == RestartKind::Kickoff) {
+    for (int i = 0; i < 22; ++i) {
+      if (!has[i]) continue;
+      int t = m.teamOf(i);
+      float dir = static_cast<float>(m.attackDir(t));
+      Vector2 p = m.players[i].body.pos;  // positioned at the reset
+      if (p.x * dir > -0.3f) p.x = -0.3f * dir;
+      if (t != att) p = keepAway(p, Vector2{0, 0}, kCircleRadius + 0.5f);
+      tgt[i] = p;
+    }
+  } else {
+    // opponents of the taking team keep the distance (except the wall)
+    float minD = r.kind == RestartKind::ThrowIn ? 2.5f : kWallDistance;
+    for (int k = 0; k < kPlayersPerTeam; ++k) {
+      int j = m.first(def) + k;
+      if (!has[j]) continue;
+      bool wall = false;
+      for (int w = 0; w < m.restart.wallCount; ++w) wall = wall || m.restart.wall[w] == j;
+      if (!wall && !m.players[j].keeper) tgt[j] = keepAway(tgt[j], spot, minD);
+    }
+  }
+  // taker: behind the ball
+  if (r.taker >= 0) {
+    if (r.kind == RestartKind::ThrowIn) {
+      tgt[r.taker] = Vector2{spot.x, spot.y + sgn(spot.y) * 0.3f};
+    } else {
+      Vector2 toGoal = norm(Vector2{attGoal.x - spot.x, attGoal.y - spot.y});
+      if (r.kind == RestartKind::Corner || r.kind == RestartKind::GoalKick) toGoal = norm(Vector2{-spot.x * 0.2f, -spot.y});
+      tgt[r.taker] = Vector2{spot.x - toGoal.x * 0.65f, spot.y - toGoal.y * 0.65f};
+    }
+  }
+}
+
+}  // namespace
+
+void setPieceCommands(Match& m) {
+  const RestartState& r = m.restart;
+  std::array<Vector2, 22> tgt{};
+  std::array<bool, 22> has{};
+  positions(m, tgt, has);
+  Vector2 bp = m.phase() == Phase::Restart ? r.spot : Vector2{0, 0};
+  int human = m.config().humanTeam >= 0 ? m.controlled() : -1;
+  for (int i = 0; i < 22; ++i) {
+    if (!has[i]) continue;
+    MatchPlayer& p = m.players[i];
+    if (p.keeper && i != r.taker) continue;  // keepers position themselves
+    if (i == human && i != r.taker) continue;
+    PlayerCommand& c = m.commands[i];
+    c = PlayerCommand{};
+    float urg = dist(p.body.pos, tgt[i]) > 10.0f ? 0.75f : 0.45f;
+    if (i == r.taker) urg = 0.7f;
+    moveTo(c, p, tgt[i], urg, i == r.taker ? 0.15f : 0.5f);
+    face(c, bp);
+  }
+  // CPU taker decides once everything is ready.
+  if (r.taker >= 0 && r.ready && r.taker != human) {
+    if (r.timer - r.readyTime >= r.cpuDelay) cpuTake(m);
+  }
+}
+
+}  // namespace rsf::match

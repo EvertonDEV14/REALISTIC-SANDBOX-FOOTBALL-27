@@ -1,0 +1,225 @@
+#include <cmath>
+#include <map>
+
+#include "TestFramework.hpp"
+#include "leagues/Database.hpp"
+#include "match/Kick.hpp"
+#include "match/Match.hpp"
+#include "match/TeamSheetBuilder.hpp"
+
+using namespace rsf;
+using namespace rsf::match;
+
+namespace {
+
+Database& testDb() {
+  static Database db;
+  static bool loaded = false;
+  if (!loaded) {
+    AppPaths p;
+    p.root = rsftest::root();
+    p.saves = rsftest::tempDir("match-db");
+    std::string err;
+    db.loadAll(p, &err);
+    loaded = true;
+  }
+  return db;
+}
+
+MatchConfig makeConfig(const std::string& home, const std::string& away, uint64_t seed) {
+  Database& db = testDb();
+  MatchConfig cfg;
+  const Club* h = db.club(home);
+  const Club* a = db.club(away);
+  Lineup lh = autoLineup(db.squad(h->id), formationById("4-3-3"), 9);
+  Lineup la = autoLineup(db.squad(a->id), formationById("4-4-2"), 9);
+  cfg.teams[0] = makeTeamSheet(db, *h, "home", lh);
+  cfg.teams[1] = makeTeamSheet(db, *a, "away", la);
+  cfg.humanTeam = -1;
+  cfg.halfMinutes = 5.0f;
+  cfg.seed = seed;
+  return cfg;
+}
+
+struct Summary {
+  int goals[2] = {0, 0};
+  int events[32] = {};
+  int restarts[16] = {};
+  bool finite = true;
+  bool inBounds = true;
+  int steps = 0;
+};
+
+Summary simulate(Match& m, int maxSteps = 60 * 60 * 14) {
+  Summary s;
+  for (int k = 0; k < maxSteps; ++k) {
+    m.step();
+    ++s.steps;
+    if (m.phase() == Phase::HalfTime && m.phaseTime() > 2.0f) m.continueAfterBreak();
+    if (m.phase() == Phase::FullTime) break;
+    const Vector3& b = m.ball.pos;
+    if (!std::isfinite(b.x) || !std::isfinite(b.y) || !std::isfinite(b.z)) s.finite = false;
+    if (std::fabs(b.x) > 70.0f || std::fabs(b.z) > 55.0f || b.y < 0.0f || b.y > 60.0f) s.inBounds = false;
+    for (const auto& p : m.players) {
+      if (!std::isfinite(p.body.pos.x) || !std::isfinite(p.body.pos.y)) s.finite = false;
+    }
+    for (const auto& e : m.events) {
+      s.events[static_cast<int>(e.type)]++;
+      if (e.type == EventType::Whistle && e.extra < 16) s.restarts[e.extra]++;
+    }
+  }
+  s.goals[0] = m.teams[0].score;
+  s.goals[1] = m.teams[1].score;
+  return s;
+}
+
+}  // namespace
+
+TEST_CASE("chute: passe rasteiro chega ao alvo com a velocidade pedida") {
+  BallPhysics physics;
+  for (float d : {8.0f, 15.0f, 25.0f, 35.0f}) {
+    float v0 = groundPassSpeed(physics.env, d, 6.0f);
+    BallState b;
+    b.vel = Vector3{v0, 0.0f, 0.0f};
+    float t = 0.0f;
+    while (b.pos.x < d && t < 10.0f) {
+      physics.step(b, kDt, nullptr);
+      t += kDt;
+    }
+    CHECK(b.pos.x >= d - 0.05f);
+    float vEnd = b.groundSpeed();
+    CHECK(std::fabs(vEnd - 6.0f) < 0.8f);
+  }
+}
+
+TEST_CASE("chute: passe alto aterrissa perto do alvo") {
+  BallPhysics physics;
+  for (float d : {20.0f, 35.0f, 50.0f}) {
+    float v = loftedSpeed(physics, d, 0.6f, kBallRadius, 12.0f);
+    BallState b;
+    b.vel = Vector3{v * std::cos(0.6f), v * std::sin(0.6f), 0.0f};
+    b.spin = backspinFor(0.0f, 12.0f);
+    b.onGround = false;
+    b.pos.y = kBallRadius + 0.01f;
+    bool rose = false;
+    float landX = -1.0f;
+    std::vector<BallContact> cs;
+    for (int i = 0; i < 600 && landX < 0.0f; ++i) {
+      cs.clear();
+      physics.step(b, kDt, &cs);
+      if (b.pos.y > 0.3f) rose = true;
+      for (auto& c : cs)
+        if (rose && c.kind == ContactKind::Bounce) landX = c.point.x;
+    }
+    CHECK(std::fabs(landX - d) < 1.5f);
+  }
+}
+
+TEST_CASE("chute: efeito curva para o lado pedido e backspin sustenta") {
+  // positive bend towards +Z when travelling along +X
+  float s = sideSpinTowards(0.0f, Vector2{0.0f, 1.0f}, 30.0f);
+  BallPhysics physics;
+  BallState b;
+  b.pos = Vector3{0.0f, 0.5f, 0.0f};
+  b.vel = Vector3{22.0f, 3.0f, 0.0f};
+  b.spin = Vector3{0.0f, s, 0.0f};
+  b.onGround = false;
+  for (int i = 0; i < 50; ++i) physics.step(b, kDt, nullptr);
+  CHECK(b.pos.z > 0.4f);
+  // backspin flies further than topspin
+  BallState a, c;
+  a.pos = c.pos = Vector3{0.0f, kBallRadius + 0.01f, 0.0f};
+  a.vel = c.vel = Vector3{18.0f, 9.0f, 0.0f};
+  a.onGround = c.onGround = false;
+  a.spin = backspinFor(0.0f, 15.0f);
+  c.spin = topspinFor(0.0f, 15.0f);
+  for (int i = 0; i < 60; ++i) {
+    physics.step(a, kDt, nullptr);
+    physics.step(c, kDt, nullptr);
+  }
+  CHECK(a.pos.y > c.pos.y);
+}
+
+TEST_CASE("chute: finalização cruza a linha do gol na altura pedida") {
+  BallPhysics physics;
+  Rng rng(7);
+  Player pl;
+  pl.attributes.set(Attr::Finishing, 99);
+  pl.attributes.set(Attr::ShotPower, 90);
+  pl.attributes.set(Attr::Composure, 99);
+  Skills sk = skillsFrom(pl);
+  int inside = 0;
+  for (int k = 0; k < 40; ++k) {
+    KickInput in;
+    in.order.type = KickType::Shot;
+    in.order.target = Vector2{kHalfLength, 2.0f};
+    in.order.power = 0.6f;
+    in.order.aimHeight = 0.3f;
+    in.ballPos = Vector3{kHalfLength - 18.0f, kBallRadius, -3.0f};
+    in.playerFacing = 0.0f;
+    in.attackDir = 1;
+    in.sk = &sk;
+    KickResult r = solveKick(in, physics, rng);
+    BallState b;
+    b.pos = in.ballPos;
+    b.vel = r.vel;
+    b.spin = r.spin;
+    b.onGround = false;
+    Vector3 hit;
+    if (physics.timeToPlaneX(b, kHalfLength, 3.0f, &hit) >= 0.0f && std::fabs(hit.z) < kGoalHalfWidth && hit.y < kGoalHeight)
+      inside++;
+  }
+  CHECK(inside >= 34);  // a top finisher hits the target almost always
+}
+
+TEST_CASE("partida: CPU x CPU completa sem erros e com estatísticas plausíveis") {
+  int totalGoals = 0, totalShots = 0, totalPasses = 0, totalCompleted = 0, totalFouls = 0;
+  int matches = 0;
+  for (uint64_t seed : {11ull, 22ull, 33ull, 44ull}) {
+    MatchConfig cfg = makeConfig(seed % 2 ? "bra-flamengo" : "eng-coventry-city", "esp-racing-santander", seed);
+    Match m(cfg);
+    Summary s = simulate(m);
+    CHECK(s.finite);
+    CHECK(s.inBounds);
+    CHECK(m.phase() == Phase::FullTime);
+    CHECK_EQ(m.half(), 2);
+    const auto& st = m.stats;
+    int shots = st.team[0].shots + st.team[1].shots;
+    int passes = st.team[0].passes + st.team[1].passes;
+    int completed = st.team[0].passesCompleted + st.team[1].passesCompleted;
+    int fouls = st.team[0].fouls + st.team[1].fouls;
+    std::printf("    seed %llu: %d x %d | chutes %d (%d+%d no alvo) | passes %d/%d | faltas %d | escanteios %d | "
+                "laterais %d | tiros de meta %d | impedimentos %d | cartões %zu | posse %d%% | defesas %d\n",
+                static_cast<unsigned long long>(seed), s.goals[0], s.goals[1], shots, st.team[0].shotsOnTarget,
+                st.team[1].shotsOnTarget, completed, passes, fouls, st.team[0].corners + st.team[1].corners,
+                s.restarts[static_cast<int>(RestartKind::ThrowIn)], s.restarts[static_cast<int>(RestartKind::GoalKick)],
+                st.team[0].offsides + st.team[1].offsides, st.cards.size(), st.possessionPercent(0),
+                st.team[0].saves + st.team[1].saves);
+    CHECK(passes > 60);
+    CHECK(shots >= 3);
+    CHECK(static_cast<int>(st.goals.size()) == s.goals[0] + s.goals[1]);
+    totalGoals += s.goals[0] + s.goals[1];
+    totalShots += shots;
+    totalPasses += passes;
+    totalCompleted += completed;
+    totalFouls += fouls;
+    ++matches;
+  }
+  CHECK(totalGoals >= 2);                                  // goals do happen
+  CHECK(totalGoals <= 9 * matches);                        // but not absurdly many
+  CHECK(totalCompleted > totalPasses / 2);                 // most passes arrive
+  CHECK(totalShots >= 10);
+  (void)totalFouls;
+}
+
+TEST_CASE("partida: mesma semente produz a mesma partida") {
+  MatchConfig cfg = makeConfig("bra-flamengo", "esp-racing-santander", 99);
+  Match a(cfg), b(cfg);
+  for (int k = 0; k < 60 * 90; ++k) {
+    a.step();
+    b.step();
+  }
+  CHECK(a.ball.pos.x == b.ball.pos.x);
+  CHECK(a.ball.pos.z == b.ball.pos.z);
+  CHECK(a.stats.team[0].passes == b.stats.team[0].passes);
+}

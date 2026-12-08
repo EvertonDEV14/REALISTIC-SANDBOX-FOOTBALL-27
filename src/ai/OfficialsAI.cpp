@@ -1,0 +1,86 @@
+// Referee (diagonal system, keeps a clear view of play without getting in
+// the way) and the two assistants (following the second-to-last defender).
+#include <algorithm>
+
+#include "ai/AiCommon.hpp"
+
+namespace rsf::match {
+
+namespace {
+
+void moveOfficial(Official& o, Vector2 target, float dt, const Match& m) {
+  Body& b = o.body;
+  // avoid players and the ball
+  for (const auto& p : m.players) {
+    if (!p.active) continue;
+    Vector2 d{target.x - p.body.pos.x, target.y - p.body.pos.y};
+    float l = len(d);
+    if (l < 2.5f && l > 0.01f) target = Vector2{target.x + d.x / l * (2.5f - l), target.y + d.y / l * (2.5f - l)};
+  }
+  Vector2 d{target.x - b.pos.x, target.y - b.pos.y};
+  float l = len(d);
+  float want = l < 0.4f ? 0.0f : std::min(o.topSpeed, l * 1.2f);
+  if (l > 15.0f) want = o.topSpeed;
+  else if (l < 6.0f) want = std::min(want, 4.0f);
+  Vector2 dv = l > 0.01f ? Vector2{d.x / l * want - b.vel.x, d.y / l * want - b.vel.y} : Vector2{-b.vel.x, -b.vel.y};
+  float acc = 5.0f * dt;
+  float dl = len(dv);
+  if (dl > acc) dv = Vector2{dv.x / dl * acc, dv.y / dl * acc};
+  b.vel = Vector2{b.vel.x + dv.x, b.vel.y + dv.y};
+  b.pos = Vector2{b.pos.x + b.vel.x * dt, b.pos.y + b.vel.y * dt};
+  float sp = len(b.vel);
+  b.stride += sp * dt / (1.05f + 0.10f * sp);
+  // look at the ball
+  Vector2 bp = m.ballGround();
+  Vector2 f{bp.x - b.pos.x, bp.y - b.pos.y};
+  if (len(f) > 0.1f && b.act != Act::Signal) b.facing = approachAngle(b.facing, angleOf(f), 6.0f * dt);
+  if (b.act != Act::None) {
+    b.actTime += dt;
+    if (b.actTime >= b.actDur) b.act = Act::None;
+  }
+}
+
+}  // namespace
+
+void officialsUpdate(Match& m) {
+  Vector2 bp = m.ballGround();
+  // ---- Referee: diagonal, 12-18 m from the ball ----
+  Official& ref = m.officials[0];
+  float sx = bp.x >= 0.0f ? 1.0f : -1.0f;
+  Vector2 tgt{bp.x - sx * 9.0f, bp.y - 11.0f};
+  if (bp.y < -14.0f) tgt.y = bp.y + 12.0f;  // ball near the far touchline: stay inside
+  if (m.phase() == Phase::Restart && m.restart.kind == RestartKind::Penalty) {
+    float end = m.restart.spot.x > 0 ? 1.0f : -1.0f;
+    tgt = Vector2{m.restart.spot.x - end * 3.0f, -7.0f};
+  }
+  if (m.phase() == Phase::HalfTime || m.phase() == Phase::FullTime) tgt = Vector2{0.0f, -6.0f};
+  tgt = clampToRect(tgt, kHalfLength - 4.0f, kHalfWidth - 3.0f);
+  moveOfficial(ref, tgt, kDt, m);
+  if (!m.events.empty()) {
+    for (const auto& e : m.events) {
+      if ((e.type == EventType::Whistle || e.type == EventType::Foul || e.type == EventType::Goal) && ref.body.act == Act::None) {
+        ref.body.act = Act::Whistle;
+        ref.body.actTime = 0.0f;
+        ref.body.actDur = 0.6f;
+      }
+    }
+  }
+  // ---- Assistants ----
+  for (int a = 1; a <= 2; ++a) {
+    Official& o = m.officials[a];
+    // assistant 1 covers the left half (x < 0) on the far touchline,
+    // assistant 2 the right half on the near touchline
+    float halfSign = a == 1 ? -1.0f : 1.0f;
+    int defendingTeam = m.attackDir(0) == static_cast<int>(halfSign) ? 1 : 0;  // team whose goal is on that half
+    float line = m.offsideLine(defendingTeam);
+    float x = halfSign > 0 ? std::max(line, bp.x) : std::min(line, bp.x);
+    if (x * halfSign < 0.0f) x = 0.0f;
+    x = clampf(x, -kHalfLength, kHalfLength);
+    float z = (a == 1 ? -1.0f : 1.0f) * (kHalfWidth + 1.3f);
+    o.topSpeed = 7.2f;
+    moveOfficial(o, Vector2{x, z}, kDt, m);
+    if (o.flagUp > 0.0f) o.flagUp -= kDt;
+  }
+}
+
+}  // namespace rsf::match

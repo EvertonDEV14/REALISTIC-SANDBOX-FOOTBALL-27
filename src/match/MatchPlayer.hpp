@@ -1,0 +1,133 @@
+#pragma once
+#include <string>
+
+#include "match/MatchTypes.hpp"
+#include "players/Player.hpp"
+
+namespace rsf::match {
+
+// Timed actions of a player (also drive the animation).
+enum class Act : uint8_t {
+  None,
+  Kick,      // pass / shot / cross / clearance with the foot
+  Header,
+  Tackle,    // standing tackle
+  Slide,     // slide tackle
+  Fall,      // fouled or knocked over (lying on the ground)
+  GetUp,
+  ThrowIn,   // holding the ball overhead, then throwing
+  GkDive,    // actDir = dive direction, actParam = height (0 low .. 1 high)
+  GkCatch,   // standing/jumping catch
+  GkHold,    // keeper holding the ball
+  GkThrow,
+  Signal,    // referee: arm signal (actDir = direction)
+  Card,      // referee showing a card (actParam 1 = yellow, 2 = red)
+  Whistle,   // referee whistling
+};
+
+enum class KickType : uint8_t {
+  Pass,       // ground pass (short or long by power)
+  Through,    // pass into space ahead of the receiver
+  Lofted,     // high pass
+  Cross,
+  Shot,       // normal / powerful
+  Finesse,    // placed, curled
+  LowShot,    // driven along the ground
+  Lob,        // high arc over the keeper
+  Clear,      // clearance
+  Header,
+  ThrowShort,
+  ThrowLong,
+  GoalKick,
+  Penalty,
+};
+const char* kickTypeName(KickType t);
+inline bool isShot(KickType t) {
+  return t == KickType::Shot || t == KickType::Finesse || t == KickType::LowShot || t == KickType::Lob ||
+         t == KickType::Penalty;
+}
+
+struct KickOrder {
+  KickType type = KickType::Pass;
+  Vector2 target{0.0f, 0.0f};  // ground aim point (for shots: point on/near the goal line)
+  float power = 0.5f;          // 0..1
+  int receiver = -1;           // match player index (passes)
+  float aimHeight = -1.0f;     // shots: 0..1 of the goal height (-1 = from power)
+};
+
+// What a controller (human or AI) wants a player to do during one step.
+struct PlayerCommand {
+  Vector2 move{0.0f, 0.0f};  // desired direction (length 0..1; < 1 walks/jogs)
+  bool sprint = false;
+  bool hasFace = false;      // explicit facing point (e.g. look at the ball)
+  Vector2 face{0.0f, 0.0f};
+  bool kick = false;
+  KickOrder order;
+  bool tackle = false;       // standing tackle
+  bool slide = false;        // slide tackle
+  bool shield = false;       // protect the ball
+  bool jockey = false;       // contain the ball carrier (defensive stance)
+};
+
+// Motion and animation state, shared by the simulation, the intro
+// choreography and the renderer.
+struct Body {
+  Vector2 pos{0.0f, 0.0f};
+  Vector2 vel{0.0f, 0.0f};
+  float facing = 0.0f;   // yaw in the XZ plane (atan2(z, x))
+  float stride = 0.0f;   // accumulated stride cycles (legs follow the distance covered)
+  float lean = 0.0f;     // forward lean from acceleration (-1..1)
+  float turn = 0.0f;     // angular velocity (rad/s), for banking
+  Act act = Act::None;
+  float actTime = 0.0f;
+  float actDur = 0.0f;
+  Vector2 actDir{1.0f, 0.0f};
+  float actParam = 0.0f;
+  bool hasBall = false;      // dribbling
+  bool holdingBall = false;  // hands (keeper, throw-in)
+  float height = 1.80f;      // metres (from the player data)
+};
+
+// Cached attributes (0..1) used every step.
+struct Skills {
+  float acceleration, pace, agility, reactions, balance;
+  float control, dribbling, composure, vision;
+  float shortPass, longPass, crossing;
+  float finishing, shotPower, longShots;
+  float heading, jumping, strength, stamina, aggression;
+  float tackling, marking, interceptions, positioning;
+  float gkDiving, gkHandling, gkKicking, gkReflexes, gkPositioning;
+};
+Skills skillsFrom(const Player& p);
+
+struct MatchPlayer {
+  // identity
+  Player info;            // copy of the squad data (attributes, number, appearance)
+  int team = 0;
+  int slot = 0;           // formation slot (0..10)
+  Pos role = Pos::CM;     // position played in the formation
+  bool keeper = false;
+  Skills sk{};
+  // state
+  Body body;
+  float energy = 1.0f;     // stamina 0..1
+  bool active = true;      // on the pitch (false after a red card)
+  int yellows = 0;
+  float touchCooldown = 0.0f;  // cannot control the ball right after kicking
+  float recover = 0.0f;        // stumble / recovery time (cannot act)
+  float topSpeed = 7.5f;       // m/s at full energy
+  // pending orders
+  bool kickPending = false;
+  KickOrder pendingKick;
+  float kickBuffer = 0.0f;     // seconds left for a first-time kick to happen
+  bool kickReleased = false;   // the current kick action already touched the ball
+  // AI scratch
+  Vector2 aiTarget{0.0f, 0.0f};
+  float aiThink = 0.0f;
+  int aiMark = -1;
+
+  float maxSpeed() const;      // with energy
+  float accel() const;
+};
+
+}  // namespace rsf::match

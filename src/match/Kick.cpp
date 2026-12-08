@@ -1,0 +1,350 @@
+#include "match/Kick.hpp"
+
+#include <vector>
+
+namespace rsf::match {
+
+const char* kickTypeName(KickType t) {
+  switch (t) {
+    case KickType::Pass: return "pass";
+    case KickType::Through: return "through";
+    case KickType::Lofted: return "lofted";
+    case KickType::Cross: return "cross";
+    case KickType::Shot: return "shot";
+    case KickType::Finesse: return "finesse";
+    case KickType::LowShot: return "low-shot";
+    case KickType::Lob: return "lob";
+    case KickType::Clear: return "clear";
+    case KickType::Header: return "header";
+    case KickType::ThrowShort: return "throw-short";
+    case KickType::ThrowLong: return "throw-long";
+    case KickType::GoalKick: return "goal-kick";
+    case KickType::Penalty: return "penalty";
+  }
+  return "?";
+}
+
+// Magnus acceleration is k * (spin x vel). For a ball travelling along d
+// (ground direction (dx, dz)), spin (-dz, 0, dx) * w gives +Y (lift), and a
+// positive spin.y pushes it towards (vz, -vx).
+Vector3 backspinFor(float yaw, float rate) {
+  Vector2 d = fromAngle(yaw);
+  return Vector3{-d.y * rate, 0.0f, d.x * rate};
+}
+
+Vector3 topspinFor(float yaw, float rate) { return Vector3Scale(backspinFor(yaw, rate), -1.0f); }
+
+float sideSpinTowards(float yaw, Vector2 side, float rate) {
+  Vector2 d = fromAngle(yaw);
+  Vector2 positiveBend{d.y, -d.x};
+  return dot(positiveBend, side) >= 0.0f ? rate : -rate;
+}
+
+float groundPassSpeed(const BallEnvironment& env, float distance, float endSpeed) {
+  // Rolling: dv/dx = -(a + c v^2) / v  =>  v0^2 = ((a + c ve^2) e^{2cx} - a) / c
+  float a = env.rollingDecel, c = env.drag * 0.35f;
+  float x = std::max(0.0f, distance);
+  float v2 = ((a + c * endSpeed * endSpeed) * std::exp(2.0f * c * x) - a) / c;
+  return std::sqrt(std::max(0.0f, v2));
+}
+
+namespace {
+
+Vector3 velocityFrom(float yaw, float elevation, float speed) {
+  return Vector3{std::cos(yaw) * std::cos(elevation) * speed, std::sin(elevation) * speed,
+                 std::sin(yaw) * std::cos(elevation) * speed};
+}
+
+// Flies a kicked ball and reports where it first touches the ground after
+// leaving it (false when it never lands within the time limit).
+bool landingPoint(const BallPhysics& physics, Vector3 start, Vector3 vel, Vector3 spin, Vector3* out) {
+  BallState s;
+  s.pos = start;
+  s.vel = vel;
+  s.spin = spin;
+  s.onGround = false;
+  std::vector<BallContact> contacts;
+  bool rose = start.y > kBallRadius + 0.01f;
+  for (int i = 0; i < 60 * 8; ++i) {
+    contacts.clear();
+    physics.step(s, kDt, &contacts);
+    if (s.pos.y > kBallRadius + 0.05f) rose = true;
+    for (const auto& c : contacts) {
+      if (c.kind == ContactKind::Bounce && rose) {
+        *out = c.point;
+        return true;
+      }
+    }
+    if (rose && s.onGround) {
+      *out = s.pos;
+      return true;
+    }
+  }
+  *out = s.pos;
+  return false;
+}
+
+// Flies a ball and reports where it crosses the plane x = planeX.
+bool crossingAt(const BallPhysics& physics, Vector3 start, Vector3 vel, Vector3 spin, float planeX, Vector3* hit) {
+  BallState s;
+  s.pos = start;
+  s.vel = vel;
+  s.spin = spin;
+  s.onGround = start.y <= kBallRadius + 0.01f && vel.y <= 0.0f;
+  float t = physics.timeToPlaneX(s, planeX, 4.0f, hit);
+  return t >= 0.0f;
+}
+
+float baseError(KickType t) {
+  switch (t) {
+    case KickType::Pass: return 0.030f;
+    case KickType::Through: return 0.040f;
+    case KickType::Lofted: return 0.050f;
+    case KickType::Cross: return 0.060f;
+    case KickType::Shot: return 0.072f;
+    case KickType::Finesse: return 0.056f;
+    case KickType::LowShot: return 0.066f;
+    case KickType::Lob: return 0.060f;
+    case KickType::Clear: return 0.110f;
+    case KickType::Header: return 0.090f;
+    case KickType::ThrowShort: return 0.040f;
+    case KickType::ThrowLong: return 0.060f;
+    case KickType::GoalKick: return 0.050f;
+    case KickType::Penalty: return 0.028f;
+  }
+  return 0.05f;
+}
+
+// Adjusts yaw and speed so a curling lofted ball still lands on `target`.
+void correctLanding(const BallPhysics& physics, Vector3 start, Vector2 target, float elevation, float* yaw,
+                    float* speed, float backRate, float sideSpin) {
+  Vector2 from = ground(start);
+  Vector2 want{target.x - from.x, target.y - from.y};
+  float wantLen = len(want);
+  if (wantLen < 1.0f) return;
+  for (int pass = 0; pass < 3; ++pass) {
+    Vector3 spin = backspinFor(*yaw, backRate);
+    spin.y = sideSpin;
+    Vector3 land;
+    if (!landingPoint(physics, start, velocityFrom(*yaw, elevation, *speed), spin, &land)) return;
+    Vector2 got{land.x - from.x, land.z - from.y};
+    float gotLen = len(got);
+    if (gotLen < 0.5f) return;
+    if (dist(ground(land), target) < 0.4f) return;
+    *yaw += wrapAngle(angleOf(want) - angleOf(got));
+    *speed *= clampf(std::sqrt(wantLen / gotLen), 0.85f, 1.2f);
+  }
+}
+
+}  // namespace
+
+float loftedSpeed(const BallPhysics& physics, float distance, float elevation, float startHeight, float backspin) {
+  float lo = 2.0f, hi = 48.0f;
+  Vector3 start{0.0f, startHeight, 0.0f};
+  Vector3 spin{0.0f, 0.0f, backspin};  // backspin for travel along +X
+  for (int i = 0; i < 18; ++i) {
+    float mid = 0.5f * (lo + hi);
+    Vector3 land;
+    bool landed = landingPoint(physics, start, velocityFrom(0.0f, elevation, mid), spin, &land);
+    if (landed && land.x < distance) lo = mid;
+    else hi = mid;
+  }
+  return 0.5f * (lo + hi);
+}
+
+KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) {
+  KickResult out;
+  const Skills& sk = *in.sk;
+  const KickOrder& o = in.order;
+  Vector2 from = ground(in.ballPos);
+  Vector2 to = o.target;
+  Vector2 delta{to.x - from.x, to.y - from.y};
+  float distance = std::max(0.5f, len(delta));
+  float yaw = angleOf(delta);
+  float power = clampf(o.power, 0.0f, 1.0f);
+  float elevation = 0.0f;
+  float speed = 10.0f;
+  Vector3 spin{0.0f, 0.0f, 0.0f};
+  float startH = in.ballPos.y;
+
+  // Skill that governs the accuracy of this kick.
+  float skill = sk.shortPass;
+  switch (o.type) {
+    case KickType::Pass:
+    case KickType::Through: skill = lerpf(sk.shortPass, sk.longPass, clampf((distance - 15.0f) / 25.0f, 0, 1)); break;
+    case KickType::Lofted:
+    case KickType::Clear: skill = sk.longPass; break;
+    case KickType::Cross: skill = sk.crossing; break;
+    case KickType::Shot:
+    case KickType::LowShot:
+    case KickType::Lob: skill = lerpf(sk.finishing, sk.longShots, clampf((distance - 16.0f) / 14.0f, 0, 1)); break;
+    case KickType::Finesse: skill = 0.6f * sk.finishing + 0.4f * sk.crossing; break;
+    case KickType::Penalty: skill = 0.6f * sk.finishing + 0.4f * sk.composure; break;
+    case KickType::Header: skill = sk.heading; break;
+    case KickType::ThrowShort:
+    case KickType::ThrowLong: skill = 0.5f * (sk.shortPass + sk.strength); break;
+    case KickType::GoalKick: skill = in.keeper ? sk.gkKicking : sk.longPass; break;
+  }
+  if (in.keeper && (o.type == KickType::Pass || o.type == KickType::Lofted || o.type == KickType::Clear))
+    skill = std::max(skill, sk.gkKicking);
+
+  switch (o.type) {
+    case KickType::Pass:
+    case KickType::Through: {
+      float endSpeed = o.type == KickType::Through ? 4.0f + 3.0f * power : 5.0f + 4.5f * power;
+      speed = std::min(27.0f, groundPassSpeed(physics.env, distance, endSpeed));
+      elevation = startH > 0.3f ? -0.05f : 0.0f;
+      break;
+    }
+    case KickType::Lofted:
+    case KickType::Clear:
+    case KickType::GoalKick:
+    case KickType::Cross: {
+      float base = o.type == KickType::Cross ? 0.36f : (o.type == KickType::Clear ? 0.62f : 0.52f);
+      if (o.type == KickType::GoalKick) base = 0.58f;
+      elevation = base + 0.10f * clampf((distance - 30.0f) / 30.0f, -1.0f, 1.0f) - 0.08f * power;
+      if (o.type == KickType::Cross) elevation = clampf(elevation, 0.22f, 0.5f);
+      // backspin keeps lofted balls in the air a little longer
+      float backRate = o.type == KickType::Clear ? 7.0f : 12.0f;
+      speed = loftedSpeed(physics, distance, elevation, startH, backRate);
+      if (o.type == KickType::Clear) speed *= 1.0f + 0.15f * power;
+      float side = 0.0f;
+      if (o.type == KickType::Cross) {
+        // inswinging cross: curls towards the goal
+        Vector2 goal = goalCenter(in.attackDir);
+        Vector2 mid{0.5f * (from.x + to.x), 0.5f * (from.y + to.y)};
+        side = sideSpinTowards(yaw, Vector2{goal.x - mid.x, goal.y - mid.y}, 14.0f + 10.0f * sk.crossing);
+        correctLanding(physics, in.ballPos, to, elevation, &yaw, &speed, backRate, side);
+      }
+      spin = backspinFor(yaw, backRate);
+      spin.y = side;
+      break;
+    }
+    case KickType::ThrowShort:
+    case KickType::ThrowLong: {
+      elevation = o.type == KickType::ThrowShort ? 0.22f : 0.5f;
+      speed = std::min(o.type == KickType::ThrowShort ? 14.0f : 20.0f + 4.0f * sk.strength,
+                       loftedSpeed(physics, distance, elevation, startH));
+      break;
+    }
+    case KickType::Header: {
+      speed = 7.0f + 9.0f * (0.4f + 0.6f * sk.heading) * (0.5f + 0.5f * power);
+      float aimY = o.aimHeight >= 0.0f ? o.aimHeight * kGoalHeight : 0.6f;
+      elevation = std::atan2(aimY - startH, distance) + (o.aimHeight < 0.0f ? 0.25f : 0.0f);
+      break;
+    }
+    case KickType::Shot:
+    case KickType::Finesse:
+    case KickType::LowShot:
+    case KickType::Penalty:
+    case KickType::Lob: {
+      float goalX = goalLineX(in.attackDir);
+      bool towardsGoal = std::fabs(to.x - goalX) < 3.0f;
+      if (o.type == KickType::Lob) {
+        // chip with backspin: high over the keeper, dropping under the bar
+        elevation = 0.78f;
+        spin = backspinFor(yaw, 10.0f);
+        if (!towardsGoal) {
+          speed = loftedSpeed(physics, distance, elevation, startH, 10.0f);
+          break;
+        }
+        float aimY = o.aimHeight >= 0.0f ? 0.6f + clampf(o.aimHeight, 0.0f, 1.0f) * 1.4f : 1.5f;
+        float lo = 4.0f, hi = 36.0f;
+        for (int i = 0; i < 16; ++i) {
+          float mid = 0.5f * (lo + hi);
+          Vector3 hit;
+          if (!crossingAt(physics, in.ballPos, velocityFrom(yaw, elevation, mid), spin, goalX, &hit) ||
+              hit.y < aimY)
+            lo = mid;
+          else
+            hi = mid;
+        }
+        speed = 0.5f * (lo + hi);
+        break;
+      }
+      if (o.type == KickType::Finesse) speed = lerpf(13.0f, 21.5f, power) + 3.0f * sk.shotPower;
+      else if (o.type == KickType::Penalty) speed = lerpf(15.0f, 26.0f + 5.0f * sk.shotPower, power);
+      else speed = lerpf(13.0f, 22.0f + 12.0f * sk.shotPower, power);
+      if (o.type == KickType::LowShot) speed *= 0.95f;
+      float aimY;
+      if (o.aimHeight >= 0.0f) aimY = 0.15f + clampf(o.aimHeight, 0.0f, 1.0f) * (kGoalHeight - 0.35f);
+      else if (o.type == KickType::LowShot) aimY = 0.12f;
+      else if (o.type == KickType::Finesse) aimY = 0.45f + power * 1.2f;
+      else aimY = 0.35f + power * 1.55f;
+      if (o.type == KickType::Finesse) {
+        // far-post curler: starts wide and bends back towards the shooter's side
+        float sideZ = from.y - to.y;
+        float bend = std::fabs(sideZ) > 0.5f ? (sideZ > 0 ? 1.0f : -1.0f) : (to.y > 0 ? -1.0f : 1.0f);
+        spin.y = sideSpinTowards(yaw, Vector2{0.0f, bend}, 26.0f + 14.0f * sk.crossing);
+      } else if (o.type == KickType::LowShot) {
+        spin = topspinFor(yaw, 20.0f);
+      }
+      if (!towardsGoal) {
+        // shooting at a point away from the goal: straight drive
+        elevation = std::atan2(aimY - startH, distance) + 0.04f;
+        break;
+      }
+      // Solve the elevation so the ball crosses the goal line at aimY, then
+      // correct the yaw for the bend caused by the spin.
+      Vector3 target{goalX, aimY, to.y};
+      float aimYaw = yaw;
+      for (int pass = 0; pass < 3; ++pass) {
+        float lo = -0.25f, hi = 0.75f;
+        Vector3 hit{0, 0, 0};
+        for (int i = 0; i < 14; ++i) {
+          float mid = 0.5f * (lo + hi);
+          if (!crossingAt(physics, in.ballPos, velocityFrom(aimYaw, mid, speed), spin, goalX, &hit)) {
+            lo = mid;  // fell short (rolled to a stop): lift it
+            continue;
+          }
+          if (hit.y < target.y) lo = mid;
+          else hi = mid;
+        }
+        elevation = 0.5f * (lo + hi);
+        if (!crossingAt(physics, in.ballPos, velocityFrom(aimYaw, elevation, speed), spin, goalX, &hit)) break;
+        float dz = target.z - hit.z;
+        if (std::fabs(dz) < 0.05f) break;
+        float along = std::fabs(goalX - in.ballPos.x) + 0.1f;
+        aimYaw += std::atan2(dz, along) * (std::cos(aimYaw) >= 0 ? 1.0f : -1.0f);
+      }
+      yaw = aimYaw;
+      break;
+    }
+  }
+
+  // ---- Error (bounded, attribute based) ----
+  float sigma = baseError(o.type) * (1.6f - 1.2f * clampf(skill, 0.0f, 1.0f));
+  sigma *= 1.0f + 0.8f * in.pressure * (1.0f - sk.composure);
+  float bodyAngle = std::fabs(wrapAngle(yaw - in.playerFacing));
+  sigma *= 1.0f + 0.7f * (bodyAngle / PI);
+  float incoming = Vector3Length(in.ballVel);
+  if (incoming > 4.0f) sigma *= 1.0f + clampf((incoming - 4.0f) / 25.0f, 0.0f, 0.8f) * (1.0f - 0.5f * sk.control);
+  if (isShot(o.type) && o.type != KickType::Penalty) sigma *= 1.0f + std::max(0.0f, distance - 16.0f) / 22.0f;
+  float overPower = isShot(o.type) ? std::max(0.0f, power - 0.82f) * 3.0f : 0.0f;
+  sigma *= (1.0f + overPower) / std::max(0.4f, in.skillScale);
+  float yawErr = clampf(gauss(rng) * sigma, -3.0f * sigma, 3.0f * sigma);
+  float elevErr = clampf(gauss(rng) * sigma * 0.6f, -3.0f * sigma, 3.0f * sigma);
+  if (isShot(o.type)) elevErr += overPower * sigma * 0.8f;
+  if (o.type == KickType::Pass || o.type == KickType::Through) {
+    elevErr = 0.0f;
+    speed *= 1.0f + clampf(gauss(rng) * sigma * 0.8f, -0.12f, 0.12f);
+  }
+  yaw += yawErr;
+  elevation += elevErr;
+  out.errorAngle = std::sqrt(yawErr * yawErr + elevErr * elevErr);
+
+  out.vel = velocityFrom(yaw, elevation, speed);
+  // keep the spin aligned with the final direction of travel
+  if (Vector3Length(Vector3{spin.x, 0.0f, spin.z}) > 0.01f) {
+    float rate = std::sqrt(spin.x * spin.x + spin.z * spin.z);
+    Vector3 back = backspinFor(yaw, rate);
+    bool isBack = (spin.x * back.x + spin.z * back.z) > 0.0f;
+    Vector3 aligned = isBack ? back : Vector3Scale(back, -1.0f);
+    aligned.y = spin.y;
+    spin = aligned;
+  }
+  out.spin = spin;
+  return out;
+}
+
+}  // namespace rsf::match

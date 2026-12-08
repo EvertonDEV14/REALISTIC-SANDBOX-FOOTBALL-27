@@ -1,0 +1,280 @@
+#pragma once
+#include <array>
+#include <string>
+#include <vector>
+
+#include "core/Color.hpp"
+#include "match/Ball.hpp"
+#include "match/Kick.hpp"
+#include "match/MatchEvents.hpp"
+#include "match/MatchPlayer.hpp"
+#include "teams/Formation.hpp"
+#include "teams/Kit.hpp"
+
+namespace rsf::match {
+
+// One side of a match, prepared by the pre-match screens (or by tests).
+struct TeamSheet {
+  std::string clubId;
+  std::string name;
+  std::string shortName;
+  Rgb primary{30, 60, 160};
+  Rgb secondary{255, 255, 255};
+  Kit kit;
+  Kit keeperKit;
+  std::string formationId = "4-3-3";
+  std::vector<Player> starters;  // 11 players in formation slot order (slot 0 = goalkeeper)
+  std::vector<Player> bench;
+};
+
+struct MatchConfig {
+  std::array<TeamSheet, 2> teams;
+  float halfMinutes = 5.0f;  // real minutes per half (the clock shows 45 game minutes)
+  int difficulty = 2;        // 0..4 (CPU strength)
+  int humanTeam = 0;         // team controlled with keyboard + mouse, -1 = CPU x CPU
+  bool offside = true;
+  bool wetPitch = false;     // rain: faster, lower bounces
+  uint64_t seed = 1;
+};
+
+enum class Phase : uint8_t {
+  Kickoff,    // waiting for the kick-off
+  Play,       // ball in play
+  Restart,    // dead ball: players take positions for a restart
+  GoalPause,  // short pause after a goal
+  HalfTime,
+  FullTime,
+};
+const char* phaseName(Phase p);
+
+struct RestartState {
+  RestartKind kind = RestartKind::None;
+  int team = -1;          // team that takes it
+  Vector2 spot{0.0f, 0.0f};
+  int taker = -1;
+  float timer = 0.0f;     // time since the whistle
+  bool placed = false;    // the ball is on the spot
+  bool ready = false;     // taker at the ball (the restart can be taken)
+  float readyTime = 0.0f;
+  float cpuDelay = 1.0f;  // a CPU taker waits this long once ready
+  int offender = -1;      // foul / offside
+  int victim = -1;
+  std::array<int, 6> wall{-1, -1, -1, -1, -1, -1};
+  int wallCount = 0;
+  Vector2 wallCenter{0.0f, 0.0f};
+};
+
+struct Official {
+  Body body;
+  int role = 0;          // 0 referee, 1 assistant (far touchline), 2 assistant (near touchline)
+  Vector2 target{0.0f, 0.0f};
+  float flagUp = 0.0f;   // assistant flag raised (seconds left)
+  float topSpeed = 7.0f;
+};
+
+// Team-wide AI memory.
+struct TeamBrain {
+  float think = 0.0f;
+  int presser = -1;       // player pressing the ball
+  int cover = -1;         // second defender
+  float lineX = 0.0f;     // defensive line (absolute X)
+  float blockX = 0.0f;    // centre of the team block (absolute X)
+  float pressing = 0.8f;  // 0..1.2 intensity
+  float riskTaking = 0.5f;
+  float decisionNoise = 0.1f;
+  float reaction = 0.25f; // seconds
+  float accuracy = 1.0f;  // kick accuracy multiplier (skillScale)
+};
+
+struct TeamState {
+  int score = 0;
+  int attackDir = 1;  // +1: attacks the goal at +X
+  const Formation* formation = nullptr;
+  TeamBrain brain;
+  float possessionSeconds = 0.0f;
+};
+
+// Pending foul waiting for the next stoppage (advantage played).
+struct PendingCard {
+  int player = -1;
+  int kind = 0;  // 1 yellow, 2 red
+};
+
+// The match simulation: fixed time step, no rendering, deterministic for a
+// given seed and the same commands. Rendering, audio and the HUD read its
+// state and the events of the last step.
+class Match {
+ public:
+  explicit Match(const MatchConfig& cfg);
+
+  // Advances one fixed step (kDt seconds).
+  void step();
+  // Half time / full time: starts the second half (no effect otherwise).
+  void continueAfterBreak();
+
+  // ---- Human control ----
+  void setHumanCommand(const PlayerCommand& c) { humanCmd_ = c; }
+  int controlled() const { return controlled_; }
+  void requestSwitch();          // E: next best player
+  void switchTo(int player);
+  bool humanTakesRestart() const;
+  // Penalty defended by the human goalkeeper: -1 left, 0 centre, +1 right
+  // (from the keeper's point of view), height 0 low .. 1 high.
+  void setPenaltyDive(int dir, float height);
+
+  // ---- State ----
+  const MatchConfig& config() const { return cfg_; }
+  Phase phase() const { return phase_; }
+  float phaseTime() const { return phaseTime_; }
+  int half() const { return half_; }
+  float clockSeconds() const { return clock_; }       // game seconds since kick-off of the half
+  int displayMinute() const;                          // 0..45 (+added shown separately)
+  int addedMinutes() const { return addedShown_; }    // announced added time (0 = not yet)
+  bool inAddedTime() const { return clock_ >= 45.0f * 60.0f; }
+  float simTime() const { return simTime_; }
+  int kickoffTeam() const { return kickoffTeam_; }
+
+  BallState ball;
+  BallPhysics physics;
+  std::vector<MatchPlayer> players;  // 0..10 home, 11..21 away
+  std::array<Official, 3> officials;
+  std::array<TeamState, 2> teams;
+  MatchStats stats;
+  RestartState restart;
+  std::vector<MatchEvent> events;    // events of the last step
+
+  int owner = -1;        // player with the ball at his feet / in his hands
+  int lastTouch = -1;    // last player to touch the ball
+  int lastTeam = -1;     // team of the last touch
+  int lastKicker = -1;
+  KickType lastKickType = KickType::Pass;
+  int passReceiver = -1; // intended receiver of the ball in flight
+  int lastPasser = -1;   // for assists: last pass between teammates
+  float lastPassTime = -100.0f;
+  bool shotInFlight = false;
+  int shotTeam = -1;
+  bool penaltyInProgress = false;
+  int penaltyKicker = -1;
+  bool advantage = false;
+  float advantageTime = 0.0f;
+  int advantageTeam = -1;
+  Vector2 advantageSpot{0.0f, 0.0f};
+  std::vector<PendingCard> pendingCards;
+  std::array<bool, 22> offsidePosition{};  // offside position when the last pass was played
+  bool offsideArmed = false;
+  int offsideTeam = -1;
+
+  // Helpers used by AI, rendering and tests.
+  int teamOf(int i) const { return i < kPlayersPerTeam ? 0 : 1; }
+  int first(int team) const { return team * kPlayersPerTeam; }
+  int keeperOf(int team) const;
+  int attackDir(int team) const { return teams[team].attackDir; }
+  Vector2 ownGoal(int team) const { return goalCenter(-attackDir(team)); }
+  Vector2 oppGoal(int team) const { return goalCenter(attackDir(team)); }
+  Vector2 ballGround() const { return ground(ball.pos); }
+  bool ballInPlay() const { return phase_ == Phase::Play; }
+  bool ballDead() const { return phase_ != Phase::Play && phase_ != Phase::Kickoff; }
+  int possessionTeam() const;     // team of the owner, else of the last touch (-1 at start)
+  // Second-to-last defender line of `team` (absolute X) for offside.
+  float offsideLine(int defendingTeam) const;
+  // Base position of a player from the formation, the ball and the phase.
+  Vector2 shapePosition(int i) const;
+  Vector2 footPoint(int i) const;
+  float timeToReach(int i, Vector2 point) const;
+  Vector2 interceptPoint(int i, float* time) const;  // where player i can meet the moving ball
+  bool isPassTarget(int i) const { return passReceiver == i; }
+  float clockRate() const { return 45.0f / std::max(0.5f, cfg_.halfMinutes); }  // game s per real s
+  Rng& rng() { return rng_; }
+
+  // ---- Commands from the AI (filled every step) ----
+  std::array<PlayerCommand, 22> commands{};
+  // Predicted ball positions (ignoring players) every kPathDt seconds.
+  static constexpr int kPathCount = 32;
+  static constexpr float kPathDt = 0.1f;
+  std::array<Vector3, kPathCount> ballPath{};
+  Vector3 prevBallPos{0.0f, kBallRadius, 0.0f};  // ball position at the start of the step (swept tests)
+  std::array<int, 22> assistFrom{};  // teammate whose pass this player touched first (-1 none)
+  bool passPending = false;          // a pass is travelling (for completion stats)
+  int passTeam = -1;
+
+ private:
+  friend struct MatchAccess;
+
+  // Match.cpp
+  void setupTeams();
+  void updateClock();
+  void applyCommand(int i, const PlayerCommand& c);
+  void movePlayer(int i, const PlayerCommand& c);
+  void updateActions(int i);
+  void updateBall();
+  void ballInteractions();
+  bool tryKickContact(int i);
+  void executeKick(int i, const KickOrder& o);
+  void collectOrDeflect();
+  void bodyBlocks();
+  void tackleContacts(int i);
+  void playerCollisions();
+  void giveBall(int i, bool cleanControl);
+  void touch(int i);
+  void keeperHands(int i);
+  void autoSwitch();
+  void emit(EventType t, int team = -1, int player = -1, float value = 0.0f, int other = -1, int extra = 0);
+
+  // MatchRules.cpp
+  void checkGoalAndOut();
+  void onGoal(int scoringEnd);
+  void callFoul(int offender, int victim, float severity, bool inBox, Vector2 where);
+  void giveCard(int player, int kind);
+  void checkOffsideOnTouch(int i);
+  void armOffside(int passer);
+  void startRestart(RestartKind kind, int team, Vector2 spot);
+  void updateRestart();
+  void takeRestartIfCpu();
+  void chooseTaker();
+  void setupKickoff(int team, bool resetPositions);
+  void startSecondHalf();
+  void endHalf();
+  void updateAdvantage();
+
+  // set pieces (ai/SetPieceAI.cpp)
+  friend void setPieceCommands(Match& m);
+
+  MatchConfig cfg_;
+  Rng rng_;
+  Phase phase_ = Phase::Kickoff;
+  float phaseTime_ = 0.0f;
+  int half_ = 1;
+  float clock_ = 0.0f;
+  float stoppage_ = 0.0f;  // seconds of stoppages for added time
+  int addedShown_ = 0;
+  bool clockRunning_ = false;
+  float simTime_ = 0.0f;
+  int kickoffTeam_ = 0;
+  int firstHalfKickoff_ = 0;
+  int controlled_ = -1;
+  PlayerCommand humanCmd_;
+  int penaltyDiveDir_ = 0;
+  float penaltyDiveHeight_ = 0.3f;
+  bool penaltyDiveSet_ = false;
+  float halfEndPending_ = -1.0f;
+  int touchCount_ = 0;
+  float lastShotTime_ = -100.0f;
+  int pendingGoalEnd_ = 0;
+
+ public:
+  // internal flags exposed for the AI modules
+  bool restartJustTaken = false;
+  float lastBallTouchTime = 0.0f;
+  bool penaltyDiveSet() const { return penaltyDiveSet_; }
+  int penaltyDiveDir() const { return penaltyDiveDir_; }
+  float penaltyDiveHeight() const { return penaltyDiveHeight_; }
+};
+
+// AI entry points (src/ai).
+void teamCommands(Match& m, int team);     // fills m.commands for the CPU-controlled players of `team`
+void keeperCommand(Match& m, int i);       // goalkeeper i
+void carrierCommand(Match& m, int i);      // player i has the ball
+void setPieceCommands(Match& m);           // positions and takers during restarts
+void officialsUpdate(Match& m);            // referee and assistants
+
+}  // namespace rsf::match

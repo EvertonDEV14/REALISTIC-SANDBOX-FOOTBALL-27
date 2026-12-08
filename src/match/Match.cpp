@@ -1,0 +1,1216 @@
+#include "match/Match.hpp"
+
+#include <algorithm>
+
+namespace rsf::match {
+
+const char* phaseName(Phase p) {
+  switch (p) {
+    case Phase::Kickoff: return "kickoff";
+    case Phase::Play: return "play";
+    case Phase::Restart: return "restart";
+    case Phase::GoalPause: return "goal";
+    case Phase::HalfTime: return "half-time";
+    case Phase::FullTime: return "full-time";
+  }
+  return "?";
+}
+
+namespace {
+
+// Seconds of wind-up before the foot meets the ball.
+float windup(KickType t, float power) {
+  switch (t) {
+    case KickType::Pass:
+    case KickType::Through: return 0.13f + 0.05f * power;
+    case KickType::Lofted:
+    case KickType::Cross:
+    case KickType::Clear:
+    case KickType::GoalKick: return 0.20f + 0.06f * power;
+    case KickType::Header: return 0.16f;
+    case KickType::ThrowShort:
+    case KickType::ThrowLong: return 0.45f;
+    case KickType::Penalty: return 0.32f;
+    default: return 0.17f + 0.10f * power;  // shots
+  }
+}
+
+bool locksMovement(Act a) {
+  return a == Act::Slide || a == Act::Fall || a == Act::GetUp || a == Act::GkDive || a == Act::ThrowIn ||
+         a == Act::GkThrow;
+}
+
+bool canStartAction(const MatchPlayer& p) {
+  return p.active && p.recover <= 0.0f &&
+         (p.body.act == Act::None || p.body.act == Act::GkHold || p.body.act == Act::GkCatch);
+}
+
+}  // namespace
+
+Match::Match(const MatchConfig& cfg) : cfg_(cfg), rng_(cfg.seed ? cfg.seed : 1) {
+  if (cfg_.wetPitch) {
+    physics.env.rollingDecel = 0.47f;
+    physics.env.restitution = 0.52f;
+    physics.env.groundFriction = 0.30f;
+  }
+  assistFrom.fill(-1);
+  setupTeams();
+  for (int r = 0; r < 3; ++r) {
+    Official& o = officials[r];
+    o.role = r;
+    o.body.height = 1.80f;
+    o.topSpeed = r == 0 ? 7.2f : 6.8f;
+  }
+  officials[0].body.pos = {-6.0f, -10.0f};
+  officials[1].body.pos = {-20.0f, -kHalfWidth - 1.2f};
+  officials[2].body.pos = {20.0f, kHalfWidth + 1.2f};
+  for (auto& o : officials) o.target = o.body.pos;
+  kickoffTeam_ = rng_.range(0, 1);
+  firstHalfKickoff_ = kickoffTeam_;
+  setupKickoff(kickoffTeam_, true);
+}
+
+void Match::setupTeams() {
+  players.clear();
+  players.resize(2 * kPlayersPerTeam);
+  for (int t = 0; t < 2; ++t) {
+    const TeamSheet& sheet = cfg_.teams[t];
+    teams[t].formation = &formationById(sheet.formationId);
+    teams[t].attackDir = t == 0 ? 1 : -1;
+    bool human = cfg_.humanTeam == t;
+    // CPU strength by difficulty (0 = Amador .. 4 = Lenda); the human
+    // team's computer-controlled teammates play at the middle level.
+    int d = human ? 2 : std::clamp(cfg_.difficulty, 0, 4);
+    TeamBrain& b = teams[t].brain;
+    b.reaction = 0.42f - 0.07f * static_cast<float>(d);
+    b.decisionNoise = 0.30f - 0.06f * static_cast<float>(d);
+    b.accuracy = 0.78f + 0.09f * static_cast<float>(d);
+    b.pressing = 0.55f + 0.14f * static_cast<float>(d);
+    b.riskTaking = 0.35f + 0.08f * static_cast<float>(d);
+    for (int s = 0; s < kPlayersPerTeam; ++s) {
+      MatchPlayer& p = players[t * kPlayersPerTeam + s];
+      p.team = t;
+      p.slot = s;
+      if (s < static_cast<int>(sheet.starters.size())) p.info = sheet.starters[s];
+      else {
+        p.info = Player{};
+        p.info.id = "reserve-" + std::to_string(t) + "-" + std::to_string(s);
+        p.info.name = p.info.shortName = "Jogador " + std::to_string(s + 1);
+        p.info.positions = {teams[t].formation->slots[s].pos};
+        p.info.number = s + 1;
+      }
+      p.role = teams[t].formation->slots[s].pos;
+      p.keeper = s == 0 || p.role == Pos::GK;
+      p.sk = skillsFrom(p.info);
+      p.topSpeed = 6.7f + 2.5f * p.sk.pace;
+      if (p.keeper) p.topSpeed = std::min(p.topSpeed, 7.4f);
+      p.body.height = p.info.heightCm > 0 ? static_cast<float>(p.info.heightCm) / 100.0f : 1.80f;
+      p.energy = 1.0f;
+    }
+  }
+}
+
+int Match::keeperOf(int team) const {
+  for (int k = 0; k < kPlayersPerTeam; ++k) {
+    int i = first(team) + k;
+    if (players[i].keeper && players[i].active) return i;
+  }
+  return -1;
+}
+
+int Match::possessionTeam() const {
+  if (owner >= 0) return teamOf(owner);
+  return lastTeam;
+}
+
+int Match::displayMinute() const {
+  int m = static_cast<int>(clock_ / 60.0f);
+  if (m > 45) m = 45;
+  return (half_ == 1 ? 0 : 45) + m;
+}
+
+Vector2 Match::footPoint(int i) const {
+  const Body& b = players[i].body;
+  Vector2 f = fromAngle(b.facing);
+  return Vector2{b.pos.x + f.x * 0.42f, b.pos.y + f.y * 0.42f};
+}
+
+float Match::timeToReach(int i, Vector2 point) const {
+  const MatchPlayer& p = players[i];
+  Vector2 d{point.x - p.body.pos.x, point.y - p.body.pos.y};
+  float dist0 = len(d);
+  if (dist0 < 0.3f) return 0.0f;
+  float speed = p.maxSpeed() * 0.92f;
+  float turn = std::fabs(wrapAngle(angleOf(d) - p.body.facing));
+  float cur = len(p.body.vel);
+  // time lost turning and accelerating from the current velocity
+  float along = dot(p.body.vel, norm(d));
+  float accelTime = std::max(0.0f, speed - along) / std::max(1.0f, p.accel()) * 0.5f;
+  float t = dist0 / speed + accelTime + turn * (0.05f + 0.03f * cur / 8.0f);
+  if (p.recover > 0.0f) t += p.recover;
+  if (locksMovement(p.body.act)) t += std::max(0.0f, p.body.actDur - p.body.actTime) + 0.3f;
+  return t;
+}
+
+Vector2 Match::interceptPoint(int i, float* time) const {
+  if (owner >= 0) {
+    Vector2 b = ballGround();
+    if (time) *time = timeToReach(i, b);
+    return b;
+  }
+  for (int k = 0; k < kPathCount; ++k) {
+    float t = kPathDt * static_cast<float>(k + 1);
+    const Vector3& p = ballPath[k];
+    if (p.y > 2.2f) continue;  // too high to play
+    Vector2 g = ground(p);
+    if (timeToReach(i, g) <= t) {
+      if (time) *time = t;
+      return g;
+    }
+  }
+  Vector2 last = ground(ballPath[kPathCount - 1]);
+  if (time) *time = std::max(kPathDt * kPathCount, timeToReach(i, last));
+  return last;
+}
+
+float Match::offsideLine(int defendingTeam) const {
+  // Second-to-last defender towards the goal that `defendingTeam` defends.
+  int dir = -attackDir(defendingTeam);  // sign of their own goal
+  float a = -1e9f, b = -1e9f;           // two largest values of x*dir
+  for (int k = 0; k < kPlayersPerTeam; ++k) {
+    const MatchPlayer& p = players[first(defendingTeam) + k];
+    if (!p.active) continue;
+    float v = p.body.pos.x * static_cast<float>(dir);
+    if (v > a) {
+      b = a;
+      a = v;
+    } else if (v > b) {
+      b = v;
+    }
+  }
+  return b * static_cast<float>(dir);
+}
+
+void Match::emit(EventType t, int team, int player, float value, int other, int extra) {
+  MatchEvent e;
+  e.type = t;
+  e.extra = extra;
+  e.team = team;
+  e.player = player;
+  e.other = other;
+  e.value = value;
+  e.pos = ball.pos;
+  events.push_back(e);
+}
+
+void Match::switchTo(int player) {
+  if (cfg_.humanTeam < 0 || player < 0) return;
+  if (teamOf(player) != cfg_.humanTeam || !players[player].active) return;
+  controlled_ = player;
+}
+
+void Match::requestSwitch() {
+  if (cfg_.humanTeam < 0) return;
+  int t = cfg_.humanTeam;
+  if (owner >= 0 && teamOf(owner) == t) return;  // the ball carrier stays selected
+  int best = -1;
+  float bestScore = 1e9f;
+  Vector2 goal = ownGoal(t);
+  Vector2 bp = ballGround();
+  for (int k = 0; k < kPlayersPerTeam; ++k) {
+    int i = first(t) + k;
+    const MatchPlayer& p = players[i];
+    if (!p.active || p.keeper || i == controlled_) continue;
+    float tt;
+    interceptPoint(i, &tt);
+    // prefer players goal-side of the ball
+    float goalSide = dist(p.body.pos, goal) < dist(bp, goal) ? -0.4f : 0.3f;
+    float score = tt + goalSide;
+    if (score < bestScore) {
+      bestScore = score;
+      best = i;
+    }
+  }
+  if (best >= 0) controlled_ = best;
+}
+
+bool Match::humanTakesRestart() const {
+  return cfg_.humanTeam >= 0 && (phase_ == Phase::Restart || phase_ == Phase::Kickoff) && restart.team == cfg_.humanTeam &&
+         restart.taker == controlled_ && restart.taker >= 0;
+}
+
+void Match::setPenaltyDive(int dir, float height) {
+  penaltyDiveDir_ = std::clamp(dir, -1, 1);
+  penaltyDiveHeight_ = clampf(height, 0.0f, 1.0f);
+  penaltyDiveSet_ = true;
+}
+
+// ---------------------------------------------------------------------------
+
+void Match::step() {
+  events.clear();
+  simTime_ += kDt;
+  phaseTime_ += kDt;
+  restartJustTaken = false;
+
+  if (phase_ == Phase::HalfTime || phase_ == Phase::FullTime) {
+    // players walk freely; the ball rests
+    for (auto& c : commands) c = PlayerCommand{};
+    for (int i = 0; i < static_cast<int>(players.size()); ++i) movePlayer(i, commands[i]);
+    officialsUpdate(*this);
+    return;
+  }
+
+  updateClock();
+
+  // Ball path used by everybody this step.
+  physics.predict(ball, kPathDt, kPathCount, ballPath.data());
+
+  // ---- Commands ----
+  for (auto& c : commands) c = PlayerCommand{};
+  if (phase_ == Phase::GoalPause) {
+    // simple pause: everybody slows down and looks at the ball
+    for (int i = 0; i < static_cast<int>(players.size()); ++i) {
+      commands[i].hasFace = true;
+      commands[i].face = ballGround();
+    }
+  } else {
+    teamCommands(*this, 0);
+    teamCommands(*this, 1);
+    if (phase_ == Phase::Restart || phase_ == Phase::Kickoff) setPieceCommands(*this);
+    if (controlled_ >= 0 && players[controlled_].active) {
+      bool restartHuman = phase_ == Phase::Restart || phase_ == Phase::Kickoff;
+      // During a restart the human moves freely unless his team must stay in
+      // a set position (wall, kick-off half); the taker is always his.
+      bool inWall = false;
+      for (int w = 0; w < restart.wallCount; ++w) inWall = inWall || restart.wall[w] == controlled_;
+      if (!restartHuman || controlled_ == restart.taker || (!inWall && phase_ == Phase::Restart &&
+                                                            restart.kind != RestartKind::Penalty)) {
+        commands[controlled_] = humanCmd_;
+      }
+    }
+  }
+
+  // ---- Players ----
+  for (int i = 0; i < static_cast<int>(players.size()); ++i) {
+    MatchPlayer& p = players[i];
+    if (!p.active) continue;
+    if (p.touchCooldown > 0.0f) p.touchCooldown -= kDt;
+    if (p.recover > 0.0f) p.recover -= kDt;
+    applyCommand(i, commands[i]);
+    movePlayer(i, commands[i]);
+    updateActions(i);
+  }
+
+  prevBallPos = ball.pos;
+  updateBall();
+  if (phase_ == Phase::Play || phase_ == Phase::Kickoff || phase_ == Phase::Restart) ballInteractions();
+  playerCollisions();
+  if (phase_ == Phase::Play) checkGoalAndOut();
+  updateRestart();
+  updateAdvantage();
+  officialsUpdate(*this);
+
+  if (phase_ == Phase::GoalPause && phaseTime_ > 3.2f) {
+    setupKickoff(pendingGoalEnd_ != 0 ? (attackDir(0) == pendingGoalEnd_ ? 1 : 0) : kickoffTeam_, true);
+  }
+  if (halfEndPending_ >= 0.0f) {
+    halfEndPending_ -= kDt;
+    if (halfEndPending_ < 0.0f) endHalf();
+  }
+
+  int pt = possessionTeam();
+  if (pt >= 0 && phase_ == Phase::Play) {
+    stats.team[pt].possessionTime += kDt;
+    teams[pt].possessionSeconds += kDt;
+  }
+  autoSwitch();
+}
+
+void Match::updateClock() {
+  if (!clockRunning_) return;
+  if (phase_ != Phase::Play && phase_ != Phase::Restart) return;
+  clock_ += kDt * clockRate();
+  const float halfLen = 45.0f * 60.0f;
+  if (addedShown_ == 0 && clock_ >= halfLen - 30.0f) {
+    int maxAdded = half_ == 1 ? 4 : 6;
+    addedShown_ = std::clamp(static_cast<int>(std::lround(stoppage_ / 60.0f)) + 1, 1, maxAdded);
+    MatchEvent e;
+    e.type = EventType::Whistle;
+    e.extra = 100 + addedShown_;  // added time board
+    events.push_back(e);
+  }
+  if (halfEndPending_ < 0.0f && addedShown_ > 0 && clock_ >= halfLen + 60.0f * static_cast<float>(addedShown_)) {
+    // Do not end the half in the middle of an attack (up to 40 extra seconds).
+    bool danger = false;
+    if (phase_ == Phase::Play) {
+      int pt = possessionTeam();
+      if (pt >= 0) {
+        float x = ball.pos.x * static_cast<float>(attackDir(pt));
+        danger = x > 25.0f || shotInFlight;
+      }
+    }
+    if (phase_ == Phase::Restart && restart.kind == RestartKind::Penalty) danger = true;
+    if (!danger || clock_ >= halfLen + 60.0f * static_cast<float>(addedShown_) + 40.0f) halfEndPending_ = 0.0f;
+  }
+}
+
+void Match::applyCommand(int i, const PlayerCommand& c) {
+  MatchPlayer& p = players[i];
+  Body& b = p.body;
+  bool live = phase_ == Phase::Play || ((phase_ == Phase::Restart || phase_ == Phase::Kickoff) && restart.taker == i &&
+                                         restart.ready);
+  if (c.kick && live && canStartAction(p) && !p.kickPending) {
+    KickOrder o = c.order;
+    float reachH = ball.pos.y;
+    float d = dist(b.pos, ballGround());
+    // Ball at head height: the foot order becomes a header.
+    if (!b.holdingBall && reachH > 1.25f && d < 2.6f && o.type != KickType::ThrowShort && o.type != KickType::ThrowLong) {
+      if (o.type == KickType::Shot || o.type == KickType::Finesse || o.type == KickType::LowShot)
+        o.aimHeight = o.type == KickType::LowShot ? 0.05f : 0.45f;
+      o.type = KickType::Header;
+    }
+    p.kickPending = true;
+    p.pendingKick = o;
+    p.kickBuffer = 0.45f;
+    p.kickReleased = false;
+    b.actDir = norm(Vector2{o.target.x - b.pos.x, o.target.y - b.pos.y});
+    b.actParam = o.power;
+    b.actTime = 0.0f;
+    if (b.holdingBall && p.keeper) {
+      b.act = Act::GkThrow;
+      b.actDur = (o.type == KickType::ThrowShort || o.type == KickType::ThrowLong) ? 0.45f : 0.55f;
+    } else if (o.type == KickType::ThrowShort || o.type == KickType::ThrowLong) {
+      b.act = Act::ThrowIn;
+      b.actDur = windup(o.type, o.power);
+    } else if (o.type == KickType::Header) {
+      b.act = Act::Header;
+      b.actDur = windup(o.type, o.power);
+      b.actParam = clampf((ball.pos.y - 1.7f) / 0.9f, 0.0f, 1.0f);  // jump height
+    } else {
+      b.act = Act::Kick;
+      b.actDur = windup(o.type, o.power);
+    }
+    return;
+  }
+  if (phase_ != Phase::Play) return;
+  if (c.slide && canStartAction(p) && !p.keeper && owner != i) {
+    b.act = Act::Slide;
+    b.actTime = 0.0f;
+    b.actDur = 1.15f;
+    p.kickReleased = false;
+    Vector2 dir = len(c.move) > 0.1f ? norm(c.move) : fromAngle(b.facing);
+    b.actDir = dir;
+    b.facing = angleOf(dir);
+    float sp = std::max(len(b.vel), 5.0f) + 1.5f;
+    b.vel = Vector2{dir.x * sp, dir.y * sp};
+    emit(EventType::Tackle, p.team, i, 1.0f);
+    stats.team[p.team].tackles++;
+    return;
+  }
+  if (c.tackle && canStartAction(p) && owner != i && !b.holdingBall) {
+    b.act = Act::Tackle;
+    b.actTime = 0.0f;
+    b.actDur = 0.42f;
+    p.kickReleased = false;
+    b.actDir = fromAngle(b.facing);
+    if (c.hasFace) {
+      Vector2 f{c.face.x - b.pos.x, c.face.y - b.pos.y};
+      if (len(f) > 0.1f) {
+        b.actDir = norm(f);
+        b.facing = angleOf(f);
+      }
+    }
+    emit(EventType::Tackle, p.team, i, 0.0f);
+    stats.team[p.team].tackles++;
+  }
+}
+
+void Match::movePlayer(int i, const PlayerCommand& c) {
+  MatchPlayer& p = players[i];
+  Body& b = p.body;
+  if (!p.active) return;
+  float maxV = p.maxSpeed();
+  Vector2 desired{0.0f, 0.0f};
+  bool locked = locksMovement(b.act);
+
+  if (b.act == Act::Slide) {
+    float k = std::max(0.0f, 1.0f - 2.1f * kDt);
+    b.vel = Vector2{b.vel.x * k, b.vel.y * k};
+  } else if (b.act == Act::GkDive) {
+    // airborne dive: lateral speed decays, then the keeper lands
+    float k = b.actTime < 0.45f ? std::max(0.0f, 1.0f - 1.2f * kDt) : std::max(0.0f, 1.0f - 6.0f * kDt);
+    b.vel = Vector2{b.vel.x * k, b.vel.y * k};
+  } else if (locked) {
+    float k = std::max(0.0f, 1.0f - 9.0f * kDt);
+    b.vel = Vector2{b.vel.x * k, b.vel.y * k};
+  } else {
+    Vector2 mv = c.move;
+    float m = len(mv);
+    if (m > 1.0f) mv = Vector2{mv.x / m, mv.y / m}, m = 1.0f;
+    float speedCap = c.sprint ? maxV : maxV * 0.64f;
+    if (owner == i) speedCap *= c.sprint ? (0.86f + 0.10f * p.sk.dribbling) : 0.92f;
+    if (c.jockey) speedCap = std::min(speedCap, maxV * 0.48f);
+    if (c.shield) speedCap = std::min(speedCap, maxV * 0.34f);
+    if (b.act == Act::Kick || b.act == Act::Header) speedCap *= 0.55f;
+    if (b.act == Act::Tackle) speedCap *= 0.6f;
+    if (b.holdingBall && !p.keeper) speedCap = 0.0f;  // throw-in taker stands still
+    desired = Vector2{mv.x * speedCap, mv.y * speedCap};
+    Vector2 dv{desired.x - b.vel.x, desired.y - b.vel.y};
+    float acc = p.accel();
+    float cur = len(b.vel);
+    // braking is quicker than accelerating; sharp turns at speed cost more
+    if (dot(desired, b.vel) < 0.0f || len(desired) < cur) acc *= 1.7f;
+    if (cur > 4.0f && len(desired) > 0.5f) {
+      float ang = std::fabs(wrapAngle(angleOf(desired) - angleOf(b.vel)));
+      if (ang > 0.9f) acc *= 0.55f + 0.35f * p.sk.agility;
+    }
+    float dvl = len(dv);
+    float maxDv = acc * kDt;
+    if (dvl > maxDv) dv = Vector2{dv.x * maxDv / dvl, dv.y * maxDv / dvl};
+    b.vel = Vector2{b.vel.x + dv.x, b.vel.y + dv.y};
+    b.lean = clampf(b.lean + (clampf(dvl / std::max(0.01f, maxDv) * 0.5f, 0.0f, 1.0f) * (dot(dv, b.vel) >= 0 ? 1.0f : -1.0f) - b.lean) * 6.0f * kDt, -1.0f, 1.0f);
+  }
+
+  // ---- facing ----
+  float oldFacing = b.facing;
+  if (!locked && b.act != Act::Tackle) {
+    float target = b.facing;
+    if (c.hasFace) {
+      Vector2 f{c.face.x - b.pos.x, c.face.y - b.pos.y};
+      if (len(f) > 0.05f) target = angleOf(f);
+    } else if (len(b.vel) > 0.4f) {
+      target = angleOf(b.vel);
+    }
+    if (b.act == Act::Kick || b.act == Act::ThrowIn) target = angleOf(b.actDir);
+    float rate = 7.0f + 6.0f * p.sk.agility;
+    if (owner == i) rate *= 0.75f + 0.25f * p.sk.dribbling;
+    if (len(b.vel) > 6.0f) rate *= 0.7f;
+    b.facing = approachAngle(b.facing, target, rate * kDt);
+  }
+  b.turn = wrapAngle(b.facing - oldFacing) / kDt;
+
+  b.pos = Vector2{b.pos.x + b.vel.x * kDt, b.pos.y + b.vel.y * kDt};
+  b.pos.x = clampf(b.pos.x, -kHalfLength - 4.0f, kHalfLength + 4.0f);
+  b.pos.y = clampf(b.pos.y, -kHalfWidth - 3.2f, kHalfWidth + 3.2f);
+  float sp = len(b.vel);
+  b.stride += sp * kDt / (1.05f + 0.10f * sp);
+
+  // ---- stamina ----
+  float scale = 5.0f / std::max(1.0f, cfg_.halfMinutes);
+  if (c.sprint && sp > 0.7f * maxV) {
+    p.energy -= kDt * 0.0042f * (1.35f - p.sk.stamina) * scale;
+  } else if (sp < 2.5f) {
+    p.energy += kDt * 0.0016f * scale;
+  } else {
+    p.energy += kDt * 0.0005f * scale;
+  }
+  p.energy = clampf(p.energy, 0.25f, 1.0f);
+}
+
+void Match::updateActions(int i) {
+  MatchPlayer& p = players[i];
+  Body& b = p.body;
+  if (b.act == Act::None) {
+    // a buffered first-time kick still waiting for the ball
+    if (p.kickPending) {
+      if (tryKickContact(i)) p.kickPending = false;
+      else {
+        p.kickBuffer -= kDt;
+        if (p.kickBuffer <= 0.0f) p.kickPending = false;
+      }
+    }
+    return;
+  }
+  b.actTime += kDt;
+  switch (b.act) {
+    case Act::Kick:
+    case Act::Header:
+    case Act::ThrowIn:
+    case Act::GkThrow:
+      if (p.kickPending && b.actTime >= b.actDur) {
+        if (tryKickContact(i)) {
+          p.kickPending = false;
+          p.kickReleased = true;
+        } else {
+          p.kickBuffer -= kDt;
+          if (p.kickBuffer <= 0.0f) p.kickPending = false;
+        }
+      }
+      if (b.actTime >= b.actDur + 0.22f && !p.kickPending) {
+        b.act = b.holdingBall ? (p.keeper ? Act::GkHold : Act::ThrowIn) : Act::None;
+        b.actTime = 0.0f;
+      }
+      break;
+    case Act::Tackle:
+      tackleContacts(i);
+      if (b.actTime >= b.actDur) b.act = Act::None;
+      break;
+    case Act::Slide:
+      tackleContacts(i);
+      if (b.actTime >= b.actDur) {
+        b.act = Act::GetUp;
+        b.actTime = 0.0f;
+        b.actDur = 0.55f;
+      }
+      break;
+    case Act::Fall:
+      if (b.actTime >= b.actDur) {
+        b.act = Act::GetUp;
+        b.actTime = 0.0f;
+        b.actDur = 0.6f;
+      }
+      break;
+    case Act::GkDive:
+      keeperHands(i);
+      if (b.actTime >= b.actDur) {
+        b.act = Act::GetUp;
+        b.actTime = 0.0f;
+        b.actDur = 0.5f;
+      }
+      break;
+    case Act::GkCatch:
+      keeperHands(i);
+      if (b.actTime >= b.actDur) b.act = b.holdingBall ? Act::GkHold : Act::None;
+      break;
+    case Act::GkHold:
+      if (!b.holdingBall) b.act = Act::None;
+      break;
+    case Act::GetUp:
+    case Act::Signal:
+    case Act::Card:
+    case Act::Whistle:
+      if (b.actTime >= b.actDur) b.act = Act::None;
+      break;
+    case Act::None: break;
+  }
+}
+
+bool Match::tryKickContact(int i) {
+  MatchPlayer& p = players[i];
+  Body& b = p.body;
+  if (owner >= 0 && owner != i) return false;
+  bool restartPhase = phase_ == Phase::Restart || phase_ == Phase::Kickoff;
+  if (restartPhase && (restart.taker != i || !restart.ready)) return false;
+  if (p.touchCooldown > 0.0f && owner != i) return false;
+  Vector2 bp = ballGround();
+  float d = dist(b.pos, bp);
+  const KickOrder& o = p.pendingKick;
+  bool ok = false;
+  if (b.holdingBall) ok = true;
+  else if (o.type == KickType::Header) ok = d < 0.85f && ball.pos.y > 1.0f && ball.pos.y < b.height + 0.25f + 0.7f * p.sk.jumping;
+  else ok = d < 1.05f && ball.pos.y < 1.15f;
+  if (!ok) return false;
+  executeKick(i, o);
+  return true;
+}
+
+void Match::executeKick(int i, const KickOrder& order) {
+  MatchPlayer& p = players[i];
+  Body& b = p.body;
+  KickOrder o = order;
+  int t = p.team;
+  bool wasRestart = phase_ == Phase::Restart || phase_ == Phase::Kickoff;
+  RestartKind rk = wasRestart ? restart.kind : RestartKind::None;
+
+  // Where the ball leaves from.
+  if (b.holdingBall) {
+    Vector2 f = fromAngle(b.facing);
+    if (o.type == KickType::ThrowShort || o.type == KickType::ThrowLong) {
+      ball.pos = Vector3{b.pos.x + f.x * 0.25f, p.keeper ? 1.6f : 2.05f, b.pos.y + f.y * 0.25f};
+    } else {
+      // keeper kick from the hands (volley)
+      ball.pos = Vector3{b.pos.x + f.x * 0.5f, 0.6f, b.pos.y + f.y * 0.5f};
+    }
+    b.holdingBall = false;
+  }
+
+  float pressure = 0.0f;
+  for (int k = 0; k < kPlayersPerTeam; ++k) {
+    const MatchPlayer& q = players[first(other(t)) + k];
+    if (!q.active) continue;
+    float dq = dist(q.body.pos, b.pos);
+    pressure = std::max(pressure, clampf(1.0f - (dq - 0.8f) / 3.2f, 0.0f, 1.0f));
+  }
+  KickInput in;
+  in.order = o;
+  in.ballPos = ball.pos;
+  in.ballVel = ball.vel;
+  in.playerPos = b.pos;
+  in.playerFacing = b.facing;
+  in.attackDir = attackDir(t);
+  in.pressure = wasRestart ? 0.0f : pressure;
+  in.sk = &p.sk;
+  in.keeper = p.keeper;
+  bool human = cfg_.humanTeam == t && controlled_ == i;
+  in.skillScale = human ? 1.0f : teams[t].brain.accuracy;
+  if (ball.pos.y > 0.4f && o.type != KickType::Header && o.type != KickType::ThrowShort &&
+      o.type != KickType::ThrowLong && !p.keeper)
+    in.skillScale *= 0.8f;  // volley
+  KickResult r = solveKick(in, physics, rng_);
+  ball.vel = r.vel;
+  ball.spin = r.spin;
+  ball.onGround = ball.pos.y <= kBallRadius + 0.01f && r.vel.y <= 0.05f;
+  if (!ball.onGround && ball.pos.y <= kBallRadius + 0.01f) ball.pos.y = kBallRadius + 0.012f;
+  owner = -1;
+  p.touchCooldown = 0.3f;
+
+  // Offside is judged when a teammate plays the ball (not from throw-ins,
+  // corners or goal kicks).
+  bool offsideExempt = rk == RestartKind::ThrowIn || rk == RestartKind::Corner || rk == RestartKind::GoalKick;
+  checkOffsideOnTouch(i);
+  touch(i);
+  if (!offsideExempt && cfg_.offside) armOffside(i);
+  else offsideArmed = false;
+
+  lastKicker = i;
+  lastKickType = o.type;
+  bool passLike = o.type == KickType::Pass || o.type == KickType::Through || o.type == KickType::Lofted ||
+                  o.type == KickType::Cross || o.type == KickType::ThrowShort || o.type == KickType::ThrowLong ||
+                  o.type == KickType::GoalKick || (o.type == KickType::Header && !isShot(o.type) && o.receiver >= 0);
+  if (passLike) {
+    passReceiver = (o.receiver >= 0 && teamOf(o.receiver) == t) ? o.receiver : -1;
+    lastPasser = i;
+    lastPassTime = simTime_;
+    passPending = true;
+    passTeam = t;
+    stats.team[t].passes++;
+    shotInFlight = false;
+  } else {
+    passReceiver = -1;
+    passPending = false;
+  }
+  bool shot = isShot(o.type) || (o.type == KickType::Header && o.aimHeight >= 0.0f && o.receiver < 0);
+  if (shot) {
+    lastShotTime_ = simTime_;
+    shotInFlight = true;
+    shotTeam = t;
+    stats.team[t].shots++;
+    Vector3 hit;
+    float goalX = goalLineX(attackDir(t));
+    if (physics.timeToPlaneX(ball, goalX, 3.5f, &hit) >= 0.0f && std::fabs(hit.z) < kGoalHalfWidth &&
+        hit.y < kGoalHeight)
+      stats.team[t].shotsOnTarget++;
+  }
+  if (rk == RestartKind::Penalty) {
+    penaltyInProgress = true;
+    penaltyKicker = i;
+  }
+
+  if (wasRestart) {
+    phase_ = Phase::Play;
+    phaseTime_ = 0.0f;
+    clockRunning_ = true;
+    restartJustTaken = true;
+    restart.kind = RestartKind::None;
+    restart.wallCount = 0;
+    for (auto& q : players) {
+      if (q.body.holdingBall && !q.keeper) q.body.holdingBall = false;
+    }
+    // cards held back by the advantage are shown now (already recorded)
+  }
+  emit(EventType::Kick, t, i, Vector3Length(ball.vel), passReceiver, static_cast<int>(o.type));
+
+  // The human follows his pass: control moves to the receiver.
+  if (human && passReceiver >= 0 && o.type != KickType::Cross) controlled_ = passReceiver;
+}
+
+void Match::updateBall() {
+  // Dead ball handling.
+  if (phase_ == Phase::Kickoff) {
+    ball.pos = Vector3{0.0f, kBallRadius, 0.0f};
+    ball.vel = ball.spin = Vector3{0, 0, 0};
+    ball.inGoal = 0;
+    return;
+  }
+  if (phase_ == Phase::Restart && restart.placed) {
+    int tk = restart.taker;
+    if (tk >= 0 && players[tk].body.holdingBall) {
+      const Body& b = players[tk].body;
+      Vector2 f = fromAngle(b.facing);
+      float h = players[tk].keeper ? 1.25f : 2.05f;
+      ball.pos = Vector3{b.pos.x + f.x * 0.12f, h, b.pos.y + f.y * 0.12f};
+    } else {
+      ball.pos = at(restart.spot, kBallRadius);
+    }
+    ball.vel = ball.spin = Vector3{0, 0, 0};
+    ball.inGoal = 0;
+    ball.onGround = true;
+    return;
+  }
+
+  // Goalkeeper holding the ball.
+  if (owner >= 0 && players[owner].body.holdingBall) {
+    const Body& b = players[owner].body;
+    Vector2 f = fromAngle(b.facing);
+    Vector3 target{b.pos.x + f.x * 0.32f, 1.05f, b.pos.y + f.y * 0.32f};
+    ball.pos = Vector3Lerp(ball.pos, target, std::min(1.0f, 14.0f * kDt));
+    ball.vel = Vector3{b.vel.x, 0.0f, b.vel.y};
+    ball.spin = Vector3{0, 0, 0};
+    ball.onGround = false;
+    return;
+  }
+
+  // Dribbling: the ball is pushed towards a point ahead of the carrier.
+  if (owner >= 0) {
+    MatchPlayer& p = players[owner];
+    Body& b = p.body;
+    Vector2 f = fromAngle(b.facing);
+    float sp = len(b.vel);
+    float ratio = clampf(sp / std::max(1.0f, p.topSpeed), 0.0f, 1.2f);
+    bool sprint = commands[owner].sprint;
+    float ahead = 0.38f + 0.75f * ratio * ratio * (sprint ? 1.35f : 1.0f) * (1.15f - 0.35f * p.sk.dribbling);
+    if (commands[owner].shield) {
+      // ball on the far side from the nearest opponent
+      ahead = 0.42f;
+    }
+    Vector2 target{b.pos.x + f.x * ahead, b.pos.y + f.y * ahead};
+    Vector2 bp = ballGround();
+    float k = 7.5f + 5.0f * p.sk.dribbling - (sprint ? 2.5f : 0.0f);
+    Vector2 v{b.vel.x + (target.x - bp.x) * k, b.vel.y + (target.y - bp.y) * k};
+    float vmax = sp + 4.0f;
+    float vl = len(v);
+    if (vl > vmax) v = Vector2{v.x * vmax / vl, v.y * vmax / vl};
+    ball.vel.x = v.x;
+    ball.vel.z = v.y;
+    if (ball.pos.y > kBallRadius + 0.02f) ball.vel.y = std::min(ball.vel.y, 0.0f);
+  }
+
+  std::vector<BallContact> contacts;
+  physics.step(ball, kDt, &contacts);
+  for (const auto& c : contacts) {
+    EventType et = EventType::Bounce;
+    switch (c.kind) {
+      case ContactKind::Bounce: et = EventType::Bounce; break;
+      case ContactKind::Post: et = EventType::Post; break;
+      case ContactKind::Crossbar: et = EventType::Crossbar; break;
+      case ContactKind::Net: et = EventType::Net; break;
+      case ContactKind::OuterNet: et = EventType::OuterNet; break;
+      case ContactKind::Boards: et = EventType::Boards; break;
+    }
+    MatchEvent e;
+    e.type = et;
+    e.value = c.speed;
+    e.pos = c.point;
+    e.extra = c.end;
+    events.push_back(e);
+    if (c.kind == ContactKind::Post || c.kind == ContactKind::Crossbar) {
+      if (shotInFlight) emit(EventType::NearMiss, shotTeam, lastKicker, c.speed);
+    }
+  }
+}
+
+void Match::ballInteractions() {
+  // Restarts: only the taker's kick (handled in tryKickContact).
+  if (phase_ != Phase::Play) return;
+  for (int i = 0; i < static_cast<int>(players.size()); ++i) {
+    MatchPlayer& p = players[i];
+    if (!p.active) continue;
+    if (p.keeper && (p.body.act == Act::None || p.body.act == Act::GkCatch) && !p.body.holdingBall) keeperHands(i);
+  }
+  int touchesBefore = touchCount_;
+  collectOrDeflect();
+  if (owner < 0 && touchCount_ == touchesBefore && phase_ == Phase::Play) bodyBlocks();
+}
+
+void Match::giveBall(int i, bool cleanControl) {
+  MatchPlayer& p = players[i];
+  int prevTeam = lastTeam;
+  checkOffsideOnTouch(i);
+  if (phase_ != Phase::Play) return;  // offside stopped play
+  owner = i;
+  touch(i);
+  if (passPending) {
+    if (passTeam == p.team) stats.team[p.team].passesCompleted++;
+    passPending = false;
+  }
+  passReceiver = -1;
+  shotInFlight = false;
+  if (!cleanControl) {
+    // heavy touch: the ball runs a little ahead
+    Vector2 f = fromAngle(p.body.facing);
+    ball.vel = Vector3{p.body.vel.x + f.x * 2.2f, 0.0f, p.body.vel.y + f.y * 2.2f};
+    owner = -1;
+    p.touchCooldown = 0.18f;
+  } else {
+    ball.vel = Vector3{p.body.vel.x, std::min(0.0f, ball.vel.y), p.body.vel.y};
+    ball.spin = Vector3Scale(ball.spin, 0.2f);
+  }
+  if (prevTeam >= 0 && prevTeam != p.team) emit(EventType::Possession, p.team, i);
+}
+
+void Match::touch(int i) {
+  int t = teamOf(i);
+  if (lastTouch >= 0 && lastTouch != i) {
+    if (teamOf(lastTouch) == t && lastKicker == lastTouch) assistFrom[i] = lastTouch;
+    else if (teamOf(lastTouch) != t) assistFrom.fill(-1);
+  }
+  if (offsideArmed && t != offsideTeam) offsideArmed = false;
+  lastTouch = i;
+  lastTeam = t;
+  lastBallTouchTime = simTime_;
+  ++touchCount_;
+  emit(EventType::Touch, t, i, ball.speed());
+}
+
+void Match::collectOrDeflect() {
+  if (owner >= 0) {
+    MatchPlayer& p = players[owner];
+    float d = dist(p.body.pos, ballGround());
+    if (d > 1.9f || p.body.act == Act::Fall || p.body.act == Act::Slide || ball.pos.y > 1.2f) owner = -1;
+    return;
+  }
+  // Loose ball: who can play it?
+  int best = -1;
+  float bestRatio = 1.0f;
+  int rival = -1;
+  for (int i = 0; i < static_cast<int>(players.size()); ++i) {
+    MatchPlayer& p = players[i];
+    if (!p.active || p.touchCooldown > 0.0f || p.recover > 0.0f) continue;
+    Act a = p.body.act;
+    if (a == Act::Fall || a == Act::GetUp || a == Act::GkDive || a == Act::Slide || a == Act::Tackle) continue;
+    if (p.keeper && inPenaltyArea(p.body.pos, -attackDir(p.team)) && ball.pos.y > 0.5f) continue;  // hands
+    Vector3 pv3{p.body.vel.x, 0.0f, p.body.vel.y};
+    float relSpeed = Vector3Length(Vector3Subtract(ball.vel, pv3));
+    // a ball already going away from the player cannot be controlled
+    Vector2 rv{ball.vel.x - p.body.vel.x, ball.vel.z - p.body.vel.y};
+    Vector2 off{ball.pos.x - p.body.pos.x, ball.pos.z - p.body.pos.y};
+    if (len(rv) > 5.0f && dot(rv, off) > 0.0f && len(off) > 0.25f) continue;
+    float maxH = 0.95f;
+    if (relSpeed < 19.0f) maxH = std::max(1.6f, 0.95f * p.body.height);  // chest / thigh control
+    if (std::min(ball.pos.y, prevBallPos.y) > maxH) continue;
+    float reach = 0.55f + 0.22f * p.sk.agility + 0.12f * p.sk.control;
+    Vector2 fp = footPoint(i);
+    float d = segmentDistance(fp, ground(prevBallPos), ballGround());
+    float d2 = segmentDistance(p.body.pos, ground(prevBallPos), ballGround());
+    d = std::min(d, d2 + 0.12f);
+    float ratio = d / reach;
+    if (ratio < 1.0f) {
+      if (best < 0 || ratio < bestRatio) {
+        if (best >= 0 && teamOf(best) != p.team) rival = best;
+        best = i;
+        bestRatio = ratio;
+      } else if (teamOf(best) != p.team) {
+        rival = i;
+      }
+    }
+  }
+  if (best < 0) return;
+  MatchPlayer& p = players[best];
+  // 50/50 challenges.
+  if (rival >= 0) {
+    MatchPlayer& q = players[rival];
+    float sp = 0.45f + 0.25f * (p.sk.strength - q.sk.strength) + 0.2f * (p.sk.control - q.sk.control) +
+               0.15f * (bestRatio < 0.5f ? 1.0f : 0.0f);
+    if (!chance(rng_, clampf(sp, 0.15f, 0.85f))) {
+      std::swap(best, rival);
+    }
+    players[rival].touchCooldown = 0.3f;
+  }
+  MatchPlayer& w = players[best];
+  Vector3 pv{w.body.vel.x, 0.0f, w.body.vel.y};
+  float rel = Vector3Length(Vector3Subtract(ball.vel, pv));
+  float ratio = rel / (16.0f + 16.0f * w.sk.control);
+  float diff = ratio * std::sqrt(ratio) + (std::min(ball.pos.y, prevBallPos.y) > 0.7f ? 0.1f : 0.0f);
+  if (cfg_.humanTeam == w.team && controlled_ == best) diff *= 0.85f;
+  float success = clampf(1.12f - diff, 0.12f, 0.985f);
+  float roll = static_cast<float>(rng_.uniform());
+  (void)p;
+  if (roll < success) {
+    giveBall(best, true);
+  } else if (roll < success + 0.5f * (1.0f - success)) {
+    giveBall(best, false);  // controlled but heavy
+  } else {
+    // deflection off the shin / body
+    checkOffsideOnTouch(best);
+    if (phase_ != Phase::Play) return;
+    touch(best);
+    Vector2 away = norm(Vector2{ball.pos.x - w.body.pos.x, ball.pos.z - w.body.pos.y});
+    if (len(away) < 0.1f) away = fromAngle(w.body.facing);
+    float s = rel * (0.25f + 0.25f * static_cast<float>(rng_.uniform()));
+    Vector2 side = perp(away);
+    float sd = frand(rng_, -0.6f, 0.6f);
+    ball.vel = Vector3{away.x * s + side.x * s * sd, std::fabs(ball.vel.y) * 0.3f + frand(rng_, 0.0f, 1.5f),
+                       away.y * s + side.y * s * sd};
+    ball.onGround = false;
+    w.touchCooldown = 0.35f;
+    shotInFlight = false;
+    passPending = false;
+  }
+}
+
+void Match::bodyBlocks() {
+  float bs = ball.speed();
+  if (bs < 3.5f) return;
+  for (int i = 0; i < static_cast<int>(players.size()); ++i) {
+    MatchPlayer& p = players[i];
+    if (!p.active || i == owner || p.touchCooldown > 0.0f) continue;
+    if (i == lastKicker && simTime_ - lastBallTouchTime < 0.35f) continue;
+    const Body& b = p.body;
+    float h = b.height;
+    if (b.act == Act::Slide || b.act == Act::Fall) h = 0.45f;
+    if (ball.pos.y > h + 0.05f) continue;
+    float tPath = 1.0f;
+    Vector3 axisLo{b.pos.x, 0.0f, b.pos.y}, axisHi{b.pos.x, h, b.pos.y};
+    float r = 0.27f + kBallRadius;
+    if (b.act == Act::Slide) r = 0.5f;
+    if (segmentSegmentDistance(prevBallPos, ball.pos, axisLo, axisHi, &tPath, nullptr) > r) continue;
+    Vector3 hitPos = Vector3Lerp(prevBallPos, ball.pos, tPath);
+    ball.pos = hitPos;
+    Vector2 d{ball.pos.x - b.pos.x, ball.pos.z - b.pos.y};
+    float dl = len(d);
+    Vector2 n = dl > 1e-4f ? Vector2{d.x / dl, d.y / dl} : fromAngle(b.facing);
+    Vector2 v{ball.vel.x - b.vel.x, ball.vel.z - b.vel.y};
+    float vn = dot(v, n);
+    if (vn >= 0.0f) continue;
+    v = Vector2{v.x - 1.35f * vn * n.x, v.y - 1.35f * vn * n.y};
+    float damp = 0.55f;
+    ball.vel = Vector3{v.x * damp + b.vel.x, ball.vel.y * 0.5f, v.y * damp + b.vel.y};
+    ball.pos.x = b.pos.x + n.x * (r + 0.01f);
+    ball.pos.z = b.pos.y + n.y * (r + 0.01f);
+    ball.spin = Vector3{frand(rng_, -8, 8), frand(rng_, -6, 6), frand(rng_, -8, 8)};
+    bool block = shotInFlight && shotTeam != p.team;
+    checkOffsideOnTouch(i);
+    if (phase_ != Phase::Play) return;
+    touch(i);
+    p.touchCooldown = 0.25f;
+    if (block) {
+      emit(EventType::Block, p.team, i, bs);
+      shotInFlight = false;
+    }
+    passPending = false;
+    return;
+  }
+}
+
+void Match::keeperHands(int i) {
+  MatchPlayer& p = players[i];
+  Body& b = p.body;
+  if (b.holdingBall || owner == i) return;
+  if (!inPenaltyArea(ground(ball.pos), -attackDir(p.team))) return;
+  if (p.touchCooldown > 0.0f) return;
+  // back-pass rule: no hands after a deliberate kick by a teammate
+  if (lastTeam == p.team && lastKicker == lastTouch && lastKickType != KickType::Header &&
+      lastKickType != KickType::ThrowShort && lastKickType != KickType::ThrowLong)
+    return;
+  // Hands envelope.
+  Vector3 hands;
+  float reach;
+  if (b.act == Act::GkDive) {
+    float ext = clampf(b.actTime / 0.25f, 0.0f, 1.0f);
+    float hgt = 0.25f + b.actParam * 1.9f;
+    hands = Vector3{b.pos.x + b.actDir.x * 0.85f * ext, hgt, b.pos.y + b.actDir.y * 0.85f * ext};
+    reach = 0.55f + 0.18f * p.sk.gkDiving;
+  } else {
+    float jump = b.act == Act::GkCatch ? 0.35f + 0.4f * p.sk.jumping : 0.0f;
+    float y = clampf(ball.pos.y, 0.2f, 1.9f + jump);
+    hands = Vector3{b.pos.x, y, b.pos.y};
+    reach = 0.62f + 0.12f * p.sk.gkHandling;
+    if (ball.pos.y > 2.0f + jump + 0.4f) return;
+  }
+  // swept test: the ball path during this step against the arms
+  Vector3 shoulder{b.pos.x, b.act == Act::GkDive ? hands.y : 0.15f, b.pos.y};
+  Vector3 top = b.act == Act::GkDive ? hands : Vector3{b.pos.x, hands.y + 0.25f, b.pos.y};
+  if (b.act != Act::GkDive) shoulder.y = std::min(0.15f, top.y);
+  float d = segmentSegmentDistance(prevBallPos, ball.pos, shoulder, top);
+  if (d > reach) return;
+  float sp = ball.speed();
+  bool shot = shotInFlight && shotTeam != p.team;
+  // Catch or parry.
+  float catchChance = 1.02f - sp / (34.0f + 12.0f * p.sk.gkHandling) + 0.18f * p.sk.gkHandling;
+  if (b.act == Act::GkDive) catchChance -= 0.28f;
+  if (sp < 6.0f) catchChance = 0.98f;
+  catchChance = clampf(catchChance, 0.08f, 0.98f);
+  checkOffsideOnTouch(i);
+  if (phase_ != Phase::Play) return;
+  if (chance(rng_, catchChance)) {
+    owner = i;
+    touch(i);
+    b.holdingBall = true;
+    if (b.act != Act::GkDive) {
+      b.act = Act::GkHold;
+      b.actTime = 0.0f;
+    }
+    p.aiThink = 0.0f;
+    ball.vel = Vector3{0, 0, 0};
+    ball.spin = Vector3{0, 0, 0};
+    if (passPending) passPending = false;
+    passReceiver = -1;
+    if (shot) {
+      stats.team[p.team].saves++;
+      emit(EventType::Save, p.team, i, sp, 1);
+    }
+    shotInFlight = false;
+  } else {
+    touch(i);
+    p.touchCooldown = 0.4f;
+    // parry away from the goal, towards the side
+    int ownEnd = -attackDir(p.team);
+    Vector2 out{-static_cast<float>(ownEnd), ball.pos.z >= b.pos.y ? 0.8f : -0.8f};
+    out = norm(out);
+    float s = sp * frand(rng_, 0.25f, 0.45f);
+    ball.vel = Vector3{out.x * s, std::max(1.0f, std::fabs(ball.vel.y) * 0.4f + frand(rng_, 0.5f, 3.0f)), out.y * s};
+    ball.spin = Vector3{frand(rng_, -10, 10), frand(rng_, -10, 10), frand(rng_, -10, 10)};
+    ball.onGround = false;
+    passPending = false;
+    if (shot) {
+      stats.team[p.team].saves++;
+      emit(EventType::Save, p.team, i, sp, 0);
+    }
+    shotInFlight = false;
+  }
+}
+
+void Match::tackleContacts(int i) {
+  MatchPlayer& p = players[i];
+  Body& b = p.body;
+  if (p.kickReleased) return;  // this tackle already resolved
+  bool slide = b.act == Act::Slide;
+  float t = b.actTime;
+  if (slide ? (t < 0.05f || t > 0.65f) : (t < 0.10f || t > 0.34f)) return;
+  Vector2 foot{b.pos.x + b.actDir.x * (slide ? 0.9f : 0.62f), b.pos.y + b.actDir.y * (slide ? 0.9f : 0.62f)};
+  float reach = slide ? 0.75f : 0.55f + 0.15f * p.sk.tackling;
+  Vector2 bp = ballGround();
+  bool ballHit = dist(foot, bp) < reach && ball.pos.y < 0.6f;
+  int victim = -1;
+  float victimDist = 1e9f;
+  for (int k = 0; k < kPlayersPerTeam; ++k) {
+    int j = first(other(p.team)) + k;
+    const MatchPlayer& q = players[j];
+    if (!q.active) continue;
+    float d = std::min(dist(foot, q.body.pos), dist(b.pos, q.body.pos));
+    if (d < victimDist) {
+      victimDist = d;
+      victim = j;
+    }
+  }
+  bool hitsPlayer = victim >= 0 && victimDist < (slide ? 0.75f : 0.62f);
+  if (!ballHit && !hitsPlayer) return;
+  p.kickReleased = true;  // resolved (reused flag)
+  MatchPlayer* v = victim >= 0 ? &players[victim] : nullptr;
+  bool fromBehind = false;
+  if (v) {
+    Vector2 toTackler{b.pos.x - v->body.pos.x, b.pos.y - v->body.pos.y};
+    fromBehind = dot(norm(toTackler), fromAngle(v->body.facing)) < -0.45f;
+  }
+  bool carrierVictim = v && (owner == victim || dist(v->body.pos, bp) < 1.6f);
+  if (ballHit) {
+    // Won the ball. Clean standing tackles may keep it.
+    bool keep = !slide && chance(rng_, 0.25f + 0.5f * p.sk.tackling - 0.25f * (v ? v->sk.strength : 0.5f));
+    float success = 0.55f + 0.4f * p.sk.tackling - (v && owner == victim ? 0.35f * v->sk.dribbling : 0.0f);
+    if (owner >= 0 && owner != i && !chance(rng_, clampf(success, 0.2f, 0.92f))) {
+      // the carrier rides the challenge
+      if (v) v->recover = 0.15f;
+      return;
+    }
+    if (owner >= 0 && owner != i) owner = -1;
+    touch(i);
+    stats.team[p.team].tacklesWon++;
+    if (keep) {
+      giveBall(i, true);
+    } else {
+      Vector2 dir = b.actDir;
+      float s = slide ? frand(rng_, 5.0f, 9.0f) : frand(rng_, 3.0f, 6.0f);
+      float sideJ = frand(rng_, -0.5f, 0.5f);
+      Vector2 sd = perp(dir);
+      ball.vel = Vector3{dir.x * s + sd.x * s * sideJ, frand(rng_, 0.0f, 1.2f), dir.y * s + sd.y * s * sideJ};
+      ball.onGround = ball.vel.y < 0.05f;
+      p.touchCooldown = 0.2f;
+    }
+    // Late contact with the player after winning the ball (rarely called).
+    if (hitsPlayer && slide && fromBehind && carrierVictim && chance(rng_, 0.25f)) {
+      callFoul(i, victim, 0.55f + 0.4f * static_cast<float>(rng_.uniform()), false, b.pos);
+    } else if (hitsPlayer && carrierVictim && v) {
+      v->body.act = Act::Fall;
+      v->body.actTime = 0.0f;
+      v->body.actDur = slide ? 0.9f : 0.5f;
+      if (!slide) v->body.act = Act::None, v->recover = 0.35f;
+    }
+    return;
+  }
+  // Player hit without the ball.
+  if (!carrierVictim || !v) return;
+  float pFoul = slide ? 0.82f : 0.55f;
+  if (fromBehind) pFoul = std::min(0.97f, pFoul * 1.4f);
+  pFoul *= 0.75f + 0.5f * p.sk.aggression;
+  if (!chance(rng_, clampf(pFoul, 0.05f, 0.97f))) {
+    // contact not penalised: the carrier stumbles
+    v->recover = 0.25f;
+    return;
+  }
+  float severity = static_cast<float>(rng_.uniform()) * (slide ? 1.0f : 0.6f) + (fromBehind ? 0.35f : 0.0f) +
+                   0.15f * p.sk.aggression;
+  callFoul(i, victim, severity, false, v->body.pos);
+}
+
+void Match::playerCollisions() {
+  int n = static_cast<int>(players.size());
+  for (int i = 0; i < n; ++i) {
+    MatchPlayer& a = players[i];
+    if (!a.active) continue;
+    for (int j = i + 1; j < n; ++j) {
+      MatchPlayer& b = players[j];
+      if (!b.active) continue;
+      Vector2 d{b.body.pos.x - a.body.pos.x, b.body.pos.y - a.body.pos.y};
+      float dl = len(d);
+      float minD = 2.0f * kPlayerRadius;
+      bool groundA = a.body.act == Act::Fall || a.body.act == Act::Slide;
+      bool groundB = b.body.act == Act::Fall || b.body.act == Act::Slide;
+      if (groundA || groundB) minD = 0.5f;
+      if (dl >= minD || dl < 1e-5f) continue;
+      Vector2 nrm{d.x / dl, d.y / dl};
+      float pen = minD - dl;
+      float ma = 0.6f + 0.8f * a.sk.strength, mb = 0.6f + 0.8f * b.sk.strength;
+      if (a.keeper && a.body.holdingBall) ma *= 3.0f;
+      if (b.keeper && b.body.holdingBall) mb *= 3.0f;
+      float wa = mb / (ma + mb), wb = ma / (ma + mb);
+      a.body.pos = Vector2{a.body.pos.x - nrm.x * pen * wa, a.body.pos.y - nrm.y * pen * wa};
+      b.body.pos = Vector2{b.body.pos.x + nrm.x * pen * wb, b.body.pos.y + nrm.y * pen * wb};
+      Vector2 rv{b.body.vel.x - a.body.vel.x, b.body.vel.y - a.body.vel.y};
+      float vn = dot(rv, nrm);
+      if (vn < 0.0f) {
+        a.body.vel = Vector2{a.body.vel.x + nrm.x * vn * wa, a.body.vel.y + nrm.y * vn * wa};
+        b.body.vel = Vector2{b.body.vel.x - nrm.x * vn * wb, b.body.vel.y - nrm.y * vn * wb};
+      }
+      // Shoulder challenge on the ball carrier.
+      if (phase_ == Phase::Play && a.team != b.team && -vn > 2.5f && (owner == i || owner == j)) {
+        int carrier = owner;
+        int other = carrier == i ? j : i;
+        MatchPlayer& c = players[carrier];
+        MatchPlayer& o = players[other];
+        float lose = 0.25f + 0.35f * (o.sk.strength - c.sk.balance) + 0.04f * (-vn - 2.5f);
+        if (chance(rng_, clampf(lose, 0.05f, 0.6f) * kDt * 20.0f)) {
+          owner = -1;
+          c.recover = 0.35f;
+          c.touchCooldown = 0.3f;
+          Vector2 push = carrier == i ? Vector2{-nrm.x, -nrm.y} : nrm;
+          ball.vel = Vector3{ball.vel.x * 0.5f + push.x * 1.5f, 0.0f, ball.vel.z * 0.5f + push.y * 1.5f};
+          Vector2 toO{o.body.pos.x - c.body.pos.x, o.body.pos.y - c.body.pos.y};
+          bool behind = dot(norm(toO), fromAngle(c.body.facing)) < -0.5f;
+          if (behind && chance(rng_, 0.45f)) callFoul(other, carrier, 0.3f * static_cast<float>(rng_.uniform()), false,
+                                                      c.body.pos);
+        }
+      }
+    }
+  }
+}
+
+void Match::autoSwitch() {
+  if (cfg_.humanTeam < 0) return;
+  int t = cfg_.humanTeam;
+  if (controlled_ < 0 || !players[controlled_].active) {
+    controlled_ = -1;
+    requestSwitch();
+  }
+  if ((phase_ == Phase::Restart || phase_ == Phase::Kickoff) && restart.team == t && restart.taker >= 0) {
+    controlled_ = restart.taker;
+    return;
+  }
+  if (owner >= 0 && teamOf(owner) == t && owner != controlled_) {
+    if (!players[owner].keeper || players[owner].body.holdingBall) controlled_ = owner;
+  }
+  // after a keeper distributes, the human goes back to an outfield player
+  if (controlled_ >= 0 && players[controlled_].keeper && owner != controlled_) requestSwitch();
+}
+
+}  // namespace rsf::match
