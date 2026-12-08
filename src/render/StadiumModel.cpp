@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "core/Paths.hpp"
+#include "render/ModelFile.hpp"
 #include "rlgl.h"
 
 namespace rsf::render {
@@ -153,14 +154,8 @@ bool StadiumModel::init(const StadiumSpec& spec, const BoardContent& boards, int
   if (!spec_.modelPath.empty()) {
     std::error_code ec;
     fs::path p = pathFromUtf8(spec_.modelPath);
-    if (fs::exists(p, ec)) {
-      model_ = LoadModel(pathToUtf8(p).c_str());
-      modelLoaded_ = model_.meshCount > 0 && model_.meshes != nullptr;
-      if (!modelLoaded_) {
-        if (model_.meshCount > 0) UnloadModel(model_);
-        model_ = Model{};
-      }
-    }
+    std::string loadErr;
+    if (fs::exists(p, ec)) modelLoaded_ = loadModelFile(p, model_, &loadErr);
     if (!modelLoaded_) {
       spec_.modelOnly = false;
       if (warning) *warning = "O modelo 3D do estádio não pôde ser carregado; usando o estádio gerado.";
@@ -191,10 +186,7 @@ void StadiumModel::shutdown() {
   boardTex_ = seatTex_ = Texture2D{};
   if (material_.maps) MemFree(material_.maps);
   material_ = Material{};
-  if (modelLoaded_) {
-    for (int i = 0; i < model_.materialCount; ++i) model_.materials[i].shader = Shader{rlGetShaderIdDefault(), rlGetShaderLocsDefault()};
-    UnloadModel(model_);
-  }
+  if (modelLoaded_) unloadModelFile(model_);
   model_ = Model{};
   modelLoaded_ = false;
   seats_.clear();

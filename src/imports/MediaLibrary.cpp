@@ -19,22 +19,38 @@ struct KindInfo {
   const char* key;
   const char* label;
   const char* folder;
-  bool image;
+  MediaGroup group;
 };
 const KindInfo kKinds[kMediaKindCount] = {
-    {"crest", "Escudo", "crests", true},
-    {"miniface", "Miniface", "minifaces", true},
-    {"playerPhoto", "Foto de jogador", "photos", true},
-    {"kitImage", "Imagem de uniforme", "kits", true},
-    {"background", "Plano de fundo", "backgrounds", true},
-    {"stadiumPhoto", "Foto de estádio", "stadiums", true},
-    {"leagueLogo", "Logo de liga", "logos", true},
-    {"music", "Música", "music", false},
-    {"anthem", "Hino", "anthems", false},
-    {"chant", "Canto da torcida", "chants", false},
-    {"crowd", "Som de torcida", "crowd", false},
-    {"effect", "Efeito sonoro", "effects", false},
+    {"crest", "Escudo", "crests", MediaGroup::Image},
+    {"miniface", "Miniface", "minifaces", MediaGroup::Image},
+    {"playerPhoto", "Foto de jogador", "photos", MediaGroup::Image},
+    {"kitImage", "Imagem de uniforme", "kits", MediaGroup::Image},
+    {"background", "Plano de fundo", "backgrounds", MediaGroup::Image},
+    {"stadiumPhoto", "Foto de estádio", "stadiums", MediaGroup::Image},
+    {"leagueLogo", "Logo de liga", "logos", MediaGroup::Image},
+    {"music", "Música", "music", MediaGroup::Audio},
+    {"anthem", "Hino", "anthems", MediaGroup::Audio},
+    {"chant", "Canto da torcida", "chants", MediaGroup::Audio},
+    {"crowd", "Som de torcida", "crowd", MediaGroup::Audio},
+    {"effect", "Efeito sonoro", "effects", MediaGroup::Audio},
+    {"texture", "Textura 3D", "textures", MediaGroup::Image},
+    {"stadiumModel", "Modelo de estádio", "models/stadiums", MediaGroup::Model},
+    {"ballModel", "Modelo de bola", "models/balls", MediaGroup::Model},
+    {"bootModel", "Modelo de chuteira", "models/boots", MediaGroup::Model},
 };
+
+constexpr long long kMaxModelExtraBytes = 200ll * 1024 * 1024;
+
+// A file referenced by a model must stay inside the model's folder.
+bool safeRelative(const std::string& rel) {
+  if (rel.empty() || rel.size() > 240) return false;
+  fs::path p = pathFromUtf8(rel);
+  if (p.is_absolute() || p.has_root_name() || p.has_root_directory()) return false;
+  for (const auto& part : p)
+    if (part == ".." || part == ".") return false;
+  return rel.find(':') == std::string::npos;
+}
 
 std::string nowIso() {
   std::time_t t = std::time(nullptr);
@@ -52,11 +68,17 @@ Json itemToJson(const MediaItem& m) {
          {"format", m.format},
          {"sizeBytes", m.sizeBytes},
          {"importedAt", m.importedAt}};
-  if (isImageKind(m.kind)) {
-    j["width"] = m.width;
-    j["height"] = m.height;
-  } else {
-    j["durationSeconds"] = m.durationSeconds;
+  switch (mediaGroup(m.kind)) {
+    case MediaGroup::Image:
+      j["width"] = m.width;
+      j["height"] = m.height;
+      break;
+    case MediaGroup::Audio: j["durationSeconds"] = m.durationSeconds; break;
+    case MediaGroup::Model:
+      j["meshes"] = m.meshes;
+      j["vertices"] = m.vertices;
+      j["size"] = Json::array({m.sizeX, m.sizeY, m.sizeZ});
+      break;
   }
   return j;
 }
@@ -74,13 +96,23 @@ bool itemFromJson(const Json& j, MediaItem& m) {
   m.width = jint(j, "width", 0);
   m.height = jint(j, "height", 0);
   m.durationSeconds = jnum(j, "durationSeconds", 0.0);
+  m.meshes = jint(j, "meshes", 0);
+  m.vertices = static_cast<long long>(jnum(j, "vertices", 0.0));
+  if (const Json* sz = jarr(j, "size");
+      sz && sz->size() == 3 && (*sz)[0].is_number() && (*sz)[1].is_number() && (*sz)[2].is_number()) {
+    m.sizeX = (*sz)[0].get<float>();
+    m.sizeY = (*sz)[1].get<float>();
+    m.sizeZ = (*sz)[2].get<float>();
+  }
   m.sizeBytes = static_cast<long long>(jnum(j, "sizeBytes", 0.0));
   m.importedAt = jstr(j, "importedAt");
   return true;
 }
 }  // namespace
 
-bool isImageKind(MediaKind k) { return kKinds[static_cast<int>(k)].image; }
+MediaGroup mediaGroup(MediaKind k) { return kKinds[static_cast<int>(k)].group; }
+bool isImageKind(MediaKind k) { return mediaGroup(k) == MediaGroup::Image; }
+bool isModelKind(MediaKind k) { return mediaGroup(k) == MediaGroup::Model; }
 const char* mediaKindKey(MediaKind k) { return kKinds[static_cast<int>(k)].key; }
 const char* mediaKindLabel(MediaKind k) { return kKinds[static_cast<int>(k)].label; }
 const char* mediaKindFolder(MediaKind k) { return kKinds[static_cast<int>(k)].folder; }
@@ -95,13 +127,32 @@ bool isSupportedImageExtension(std::string_view ext) { return ext == ".png" || e
 bool isSupportedAudioExtension(std::string_view ext) {
   return ext == ".wav" || ext == ".ogg" || ext == ".mp3" || ext == ".flac";
 }
+bool isSupportedModelExtension(std::string_view ext) { return ext == ".glb" || ext == ".gltf" || ext == ".obj"; }
+bool isSupportedExtension(MediaKind kind, std::string_view ext) {
+  switch (mediaGroup(kind)) {
+    case MediaGroup::Image: return isSupportedImageExtension(ext);
+    case MediaGroup::Audio: return isSupportedAudioExtension(ext);
+    case MediaGroup::Model: return isSupportedModelExtension(ext);
+  }
+  return false;
+}
 std::string supportedImageFormatsLabel() { return "PNG, JPG"; }
 std::string supportedAudioFormatsLabel() { return "WAV, OGG, MP3, FLAC"; }
+std::string supportedModelFormatsLabel() { return "GLB, GLTF, OBJ"; }
+std::string supportedFormatsLabel(MediaKind kind) {
+  switch (mediaGroup(kind)) {
+    case MediaGroup::Image: return supportedImageFormatsLabel();
+    case MediaGroup::Audio: return supportedAudioFormatsLabel();
+    case MediaGroup::Model: return supportedModelFormatsLabel();
+  }
+  return "";
+}
 
 bool MediaLibrary::load(const AppPaths& paths, std::string* warning) {
   paths_ = paths;
   items_.clear();
   slots_ = Json::object();
+  readOnly_ = false;
   fs::path file = paths.media() / "library.json";
   std::error_code ec;
   if (!fs::exists(file, ec)) return true;
@@ -112,8 +163,12 @@ bool MediaLibrary::load(const AppPaths& paths, std::string* warning) {
     if (warning) *warning = "Biblioteca de mídia ilegível; uma cópia foi preservada. " + err;
     return false;
   }
+  int fromVersion = jint(j, "schemaVersion", 0);
   MigrationResult mr = migrateMediaLibrary(j);
-  if (mr == MigrationResult::Migrated) backupBeforeMigration(file, 0);
+  if (mr == MigrationResult::Migrated) backupBeforeMigration(file, fromVersion);
+  readOnly_ = mr == MigrationResult::TooNew;
+  if (readOnly_ && warning)
+    *warning = "A biblioteca de mídia foi gravada por uma versão mais nova do jogo; ela será lida, mas não alterada.";
   if (const Json* arr = jarr(j, "items")) {
     for (const auto& ij : *arr) {
       MediaItem m;
@@ -131,6 +186,10 @@ bool MediaLibrary::load(const AppPaths& paths, std::string* warning) {
 }
 
 bool MediaLibrary::save(std::string* err) const {
+  if (readOnly_) {
+    if (err) *err = "A biblioteca foi gravada por uma versão mais nova do jogo e não pode ser alterada por esta.";
+    return false;
+  }
   Json arr = Json::array();
   for (const auto& m : items_) arr.push_back(itemToJson(m));
   Json j{{"schemaVersion", kMediaSchemaVersion}, {"items", arr}, {"slots", slots_}};
@@ -140,9 +199,8 @@ bool MediaLibrary::save(std::string* err) const {
 std::optional<MediaItem> MediaLibrary::prepareImport(const AppPaths& paths, const fs::path& source, MediaKind kind,
                                                      const MediaProbe& probe, const std::string& id, std::string* err) {
   std::string ext = str::lowerAscii(pathToUtf8(source.extension()));
-  bool ok = isImageKind(kind) ? isSupportedImageExtension(ext) : isSupportedAudioExtension(ext);
-  if (!ok) {
-    if (err) *err = "Formato não suportado. Use " + (isImageKind(kind) ? supportedImageFormatsLabel() : supportedAudioFormatsLabel()) + ".";
+  if (!isSupportedExtension(kind, ext)) {
+    if (err) *err = "Formato não suportado. Use " + supportedFormatsLabel(kind) + ".";
     return std::nullopt;
   }
   if (ext == ".jpeg") ext = ".jpg";
@@ -155,18 +213,45 @@ std::optional<MediaItem> MediaLibrary::prepareImport(const AppPaths& paths, cons
   m.width = probe.width;
   m.height = probe.height;
   m.durationSeconds = probe.durationSeconds;
-  fs::path rel = fs::path("media") / mediaKindFolder(kind) / (m.id + ext);
+  m.meshes = probe.meshes;
+  m.vertices = probe.vertices;
+  m.sizeX = probe.sizeX;
+  m.sizeY = probe.sizeY;
+  m.sizeZ = probe.sizeZ;
+  // 3D models get their own folder: materials, textures and buffers they
+  // refer to are copied next to them with the same relative names.
+  bool model = isModelKind(kind);
+  fs::path rel = model ? fs::path("media") / pathFromUtf8(mediaKindFolder(kind)) / m.id / ("model" + ext)
+                       : fs::path("media") / pathFromUtf8(mediaKindFolder(kind)) / (m.id + ext);
   fs::path dest = paths.saves / rel;
   std::error_code ec;
   fs::create_directories(dest.parent_path(), ec);
+  auto fail = [&](const std::string& why) {
+    if (err) *err = why;
+    if (model) fs::remove_all(dest.parent_path(), ec);
+    else fs::remove(dest, ec);
+    return std::nullopt;
+  };
   std::vector<unsigned char> bytes;
   std::string ioErr;
-  if (!readFileBytes(source, bytes, &ioErr) || !writeFileBytes(dest, bytes.data(), bytes.size(), &ioErr)) {
-    if (err) *err = "Não foi possível copiar o arquivo: " + ioErr;
-    fs::remove(dest, ec);
-    return std::nullopt;
-  }
+  if (!readFileBytes(source, bytes, &ioErr) || !writeFileBytes(dest, bytes.data(), bytes.size(), &ioErr))
+    return fail("Não foi possível copiar o arquivo: " + ioErr);
   m.sizeBytes = static_cast<long long>(bytes.size());
+  if (model) {
+    long long extra = 0;
+    for (const std::string& f : probe.extraFiles) {
+      if (!safeRelative(f)) return fail("O modelo aponta para um arquivo fora da pasta dele (" + f + ").");
+      fs::path from = source.parent_path() / pathFromUtf8(f), to = dest.parent_path() / pathFromUtf8(f);
+      if (!fs::is_regular_file(from, ec)) continue;  // missing optional files were reported by the validator
+      std::vector<unsigned char> eb;
+      if (!readFileBytes(from, eb, &ioErr)) return fail("Não foi possível ler " + f + ": " + ioErr);
+      extra += static_cast<long long>(eb.size());
+      if (extra > kMaxModelExtraBytes) return fail("Os arquivos do modelo passam de 200 MB.");
+      fs::create_directories(to.parent_path(), ec);
+      if (!writeFileBytes(to, eb.data(), eb.size(), &ioErr)) return fail("Não foi possível copiar " + f + ": " + ioErr);
+    }
+    m.sizeBytes += extra;
+  }
   m.file = rel.generic_string();
   return m;
 }
@@ -186,7 +271,10 @@ bool MediaLibrary::commitImport(MediaItem m, std::string* err) {
 void MediaLibrary::discardPrepared(const AppPaths& paths, const MediaItem& item) {
   if (item.file.empty()) return;
   std::error_code ec;
-  fs::remove(paths.resolveSavesRelative(item.file), ec);
+  fs::path f = paths.resolveSavesRelative(item.file);
+  // a model lives alone in media/models/<kind>/<id>/
+  if (isModelKind(item.kind) && pathToUtf8(f.parent_path().filename()) == item.id) fs::remove_all(f.parent_path(), ec);
+  else fs::remove(f, ec);
 }
 
 std::optional<MediaItem> MediaLibrary::addFile(const fs::path& source, MediaKind kind, const MediaProbe& probe,
@@ -204,8 +292,7 @@ bool MediaLibrary::remove(const std::string& id, std::string* err) {
     return false;
   }
   std::string file = it->file;
-  std::error_code ec;
-  fs::remove(paths_.resolveSavesRelative(file), ec);
+  discardPrepared(paths_, *it);
   items_.erase(it);
   for (auto s = slots_.begin(); s != slots_.end();) {
     if (s->is_string() && s->get<std::string>() == file) s = slots_.erase(s);

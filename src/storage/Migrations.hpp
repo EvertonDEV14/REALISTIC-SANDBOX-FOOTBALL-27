@@ -16,6 +16,7 @@ enum class MigrationResult {
 MigrationResult migrateSettings(Json& j);
 MigrationResult migrateCareer(Json& j);
 MigrationResult migrateMediaLibrary(Json& j);
+MigrationResult migrateEquipment(Json& j);
 
 // Copies "<file>" to "<file>.v<version>.bak" before a migration overwrites it.
 bool backupBeforeMigration(const std::filesystem::path& file, int fromVersion);

@@ -16,6 +16,7 @@ struct MediaValidation {
 // it. Never throws; never modifies the file.
 MediaValidation validateImageFile(const std::filesystem::path& file);
 MediaValidation validateAudioFile(const std::filesystem::path& file);
+// Any kind: images, audio and 3D models (see ModelValidator.hpp).
 MediaValidation validateMediaFile(const std::filesystem::path& file, MediaKind kind);
 
 inline constexpr long long kMaxImageBytes = 32ll * 1024 * 1024;

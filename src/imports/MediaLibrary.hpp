@@ -16,10 +16,16 @@ enum class MediaKind : uint8_t {
   Crest, Miniface, PlayerPhoto, KitImage, Background, StadiumPhoto, LeagueLogo,
   // Audio
   Music, Anthem, Chant, Crowd, Effect,
+  // Added in Etapa 2 (appended, so saved keys and values stay valid)
+  Texture,                             // image wrapped around 3D kits and balls
+  StadiumModel, BallModel, BootModel,  // 3D models (GLB, GLTF, OBJ)
 };
-inline constexpr int kMediaKindCount = 12;
+inline constexpr int kMediaKindCount = 16;
 
+enum class MediaGroup : uint8_t { Image, Audio, Model };
+MediaGroup mediaGroup(MediaKind k);
 bool isImageKind(MediaKind k);
+bool isModelKind(MediaKind k);
 const char* mediaKindKey(MediaKind k);
 std::optional<MediaKind> mediaKindFromKey(std::string_view key);
 const char* mediaKindLabel(MediaKind k);   // "Escudo", "Hino"...
@@ -28,8 +34,12 @@ const char* mediaKindFolder(MediaKind k);  // "crests", "anthems"...
 // Accepted extensions (lowercase, with dot).
 bool isSupportedImageExtension(std::string_view ext);
 bool isSupportedAudioExtension(std::string_view ext);
+bool isSupportedModelExtension(std::string_view ext);
+bool isSupportedExtension(MediaKind kind, std::string_view ext);
 std::string supportedImageFormatsLabel();  // "PNG, JPG"
 std::string supportedAudioFormatsLabel();  // "WAV, OGG, MP3, FLAC"
+std::string supportedModelFormatsLabel();  // "GLB, GLTF, OBJ"
+std::string supportedFormatsLabel(MediaKind kind);
 
 struct MediaItem {
   std::string id;
@@ -40,6 +50,9 @@ struct MediaItem {
   std::string format;        // "png", "jpg", "wav", "ogg", "mp3", "flac"
   int width = 0, height = 0;  // images
   double durationSeconds = 0; // audio
+  int meshes = 0;             // 3D models
+  long long vertices = 0;
+  float sizeX = 0, sizeY = 0, sizeZ = 0;  // bounding box of the model (file units)
   long long sizeBytes = 0;
   std::string importedAt;    // ISO 8601 (local time)
 };
@@ -48,6 +61,12 @@ struct MediaItem {
 struct MediaProbe {
   int width = 0, height = 0;
   double durationSeconds = 0;
+  int meshes = 0;
+  long long vertices = 0;
+  float sizeX = 0, sizeY = 0, sizeZ = 0;
+  // 3D models: files the model refers to (materials, textures, buffers),
+  // relative to the model's folder. They are copied next to it.
+  std::vector<std::string> extraFiles;
 };
 
 // Global audio/image slots that are not tied to a club or player.
@@ -105,6 +124,7 @@ class MediaLibrary {
   AppPaths paths_;
   std::vector<MediaItem> items_;
   Json slots_ = Json::object();
+  bool readOnly_ = false;  // written by a newer game version
 };
 
 }  // namespace rsf

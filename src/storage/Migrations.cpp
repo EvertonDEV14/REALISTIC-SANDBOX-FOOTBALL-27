@@ -53,6 +53,19 @@ MigrationResult migrateCareer(Json& j) {
 MigrationResult migrateMediaLibrary(Json& j) {
   return migrate(j, "schemaVersion", kMediaSchemaVersion, [](Json& doc, int from) {
     if (from == 0 && !doc.contains("items")) doc["items"] = Json::array();
+    // 1 -> 2: new kinds (3D models, textures) and optional model fields.
+    // Existing entries keep their keys and values; bumping the version stops
+    // older game versions from rewriting the file without the new items.
+    if (from == 1 && !doc.contains("slots")) doc["slots"] = Json::object();
+  });
+}
+
+MigrationResult migrateEquipment(Json& j) {
+  return migrate(j, "schemaVersion", kEquipmentSchemaVersion, [](Json& doc, int from) {
+    if (from == 0) {
+      if (!doc.contains("balls")) doc["balls"] = Json::array();
+      if (!doc.contains("boots")) doc["boots"] = Json::array();
+    }
   });
 }
 

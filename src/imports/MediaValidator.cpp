@@ -5,6 +5,7 @@
 
 #include "core/Paths.hpp"
 #include "core/Strings.hpp"
+#include "imports/ModelValidator.hpp"
 #include "raylib.h"
 
 namespace rsf {
@@ -144,7 +145,12 @@ MediaValidation validateAudioFile(const fs::path& file) {
 }
 
 MediaValidation validateMediaFile(const fs::path& file, MediaKind kind) {
-  return isImageKind(kind) ? validateImageFile(file) : validateAudioFile(file);
+  switch (mediaGroup(kind)) {
+    case MediaGroup::Image: return validateImageFile(file);
+    case MediaGroup::Audio: return validateAudioFile(file);
+    case MediaGroup::Model: return validateModelFile(file, kind);
+  }
+  return validateAudioFile(file);
 }
 
 }  // namespace rsf
