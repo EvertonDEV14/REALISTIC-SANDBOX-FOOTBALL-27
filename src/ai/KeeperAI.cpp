@@ -187,6 +187,17 @@ void keeperCommand(Match& m, int i) {
     }
   }
 
+  // ---- Human asks the keeper to rush out ----
+  if (m.humanKeeperRush && m.config().humanTeam == t && fwd(m, t, bp.x) < 0.0f) {
+    float tt;
+    Vector2 ip = m.owner >= 0 ? bp : m.interceptPoint(i, &tt);
+    moveTo(c, p, ip, 1.0f, 0.1f);
+    face(c, bp);
+    if (dist(b.pos, bp) < 1.8f && b.act == Act::None && m.owner >= 0 && m.teamOf(m.owner) != t)
+      startDive(m, i, Vector2{bp.x - b.pos.x, bp.y - b.pos.y}, 0.0f, 3.5f);
+    return;
+  }
+
   // ---- Loose ball in the area: come out and claim it ----
   if (m.owner < 0 && inPenaltyArea(bp, static_cast<int>(ownEnd))) {
     float tMe;

@@ -264,6 +264,8 @@ class Match {
  public:
   // internal flags exposed for the AI modules
   bool restartJustTaken = false;
+  bool humanCallsPress = false;   // human asks a teammate to press too
+  bool humanKeeperRush = false;   // human asks the keeper to come out
   float lastBallTouchTime = 0.0f;
   bool penaltyDiveSet() const { return penaltyDiveSet_; }
   int penaltyDiveDir() const { return penaltyDiveDir_; }

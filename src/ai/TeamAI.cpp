@@ -215,6 +215,14 @@ void defend(Match& m, int team, std::array<bool, 22>& done) {
     }
     done[presser] = true;
   }
+  // ---- Second presser called by the human ----
+  if (m.humanCallsPress && m.config().humanTeam == team && cover >= 0 && !done[cover] && cover != human) {
+    MatchPlayer& p = m.players[cover];
+    Vector2 tgt = carrier >= 0 ? m.players[carrier].body.pos : bp;
+    moveTo(m.commands[cover], p, tgt, 1.0f, 0.4f);
+    face(m.commands[cover], bp);
+    done[cover] = true;
+  }
   // ---- Cover ----
   if (cover >= 0 && !done[cover] && cover != human) {
     MatchPlayer& p = m.players[cover];
