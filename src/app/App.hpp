@@ -79,6 +79,7 @@ class App {
                bool danger = false, std::string cancelLabel = "Cancelar");
   void toast(std::string text, ToastKind kind = ToastKind::Info);
   bool hasDialog() const { return !dialogs_.empty(); }
+  void closeDialogs() { dialogs_.clear(); }  // between frames only (screenshot tour)
 
   void requestQuit() { quit_ = true; }
   void setDriver(std::unique_ptr<AppDriver> d) { driver_ = std::move(d); }

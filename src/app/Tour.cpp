@@ -51,10 +51,12 @@ class ScreenshotTour : public AppDriver {
     steps_ = {
         {"02-menu-principal", [](App& a) { a.resetTo(makeMainMenuScreen()); }, 1.6f},
         {"03-config-video", [](App& a) { a.resetTo(makeSettingsScreen(0)); }, 0.8f},
-        {"04-config-audio", [](App& a) { a.resetTo(makeSettingsScreen(1)); }, 0.8f},
-        {"05-config-controles", [](App& a) { a.resetTo(makeSettingsScreen(2)); }, 0.8f},
-        {"06-config-partida", [](App& a) { a.resetTo(makeSettingsScreen(3)); }, 0.8f},
-        {"07-config-sobre", [](App& a) { a.resetTo(makeSettingsScreen(4)); }, 0.8f},
+        {"03b-config-graficos", [](App& a) { a.resetTo(makeSettingsScreen(1)); }, 0.8f},
+        {"04-config-audio", [](App& a) { a.resetTo(makeSettingsScreen(2)); }, 0.8f},
+        {"05-config-controles", [](App& a) { a.resetTo(makeSettingsScreen(3)); }, 0.8f},
+        {"06-config-partida", [](App& a) { a.resetTo(makeSettingsScreen(4)); }, 0.8f},
+        {"06b-config-camera-hud", [](App& a) { a.resetTo(makeSettingsScreen(5)); }, 0.8f},
+        {"07-config-sobre", [](App& a) { a.resetTo(makeSettingsScreen(6)); }, 0.8f},
         {"08-pr-liga", [](App& a) { a.resetTo(makeQuickMatchLeagueScreen()); }, 0.8f},
         {"09-pr-clubes", [](App& a) { a.resetTo(makeTeamSelectScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras"))); }, 0.8f},
         {"10-pr-uniformes", [](App& a) { a.resetTo(makeKitSelectScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras"))); }, 0.8f},
@@ -87,7 +89,13 @@ class ScreenshotTour : public AppDriver {
         {"29-partida-jogo", [](App&) {}, 6.0f},
         {"30-partida-penalti", [](App& a) { matchScreenCommand(a.top(), "penalty"); }, 7.5f},
         {"31-partida-pausa", [](App& a) { matchScreenCommand(a.top(), "pause"); }, 0.4f},
-        {"32-partida-intervalo", [](App& a) { matchScreenCommand(a.top(), "half-time"); }, 3.5f},
+        {"31b-partida-camera-hud", [](App& a) { matchScreenCommand(a.top(), "view-options"); }, 0.5f},
+        {"32-partida-intervalo",
+         [](App& a) {
+           a.closeDialogs();
+           matchScreenCommand(a.top(), "half-time");
+         },
+         3.5f},
         {"33-partida-fim", [](App& a) { matchScreenCommand(a.top(), "full-time"); }, 4.0f},
         // CPU x CPU without presentation: the match plays by itself.
         {"34-cpu-jogo-1",
@@ -107,6 +115,11 @@ class ScreenshotTour : public AppDriver {
     if (const char* from = std::getenv("RSF_TOUR_FROM")) {
       std::string f = from;
       steps_.erase(std::remove_if(steps_.begin(), steps_.end(), [&](const Step& st) { return st.name < f; }), steps_.end());
+    }
+    // RSF_TOUR_TO=08 stops before the first step whose name is >= "08".
+    if (const char* to = std::getenv("RSF_TOUR_TO")) {
+      std::string t = to;
+      steps_.erase(std::remove_if(steps_.begin(), steps_.end(), [&](const Step& st) { return st.name >= t; }), steps_.end());
     }
   }
 

@@ -37,12 +37,18 @@ struct MatchBundle {
   MatchSounds sounds;
   render::Quality quality = render::Quality::Medium;
   std::string qualityNote;             // why this level was chosen
+  bool autoQuality = false;            // level chosen automatically (may be lowered after measuring)
+  std::string gpuRenderer;             // video card the match runs on
   float renderScale = 1.0f;
 };
 
 // Graphics level to use: the setting, or the automatic recommendation for
-// this computer ("auto" never picks Ultra on hardware without headroom).
-render::Quality resolveQuality(const Settings& s, std::string* note);
+// this computer ("auto" never picks Ultra on hardware without headroom, and
+// respects the limit set after a match ran below the target frame rate).
+render::Quality resolveQuality(const Settings& s, const render::GpuInfo& gpu, std::string* note);
+render::Quality resolveQuality(const Settings& s, std::string* note);  // detects the GPU (needs the window)
+// The performance limit applies only on the video card it was measured on.
+bool autoCapApplies(const Settings& s, const render::GpuInfo& gpu);
 
 MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settings& prefs, const AppPaths& paths);
 

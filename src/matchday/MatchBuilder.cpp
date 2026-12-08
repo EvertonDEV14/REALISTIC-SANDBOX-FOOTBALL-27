@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 
+#include "core/Strings.hpp"
 #include "core/Utf8.hpp"
 #include "match/TeamSheetBuilder.hpp"
 #include "render/Atmosphere.hpp"
@@ -64,20 +65,33 @@ int starOf(const match::TeamSheet& t) {
 
 }  // namespace
 
-render::Quality resolveQuality(const Settings& s, std::string* note) {
+bool autoCapApplies(const Settings& s, const render::GpuInfo& gpu) {
+  return !s.autoQualityCap.empty() && (s.autoQualityGpu.empty() || s.autoQualityGpu == gpu.renderer);
+}
+
+render::Quality resolveQuality(const Settings& s, const render::GpuInfo& g, std::string* note) {
   using render::Quality;
   if (s.quality != "auto") {
     Quality q = render::qualityFromKey(s.quality, Quality::Medium);
     if (note) *note = std::string("Qualidade escolhida nas configurações: ") + render::qualityLabel(q);
     return q;
   }
-  render::GpuInfo g = render::detectGpu();
   render::Recommendation r = render::recommendQuality(g);
   Quality q = r.quality;
   if (q == Quality::Ultra && !r.ultraAllowed) q = Quality::High;
-  if (note) *note = std::string("Automática: ") + render::qualityLabel(q) + " (" + r.reason + ")";
+  std::string why = r.reason;
+  if (autoCapApplies(s, g)) {
+    Quality cap = render::qualityFromKey(s.autoQualityCap, q);
+    if (cap < q) {
+      q = cap;
+      why += str::fmt("; limitada pelo desempenho medido (%.0f FPS)", s.autoQualityFps);
+    }
+  }
+  if (note) *note = std::string("Automática: ") + render::qualityLabel(q) + " (" + why + ")";
   return q;
 }
+
+render::Quality resolveQuality(const Settings& s, std::string* note) { return resolveQuality(s, render::detectGpu(), note); }
 
 MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settings& prefs, const AppPaths& paths) {
   MatchBundle b;
@@ -153,7 +167,10 @@ MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settin
   sc.awayColor = cfg.teams[1].kit.primary;
   sc.fontFile = pathToUtf8(paths.assets() / "fonts" / "BarlowCondensed-ExtraBold.ttf");
   sc.savesRoot = pathToUtf8(paths.saves);
-  b.quality = resolveQuality(prefs, &b.qualityNote);
+  render::GpuInfo gpu = render::detectGpu();
+  b.quality = resolveQuality(prefs, gpu, &b.qualityNote);
+  b.autoQuality = prefs.quality == "auto";
+  b.gpuRenderer = gpu.renderer;
   sc.quality = b.quality;
   b.renderScale = prefs.renderScale;
   // sounds of the clubs and the stadium

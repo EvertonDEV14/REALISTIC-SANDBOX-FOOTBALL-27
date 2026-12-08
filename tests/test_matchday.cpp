@@ -13,6 +13,9 @@
 #include "render/MatchCamera.hpp"
 #include "controls/Bindings.hpp"
 #include "core/Json.hpp"
+#include "matchday/MatchBuilder.hpp"
+#include "matchday/ViewOptions.hpp"
+#include "render/Quality.hpp"
 #include "storage/Settings.hpp"
 
 using namespace rsf;
@@ -303,4 +306,107 @@ TEST_CASE("controles: padrão sem conflitos, troca de teclas e JSON") {
   ControlMap back = controlsFromJson(controlsToJson(swapped), defaultControls());
   CHECK(back == swapped);
   CHECK_EQ(bindingLabel(mouse(MOUSE_BUTTON_RIGHT)), std::string("Botão direito"));
+}
+
+TEST_CASE("qualidade: recomendação automática, limite por desempenho e escolha manual") {
+  using render::Quality;
+  render::GpuInfo soft;
+  soft.renderer = "llvmpipe (LLVM 20.1.2, 256 bits)";
+  soft.vendor = "Mesa";
+  soft.software = true;
+  soft.cpuThreads = 4;
+  soft.ramMB = 16000;
+  CHECK(render::recommendQuality(soft).quality == Quality::Minimal);
+  CHECK(!render::recommendQuality(soft).ultraAllowed);
+
+  render::GpuInfo rtx;
+  rtx.renderer = "NVIDIA GeForce RTX 3070/PCIe/SSE2";
+  rtx.vendor = "NVIDIA Corporation";
+  rtx.discrete = true;
+  rtx.cpuThreads = 12;
+  rtx.ramMB = 32000;
+  rtx.vramMB = 8192;
+  render::Recommendation r = render::recommendQuality(rtx);
+  CHECK(r.quality == Quality::High);  // never Ultra automatically
+  CHECK(r.ultraAllowed);
+
+  Settings s;
+  s.quality = "auto";
+  std::string note;
+  CHECK(matchday::resolveQuality(s, rtx, &note) == Quality::High);
+  CHECK(note.find("Automática") != std::string::npos);
+  // a slow match on this card limits the next ones
+  s.autoQualityCap = "medium";
+  s.autoQualityFps = 41.0f;
+  s.autoQualityGpu = rtx.renderer;
+  CHECK(matchday::resolveQuality(s, rtx, &note) == Quality::Medium);
+  CHECK(note.find("41 FPS") != std::string::npos);
+  // ...but not on another card
+  render::GpuInfo other = rtx;
+  other.renderer = "NVIDIA GeForce RTX 4080/PCIe/SSE2";
+  CHECK(!matchday::autoCapApplies(s, other));
+  CHECK(matchday::resolveQuality(s, other, nullptr) == Quality::High);
+  // a cap above the recommendation changes nothing
+  s.autoQualityCap = "high";
+  render::GpuInfo intel;
+  intel.renderer = "Mesa Intel(R) UHD Graphics 620 (KBL GT2)";
+  intel.integrated = true;
+  intel.cpuThreads = 8;
+  s.autoQualityGpu = intel.renderer;
+  CHECK(matchday::resolveQuality(s, intel, nullptr) == Quality::Low);
+  // the manual choice always wins, Ultra included
+  s.quality = "ultra";
+  CHECK(matchday::resolveQuality(s, soft, nullptr) == Quality::Ultra);
+  s.quality = "minimal";
+  CHECK(matchday::resolveQuality(s, rtx, nullptr) == Quality::Minimal);
+
+  // frame time refinement only ever lowers one level
+  CHECK(render::refineWithFrameTime(Quality::High, 1000.0f / 40.0f, 60.0f) == Quality::Medium);
+  CHECK(render::refineWithFrameTime(Quality::High, 1000.0f / 58.0f, 60.0f) == Quality::High);
+  CHECK(render::refineWithFrameTime(Quality::Minimal, 100.0f, 60.0f) == Quality::Minimal);
+
+  // the limit is saved, and invalid values are dropped
+  Settings w;
+  w.autoQualityCap = "low";
+  w.autoQualityFps = 37.5f;
+  w.autoQualityGpu = "GPU X";
+  Settings back = settingsFromJson(settingsToJson(w), Settings{});
+  CHECK_EQ(back.autoQualityCap, std::string("low"));
+  CHECK_EQ(back.autoQualityFps, 37.5f);
+  CHECK_EQ(back.autoQualityGpu, std::string("GPU X"));
+  Json j = settingsToJson(w);
+  j["graphics"]["autoCap"] = "ultra";
+  back = settingsFromJson(j, Settings{});
+  CHECK(back.autoQualityCap.empty());
+  CHECK(back.autoQualityGpu.empty());
+}
+
+TEST_CASE("HUD: posições sem sobreposição no padrão e aviso quando dois elementos se cobrem") {
+  HudPrefs h;
+  CHECK(matchday::hudOverlaps(matchday::hudLayout(h)).empty());
+  // every size and position combination of the defaults' corners
+  for (float scale : {0.75f, 1.0f, 1.3f})
+    for (int score = 0; score < 3; ++score)
+      for (int radar = 0; radar < 3; ++radar) {  // bottom positions never cover the panels
+        h.scale = scale;
+        h.scorePos = score;
+        h.radarPos = radar;
+        CHECK(matchday::hudOverlaps(matchday::hudLayout(h)).empty());
+      }
+  // radar in the top right corner, over the scoreboard placed there
+  h.scale = 1.0f;
+  h.scorePos = 2;
+  h.radarPos = 3;
+  std::string clash = matchday::hudOverlaps(matchday::hudLayout(h));
+  CHECK(clash.find("placar") != std::string::npos);
+  CHECK(clash.find("radar") != std::string::npos);
+  // hidden elements never clash
+  h.radar = false;
+  CHECK(matchday::hudOverlaps(matchday::hudLayout(h)).empty());
+  // layout follows the canvas edges
+  HudPrefs d;
+  matchday::HudLayout l = matchday::hudLayout(d);
+  CHECK(l.score.x >= 0.0f);
+  CHECK(l.opponentCrest.x + l.opponentCrest.width <= 1920.0f);
+  CHECK(l.player.y + l.player.height <= 1080.0f);
 }

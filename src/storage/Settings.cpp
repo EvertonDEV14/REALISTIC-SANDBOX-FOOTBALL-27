@@ -21,6 +21,12 @@ void Settings::clamp() {
   if (introLength != "off" && introLength != "short" && introLength != "normal" && introLength != "long") introLength = "normal";
   if (quality != "auto" && quality != "minimal" && quality != "low" && quality != "medium" && quality != "high" && quality != "ultra")
     quality = "auto";
+  if (autoQualityCap != "minimal" && autoQualityCap != "low" && autoQualityCap != "medium" && autoQualityCap != "high") {
+    autoQualityCap.clear();
+    autoQualityFps = 0.0f;
+    autoQualityGpu.clear();
+  }
+  autoQualityFps = std::clamp(autoQualityFps, 0.0f, 1000.0f);
   renderScale = std::clamp(renderScale, 0.5f, 1.0f);
   ambienceVolume = std::clamp(ambienceVolume, 0.0f, 1.0f);
   crowdVolume = std::clamp(crowdVolume, 0.0f, 1.0f);
@@ -144,7 +150,13 @@ Json settingsToJson(const Settings& s) {
                 {"timeOfDay", s.timeOfDay},
                 {"offside", s.offside},
                 {"introLength", s.introLength}}},
-              {"graphics", {{"quality", s.quality}, {"renderScale", s.renderScale}, {"diagnostics", s.diagnostics}}},
+              {"graphics",
+               {{"quality", s.quality},
+                {"renderScale", s.renderScale},
+                {"diagnostics", s.diagnostics},
+                {"autoCap", s.autoQualityCap},
+                {"autoCapFps", s.autoQualityFps},
+                {"autoCapGpu", s.autoQualityGpu}}},
               {"matchAudio", {{"ambience", s.ambienceVolume}, {"crowd", s.crowdVolume}, {"narration", s.narrationVolume}}},
               {"camera",
                {{"style", s.cameraStyle}, {"height", s.cameraHeight}, {"zoom", s.cameraZoom}, {"speed", s.cameraSpeed}}},
@@ -186,6 +198,9 @@ Settings settingsFromJson(const Json& j, const Settings& base) {
     s.quality = jstr(*g, "quality", s.quality);
     s.renderScale = static_cast<float>(jnum(*g, "renderScale", s.renderScale));
     s.diagnostics = jbool(*g, "diagnostics", s.diagnostics);
+    s.autoQualityCap = jstr(*g, "autoCap", s.autoQualityCap);
+    s.autoQualityFps = static_cast<float>(jnum(*g, "autoCapFps", s.autoQualityFps));
+    s.autoQualityGpu = jstr(*g, "autoCapGpu", s.autoQualityGpu);
   }
   if (const Json* a = jobj(j, "matchAudio")) {
     s.ambienceVolume = static_cast<float>(jnum(*a, "ambience", s.ambienceVolume));

@@ -20,6 +20,7 @@
 #include "matchday/MatchHud.hpp"
 #include "matchday/MatchIntro.hpp"
 #include "matchday/MatchSession.hpp"
+#include "matchday/ViewOptions.hpp"
 #include "match/MatchAccess.hpp"
 #include "menus/ControlsScreen.hpp"
 #include "menus/MainMenuScreen.hpp"
@@ -101,44 +102,7 @@ class ViewOptionsDialog : public Dialog {
   bool frame(App& app) override {
     Ui& u = ui();
     Rectangle c = drawDialogFrame(1300, 860, "Câmera e HUD", Icon::Gear, theme::lime);
-    Settings& s = app.settings();
-    float colW = (c.width - 60) / 2;
-    float y = c.y;
-    auto left = [&](float h = 66) {
-      Rectangle r{c.x, y, colW, h};
-      y += h + 12;
-      return r;
-    };
-    if (int d = widgets::selector(wid("vo.style"), left(), "Câmera", render::cameraStyleLabel(s.cameraStyle)))
-      s.cameraStyle = (s.cameraStyle + d + render::kCameraStyleCount) % render::kCameraStyleCount;
-    widgets::slider(wid("vo.height"), left(), "Altura", s.cameraHeight, 0.0f, 1.0f, 0.05f, str::fmt("%d%%", int(s.cameraHeight * 100 + 0.5f)));
-    widgets::slider(wid("vo.zoom"), left(), "Enquadramento", s.cameraZoom, 0.0f, 1.0f, 0.05f, str::fmt("%d%%", int(s.cameraZoom * 100 + 0.5f)));
-    widgets::slider(wid("vo.speed"), left(), "Velocidade da câmera", s.cameraSpeed, 0.0f, 1.0f, 0.05f,
-                    str::fmt("%d%%", int(s.cameraSpeed * 100 + 0.5f)));
-    widgets::slider(wid("vo.scale"), left(), "Tamanho do HUD", s.hud.scale, 0.7f, 1.3f, 0.05f, str::fmt("%d%%", int(s.hud.scale * 100 + 0.5f)));
-    widgets::slider(wid("vo.opacity"), left(), "Opacidade do HUD", s.hud.opacity, 0.3f, 1.0f, 0.05f,
-                    str::fmt("%d%%", int(s.hud.opacity * 100 + 0.5f)));
-    const char* scorePos[] = {"Superior esquerdo", "Superior central", "Superior direito"};
-    if (int d = widgets::selector(wid("vo.scorepos"), left(), "Placar", scorePos[std::clamp(s.hud.scorePos, 0, 2)]))
-      s.hud.scorePos = (s.hud.scorePos + d + 3) % 3;
-    y = c.y;
-    auto right = [&] {
-      Rectangle r{c.x + colW + 60, y, colW, 58};
-      y += 66;
-      return r;
-    };
-    widgets::toggle(wid("vo.t1"), right(), "Placar e relógio", s.hud.scoreboard);
-    widgets::toggle(wid("vo.t2"), right(), "Radar", s.hud.radar);
-    const char* radarPos[] = {"Inferior central", "Inferior esquerdo", "Inferior direito", "Superior direito"};
-    if (int d = widgets::selector(wid("vo.radarpos"), right(), "Posição do radar", radarPos[std::clamp(s.hud.radarPos, 0, 3)]))
-      s.hud.radarPos = (s.hud.radarPos + d + 4) % 4;
-    widgets::toggle(wid("vo.t3"), right(), "Painel do jogador", s.hud.playerPanel);
-    widgets::toggle(wid("vo.t4"), right(), "Painel do adversário", s.hud.opponentPanel);
-    widgets::toggle(wid("vo.t5"), right(), "Barra de força", s.hud.powerBar);
-    widgets::toggle(wid("vo.t6"), right(), "Indicador de passe", s.hud.passIndicator);
-    widgets::toggle(wid("vo.t7"), right(), "Nome sobre o jogador", s.hud.playerName);
-    widgets::toggle(wid("vo.t8"), right(), "Mensagens (faltas, cartões...)", s.hud.messages);
-    s.clamp();
+    if (matchday::viewOptions(app.settings(), {c.x, c.y, c.width, c.height - 76})) changed_ = true;
     widgets::ButtonOpts bo;
     bo.style = widgets::Style::Primary;
     bool done = widgets::button(wid("vo.done"), {c.x + c.width - 260, c.y + c.height - 60, 260, 60}, "Concluir", bo);
@@ -146,9 +110,12 @@ class ViewOptionsDialog : public Dialog {
       u.in().consume(Action::Back);
       done = true;
     }
-    if (done) app.saveSettings();
+    if (done && changed_) app.saveSettings();
     return !done;
   }
+
+ private:
+  bool changed_ = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -192,6 +159,7 @@ class MatchScreen : public Screen {
   void drawPause(App& app);
   void drawDiagnostics(App& app);
   void leaveMatch(App& app);
+  void measurePerformance(App& app, float dt, bool live);
 
   std::shared_ptr<MatchSetup> setup_;
   Stage stage_ = Stage::Loading;
@@ -207,6 +175,7 @@ class MatchScreen : public Screen {
   MatchAudio audio_;
   AudioManager* menuAudio_ = nullptr;
   bool paused_ = false;
+  bool openViewOptions_ = false;  // tour: open the Câmera e HUD dialog on the next frame
   bool diagnostics_ = false;
   bool snapCamera_ = true;
   bool kickoffWhistled_ = false;
@@ -217,6 +186,11 @@ class MatchScreen : public Screen {
   float time_ = 0.0f;
   float frameMs_ = 16.7f, simMs_ = 0.0f, renderMs_ = 0.0f, loadSeconds_ = 0.0f;
   float worstFrameMs_ = 0.0f;
+  // Frame rate of live play, measured once per match for the automatic
+  // quality fallback (see measurePerformance).
+  float perfWarmup_ = 0.0f;
+  double perfTime_ = 0.0, perfFrames_ = 0.0;
+  bool perfDone_ = false;
   std::vector<std::string> warnings_;
   std::vector<render::CrowdReaction> reactions_;
 };
@@ -428,6 +402,40 @@ void MatchScreen::updatePlay(App& app, float dt) {
   if (!prefs.hud.passIndicator) frame_.passTarget = -1;
   if (paused_ || stage_ != Stage::Play) frame_.showAim = false;
   scene_.update(frame_, session_->crowd().mood(), paused_ ? 0.0f : dt);
+  measurePerformance(app, dt, live);
+}
+
+// With the automatic level, 30 s of live play are timed (after a warm-up):
+// if the average stays clearly below the target frame rate, the next matches
+// on this video card use one level less (Configurações > Gráficos shows the
+// limit and removes it). The running match keeps its scene.
+void MatchScreen::measurePerformance(App& app, float dt, bool live) {
+  if (perfDone_ || !bundle_.autoQuality) return;
+  if (!live || !IsWindowFocused() || IsWindowMinimized() || dt <= 0.0f || dt > 0.5f) return;
+  perfWarmup_ += dt;
+  if (perfWarmup_ < 8.0f) return;
+  perfTime_ += dt;
+  perfFrames_ += 1.0;
+  if (perfTime_ < 30.0) return;
+  perfDone_ = true;
+  Settings& prefs = app.settings();
+  float avgMs = static_cast<float>(perfTime_ * 1000.0 / perfFrames_);
+  float target = prefs.fpsLimit > 0 ? static_cast<float>(std::min(prefs.fpsLimit, 60)) : 60.0f;
+  if (prefs.vsync) {
+    int hz = GetMonitorRefreshRate(GetCurrentMonitor());
+    if (hz > 0) target = std::min(target, static_cast<float>(hz));
+  }
+  float fps = 1000.0f / avgMs;
+  render::Quality next = render::refineWithFrameTime(bundle_.quality, avgMs, target);
+  log::info("Desempenho medido: %.1f FPS de média (meta %.0f) com qualidade %s", fps, target, render::qualityLabel(bundle_.quality));
+  if (next >= bundle_.quality || prefs.quality != "auto") return;
+  prefs.autoQualityCap = render::qualityKey(next);
+  prefs.autoQualityFps = fps;
+  prefs.autoQualityGpu = bundle_.gpuRenderer;
+  app.saveSettings();
+  app.toast(str::fmt("Partida a %.0f FPS (meta %.0f): a qualidade automática será %s nas próximas partidas.", fps, target,
+                     render::qualityLabel(next)),
+            ToastKind::Warning);
 }
 
 void MatchScreen::drawWorld(App& app) {
@@ -491,6 +499,10 @@ void MatchScreen::leaveMatch(App& app) {
 }
 
 void MatchScreen::drawPause(App& app) {
+  if (openViewOptions_) {
+    openViewOptions_ = false;
+    app.openDialog(std::make_unique<ViewOptionsDialog>());
+  }
   draw::rect(canvas::visibleArea(), Color{2, 4, 12, 150});
   Rectangle r{(canvas::kWidth - 560) * 0.5f, 250, 560, 600};
   draw::shadow(r, 14, 30, Color{0, 0, 0, 180});
@@ -619,6 +631,9 @@ bool MatchScreen::command(std::string_view c) {
     match::MatchAccess::startRestart(m, RestartKind::Penalty, team, Vector2{x, 0.0f});
   } else if (c == "pause") {
     paused_ = true;
+  } else if (c == "view-options") {
+    paused_ = true;
+    openViewOptions_ = true;
   } else if (c == "resume") {
     paused_ = false;
   } else if (c == "half-time") {

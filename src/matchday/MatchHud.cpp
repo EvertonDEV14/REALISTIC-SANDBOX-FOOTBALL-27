@@ -271,8 +271,9 @@ void MatchHud::drawPlayerPanel(const Match& m, int i, bool right, float power, c
 void MatchHud::drawRadar(const Match& m, const HudPrefs& prefs, float s, float a) {
   float w = 330 * s, h = w * 68.0f / 105.0f;
   float x = (canvas::kWidth - w) * 0.5f, y = canvas::kHeight - h - 26 * s;
-  if (prefs.radarPos == 1) x = 40 * s, y = canvas::kHeight - h - 150 * s;
-  else if (prefs.radarPos == 2) x = canvas::kWidth - w - 40 * s, y = canvas::kHeight - h - 150 * s;
+  // the corners keep clear of the player panels and the power bar label above them
+  if (prefs.radarPos == 1) x = 40 * s, y = canvas::kHeight - h - 170 * s;
+  else if (prefs.radarPos == 2) x = canvas::kWidth - w - 40 * s, y = canvas::kHeight - h - 170 * s;
   else if (prefs.radarPos == 3) x = canvas::kWidth - w - 40 * s, y = 40 * s;
   Rectangle r{x, y, w, h};
   draw::rounded(r, 6 * s, alphaOf(Color{20, 60, 34, 170}, a));

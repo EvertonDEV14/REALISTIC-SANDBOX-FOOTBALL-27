@@ -2,13 +2,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <array>
+#include <functional>
+#include <optional>
 
 #include "app/App.hpp"
 #include "app/Window.hpp"
 #include "core/Strings.hpp"
 #include "core/Utf8.hpp"
 #include "core/Version.hpp"
+#include "core/SystemInfo.hpp"
 #include "customization/MediaManagerScreen.hpp"
+#include "matchday/MatchBuilder.hpp"
+#include "matchday/ViewOptions.hpp"
 #include "menus/ControlsScreen.hpp"
 #include "graphics/Canvas.hpp"
 #include "graphics/Draw.hpp"
@@ -23,6 +29,28 @@ namespace {
 const int kFpsOptions[] = {30, 60, 120, 144, 240, 0};
 const char* kWeathers[] = {"clear", "cloudy", "rain"};
 const char* kTimes[] = {"day", "afternoon", "evening", "night"};
+const char* kIntros[] = {"off", "short", "normal", "long"};
+
+enum Tab { kVideo, kGraphics, kAudio, kControls, kMatch, kViewTab, kAbout, kTabCount };
+
+// "1920 × 1080 (1080p, monitor)"
+std::string resolutionText(int w, int h, int mw, int mh) {
+  std::string tag;
+  if (h == 720) tag = "720p";
+  else if (h == 900) tag = "900p";
+  else if (h == 1080) tag = "1080p";
+  else if (h == 1440) tag = "1440p";
+  else if (h == 2160) tag = "4K";
+  if (w == mw && h == mh) tag += tag.empty() ? "monitor" : ", monitor";
+  std::string s = window::resolutionLabel(w, h);
+  return tag.empty() ? s : s + " (" + tag + ")";
+}
+
+std::string memoryText(long long mb) {
+  if (mb <= 0) return "não informada";
+  if (mb >= 1024) return str::fmt("%.1f GB", static_cast<double>(mb) / 1024.0);
+  return str::fmt("%lld MB", mb);
+}
 
 template <class T, size_t N>
 int indexOf(const T (&arr)[N], const T& v) {
@@ -53,20 +81,23 @@ class SettingsScreen : public Screen {
   void frame(App& app) override {
     Ui& u = ui();
     widgets::header("Configurações", "Vídeo, áudio, controles e partida");
-    static const std::vector<std::string> kTabs{"Vídeo", "Áudio", "Controles", "Partida", "Sobre"};
-    widgets::tabs(wid("settings.tabs"), {theme::margin, 160, 1100, 64}, kTabs, tab_);
+    static const std::vector<std::string> kTabs{"Vídeo", "Gráficos", "Áudio", "Controles", "Partida", "Câmera e HUD", "Sobre"};
+    widgets::tabs(wid("settings.tabs"), {theme::margin, 160, 1500, 64}, kTabs, tab_);
     help_.clear();
     helpTitle_.clear();
     row_ = 0;
     Rectangle list{theme::margin, 250, 1120, 740};
+    float helpHeight = 420;
     switch (tab_) {
-      case 0: video(app, list); break;
-      case 1: audio(app, list); break;
-      case 2: controls(app, list); break;
-      case 3: match(app, list); break;
+      case kVideo: video(app, list); break;
+      case kGraphics: graphics(app, list); helpHeight = 300; break;
+      case kAudio: audio(app, list); break;
+      case kControls: controls(app, list); break;
+      case kMatch: match(app, list); break;
+      case kViewTab: viewTab(app, list); helpHeight = 300; break;
       default: about(app, list); break;
     }
-    if (tab_ != 4) drawHelp();
+    if (tab_ != kAbout) drawHelp(helpHeight);
 
     widgets::hintBar({{Action::PrevTab, "Aba anterior"}, {Action::NextTab, "Próxima aba"}, {Action::Back, "Voltar"}});
     if (u.interactive() && !widgets::isEditingText() && u.in().pressed(Action::Back)) {
@@ -90,8 +121,8 @@ class SettingsScreen : public Screen {
     }
   }
 
-  void drawHelp() {
-    Rectangle r{1220, 250, 636, 420};
+  void drawHelp(float height) {
+    Rectangle r{1220, 250, 636, height};
     widgets::panel(r);
     if (helpTitle_.empty()) return;
     widgets::sectionTitle({r.x + 28, r.y + 24, r.width - 56, 44}, helpTitle_);
@@ -112,19 +143,27 @@ class SettingsScreen : public Screen {
              "Janela, tela cheia sem bordas (ocupa o monitor sem trocar a resolução) ou tela cheia exclusiva. "
              "Use o botão Aplicar para confirmar. Atalho: F11.");
     auto res = window::windowedResolutions();
+    int mon = GetCurrentMonitor();
+    int mw = GetMonitorWidth(mon), mh = GetMonitorHeight(mon);
+    if (mw > 0 && mh > 0 &&
+        std::none_of(res.begin(), res.end(), [&](const window::Resolution& r) { return r.width == mw && r.height == mh; }))
+      res.push_back({mw, mh});
     int ri = 0;
     for (size_t i = 0; i < res.size(); ++i)
       if (res[i].width == pendingW_ && res[i].height == pendingH_) ri = static_cast<int>(i);
     WidgetId idRes = wid("set.res");
     bool windowed = pendingMode_ == WindowMode::Windowed;
-    if (int d = widgets::selector(idRes, nextRow(list), "Tamanho da janela", window::resolutionLabel(pendingW_, pendingH_), windowed)) {
+    std::string resText = windowed ? resolutionText(pendingW_, pendingH_, mw, mh)
+                                   : (mw > 0 ? "Do monitor: " + window::resolutionLabel(mw, mh) : std::string("Do monitor"));
+    if (int d = widgets::selector(idRes, nextRow(list), "Resolução", resText, windowed)) {
       ri = (ri + d + static_cast<int>(res.size())) % static_cast<int>(res.size());
       pendingW_ = res[static_cast<size_t>(ri)].width;
       pendingH_ = res[static_cast<size_t>(ri)].height;
     }
-    describe(idRes, "Tamanho da janela",
-             "Tamanho inicial da janela no modo Janela. A janela também pode ser redimensionada com o mouse; "
-             "a interface se adapta a qualquer proporção.");
+    describe(idRes, "Resolução",
+             "No modo Janela: 720p, 900p, 1080p ou a resolução do monitor (só aparecem as que cabem na tela). Nos modos de "
+             "tela cheia a imagem usa a resolução do monitor; para aliviar a placa de vídeo, reduza a escala de renderização 3D. "
+             "A interface se adapta a qualquer tamanho e a janela também pode ser redimensionada com o mouse.");
     bool changed = pendingMode_ != s.windowMode || pendingW_ != s.windowWidth || pendingH_ != s.windowHeight;
     WidgetId idApply = wid("set.apply");
     widgets::ButtonOpts bo;
@@ -153,6 +192,20 @@ class SettingsScreen : public Screen {
       app.saveSettings();
     }
     describe(idFps, "Limite de quadros", "Quantidade máxima de quadros por segundo. Valores menores economizam energia em notebooks.");
+    WidgetId idScale = wid("set.rscale");
+    {
+      float pct = std::round(s.renderScale * 100.0f);
+      int sw = static_cast<int>(GetScreenWidth() * s.renderScale), sh = static_cast<int>(GetScreenHeight() * s.renderScale);
+      if (widgets::slider(idScale, nextRow(list), "Escala de renderização 3D", pct, 50, 100, 5, str::fmt("%d%%", static_cast<int>(pct)))) {
+        s.renderScale = pct / 100.0f;
+        app.saveSettings();
+      }
+      std::string help = str::fmt("Resolução interna da cena da partida (gramado, estádio, torcida e jogadores) em relação à janela: "
+                                  "agora %d × %d. Valores menores aliviam a placa de vídeo; o HUD e os menus continuam nítidos na "
+                                  "resolução da janela. Vale a partir da próxima partida.",
+                                  sw, sh);
+      describe(idScale, "Escala de renderização 3D", help.c_str());
+    }
     WidgetId idShow = wid("set.showfps");
     if (widgets::toggle(idShow, nextRow(list), "Mostrar FPS", s.showFps)) app.saveSettings();
     describe(idShow, "Mostrar FPS", "Exibe a taxa de quadros no canto superior direito da janela.");
@@ -205,8 +258,18 @@ class SettingsScreen : public Screen {
     Settings& s = app.settings();
     ui().setDefaultFocus(wid("set.master"));
     slider(app, list, "set.master", "Volume geral", s.masterVolume, "Volume de todos os sons do jogo.");
-    slider(app, list, "set.music", "Música", s.musicVolume, "Volume da música do menu (importada em Personalização > Mídia).");
-    slider(app, list, "set.effects", "Efeitos", s.effectsVolume, "Volume dos sons da interface.");
+    slider(app, list, "set.music", "Música", s.musicVolume,
+           "Música do menu (importada em Personalização > Mídia) e hino do clube na entrada dos times.");
+    slider(app, list, "set.effects", "Efeitos", s.effectsVolume,
+           "Sons da interface e, nas partidas, apito do árbitro, chutes, passes, defesas, rede e traves.");
+    slider(app, list, "set.ambience", "Ambiente do estádio", s.ambienceVolume,
+           "Som de fundo do estádio durante a partida (sintetizado pelo jogo ou o arquivo importado para o estádio).");
+    slider(app, list, "set.crowd", "Torcida", s.crowdVolume,
+           "Murmúrio, cantos, gritos de gol, vaias e reações da torcida, vindos do lado do estádio onde cada torcida está.");
+    WidgetId idNarr = wid("set.narration");
+    widgets::selector(idNarr, nextRow(list), "Narração", "Sem narração nesta versão", false);
+    describe(idNarr, "Narração",
+             "Reservado para uma narração futura. O jogo ainda não tem narração, por isso este volume não pode ser ajustado por enquanto.");
     WidgetId idMute = wid("set.mute");
     if (widgets::toggle(idMute, nextRow(list), "Silenciar sem foco", s.muteWhenUnfocused)) app.saveSettings();
     describe(idMute, "Silenciar sem foco", "Silencia o jogo quando a janela não está em primeiro plano.");
@@ -324,11 +387,235 @@ class SettingsScreen : public Screen {
       app.saveSettings();
     }
     describe(idTime, "Horário", "Horário padrão das partidas rápidas.");
+    WidgetId idOff = wid("set.offside");
+    if (widgets::toggle(idOff, nextRow(list), "Impedimento", s.offside)) app.saveSettings();
+    describe(idOff, "Impedimento",
+             "Liga ou desliga a marcação de impedimento. Ligado, o assistente levanta a bandeira e o time adversário cobra um tiro "
+             "livre indireto. Vale para todas as partidas.");
+    WidgetId idIntro = wid("set.intro");
+    if (int d = widgets::selector(idIntro, nextRow(list), "Apresentação da partida", introLengthLabel(s.introLength))) {
+      int i = (indexOfStr(kIntros, 4, s.introLength) + d + 4) % 4;
+      s.introLength = kIntros[i];
+      app.saveSettings();
+    }
+    describe(idIntro, "Apresentação da partida",
+             "Cena antes do apito inicial: o estádio, a entrada dos times pelo túnel e as escalações com formação, números e "
+             "jogador em destaque. Curta (10 s), normal (18 s), longa (30 s) ou desligada. Sempre pode ser pulada com Enter, "
+             "Espaço ou clique.");
     Rectangle note = nextRow(list, 96);
     widgets::card(note, Color{30, 40, 70, 200});
     drawIcon(Icon::Info, {note.x + 20, note.y + 30, 34, 34}, theme::info);
-    drawWrapped("Estas preferências ficam salvas e são usadas como padrão no pré-jogo de cada Partida Rápida, onde ainda podem ser trocadas.",
-                {note.x + 72, note.y + 16, note.width - 92, 70}, ts(Face::BodyMedium, 23, theme::textSoft), 1.3f);
+    drawWrapped("Duração, dificuldade, clima e horário são o padrão do pré-jogo de cada Partida Rápida, onde ainda podem ser "
+                "trocados. Impedimento e apresentação valem para todas as partidas.",
+                {note.x + 72, note.y + 12, note.width - 92, 76}, ts(Face::BodyMedium, 23, theme::textSoft), 1.3f);
+  }
+
+  // ---- Gráficos ----------------------------------------------------------
+  void ensureGpu() {
+    if (gpu_) return;
+    gpu_ = render::detectGpu();
+    rec_ = render::recommendQuality(*gpu_);
+  }
+
+  static std::string levelSummary(render::Quality q) {
+    render::QualityProfile p = render::profileFor(q);
+    std::string shadows = p.shadowLights == 0 ? std::string("manchas simples de sombra")
+                                              : str::fmt("sombras de %d refletor%s", p.shadowLights, p.shadowLights > 1 ? "es" : "");
+    return str::fmt("%s, torcida %d%% %s, redes %s, estádio %s%s%s.", shadows.c_str(), static_cast<int>(p.crowdDensity * 100 + 0.5f),
+                    p.crowdDetailed ? "detalhada" : "simplificada", p.clothSim ? "animadas" : "estáticas",
+                    p.stadiumDetail == 0 ? "básico" : p.stadiumDetail == 1 ? "normal" : "completo", p.flags ? ", bandeiras na torcida" : "",
+                    p.glow ? ", brilho dos refletores" : "");
+  }
+
+  void graphics(App& app, const Rectangle& list) {
+    using render::Quality;
+    rowY_ = 0;
+    Settings& s = app.settings();
+    ensureGpu();
+    Settings autoSettings = s;
+    autoSettings.quality = "auto";
+    Quality autoQ = matchday::resolveQuality(autoSettings, *gpu_, nullptr);
+    bool isAuto = s.quality == "auto";
+    Quality current = isAuto ? autoQ : render::qualityFromKey(s.quality, Quality::Medium);
+
+    WidgetId idQ = wid("set.quality");
+    ui().setDefaultFocus(idQ);
+    std::string qLabel = isAuto ? str::fmt("Automática (%s)", render::qualityLabel(autoQ)) : std::string(render::qualityLabel(current));
+    if (int d = widgets::selector(idQ, nextRow(list), "Qualidade gráfica", qLabel)) {
+      int idx = isAuto ? 0 : 1 + static_cast<int>(current);
+      idx = (idx + d + 1 + render::kQualityCount) % (1 + render::kQualityCount);
+      s.quality = idx == 0 ? "auto" : render::qualityKey(static_cast<Quality>(idx - 1));
+      app.saveSettings();
+      isAuto = s.quality == "auto";
+      current = isAuto ? autoQ : render::qualityFromKey(s.quality, Quality::Medium);
+    }
+    if (ui().isFocused(idQ)) {
+      helpTitle_ = isAuto ? "Qualidade automática" : std::string("Qualidade ") + render::qualityLabel(current);
+      help_ = isAuto ? str::fmt("Nível escolhido pelo hardware deste computador (agora: %s), nunca Ultra. Se uma partida ficar "
+                                "abaixo da meta de quadros, as próximas usam um nível abaixo. ",
+                                render::qualityLabel(autoQ))
+                     : std::string(render::qualityLabel(current)) + ": " + levelSummary(current) + " ";
+      if (!isAuto && current == Quality::Ultra && !rec_.ultraAllowed)
+        help_ += "Não recomendada para este computador: pode deixar a partida lenta. ";
+      help_ += "Só muda o que é desenhado (a física é a mesma). Vale a partir da próxima partida.";
+    }
+
+    WidgetId idDiag = wid("set.diag");
+    if (widgets::toggle(idDiag, nextRow(list), "Diagnóstico de desempenho na partida", s.diagnostics)) app.saveSettings();
+    describe(idDiag, "Diagnóstico de desempenho",
+             "Mostra durante a partida o FPS, o tempo de cada quadro (lógica e cena), a resolução da cena, triângulos, torcedores, "
+             "sombras, o áudio e o nível de qualidade em uso. A tecla F3 liga e desliga o painel a qualquer momento.");
+
+    if (!s.autoQualityCap.empty()) {
+      Rectangle card = nextRow(list, 76);
+      widgets::card(card, Color{70, 52, 16, 210});
+      drawIcon(Icon::Warning, {card.x + 18, card.y + 21, 34, 34}, theme::warning);
+      bool applies = matchday::autoCapApplies(s, *gpu_);
+      std::string text = str::fmt("Limite por desempenho: %s (partida medida a %.0f FPS)",
+                                  render::qualityLabel(render::qualityFromKey(s.autoQualityCap, Quality::Low)), s.autoQualityFps);
+      if (!applies) text += " — medido em outra placa de vídeo";
+      drawTextBox(text, {card.x + 66, card.y, card.width - 66 - 300, card.height}, ts(Face::BodySemi, 23, theme::text), HAlign::Left,
+                  VAlign::Middle, 16);
+      WidgetId idClear = wid("set.clearcap");
+      widgets::ButtonOpts bo;
+      bo.icon = Icon::Refresh;
+      if (widgets::button(idClear, {card.x + card.width - 284, card.y + 10, 270, 56}, "Remover limite", bo)) {
+        s.autoQualityCap.clear();
+        s.autoQualityFps = 0.0f;
+        s.autoQualityGpu.clear();
+        app.saveSettings();
+        app.toast("A qualidade automática volta a seguir só a recomendação do hardware.", ToastKind::Success);
+      }
+      describe(idClear, "Remover limite",
+               "Uma partida com qualidade automática ficou abaixo da meta de quadros, então as próximas usam um nível abaixo. "
+               "Remova o limite depois de trocar de placa de vídeo, atualizar drivers ou fechar programas pesados.");
+    }
+    drawQualityTable({list.x, list.y + rowY_, list.width, list.height - rowY_}, current, autoQ);
+    drawHardware(app, {1220, 570, 636, 420});
+  }
+
+  void drawQualityTable(Rectangle area, render::Quality current, render::Quality recommended) {
+    using render::Quality;
+    const float labelW = 300, headH = 56, rowH = 31;
+    float colW = (area.width - labelW) / render::kQualityCount;
+    std::array<render::QualityProfile, render::kQualityCount> p;
+    for (int i = 0; i < render::kQualityCount; ++i) p[static_cast<size_t>(i)] = render::profileFor(static_cast<Quality>(i));
+    auto yesNo = [](bool b) { return std::string(b ? "Sim" : "Não"); };
+    struct Row {
+      const char* label;
+      std::function<std::string(const render::QualityProfile&)> value;
+    };
+    const Row rows[] = {
+        {"Sombras dos jogadores",
+         [](const render::QualityProfile& q) {
+           return q.shadowLights == 0 ? std::string("Manchas") : str::fmt("%d luz%s · %d", q.shadowLights, q.shadowLights > 1 ? "es" : "", q.shadowMapSize);
+         }},
+        {"Atualização das sombras",
+         [](const render::QualityProfile& q) {
+           return q.shadowLights == 0 ? std::string("\xE2\x80\x94") : q.shadowEvery <= 1 ? std::string("Todo quadro") : str::fmt("1 a cada %d", q.shadowEvery);
+         }},
+        {"Torcida", [](const render::QualityProfile& q) {
+           return str::fmt("%d%% %s", static_cast<int>(q.crowdDensity * 100 + 0.5f), q.crowdDetailed ? "detalhada" : "simples");
+         }},
+        {"Bandeiras na torcida", [&](const render::QualityProfile& q) { return yesNo(q.flags); }},
+        {"Redes do gol", [](const render::QualityProfile& q) {
+           return q.clothSim ? str::fmt("Animadas %d×%d", q.netCols, q.netRows) : std::string("Estáticas");
+         }},
+        {"Estrutura do estádio", [](const render::QualityProfile& q) {
+           return std::string(q.stadiumDetail == 0 ? "Básica" : q.stadiumDetail == 1 ? "Normal" : "Completa");
+         }},
+        {"Brilho dos refletores", [&](const render::QualityProfile& q) { return yesNo(q.glow); }},
+        {"Nuvens no céu", [&](const render::QualityProfile& q) { return yesNo(q.clouds); }},
+        {"Detalhe do gramado", [&](const render::QualityProfile& q) { return yesNo(q.grassDetail); }},
+        {"Gotas de chuva", [](const render::QualityProfile& q) { return str::fmt("%d", q.rainDrops); }},
+        {"Filtro anisotrópico", [&](const render::QualityProfile& q) { return yesNo(q.anisotropic); }},
+        {"Segmentos dos jogadores", [](const render::QualityProfile& q) { return str::fmt("%d", q.limbSegments); }},
+    };
+    float y = area.y;
+    draw::rect({area.x, y, area.width, headH}, theme::panelLighter);
+    drawTextBox("O QUE CADA NÍVEL MUDA", {area.x + 16, y, labelW - 20, headH}, ts(Face::Heading, 21, theme::textSoft), HAlign::Left);
+    for (int i = 0; i < render::kQualityCount; ++i) {
+      Quality q = static_cast<Quality>(i);
+      Rectangle col{area.x + labelW + i * colW, y, colW, headH};
+      if (q == current) draw::rect({col.x, y, col.width, headH + rowH * static_cast<float>(std::size(rows))}, Color{196, 255, 61, 26});
+      drawTextBox(utf8::upper(render::qualityLabel(q)), {col.x, y + 4, col.width, 28}, ts(Face::Heading, 22, q == current ? theme::limeText : theme::text),
+                  HAlign::Center);
+      const char* tag = q == recommended ? "recomendada" : (q == Quality::Ultra && !rec_.ultraAllowed) ? "não recomendada" : "";
+      Color tagColor = q == recommended ? theme::lime : theme::warning;
+      if (*tag) drawTextBox(tag, {col.x, y + 30, col.width, 22}, ts(Face::BodySemi, 17, tagColor), HAlign::Center);
+    }
+    y += headH;
+    int i = 0;
+    for (const Row& r : rows) {
+      draw::rect({area.x, y, area.width, rowH}, (i++ % 2) ? theme::rowAlt : theme::panelSolid);
+      drawTextBox(r.label, {area.x + 16, y, labelW - 20, rowH}, ts(Face::BodySemi, 20, theme::text), HAlign::Left);
+      for (int k = 0; k < render::kQualityCount; ++k)
+        drawTextBox(r.value(p[static_cast<size_t>(k)]), {area.x + labelW + k * colW + 4, y, colW - 8, rowH},
+                    ts(Face::Body, 19, static_cast<Quality>(k) == current ? theme::text : theme::textSoft), HAlign::Center, VAlign::Middle, 13);
+      y += rowH;
+    }
+  }
+
+  void drawHardware(App& app, Rectangle r) {
+    widgets::panel(r);
+    widgets::sectionTitle({r.x + 28, r.y + 20, r.width - 56, 40}, "Este computador");
+    const render::GpuInfo& g = *gpu_;
+    struct Line {
+      const char* label;
+      std::string value;
+    };
+    const Line lines[] = {
+        {"Placa de vídeo", g.renderer.empty() ? std::string("não identificada") : g.renderer},
+        {"Fabricante", g.vendor.empty() ? std::string("não identificado") : g.vendor},
+        {"OpenGL", g.version.empty() ? std::string("não informado") : g.version},
+        {"Memória de vídeo", g.vramMB > 0 ? memoryText(g.vramMB) + (g.software || g.integrated ? " (compartilhada)" : "")
+                                          : std::string("não informada pelo driver")},
+        {"Processador", str::fmt("%d núcleo%s lógico%s", g.cpuThreads, g.cpuThreads > 1 ? "s" : "", g.cpuThreads > 1 ? "s" : "")},
+        {"Memória RAM", memoryText(g.ramMB)},
+        {"Sistema", sysinfo::osName()},
+    };
+    float y = r.y + 66;
+    for (const Line& l : lines) {
+      drawTextBox(l.label, {r.x + 30, y, 200, 29}, ts(Face::BodySemi, 21, theme::textSoft), HAlign::Left);
+      drawTextBox(l.value, {r.x + 230, y, r.width - 260, 29}, ts(Face::Body, 21, theme::text), HAlign::Left, VAlign::Middle, 14);
+      y += 29;
+    }
+    y += 6;
+    std::string rec = str::fmt("Recomendação: %s (%s).", render::qualityLabel(rec_.quality), rec_.reason.c_str());
+    rec += rec_.ultraAllowed ? " Ultra pode ser escolhida manualmente." : " Ultra não é recomendada neste computador.";
+    drawWrapped(rec, {r.x + 30, y, r.width - 60, r.y + r.height - 76 - y}, ts(Face::BodyMedium, 20, theme::textSoft), 1.25f);
+    Settings& s = app.settings();
+    WidgetId idUse = wid("set.useauto");
+    widgets::ButtonOpts bo;
+    bo.style = widgets::Style::Primary;
+    bo.icon = Icon::Check;
+    bo.enabled = s.quality != "auto";
+    bo.disabledReason = "A qualidade automática já está em uso.";
+    if (widgets::button(idUse, {r.x + 30, r.y + r.height - 70, r.width - 60, 54}, "Usar qualidade automática", bo)) {
+      s.quality = "auto";
+      app.saveSettings();
+      app.toast("Qualidade automática ativada", ToastKind::Success);
+    }
+    describe(idUse, "Usar qualidade automática", "Volta a deixar o jogo escolher o nível de qualidade pelo hardware deste computador.");
+  }
+
+  // ---- Câmera e HUD ------------------------------------------------------
+  void viewTab(App& app, const Rectangle& list) {
+    Settings& s = app.settings();
+    ui().setDefaultFocus(wid("vo.style"));
+    auto tell = [this](WidgetId id, const char* title, const char* text) { describe(id, title, text); };
+    if (matchday::viewOptions(s, list, tell)) app.saveSettings();
+    Rectangle box{1220, 570, 636, 420};
+    widgets::panel(box);
+    widgets::sectionTitle({box.x + 28, box.y + 18, box.width - 56, 40}, "Prévia do HUD");
+    Rectangle pr{box.x + 20, box.y + 70, box.width - 40, (box.width - 40) * 9.0f / 16.0f};
+    matchday::drawHudPreview(s.hud, pr);
+    std::string clash = matchday::hudOverlaps(matchday::hudLayout(s.hud));
+    std::string caption = clash.empty() ? str::fmt("Tamanho %d%%  ·  opacidade %d%%  ·  nenhum elemento sobreposto",
+                                                   static_cast<int>(s.hud.scale * 100 + 0.5f), static_cast<int>(s.hud.opacity * 100 + 0.5f))
+                                        : "Sobrepostos: " + clash;
+    drawTextBox(caption, {box.x + 20, pr.y + pr.height + 6, box.width - 40, box.y + box.height - pr.y - pr.height - 10},
+                ts(Face::BodyMedium, 20, clash.empty() ? theme::textSoft : theme::warning), HAlign::Center, VAlign::Middle, 14);
   }
 
   void about(App& app, const Rectangle& area) {
@@ -386,6 +673,8 @@ class SettingsScreen : public Screen {
   std::string help_, helpTitle_;
   WindowMode pendingMode_ = WindowMode::Windowed;
   int pendingW_ = 1600, pendingH_ = 900;
+  std::optional<render::GpuInfo> gpu_;
+  render::Recommendation rec_;
 };
 
 }  // namespace

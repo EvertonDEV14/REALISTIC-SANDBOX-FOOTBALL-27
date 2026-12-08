@@ -54,6 +54,13 @@ struct Settings {
   std::string quality = "auto";  // auto | minimal | low | medium | high | ultra
   float renderScale = 1.0f;      // internal resolution of the 3D scene (0.5 .. 1)
   bool diagnostics = false;      // performance overlay in matches (F3)
+  // Automatic quality fallback: when a match with the automatic level ran
+  // clearly below the target frame rate, the next matches on the same video
+  // card use at most the level below ("" = no limit). Cleared in
+  // Configurações > Gráficos.
+  std::string autoQualityCap;
+  float autoQualityFps = 0.0f;   // average frame rate measured when the limit was set
+  std::string autoQualityGpu;    // video card the measurement was made on
   // Extra volumes (schema 2), 0..1
   float ambienceVolume = 0.8f;
   float crowdVolume = 0.85f;

@@ -87,18 +87,14 @@ QualityProfile profileFor(Quality q) {
       p.clothSim = false;
       p.netCols = 14;
       p.netRows = 6;
-      p.clothIterations = 0;
       p.rainDrops = 250;
       p.clouds = false;
-      p.msaa = false;
-      p.renderScale = 0.8f;
       p.anisotropic = false;
       p.limbSegments = 6;
       p.flags = false;
       p.glow = false;
       p.grassDetail = false;
       p.stadiumDetail = 0;
-      p.lodNear = 25;
       break;
     case Quality::Low:
       p.shadowLights = 1;
@@ -109,18 +105,14 @@ QualityProfile profileFor(Quality q) {
       p.clothSim = true;
       p.netCols = 14;
       p.netRows = 6;
-      p.clothIterations = 2;
       p.rainDrops = 600;
       p.clouds = false;
-      p.msaa = false;
-      p.renderScale = 0.9f;
       p.anisotropic = false;
       p.limbSegments = 8;
       p.flags = false;
       p.glow = true;
       p.grassDetail = true;
       p.stadiumDetail = 0;
-      p.lodNear = 35;
       break;
     case Quality::Medium:
       p.shadowLights = 2;
@@ -130,7 +122,6 @@ QualityProfile profileFor(Quality q) {
       p.crowdDetailed = true;
       p.netCols = 20;
       p.netRows = 8;
-      p.clothIterations = 3;
       p.rainDrops = 1200;
       p.stadiumDetail = 1;
       break;
@@ -140,11 +131,9 @@ QualityProfile profileFor(Quality q) {
       p.crowdDensity = 0.9f;
       p.netCols = 28;
       p.netRows = 11;
-      p.clothIterations = 4;
       p.rainDrops = 2200;
       p.limbSegments = 12;
       p.stadiumDetail = 2;
-      p.lodNear = 60;
       break;
     case Quality::Ultra:
       p.shadowLights = 4;
@@ -152,11 +141,9 @@ QualityProfile profileFor(Quality q) {
       p.crowdDensity = 1.0f;
       p.netCols = 36;
       p.netRows = 14;
-      p.clothIterations = 6;
       p.rainDrops = 3500;
       p.limbSegments = 14;
       p.stadiumDetail = 2;
-      p.lodNear = 90;
       break;
   }
   return p;

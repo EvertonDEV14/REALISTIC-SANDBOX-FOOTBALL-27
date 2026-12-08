@@ -21,18 +21,14 @@ struct QualityProfile {
   bool crowdDetailed = true;   // full spectator figure (arms, head) vs simple figure
   bool clothSim = true;        // animated nets (static nets otherwise)
   int netCols = 20, netRows = 8;
-  int clothIterations = 3;
   int rainDrops = 1200;
   bool clouds = true;
-  bool msaa = true;            // window multisampling (applied when the game starts)
-  float renderScale = 1.0f;    // suggested internal resolution scale
   bool anisotropic = true;
   int limbSegments = 10;
   bool flags = true;           // waving flags in the crowd
   bool glow = true;            // floodlight halos
   bool grassDetail = true;
   int stadiumDetail = 1;       // 0 basic, 1 normal, 2 extra structure (trusses, seat backs)
-  float lodNear = 45.0f;       // players further than this use fewer bones updates
 };
 
 QualityProfile profileFor(Quality q);
