@@ -17,7 +17,22 @@ void Settings::clamp() {
   halfLengthMinutes = std::clamp(halfLengthMinutes, 3, 20);
   difficulty = std::clamp(difficulty, 0, 4);
   if (weather != "clear" && weather != "cloudy" && weather != "rain") weather = "clear";
-  if (timeOfDay != "day" && timeOfDay != "evening" && timeOfDay != "night") timeOfDay = "night";
+  if (timeOfDay != "day" && timeOfDay != "afternoon" && timeOfDay != "evening" && timeOfDay != "night") timeOfDay = "night";
+  if (introLength != "off" && introLength != "short" && introLength != "normal" && introLength != "long") introLength = "normal";
+  if (quality != "auto" && quality != "minimal" && quality != "low" && quality != "medium" && quality != "high" && quality != "ultra")
+    quality = "auto";
+  renderScale = std::clamp(renderScale, 0.5f, 1.0f);
+  ambienceVolume = std::clamp(ambienceVolume, 0.0f, 1.0f);
+  crowdVolume = std::clamp(crowdVolume, 0.0f, 1.0f);
+  narrationVolume = std::clamp(narrationVolume, 0.0f, 1.0f);
+  cameraStyle = std::clamp(cameraStyle, 0, 2);
+  cameraHeight = std::clamp(cameraHeight, 0.0f, 1.0f);
+  cameraZoom = std::clamp(cameraZoom, 0.0f, 1.0f);
+  cameraSpeed = std::clamp(cameraSpeed, 0.0f, 1.0f);
+  hud.scale = std::clamp(hud.scale, 0.75f, 1.3f);
+  hud.opacity = std::clamp(hud.opacity, 0.3f, 1.0f);
+  hud.scorePos = std::clamp(hud.scorePos, 0, 2);
+  hud.radarPos = std::clamp(hud.radarPos, 0, 3);
 }
 
 const char* windowModeKey(WindowMode m) {
@@ -60,9 +75,48 @@ const char* weatherLabel(const std::string& k) {
 
 const char* timeOfDayLabel(const std::string& k) {
   if (k == "day") return "Dia";
+  if (k == "afternoon") return "Tarde";
   if (k == "evening") return "Fim de tarde";
   return "Noite";
 }
+
+const char* introLengthLabel(const std::string& k) {
+  if (k == "off") return "Desligada";
+  if (k == "short") return "Curta";
+  if (k == "long") return "Longa";
+  return "Normal";
+}
+
+float introSeconds(const std::string& k) {
+  if (k == "off") return 0.0f;
+  if (k == "short") return 10.0f;
+  if (k == "long") return 30.0f;
+  return 18.0f;
+}
+
+namespace {
+Json hudToJson(const HudPrefs& h) {
+  return Json{{"scoreboard", h.scoreboard}, {"radar", h.radar},         {"playerPanel", h.playerPanel},
+              {"opponentPanel", h.opponentPanel}, {"powerBar", h.powerBar}, {"passIndicator", h.passIndicator},
+              {"playerName", h.playerName}, {"messages", h.messages},     {"scale", h.scale},
+              {"opacity", h.opacity},       {"scorePos", h.scorePos},     {"radarPos", h.radarPos}};
+}
+HudPrefs hudFromJson(const Json& j, HudPrefs h) {
+  h.scoreboard = jbool(j, "scoreboard", h.scoreboard);
+  h.radar = jbool(j, "radar", h.radar);
+  h.playerPanel = jbool(j, "playerPanel", h.playerPanel);
+  h.opponentPanel = jbool(j, "opponentPanel", h.opponentPanel);
+  h.powerBar = jbool(j, "powerBar", h.powerBar);
+  h.passIndicator = jbool(j, "passIndicator", h.passIndicator);
+  h.playerName = jbool(j, "playerName", h.playerName);
+  h.messages = jbool(j, "messages", h.messages);
+  h.scale = static_cast<float>(jnum(j, "scale", h.scale));
+  h.opacity = static_cast<float>(jnum(j, "opacity", h.opacity));
+  h.scorePos = jint(j, "scorePos", h.scorePos);
+  h.radarPos = jint(j, "radarPos", h.radarPos);
+  return h;
+}
+}  // namespace
 
 Json settingsToJson(const Settings& s) {
   return Json{{"schemaVersion", kSettingsSchemaVersion},
@@ -80,12 +134,21 @@ Json settingsToJson(const Settings& s) {
                 {"music", s.musicVolume},
                 {"effects", s.effectsVolume},
                 {"muteWhenUnfocused", s.muteWhenUnfocused}}},
-              {"controls", {{"hints", s.hints == HintStyle::Keyboard ? "keyboard" : s.hints == HintStyle::Gamepad ? "gamepad" : "auto"}}},
+              {"controls",
+               {{"hints", s.hints == HintStyle::Keyboard ? "keyboard" : s.hints == HintStyle::Gamepad ? "gamepad" : "auto"},
+                {"bindings", controls::controlsToJson(s.bindings)}}},
               {"match",
                {{"halfLengthMinutes", s.halfLengthMinutes},
                 {"difficulty", s.difficulty},
                 {"weather", s.weather},
-                {"timeOfDay", s.timeOfDay}}}};
+                {"timeOfDay", s.timeOfDay},
+                {"offside", s.offside},
+                {"introLength", s.introLength}}},
+              {"graphics", {{"quality", s.quality}, {"renderScale", s.renderScale}, {"diagnostics", s.diagnostics}}},
+              {"matchAudio", {{"ambience", s.ambienceVolume}, {"crowd", s.crowdVolume}, {"narration", s.narrationVolume}}},
+              {"camera",
+               {{"style", s.cameraStyle}, {"height", s.cameraHeight}, {"zoom", s.cameraZoom}, {"speed", s.cameraSpeed}}},
+              {"hud", hudToJson(s.hud)}};
 }
 
 Settings settingsFromJson(const Json& j, const Settings& base) {
@@ -109,13 +172,33 @@ Settings settingsFromJson(const Json& j, const Settings& base) {
   if (const Json* c = jobj(j, "controls")) {
     std::string h = jstr(*c, "hints", "auto");
     s.hints = h == "keyboard" ? HintStyle::Keyboard : h == "gamepad" ? HintStyle::Gamepad : HintStyle::Auto;
+    if (const Json* b = jobj(*c, "bindings")) s.bindings = controls::controlsFromJson(*b, s.bindings);
   }
   if (const Json* m = jobj(j, "match")) {
     s.halfLengthMinutes = jint(*m, "halfLengthMinutes", s.halfLengthMinutes);
     s.difficulty = jint(*m, "difficulty", s.difficulty);
     s.weather = jstr(*m, "weather", s.weather);
     s.timeOfDay = jstr(*m, "timeOfDay", s.timeOfDay);
+    s.offside = jbool(*m, "offside", s.offside);
+    s.introLength = jstr(*m, "introLength", s.introLength);
   }
+  if (const Json* g = jobj(j, "graphics")) {
+    s.quality = jstr(*g, "quality", s.quality);
+    s.renderScale = static_cast<float>(jnum(*g, "renderScale", s.renderScale));
+    s.diagnostics = jbool(*g, "diagnostics", s.diagnostics);
+  }
+  if (const Json* a = jobj(j, "matchAudio")) {
+    s.ambienceVolume = static_cast<float>(jnum(*a, "ambience", s.ambienceVolume));
+    s.crowdVolume = static_cast<float>(jnum(*a, "crowd", s.crowdVolume));
+    s.narrationVolume = static_cast<float>(jnum(*a, "narration", s.narrationVolume));
+  }
+  if (const Json* c = jobj(j, "camera")) {
+    s.cameraStyle = jint(*c, "style", s.cameraStyle);
+    s.cameraHeight = static_cast<float>(jnum(*c, "height", s.cameraHeight));
+    s.cameraZoom = static_cast<float>(jnum(*c, "zoom", s.cameraZoom));
+    s.cameraSpeed = static_cast<float>(jnum(*c, "speed", s.cameraSpeed));
+  }
+  if (const Json* h = jobj(j, "hud")) s.hud = hudFromJson(*h, s.hud);
   s.clamp();
   return s;
 }
@@ -136,11 +219,19 @@ Settings loadSettings(const AppPaths& paths, std::string* warning) {
     if (warning) *warning = "Configurações corrompidas foram redefinidas (cópia salva como .corrompido).";
     return defaults;
   }
+  int fromVersion = jint(uj, "schemaVersion", 0);
   MigrationResult mr = migrateSettings(uj);
   if (mr == MigrationResult::TooNew) {
     if (warning) *warning = "Configurações criadas por uma versão mais nova do jogo; usando valores compatíveis.";
   }
-  return settingsFromJson(uj, defaults);
+  Settings s = settingsFromJson(uj, defaults);
+  if (mr == MigrationResult::Migrated) {
+    // keep the old file next to the new one, then store the upgraded document
+    backupBeforeMigration(userFile, fromVersion);
+    std::string serr;
+    saveSettings(paths, s, &serr);
+  }
+  return s;
 }
 
 bool saveSettings(const AppPaths& paths, const Settings& s, std::string* err) {

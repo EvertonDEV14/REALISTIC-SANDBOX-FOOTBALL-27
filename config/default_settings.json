@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "display": {
     "windowMode": "windowed",
     "windowWidth": 1600,
@@ -22,6 +22,24 @@
     "halfLengthMinutes": 5,
     "difficulty": 2,
     "weather": "clear",
-    "timeOfDay": "night"
+    "timeOfDay": "night",
+    "offside": true,
+    "introLength": "normal"
+  },
+  "graphics": {
+    "quality": "auto",
+    "renderScale": 1.0,
+    "diagnostics": false
+  },
+  "matchAudio": {
+    "ambience": 0.8,
+    "crowd": 0.85,
+    "narration": 0.8
+  },
+  "camera": {
+    "style": 0,
+    "height": 0.5,
+    "zoom": 0.5,
+    "speed": 0.5
   }
 }

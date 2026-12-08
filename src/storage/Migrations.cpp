@@ -32,6 +32,12 @@ MigrationResult migrateSettings(Json& j) {
       if (doc.contains("musicVolume") && !doc.contains("audio"))
         doc["audio"] = Json{{"music", doc["musicVolume"]}};
     }
+    if (from == 1) {
+      // Etapa 2: match graphics, camera, HUD, extra volumes and key bindings.
+      // Every new section starts from the defaults; nothing of version 1 is
+      // renamed, so the old values are kept as they were.
+      if (!doc.contains("graphics")) doc["graphics"] = Json{{"quality", "auto"}};
+    }
   });
 }
 
