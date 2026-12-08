@@ -113,12 +113,14 @@ float MatchCamera::yaw() const {
   return std::atan2(cam_.target.z - cam_.position.z, cam_.target.x - cam_.position.x);
 }
 
-std::array<bool, kSectionCount> MatchCamera::visibleSections(float standFront) const {
+std::array<bool, kSectionCount> MatchCamera::visibleSections(float standFront) const { return visibleSectionsFor(cam_, standFront); }
+
+std::array<bool, kSectionCount> visibleSectionsFor(const Camera3D& cam, float standFront) {
   std::array<bool, kSectionCount> v;
   v.fill(true);
   const float X0 = 52.5f + standFront, Z0 = 34.0f + standFront;
-  Vector3 p = cam_.position;
-  Vector3 f = Vector3Normalize(Vector3Subtract(cam_.target, cam_.position));
+  Vector3 p = cam.position;
+  Vector3 f = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
   auto hide = [&](std::initializer_list<int> s) {
     for (int i : s) v[static_cast<size_t>(i)] = false;
   };

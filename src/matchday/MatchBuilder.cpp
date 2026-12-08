@@ -31,6 +31,20 @@ std::string pathOrEmpty(const AppPaths& paths, const std::string& stored) {
   return pathToUtf8(p);
 }
 
+int starOf(const match::TeamSheet& t) {
+  int best = 0, bestOvr = -1;
+  for (size_t i = 0; i < t.starters.size(); ++i) {
+    int o = t.starters[i].overall();
+    if (o > bestOvr) {
+      bestOvr = o;
+      best = static_cast<int>(i);
+    }
+  }
+  return best;
+}
+
+}  // namespace
+
 render::CrowdSide crowdSideFor(const Club& c, const Kit& kit) {
   render::CrowdSide s;
   s.name = c.name;
@@ -45,25 +59,64 @@ render::CrowdSide crowdSideFor(const Club& c, const Kit& kit) {
   }
   s.clubShare = std::clamp(look.clubShare, 0.0f, 1.0f);
   s.flags = std::clamp(look.flags, 0.0f, 0.2f);
-  s.flagPattern = c.matchday.flagPattern;
+  s.flagPattern = std::clamp(c.matchday.flagPattern, 0, kFlagPatternCount - 1);
   for (const BannerSpec& b : c.matchday.banners)
-    if (!b.text.empty()) s.banners.push_back({b.text, b.background, b.color});
+    if (!str::trim(b.text).empty()) s.banners.push_back({b.text, b.background, b.color});
   return s;
 }
 
-int starOf(const match::TeamSheet& t) {
-  int best = 0, bestOvr = -1;
-  for (size_t i = 0; i < t.starters.size(); ++i) {
-    int o = t.starters[i].overall();
-    if (o > bestOvr) {
-      bestOvr = o;
-      best = static_cast<int>(i);
-    }
-  }
-  return best;
+void fillVenue(render::SceneSetup& sc, const Stadium* st, const Club& home, const Kit& homeKit, const Club& away,
+               const Kit& awayKit, const std::string& competition, const AppPaths& paths) {
+  StadiumLayout layout = st ? st->layout : StadiumLayout{};
+  int capacity = st ? st->capacity : 30000;
+  std::string stadiumName = st ? st->name : std::string("Estádio");
+  sc.stadium = render::resolveStadium(layout, capacity, home.primary, home.secondary, pathOrEmpty(paths, layout.model));
+  sc.pitch.pattern = render::pitchPatternFromKey(layout.pitchPattern);
+  sc.boards.messages = {utf8::upper(home.name), "REALISTIC SANDBOX FOOTBALL 27", utf8::upper(stadiumName), "FAIR PLAY",
+                        utf8::upper(away.name), utf8::upper(competition), "RESPEITO", "RSF27"};
+  sc.boards.homeA = home.primary;
+  sc.boards.homeB = home.secondary;
+  sc.boards.awayA = away.primary;
+  sc.boards.awayB = away.secondary;
+  render::CrowdSetup& cr = sc.crowd;
+  cr.home = crowdSideFor(home, homeKit);
+  cr.away = crowdSideFor(away, awayKit);
+  bool friendly = competition == "Amistoso";
+  cr.fill = friendly ? 0.74f : 0.9f;
+  cr.awayFill = friendly ? 0.55f : 0.8f;
+  sc.homeColor = homeKit.primary;
+  sc.awayColor = awayKit.primary;
+  sc.fontFile = pathToUtf8(paths.assets() / "fonts" / "BarlowCondensed-ExtraBold.ttf");
+  sc.savesRoot = pathToUtf8(paths.saves);
 }
 
-}  // namespace
+render::SceneSetup venuePreviewScene(const Stadium* st, const Club& home, bool night, render::Quality quality,
+                                     const AppPaths& paths) {
+  render::SceneSetup sc;
+  Club visitors;
+  visitors.id = "rsf-preview-visitors";
+  visitors.name = "Visitantes";
+  visitors.primary = Rgb{214, 218, 226};
+  visitors.secondary = Rgb{64, 70, 84};
+  Kit visitorsKit;
+  visitorsKit.primary = visitors.primary;
+  visitorsKit.secondary = visitors.secondary;
+  fillVenue(sc, st, home, home.homeKit(), visitors, visitorsKit, "Amistoso", paths);
+  std::string stadiumName = st ? st->name : std::string("Estádio");
+  sc.boards.messages = {utf8::upper(home.name), "REALISTIC SANDBOX FOOTBALL 27", utf8::upper(stadiumName), "FAIR PLAY",
+                        "RESPEITO", "RSF27"};
+  sc.crowd.fill = 0.88f;
+  sc.crowd.awayFill = 0.5f;
+  uint32_t seed = 2166136261u;  // stable crowd between rebuilds (FNV-1a of the club id)
+  for (unsigned char ch : home.id) seed = (seed ^ ch) * 16777619u;
+  sc.crowd.seed = seed | 1u;
+  sc.weather.time = night ? render::TimeOfDay::Night : render::TimeOfDay::Afternoon;
+  sc.weather.rain = false;
+  sc.weather.clouds = 0.22f;
+  sc.weather.wind = 0.35f;
+  sc.quality = std::min(quality, render::Quality::High);
+  return sc;
+}
 
 bool autoCapApplies(const Settings& s, const render::GpuInfo& gpu) {
   return !s.autoQualityCap.empty() && (s.autoQualityGpu.empty() || s.autoQualityGpu == gpu.renderer);
@@ -135,17 +188,9 @@ MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settin
   }
   const Stadium* st = db.stadium(setup.stadiumId);
   StadiumLayout layout = st ? st->layout : StadiumLayout{};
-  int capacity = st ? st->capacity : 30000;
   b.stadiumName = st ? st->name : std::string("Estádio");
   b.stadiumCity = st ? st->city : std::string();
-  sc.stadium = render::resolveStadium(layout, capacity, clubs[0]->primary, clubs[0]->secondary, pathOrEmpty(paths, layout.model));
-  sc.pitch.pattern = render::pitchPatternFromKey(layout.pitchPattern);
-  sc.boards.messages = {utf8::upper(b.names[0]), "REALISTIC SANDBOX FOOTBALL 27", utf8::upper(b.stadiumName), "FAIR PLAY",
-                        utf8::upper(b.names[1]), utf8::upper(b.competition), "RESPEITO", "RSF27"};
-  sc.boards.homeA = clubs[0]->primary;
-  sc.boards.homeB = clubs[0]->secondary;
-  sc.boards.awayA = clubs[1]->primary;
-  sc.boards.awayB = clubs[1]->secondary;
+  fillVenue(sc, st, *clubs[0], cfg.teams[0].kit, *clubs[1], cfg.teams[1].kit, b.competition, paths);
   // weather and light
   render::WeatherSetup& w = sc.weather;
   if (setup.timeOfDay == "day") w.time = render::TimeOfDay::Day;
@@ -155,18 +200,7 @@ MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settin
   w.rain = setup.weather == "rain";
   w.clouds = setup.weather == "rain" ? 0.9f : setup.weather == "cloudy" ? 0.72f : 0.18f;
   w.wind = w.rain ? 0.55f : 0.3f;
-  // crowd
-  render::CrowdSetup& cr = sc.crowd;
-  cr.home = crowdSideFor(*clubs[0], cfg.teams[0].kit);
-  cr.away = crowdSideFor(*clubs[1], cfg.teams[1].kit);
-  bool friendly = b.competition == "Amistoso";
-  cr.fill = friendly ? 0.74f : 0.9f;
-  cr.awayFill = friendly ? 0.55f : 0.8f;
-  cr.seed = static_cast<uint32_t>(cfg.seed & 0xffffffffu);
-  sc.homeColor = cfg.teams[0].kit.primary;
-  sc.awayColor = cfg.teams[1].kit.primary;
-  sc.fontFile = pathToUtf8(paths.assets() / "fonts" / "BarlowCondensed-ExtraBold.ttf");
-  sc.savesRoot = pathToUtf8(paths.saves);
+  sc.crowd.seed = static_cast<uint32_t>(cfg.seed & 0xffffffffu);
   render::GpuInfo gpu = render::detectGpu();
   b.quality = resolveQuality(prefs, gpu, &b.qualityNote);
   b.autoQuality = prefs.quality == "auto";

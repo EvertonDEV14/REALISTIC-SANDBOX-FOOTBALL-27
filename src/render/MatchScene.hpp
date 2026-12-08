@@ -103,6 +103,10 @@ class MatchScene {
   // smaller texture first). Must be called between BeginDrawing and the 2D canvas.
   void render(const Camera3D& cam, const SceneFrame& frame, const CrowdMood& mood,
               const std::array<bool, kSectionCount>& visible, float renderScale);
+  // Draws the whole world into `target` instead of the screen (the 3D
+  // previews of the club and stadium editors). Outside the 2D canvas too.
+  void renderInto(RenderTexture2D& target, const Camera3D& cam, const SceneFrame& frame, const CrowdMood& mood,
+                  const std::array<bool, kSectionCount>& visible);
 
   const StadiumModel& stadium() const { return stadium_; }
   const QualityProfile& profile() const { return profile_; }

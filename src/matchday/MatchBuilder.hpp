@@ -57,6 +57,21 @@ bool autoCapApplies(const Settings& s, const render::GpuInfo& gpu);
 
 MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settings& prefs, const AppPaths& paths);
 
+// The venue of a match: stadium (null = default venue for 30.000), pitch,
+// LED boards and the supporters of both clubs (the kits worn give the fans'
+// fallback colours). Used by buildMatch and by the 3D previews of the club
+// and stadium editors, so the editors show exactly what the match draws.
+void fillVenue(render::SceneSetup& sc, const Stadium* st, const Club& home, const Kit& homeKit, const Club& away,
+               const Kit& awayKit, const std::string& competition, const AppPaths& paths);
+// Supporters of one club as the crowd renderer needs them.
+render::CrowdSide crowdSideFor(const Club& c, const Kit& kitWorn);
+// Venue scene of the editors' 3D previews: `home` at `st` (null = default
+// venue), visiting fans in neutral colours, afternoon or night light, the
+// graphics level of the settings (at most Alta: the preview shares the
+// screen with the editor).
+render::SceneSetup venuePreviewScene(const Stadium* st, const Club& home, bool night, render::Quality quality,
+                                     const AppPaths& paths);
+
 // Ball and boots from the equipment library: the chosen match ball, and for
 // every player the boots picked in the player editor, else the default boots.
 // Returns notes about designs whose files are missing.

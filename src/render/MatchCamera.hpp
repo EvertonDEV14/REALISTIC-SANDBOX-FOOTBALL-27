@@ -27,6 +27,10 @@ enum class CamMode : unsigned char {
   Cinematic,  // presentation shots (intro, half time, full time)
 };
 
+// Stand sections to draw for a camera: a stand the camera is in, above or
+// behind is hidden (standFront: distance of the first row beyond the lines).
+std::array<bool, kSectionCount> visibleSectionsFor(const Camera3D& cam, float standFront);
+
 // Smoothed match camera. Everything is driven by the rendered frame time,
 // never by the simulation step, so camera speed and framing do not change
 // the physics.

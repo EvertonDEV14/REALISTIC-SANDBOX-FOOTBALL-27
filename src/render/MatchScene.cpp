@@ -368,4 +368,20 @@ void MatchScene::render(const Camera3D& cam, const SceneFrame& frame, const Crow
   stats_.spectators = crowd_.spectators();
 }
 
+void MatchScene::renderInto(RenderTexture2D& target, const Camera3D& cam, const SceneFrame& frame, const CrowdMood& mood,
+                            const std::array<bool, kSectionCount>& visible) {
+  if (!ready_ || target.id == 0) return;
+  lastVisible_ = visible;
+  lastCamPos_ = cam.position;
+  Environment env = atmo_.environment(cam.position, time_);
+  renderShadows(frame, env);
+  BeginTextureMode(target);
+  ClearBackground(BLACK);
+  drawScene(cam, frame, mood, visible);
+  EndTextureMode();
+  stats_.renderWidth = target.texture.width;
+  stats_.renderHeight = target.texture.height;
+  stats_.spectators = crowd_.spectators();
+}
+
 }  // namespace rsf::render
