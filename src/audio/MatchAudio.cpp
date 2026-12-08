@@ -117,6 +117,8 @@ bool MatchAudio::init(const MatchAudioSetup& setup, std::vector<std::string>* wa
   if (setup.stadiumAmbience.empty() ||
       !openFile(loops_[static_cast<size_t>(MatchLoop::Ambience)], setup.stadiumAmbience, true, warnings, "ambiente do estádio"))
     synthLoop(MatchLoop::Ambience);
+  if (!setup.whistle.empty()) openShot(whistleFile_, setup.whistle, 3, warnings, "apito importado");
+  if (!setup.goalEffect.empty()) openShot(goalFx_, setup.goalEffect, 2, warnings, "efeito de gol importado");
   if (!setup.homeAnthem.empty()) openFile(anthem_, setup.homeAnthem, false, warnings, "hino do mandante");
   if (!setup.homeGoal.empty()) openFile(goalSong_[0], setup.homeGoal, false, warnings, "som de gol do mandante");
   if (!setup.awayGoal.empty()) openFile(goalSong_[1], setup.awayGoal, false, warnings, "som de gol do visitante");
@@ -167,6 +169,45 @@ bool MatchAudio::openFile(Stream& s, const std::filesystem::path& file, bool loo
   return true;
 }
 
+bool MatchAudio::openShot(Pool& p, const std::filesystem::path& file, int voices, std::vector<std::string>* warnings,
+                          const char* what) {
+  closePool(p);
+  std::vector<unsigned char> bytes;
+  const char* type = nullptr;
+  if (readFileBytes(file, bytes, nullptr)) type = audioFileType(bytes);
+  Wave w{};
+  if (type) w = LoadWaveFromMemory(type, bytes.data(), static_cast<int>(bytes.size()));
+  if (w.data == nullptr || w.frameCount == 0) {
+    if (w.data) UnloadWave(w);
+    if (warnings) warnings->push_back(str::fmt("Não foi possível usar o %s; usando o som padrão.", what));
+    return false;
+  }
+  // one-shots stay short: long files are cut at 12 s
+  unsigned int maxFrames = w.sampleRate * 12u;
+  if (w.frameCount > maxFrames) WaveCrop(&w, 0, static_cast<int>(maxFrames));
+  p.base = LoadSoundFromWave(w);
+  UnloadWave(w);
+  if (p.base.stream.buffer == nullptr) {
+    p = Pool{};
+    return false;
+  }
+  p.count = std::clamp(voices - 1, 0, static_cast<int>(p.alias.size()));
+  for (int k = 0; k < p.count; ++k) p.alias[static_cast<size_t>(k)] = LoadSoundAlias(p.base);
+  p.loaded = true;
+  return true;
+}
+
+void MatchAudio::closePool(Pool& p) {
+  if (!p.loaded) return;
+  for (int k = 0; k < p.count; ++k) {
+    StopSound(p.alias[static_cast<size_t>(k)]);
+    UnloadSoundAlias(p.alias[static_cast<size_t>(k)]);
+  }
+  StopSound(p.base);
+  UnloadSound(p.base);
+  p = Pool{};
+}
+
 void MatchAudio::closeStream(Stream& s) {
   if (s.loaded) {
     StopMusicStream(s.music);
@@ -181,16 +222,10 @@ void MatchAudio::shutdown() {
   closeStream(anthem_);
   closeStream(goalSong_[0]);
   closeStream(goalSong_[1]);
-  for (Pool& p : shots_) {
-    if (!p.loaded) continue;
-    for (int k = 0; k < p.count; ++k) {
-      StopSound(p.alias[static_cast<size_t>(k)]);
-      UnloadSoundAlias(p.alias[static_cast<size_t>(k)]);
-    }
-    StopSound(p.base);
-    UnloadSound(p.base);
-    p = Pool{};
-  }
+  for (Pool& p : shots_) closePool(p);
+  closePool(whistleFile_);
+  closePool(goalFx_);
+  whistleQueue_.clear();
   anthemOn_ = false;
   goalPlaying_ = -1;
   suspended_ = false;
@@ -211,11 +246,15 @@ void MatchAudio::suspend(bool suspended) {
   if (anthemOn_) apply(anthem_);
   if (goalPlaying_ >= 0) apply(goalSong_[goalPlaying_]);
   if (!suspended) return;
-  for (Pool& p : shots_) {
-    if (!p.loaded) continue;
+  whistleQueue_.clear();
+  auto stop = [](Pool& p) {
+    if (!p.loaded) return;
     StopSound(p.base);
     for (int k = 0; k < p.count; ++k) StopSound(p.alias[static_cast<size_t>(k)]);
-  }
+  };
+  for (Pool& p : shots_) stop(p);
+  stop(whistleFile_);
+  stop(goalFx_);
 }
 
 float MatchAudio::panOf(Vector3 pos) const {
@@ -236,10 +275,13 @@ float MatchAudio::distanceGain(Vector3 pos) const {
 }
 
 void MatchAudio::play(MatchShot which, float gain, float pan, float pitch) {
+  playPool(shots_[static_cast<size_t>(which)], gain, pan, pitch, crowdShot(which));
+}
+
+void MatchAudio::playPool(Pool& p, float gain, float pan, float pitch, bool crowd) {
   if (!ready_ || paused_) return;
-  Pool& p = shots_[static_cast<size_t>(which)];
   if (!p.loaded) return;
-  float g = gain * (vol_.muted ? 0.0f : vol_.master) * (crowdShot(which) ? vol_.crowd : vol_.effects);
+  float g = gain * (vol_.muted ? 0.0f : vol_.master) * (crowd ? vol_.crowd : vol_.effects);
   if (g <= 0.002f) return;
   int total = 1 + p.count;
   auto voice = [&](int k) -> Sound& { return k == 0 ? p.base : p.alias[static_cast<size_t>(k - 1)]; };
@@ -265,7 +307,16 @@ void MatchAudio::playAt(MatchShot which, float gain, Vector3 pos, float pitch) {
   play(which, gain * distanceGain(pos), panOf(pos), pitch);
 }
 
-void MatchAudio::whistle(MatchShot which) { play(which, 0.85f, 0.0f); }
+void MatchAudio::whistle(MatchShot which) {
+  if (!whistleFile_.loaded) {
+    play(which, 0.85f, 0.0f);
+    return;
+  }
+  // the imported whistle is blown twice for half time and three times at the end
+  playPool(whistleFile_, 0.85f, 0.0f, 1.0f, false);
+  if (which == MatchShot::WhistleDouble) whistleQueue_ = {0.42f};
+  else if (which == MatchShot::WhistleEnd) whistleQueue_ = {0.42f, 0.84f};
+}
 
 void MatchAudio::setAnthem(bool playing) {
   if (!anthem_.loaded) return;
@@ -320,6 +371,7 @@ void MatchAudio::onEvent(const match::MatchEvent& e) {
     }
     case EventType::Goal: {
       int t = e.team;
+      playPool(goalFx_, 0.9f, 0.0f, 1.0f, false);
       if ((t == 0 || t == 1) && goalSong_[t].loaded) {
         if (goalPlaying_ >= 0) StopMusicStream(goalSong_[goalPlaying_].music);
         SeekMusicStream(goalSong_[t].music, 0.0f);
@@ -399,6 +451,15 @@ void MatchAudio::update(float dt, const render::CrowdMoodTracker& c, const std::
   }
 
   if (paused_) return;
+  for (size_t i = 0; i < whistleQueue_.size();) {
+    whistleQueue_[i] -= dt;
+    if (whistleQueue_[i] <= 0.0f) {
+      playPool(whistleFile_, 0.85f, 0.0f, 1.0f, false);
+      whistleQueue_.erase(whistleQueue_.begin() + static_cast<std::ptrdiff_t>(i));
+    } else {
+      ++i;
+    }
+  }
   for (const render::CrowdReaction& r : reactions) {
     MatchShot shot = MatchShot::Applause;
     switch (r.kind) {
@@ -418,7 +479,7 @@ std::string MatchAudio::describe() const {
   if (!ready_) return "Áudio da partida: sem dispositivo de som";
   int imported = 0;
   for (const Stream& s : loops_) imported += s.imported ? 1 : 0;
-  imported += anthem_.imported + goalSong_[0].imported + goalSong_[1].imported;
+  imported += anthem_.imported + goalSong_[0].imported + goalSong_[1].imported + whistleFile_.loaded + goalFx_.loaded;
   return str::fmt("Áudio: %d camadas (%d importadas), cânticos %.0f%%/%.0f%%, %d efeitos tocados", sfx::kMatchLoopCount, imported,
                   chantLevel_[0] * 100.0f, chantLevel_[1] * 100.0f, played_);
 }

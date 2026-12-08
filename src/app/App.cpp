@@ -15,6 +15,7 @@
 #include "graphics/TextureCache.hpp"
 #include "graphics/Theme.hpp"
 #include "menus/LoadingScreen.hpp"
+#include "render/ModelFile.hpp"
 #include "rlgl.h"
 #include "ui/Widgets.hpp"
 
@@ -95,6 +96,10 @@ int App::run() {
   std::string mediaWarning;
   media_.load(paths_, &mediaWarning);
   if (!mediaWarning.empty()) log::warn("%s", mediaWarning.c_str());
+  std::string equipmentWarning;
+  equipment_.load(paths_, &equipmentWarning);
+  if (!equipmentWarning.empty()) log::warn("%s", equipmentWarning.c_str());
+  render::installFileCallbacks();
 
   Ui& u = ui();
   u.onCue = [this](Cue c) { audio_.play(builtinFor(c)); };

@@ -183,4 +183,50 @@ MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settin
   return b;
 }
 
+std::vector<std::string> applyEquipment(MatchBundle& b, const EquipmentLibrary& eq, const AppPaths& paths) {
+  std::vector<std::string> notes;
+  render::SceneSetup& sc = b.scene;
+  if (const BallDesign* ball = eq.ball(eq.matchBall())) {
+    sc.ball.pattern = ball->pattern;
+    sc.ball.primary = ball->primary;
+    sc.ball.secondary = ball->secondary;
+    sc.ball.accent = ball->accent;
+    sc.ball.texture = pathOrEmpty(paths, ball->texture);
+    sc.ball.model = pathOrEmpty(paths, ball->model);
+    if ((!ball->texture.empty() && sc.ball.texture.empty()) || (!ball->model.empty() && sc.ball.model.empty()))
+      notes.push_back("Arquivo da bola \"" + ball->name + "\" não encontrado; usando o desenho da bola.");
+  }
+  bool missingBoots = false;
+  for (render::SceneFigure& f : sc.players) {
+    const BootDesign* d = f.look.bootModel.empty() ? nullptr : eq.boot(f.look.bootModel);
+    if (!d) d = eq.boot(eq.defaultBoots());
+    if (!d) continue;
+    f.look.bootColor = d->color;
+    if (d->model.empty()) continue;
+    render::BootSpec spec;
+    spec.model = pathOrEmpty(paths, d->model);
+    if (spec.model.empty()) {
+      missingBoots = true;
+      continue;
+    }
+    spec.yaw = d->yaw;
+    spec.zUp = d->zUp;
+    spec.leftFoot = d->leftFoot;
+    spec.scale = d->scale;
+    spec.lift = d->lift;
+    spec.tint = d->tint;
+    spec.color = d->color;
+    f.boots = spec;
+  }
+  if (missingBoots) notes.push_back("Modelo de chuteira não encontrado; usando a chuteira padrão.");
+  return notes;
+}
+
+void applySystemSounds(MatchBundle& b, const MediaLibrary& media) {
+  const AppPaths& paths = media.paths();
+  b.sounds.whistle = pathOrEmpty(paths, media.slot(slots::kSfxWhistle));
+  b.sounds.goalEffect = pathOrEmpty(paths, media.slot(slots::kSfxGoal));
+  if (b.sounds.stadiumAmbience.empty()) b.sounds.stadiumAmbience = pathOrEmpty(paths, media.slot(slots::kCrowdAmbience));
+}
+
 }  // namespace rsf::matchday

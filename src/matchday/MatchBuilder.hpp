@@ -1,8 +1,11 @@
 #pragma once
 #include <array>
 #include <string>
+#include <vector>
 
 #include "core/Paths.hpp"
+#include "equipment/Equipment.hpp"
+#include "imports/MediaLibrary.hpp"
 #include "leagues/Database.hpp"
 #include "match/Match.hpp"
 #include "quickmatch/MatchSetup.hpp"
@@ -19,6 +22,8 @@ struct MatchSounds {
   std::string homeGoal, awayGoal;
   std::string homeAnthem;
   std::string stadiumAmbience;
+  // System sounds from the media library (empty = synthesized).
+  std::string whistle, goalEffect;
 };
 
 // Everything needed to play a match, resolved from the database, the
@@ -51,5 +56,13 @@ render::Quality resolveQuality(const Settings& s, std::string* note);  // detect
 bool autoCapApplies(const Settings& s, const render::GpuInfo& gpu);
 
 MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settings& prefs, const AppPaths& paths);
+
+// Ball and boots from the equipment library: the chosen match ball, and for
+// every player the boots picked in the player editor, else the default boots.
+// Returns notes about designs whose files are missing.
+std::vector<std::string> applyEquipment(MatchBundle& b, const EquipmentLibrary& eq, const AppPaths& paths);
+// System sounds imported in the media library: whistle, goal effect, and the
+// crowd ambience when the stadium has none of its own.
+void applySystemSounds(MatchBundle& b, const MediaLibrary& media);
 
 }  // namespace rsf::matchday

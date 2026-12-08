@@ -15,6 +15,8 @@ struct MatchAudioSetup {
   // Imported replacements (absolute paths; empty = synthesized sound, or
   // nothing for the anthem and the goal songs).
   std::filesystem::path homeChant, awayChant, homeGoal, awayGoal, homeAnthem, stadiumAmbience;
+  // System sounds from the media library (one-shots; empty = synthesized whistle, no goal effect).
+  std::filesystem::path whistle, goalEffect;
   std::filesystem::path cacheDir;       // synthesized sounds kept between sessions (empty = memory only)
   float fill = 0.85f;                   // occupancy of the stands 0..1
   float awayShare = 0.12f;              // share of the crowd supporting the away side
@@ -77,6 +79,9 @@ class MatchAudio {
   };
 
   bool openStream(Stream& s, std::vector<unsigned char> bytes, bool loop);
+  bool openShot(Pool& p, const std::filesystem::path& file, int voices, std::vector<std::string>* warnings, const char* what);
+  void closePool(Pool& p);
+  void playPool(Pool& p, float gain, float pan, float pitch, bool crowd);
   bool openFile(Stream& s, const std::filesystem::path& file, bool loop, std::vector<std::string>* warnings, const char* what);
   void closeStream(Stream& s);
   void play(sfx::MatchShot which, float gain, float pan, float pitch = 1.0f);
@@ -97,6 +102,8 @@ class MatchAudio {
   bool anthemOn_ = false;
   int goalPlaying_ = -1;
   std::array<Pool, sfx::kMatchShotCount> shots_;
+  Pool whistleFile_, goalFx_;        // imported system sounds
+  std::vector<float> whistleQueue_;  // repeats of the imported whistle (seconds left)
   // chant cycles: each side sings for a while, then rests
   std::array<float, 2> chantTimer_{0.0f, 0.0f};
   std::array<bool, 2> chanting_{true, false};

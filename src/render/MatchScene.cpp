@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/Paths.hpp"
+#include "render/ModelFile.hpp"
 #include "rlgl.h"
 
 namespace rsf::render {
@@ -88,7 +90,16 @@ bool MatchScene::init(const SceneSetup& setup, std::string* warning) {
     lib_.shutdown();
     return false;
   }
-  for (int i = 0; i < kScenePlayers; ++i) buildFigure(i, setup.players[static_cast<size_t>(i)]);
+  bootFit_.fill(-1);
+  for (int i = 0; i < kScenePlayers; ++i) {
+    // imported boots are skipped at the minimum level (built-in boots instead)
+    if (setup.quality > Quality::Minimal) {
+      w.clear();
+      bootFit_[static_cast<size_t>(i)] = boots_.acquire(setup.players[static_cast<size_t>(i)].boots, &w);
+      if (!w.empty() && notes.find(w) == std::string::npos) note(w);
+    }
+    buildFigure(i, setup.players[static_cast<size_t>(i)]);
+  }
   for (int k = 0; k < kSceneOfficials; ++k) buildFigure(kScenePlayers + k, setup.officials[static_cast<size_t>(k)]);
 
   pitch_.init(setup.pitch, profile_.grassDetail, profile_.anisotropic);
@@ -134,6 +145,11 @@ bool MatchScene::init(const SceneSetup& setup, std::string* warning) {
 void MatchScene::shutdown() {
   if (!ready_ && !lib_.ready()) return;
   for (auto& s : styles_) releaseFigureStyle(s);
+  for (auto& kt : kitTextures_)
+    if (kt.second.id) UnloadTexture(kt.second);
+  kitTextures_.clear();
+  boots_.shutdown();
+  bootFit_.fill(-1);
   model_.shutdown();
   pitch_.shutdown();
   for (auto& n : nets_) n.shutdown();
@@ -158,6 +174,18 @@ void MatchScene::buildFigure(int slot, const SceneFigure& f) {
   auto idx = static_cast<size_t>(slot);
   releaseFigureStyle(styles_[idx]);
   styles_[idx] = makeFigureStyle(f.kit, f.look, f.number, f.heightCm, f.role, f.seedKey);
+  if (bootFit_[idx] >= 0) styles_[idx].slots[kSlotBoots].w = 0.0f;  // hidden: the imported boots are drawn
+  // imported kit texture wrapped around the shirt (shared by the team)
+  if (!f.kit.texture.empty()) {
+    std::string file = pathToUtf8(pathFromUtf8(setup_.savesRoot) / pathFromUtf8(f.kit.texture));
+    auto it = std::find_if(kitTextures_.begin(), kitTextures_.end(), [&](const auto& kt) { return kt.first == file; });
+    if (it == kitTextures_.end()) {
+      int maxSide = setup_.quality <= Quality::Low ? 512 : setup_.quality >= Quality::High ? 2048 : 1024;
+      kitTextures_.emplace_back(file, loadTextureFile(pathFromUtf8(file), maxSide, true, true));
+      it = kitTextures_.end() - 1;
+    }
+    styles_[idx].kitTexture = it->second;
+  }
   if (setup_.quality >= Quality::Low) {
     Image img = buildHeadImage(f.look, setup_.savesRoot);
     if (img.data) {
@@ -171,6 +199,7 @@ void MatchScene::buildFigure(int slot, const SceneFigure& f) {
 void MatchScene::setPlayerFigure(int i, const SceneFigure& f) {
   if (i < 0 || i >= kScenePlayers || !ready_) return;
   setup_.players[static_cast<size_t>(i)] = f;
+  bootFit_[static_cast<size_t>(i)] = setup_.quality > Quality::Minimal ? boots_.acquire(f.boots, nullptr) : -1;
   buildFigure(i, f);
 }
 
@@ -280,6 +309,9 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
   crowd_.draw(lib_, mood, visible);
   for (int i = 0; i < kSceneFigures; ++i)
     if (drawn_[static_cast<size_t>(i)]) model_.draw(lib_, styles_[static_cast<size_t>(i)], poses_[static_cast<size_t>(i)]);
+  if (!boots_.empty())
+    for (int i = 0; i < kScenePlayers; ++i)
+      if (drawn_[static_cast<size_t>(i)]) boots_.draw(lib_, bootFit_[static_cast<size_t>(i)], poses_[static_cast<size_t>(i)]);
   if (f.ballVisible) {
     ball_.drawBlob(lib_, f.ball);
     ball_.draw(lib_, f.ball);
@@ -296,6 +328,8 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
   int figures = 0;
   for (bool d : drawn_) figures += d ? 1 : 0;
   tris += model_.triangles() * static_cast<size_t>(figures) + 2 * 12 * 8 * 2;
+  for (int i = 0; i < kScenePlayers; ++i)
+    if (drawn_[static_cast<size_t>(i)]) tris += boots_.triangles(bootFit_[static_cast<size_t>(i)]);
   stats_.triangles = tris;
 }
 

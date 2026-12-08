@@ -199,6 +199,8 @@ void MatchScreen::load(App& app) {
   auto t0 = Clock::now();
   const Settings& prefs = app.settings();
   bundle_ = matchday::buildMatch(app.db(), *setup_, prefs, app.paths());
+  for (const std::string& n : matchday::applyEquipment(bundle_, app.equipment(), app.paths())) warnings_.push_back(n);
+  matchday::applySystemSounds(bundle_, app.media());
   std::string warning;
   if (!scene_.init(bundle_.scene, &warning)) {
     failure_ = warning.empty() ? "Não foi possível preparar a cena 3D da partida neste computador." : warning;
@@ -217,6 +219,8 @@ void MatchScreen::load(App& app) {
   as.awayGoal = pathFromUtf8(bundle_.sounds.awayGoal);
   as.homeAnthem = pathFromUtf8(bundle_.sounds.homeAnthem);
   as.stadiumAmbience = pathFromUtf8(bundle_.sounds.stadiumAmbience);
+  as.whistle = pathFromUtf8(bundle_.sounds.whistle);
+  as.goalEffect = pathFromUtf8(bundle_.sounds.goalEffect);
   as.cacheDir = app.paths().saves / "cache";
   as.fill = bundle_.scene.crowd.fill;
   as.awayShare = 0.06f + 0.12f * bundle_.scene.crowd.awayFill;

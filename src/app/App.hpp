@@ -11,6 +11,7 @@
 #include "audio/AudioManager.hpp"
 #include "career/CareerStore.hpp"
 #include "core/Paths.hpp"
+#include "equipment/Equipment.hpp"
 #include "imports/MediaLibrary.hpp"
 #include "leagues/Database.hpp"
 #include "storage/Settings.hpp"
@@ -53,6 +54,7 @@ class App {
   void applyDisplaySettings(const Settings& previous);
   Database& db() { return db_; }
   MediaLibrary& media() { return media_; }
+  EquipmentLibrary& equipment() { return equipment_; }
   CareerStore& careers() { return careers_; }
   AudioManager& audio() { return audio_; }
   Input& input() { return input_; }
@@ -112,6 +114,7 @@ class App {
   Settings settings_;
   Database db_;
   MediaLibrary media_;
+  EquipmentLibrary equipment_;
   CareerStore careers_;
   AudioManager audio_;
   Input input_;

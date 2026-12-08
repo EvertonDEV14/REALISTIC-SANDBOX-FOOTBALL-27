@@ -9,6 +9,7 @@
 #include "raylib.h"
 #include "render/Atmosphere.hpp"
 #include "render/BallModel.hpp"
+#include "render/BootModels.hpp"
 #include "render/CrowdMood.hpp"
 #include "render/CrowdRenderer.hpp"
 #include "render/GoalNet.hpp"
@@ -35,6 +36,7 @@ struct SceneFigure {
   int heightCm = 180;
   FigureRole role = FigureRole::Outfield;
   std::string seedKey;
+  BootSpec boots;  // imported boots (model empty = built-in boots)
 };
 
 // Everything the 3D scene of a match is built from (prepared by the match
@@ -128,6 +130,9 @@ class MatchScene {
   Atmosphere atmo_;
   GroundShadows shadows_;
   SceneFont font_;
+  BootModels boots_;
+  std::array<int, kSceneFigures> bootFit_{};
+  std::vector<std::pair<std::string, Texture2D>> kitTextures_;  // by absolute path
   std::array<FigureStyle, kSceneFigures> styles_{};
   std::array<AnimState, kSceneFigures> anim_{};
   std::array<Pose, kSceneFigures> poses_{};

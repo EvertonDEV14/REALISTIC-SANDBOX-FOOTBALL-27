@@ -1,11 +1,13 @@
 #include "render/BallModel.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "core/Log.hpp"
 #include "core/Paths.hpp"
 #include "render/Gfx.hpp"
+#include "render/ModelFile.hpp"
 #include "rlgl.h"
 
 namespace rsf::render {
@@ -14,20 +16,92 @@ using namespace match;
 
 namespace {
 
-// Generic ball design: six curved panels (one per cube face) with swooshes
-// and seams. The texture is equirectangular: row 0 = bottom of the sphere,
-// u = 0 at +Z growing towards +X (the uv layout of MeshBuilder::ellipsoid).
+// Classic 32-panel ball: 12 pentagons (icosahedron vertices) and 20
+// hexagons (icosahedron face centres) as directions from the centre.
+struct PanelCenters {
+  std::array<Vector3, 32> dir{};
+  std::array<bool, 32> pentagon{};
+};
+const PanelCenters& panelCenters() {
+  static const PanelCenters pc = [] {
+    PanelCenters p;
+    const float phi = (1.0f + std::sqrt(5.0f)) * 0.5f, iphi = 1.0f / phi;
+    int n = 0;
+    auto add = [&](Vector3 v, bool pent) {
+      p.dir[static_cast<size_t>(n)] = Vector3Normalize(v);
+      p.pentagon[static_cast<size_t>(n)] = pent;
+      ++n;
+    };
+    for (float a : {-1.0f, 1.0f})
+      for (float b : {-phi, phi}) {
+        add({0, a, b}, true);
+        add({a, b, 0}, true);
+        add({b, 0, a}, true);
+      }
+    for (float a : {-1.0f, 1.0f})
+      for (float b : {-1.0f, 1.0f})
+        for (float c : {-1.0f, 1.0f}) add({a, b, c}, false);
+    for (float a : {-iphi, iphi})
+      for (float b : {-phi, phi}) {
+        add({0, a, b}, false);
+        add({a, b, 0}, false);
+        add({b, 0, a}, false);
+      }
+    return p;
+  }();
+  return pc;
+}
+
+// Built-in ball designs. The texture is equirectangular: row 0 = bottom of
+// the sphere, u = 0 at +Z growing towards +X (the uv layout of
+// MeshBuilder::ellipsoid).
 Image ballImage(const BallLook& look) {
   const int W = 512, H = 256;
   Image img = GenImageColor(W, H, WHITE);
   Color* px = static_cast<Color*>(img.data);
   auto col = [](Rgb c) { return Vector3{c.r / 255.0f, c.g / 255.0f, c.b / 255.0f}; };
   Vector3 base = col(look.primary), sec = col(look.secondary), acc = col(look.accent);
+  const PanelCenters& pc = panelCenters();
+  auto store = [&](int x, int y, Vector3 c) {
+    px[y * W + x] = Color{static_cast<unsigned char>(std::clamp(c.x, 0.0f, 1.0f) * 255),
+                          static_cast<unsigned char>(std::clamp(c.y, 0.0f, 1.0f) * 255),
+                          static_cast<unsigned char>(std::clamp(c.z, 0.0f, 1.0f) * 255), 255};
+  };
   for (int y = 0; y < H; ++y)
     for (int x = 0; x < W; ++x) {
       float lon = (x + 0.5f) / W * 2.0f * PI;
       float lat = ((y + 0.5f) / H - 0.5f) * PI;
       Vector3 d{std::sin(lon) * std::cos(lat), std::sin(lat), std::cos(lon) * std::cos(lat)};
+      if (look.pattern == BallPattern::Classic) {
+        float best = -2.0f, second = -2.0f;
+        size_t bi = 0;
+        for (size_t i = 0; i < pc.dir.size(); ++i) {
+          float t = Vector3DotProduct(d, pc.dir[i]);
+          if (t > best) {
+            second = best;
+            best = t;
+            bi = i;
+          } else if (t > second) {
+            second = t;
+          }
+        }
+        Vector3 c = pc.pentagon[bi] ? sec : base;
+        // accent ring inside the pentagons
+        if (pc.pentagon[bi] && best > 0.975f && best < 0.983f) c = acc;
+        float seam = std::clamp((0.014f - (best - second)) / 0.01f, 0.0f, 1.0f);
+        store(x, y, Vector3Scale(c, 1.0f - 0.55f * seam));
+        continue;
+      }
+      if (look.pattern == BallPattern::Stripes) {
+        Vector3 c = base;
+        float band = std::fabs(std::sin(lat * 3.0f + std::sin(lon * 2.0f) * 0.25f));
+        if (band > 0.82f) c = sec;
+        if (std::fabs(lat) < 0.05f) c = acc;
+        float seamLon = std::fabs(std::sin(lon * 3.0f));
+        float seam = std::clamp((0.025f - seamLon) / 0.02f, 0.0f, 1.0f) * (std::fabs(lat) < 1.2f ? 1.0f : 0.0f);
+        store(x, y, Vector3Scale(c, 1.0f - 0.5f * seam));
+        continue;
+      }
       Vector3 ad{std::fabs(d.x), std::fabs(d.y), std::fabs(d.z)};
       int face;
       float a, b, m;
@@ -49,17 +123,19 @@ Image ballImage(const BallLook& look) {
       }
       if (face % 2) std::swap(a, b);
       Vector3 c = base;
-      // swoosh: curved band across the panel
-      float sw = std::fabs(a - 0.42f * b * b + 0.1f);
-      if (sw < 0.16f) c = Vector3Lerp(c, (face / 2) % 2 ? acc : sec, std::clamp((0.16f - sw) / 0.03f, 0.0f, 1.0f));
-      float thin = std::fabs(a - 0.42f * b * b - 0.16f);
-      if (thin < 0.025f) c = Vector3Lerp(c, sec, 0.8f);
+      if (look.pattern == BallPattern::Swoosh) {
+        // swoosh: curved band across the panel
+        float sw = std::fabs(a - 0.42f * b * b + 0.1f);
+        if (sw < 0.16f) c = Vector3Lerp(c, (face / 2) % 2 ? acc : sec, std::clamp((0.16f - sw) / 0.03f, 0.0f, 1.0f));
+        float thin = std::fabs(a - 0.42f * b * b - 0.16f);
+        if (thin < 0.025f) c = Vector3Lerp(c, sec, 0.8f);
+      } else if (std::fabs(a) < 0.08f && std::fabs(b) < 0.5f) {
+        c = Vector3Lerp(c, sec, 0.85f);  // plain: a small logo bar on each panel
+      }
       // seams along the panel borders
       float edge = std::max(std::fabs(a), std::fabs(b));
       float seam = std::clamp((edge - 0.955f) / 0.03f, 0.0f, 1.0f);
-      c = Vector3Scale(c, 1.0f - 0.55f * seam);
-      px[y * W + x] = Color{static_cast<unsigned char>(c.x * 255), static_cast<unsigned char>(c.y * 255),
-                            static_cast<unsigned char>(c.z * 255), 255};
+      store(x, y, Vector3Scale(c, 1.0f - 0.55f * seam));
     }
   return img;
 }
@@ -119,8 +195,8 @@ bool BallModel::init(const BallLook& look, int segments, std::string* warning) {
     fs::path p = pathFromUtf8(look.model);
     std::error_code ec;
     if (fs::exists(p, ec)) {
-      model_ = LoadModel(pathToUtf8(p).c_str());
-      if (model_.meshCount > 0 && model_.meshes) {
+      std::string loadErr;
+      if (loadModelFile(p, model_, &loadErr)) {
         BoundingBox bb = GetModelBoundingBox(model_);
         Vector3 size = Vector3Subtract(bb.max, bb.min);
         float maxDim = std::max({size.x, size.y, size.z});
@@ -131,8 +207,7 @@ bool BallModel::init(const BallLook& look, int segments, std::string* warning) {
         }
       }
       if (!modelLoaded_) {
-        if (model_.meshCount > 0) UnloadModel(model_);
-        model_ = Model{};
+        unloadModelFile(model_);
         if (warning) *warning = "Modelo 3D da bola inválido; usando a bola padrão.";
       }
     } else if (warning) {
@@ -150,11 +225,7 @@ void BallModel::shutdown() {
   tex_ = blobTex_ = Texture2D{};
   if (material_.maps) MemFree(material_.maps);
   material_ = Material{};
-  if (modelLoaded_) {
-    // our shaders are borrowed: give the materials back their default shader before unloading
-    for (int i = 0; i < model_.materialCount; ++i) model_.materials[i].shader = Shader{rlGetShaderIdDefault(), rlGetShaderLocsDefault()};
-    UnloadModel(model_);
-  }
+  if (modelLoaded_) unloadModelFile(model_);  // our shaders are borrowed: raylib's default is given back first
   model_ = Model{};
   modelLoaded_ = false;
 }

@@ -226,6 +226,8 @@ void main() {
   if (group > 0.5 && group < 1.5 && abs(style - uHairStyle) > 0.5) hide = 1.0;
   if (group > 1.5 && group < 2.5 && abs(style - uBeardStyle) > 0.5) hide = 1.0;
   if (group > 2.5 && abs(style - uProp) > 0.5) hide = 1.0;
+  int s = int(vertexTexCoord2.y + 0.5);
+  if (s == 7 && uSlotColors[7].a < 0.5) hide = 1.0;  // imported boots replace the built-in ones
   int b = int(vertexTexCoord2.x + 0.5) * 3;
   vec4 r0 = uBones[b];
   vec4 r1 = uBones[b + 1];
@@ -237,7 +239,6 @@ void main() {
   vPos = (matModel * vec4(lp, 1.0)).xyz;
   vNrm = normalize((matModel * vec4(ln, 0.0)).xyz);
   vUv = vertexTexCoord;
-  int s = int(vertexTexCoord2.y + 0.5);
   vColor = uSlotColors[s].rgb;
   vSlot = vertexTexCoord2.y;
   gl_Position = mvp * vec4(lp, 1.0);
@@ -285,7 +286,9 @@ void main() {
   float slot = floor(vSlot + 0.5);
   if (slot < 0.5) {
     base = mix(base, uShirt2, kitMask(vUv));
-    if (uKitTex > 0.5) { vec4 t = TEX(texture0, vUv); base = mix(base, t.rgb, t.a); }
+    // kit texture: the image centre is the chest, its top row the collar
+    // (u + 0.5 with a repeating texture keeps the back seam continuous)
+    if (uKitTex > 0.5) { vec4 t = TEX(texture0, vec2(vUv.x + 0.5, 1.0 - vUv.y)); base = mix(base, t.rgb, t.a); }
     if (vUv.y > 0.94) base = uShirt3;
     if (uNumber.z > 0.5 && vUv.y > 0.30 && vUv.y < 0.80) {
       float single = uNumber.x < 0.0 ? 1.0 : 0.0;

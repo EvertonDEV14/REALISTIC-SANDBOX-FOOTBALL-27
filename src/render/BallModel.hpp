@@ -2,6 +2,7 @@
 #include <string>
 
 #include "core/Color.hpp"
+#include "equipment/Equipment.hpp"
 #include "match/Ball.hpp"
 #include "raylib.h"
 #include "render/Shaders.hpp"
@@ -12,6 +13,7 @@ namespace rsf::render {
 // optional imported texture (PNG/JPG, equirectangular) or an imported model
 // (GLB/GLTF/OBJ, scaled to the regulation size).
 struct BallLook {
+  BallPattern pattern = BallPattern::Swoosh;
   Rgb primary{245, 245, 245};
   Rgb secondary{30, 90, 200};
   Rgb accent{230, 60, 60};
