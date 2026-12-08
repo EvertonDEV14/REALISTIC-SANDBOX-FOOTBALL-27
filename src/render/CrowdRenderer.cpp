@@ -323,7 +323,16 @@ void CrowdRenderer::buildBanners(const StadiumModel& stadium, const CrowdSetup& 
   };
   std::vector<Placed> placed;
   size_t hi = 0, ai = 0;
-  for (const BannerSlot& s : slots) {
+  // the ends first, so the limit never leaves the supporters' ends bare (and
+  // the first banners of each list hang behind the goals)
+  std::vector<const BannerSlot*> order;
+  for (int pass = 0; pass < 2; ++pass)
+    for (const BannerSlot& s : slots) {
+      bool end = s.section == kLeft || s.section == kRight;
+      if (end == (pass == 0)) order.push_back(&s);
+    }
+  for (const BannerSlot* sp : order) {
+    const BannerSlot& s = *sp;
     if (placed.size() >= 16) break;
     const auto& list = s.zone == 1 ? away : home;
     if (list.empty()) continue;

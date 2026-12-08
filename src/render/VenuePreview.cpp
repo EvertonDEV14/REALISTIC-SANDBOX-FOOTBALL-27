@@ -62,12 +62,29 @@ Camera3D VenuePreview::cameraFor(VenueView view, float time) const {
       break;
     }
     case VenueView::HomeStand: {
-      // from the pitch towards the home end (ultras, flags and banners)
-      float x0 = 52.5f + front;
-      float pan = std::sin(time * 0.15f) * 16.0f;
-      c.position = {-x0 + 46.0f, 4.0f, 8.0f};
-      c.target = {-x0 - 10.0f, 8.0f + 1.5f * static_cast<float>(sp.size), pan};
-      c.fovy = 52.0f;
+      // from the pitch towards the home end (ultras, flags and banners),
+      // close enough to read the banners hanging on that stand
+      Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+      bool banners = false;
+      for (const BannerSlot& s : scene_.stadium().bannerSlots()) {
+        if (s.section != kLeft) continue;
+        lo = Vector3Min(lo, s.center);
+        hi = Vector3Max(hi, s.center);
+        banners = true;
+      }
+      if (banners) {
+        Vector3 mid = Vector3Scale(Vector3Add(lo, hi), 0.5f);
+        float pan = std::sin(time * 0.15f) * (hi.z - lo.z) * 0.3f;
+        c.position = {mid.x + 36.0f, 4.0f, 9.0f};
+        c.target = {mid.x, mid.y - 1.0f, pan};
+        c.fovy = 50.0f;
+      } else {  // no generated stands (imported model only)
+        float x0 = 52.5f + front;
+        float pan = std::sin(time * 0.15f) * 16.0f;
+        c.position = {-x0 + 46.0f, 4.0f, 8.0f};
+        c.target = {-x0 - 10.0f, 8.0f + 1.5f * static_cast<float>(sp.size), pan};
+        c.fovy = 52.0f;
+      }
       break;
     }
   }

@@ -37,7 +37,7 @@ std::vector<TierGeo> tiersFor(int size) {
   for (size_t i = 0; i < defs.size(); ++i) {
     if (i > 0) {
       r = out.back().rEnd() + 1.6f;
-      y = out.back().yEnd() + 2.6f;
+      y = out.back().yEnd() + 3.2f;  // room for banners above the heads of the last row
     }
     out.push_back({r, y, defs[i].riser, defs[i].rows});
   }
@@ -392,21 +392,26 @@ void StadiumModel::buildStands(int detail) {
   // ---- banner slots: on the upper tier fascias (or the lower front wall) ----
   for (const Run& run : runs) {
     if (run.arc) continue;
+    // hung from the upper tier balcony (over its LED ribbon), above the
+    // heads of the last row below, so they read from low cameras too
     bool hasUpper = tiers.size() > 1;
     float r = hasUpper ? tiers[1].r0 - 0.06f : -0.06f;
-    float y = hasUpper ? tiers[0].yEnd() + 1.05f : 0.6f;
-    float h = hasUpper ? 1.2f : 0.95f;
+    float h = hasUpper ? 1.35f : 0.95f;
+    float y = hasUpper ? tiers[1].y0 - 0.08f - h * 0.5f : 0.6f;
     float len = Vector3Distance(run.a, run.b);
     int n = std::max(1, static_cast<int>(len / 17.0f));
     Vector3 along = Vector3Normalize(Vector3Subtract(run.b, run.a));
+    // every other place along the sides; the ends (where the organised
+    // supporters stand) take one at each place
+    bool end = run.section == kLeft || run.section == kRight;
     for (int q = 0; q < n; ++q) {
-      if (q % 2 == 1) continue;
+      if (q % 2 == 1 && !end) continue;
       float t = (q + 0.5f) / n;
       Vector3 p = run.point(r, t);
       BannerSlot s;
       s.center = {p.x, y, p.z};
       s.normal = Vector3Negate(run.n);
-      s.along = Vector3Negate(along);  // text reads left to right seen from the pitch
+      s.along = along;  // each run goes from left to right as seen from the pitch
       s.width = std::min(9.0f, len / n * 0.85f);
       s.height = h;
       s.section = static_cast<uint8_t>(run.section);
