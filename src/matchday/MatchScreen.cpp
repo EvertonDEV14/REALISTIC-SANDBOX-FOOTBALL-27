@@ -322,8 +322,11 @@ void MatchScreen::update(App& app, float dt) {
   }
   if (stage_ == Stage::Failed || !session_) return;
   auto t0 = Clock::now();
-  frameMs_ = frameMs_ * 0.92f + dt * 1000.0f * 0.08f;
-  worstFrameMs_ = std::max(worstFrameMs_ * 0.995f, dt * 1000.0f);
+  // dt is capped at 0.1 s for the simulation; timing uses the real frame time
+  // so slow machines are not shown (or measured) faster than they are.
+  const float realDt = GetFrameTime();
+  frameMs_ = frameMs_ * 0.92f + realDt * 1000.0f * 0.08f;
+  worstFrameMs_ = std::max(worstFrameMs_ * 0.995f, realDt * 1000.0f);
   time_ += dt;
   Settings& prefs = app.settings();
   audio_.setVolumes(MatchVolumes{prefs.masterVolume, prefs.musicVolume, prefs.effectsVolume, prefs.ambienceVolume, prefs.crowdVolume,
@@ -406,7 +409,7 @@ void MatchScreen::updatePlay(App& app, float dt) {
   if (!prefs.hud.passIndicator) frame_.passTarget = -1;
   if (paused_ || stage_ != Stage::Play) frame_.showAim = false;
   scene_.update(frame_, session_->crowd().mood(), paused_ ? 0.0f : dt);
-  measurePerformance(app, dt, live);
+  measurePerformance(app, GetFrameTime(), live);  // real frame time, not the capped dt
 }
 
 // With the automatic level, 30 s of live play are timed (after a warm-up):
