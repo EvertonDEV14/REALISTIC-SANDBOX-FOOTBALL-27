@@ -3,7 +3,7 @@
 
 namespace rsf {
 
-enum class Backdrop { Menu, Hub, Calm };
+enum class Backdrop { Menu, Hub, Calm, None };
 
 // Animated RSF27 backdrop: navy gradient, blue glows, angular light shards and
 // luminous lines. Covers the whole visible area (beyond 16:9 when needed).

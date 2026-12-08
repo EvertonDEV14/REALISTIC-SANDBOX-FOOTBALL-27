@@ -1,0 +1,254 @@
+#include <chrono>
+#include <cmath>
+#include <cstring>
+
+#include "TestFramework.hpp"
+#include "audio/MatchSynth.hpp"
+#include "core/Paths.hpp"
+#include "leagues/Database.hpp"
+#include "match/Match.hpp"
+#include "match/TeamSheetBuilder.hpp"
+#include "raymath.h"
+#include "render/MatchCamera.hpp"
+#include "controls/Bindings.hpp"
+#include "core/Json.hpp"
+#include "storage/Settings.hpp"
+
+using namespace rsf;
+
+namespace {
+
+double rms(const std::vector<int16_t>& s, size_t from, size_t count, size_t stride = 1) {
+  double acc = 0.0;
+  size_t n = 0;
+  for (size_t i = from; i < std::min(s.size(), from + count); i += stride) {
+    double v = s[i] / 32768.0;
+    acc += v * v;
+    ++n;
+  }
+  return n ? std::sqrt(acc / static_cast<double>(n)) : 0.0;
+}
+
+uint32_t le32(const std::vector<unsigned char>& b, size_t at) {
+  return static_cast<uint32_t>(b[at]) | (static_cast<uint32_t>(b[at + 1]) << 8) | (static_cast<uint32_t>(b[at + 2]) << 16) |
+         (static_cast<uint32_t>(b[at + 3]) << 24);
+}
+uint16_t le16(const std::vector<unsigned char>& b, size_t at) {
+  return static_cast<uint16_t>(b[at] | (b[at + 1] << 8));
+}
+
+Database& cameraDb() {
+  static Database db;
+  static bool loaded = false;
+  if (!loaded) {
+    AppPaths p;
+    p.root = rsftest::root();
+    p.saves = rsftest::tempDir("camera-db");
+    std::string err;
+    db.loadAll(p, &err);
+    loaded = true;
+  }
+  return db;
+}
+
+}  // namespace
+
+TEST_CASE("áudio da partida: efeitos sintetizados são válidos e sem estalos") {
+  auto t0 = std::chrono::steady_clock::now();
+  for (int i = 0; i < sfx::kMatchShotCount; ++i) {
+    auto which = static_cast<sfx::MatchShot>(i);
+    sfx::Pcm pcm = sfx::synthesizeShot(which, 7u);
+    std::string name = sfx::matchShotName(which);
+    REQUIRE(!pcm.samples.empty());
+    CHECK(pcm.channels >= 1);
+    CHECK(pcm.sampleRate >= 22050);
+    CHECK(pcm.seconds() > 0.05f);
+    CHECK(pcm.seconds() < 6.0f);
+    int peak = 0;
+    size_t clipped = 0;
+    for (int16_t v : pcm.samples) {
+      peak = std::max(peak, std::abs(static_cast<int>(v)));
+      if (v >= 32767 || v <= -32767) ++clipped;
+    }
+    if (peak < 1600) std::printf("  silencioso: %s (pico %d)\n", name.c_str(), peak);
+    CHECK(peak >= 1600);                        // audible
+    CHECK(clipped * 1000 <= pcm.samples.size());  // practically no clipping
+    // the tail fades out (no click when the sound ends)
+    size_t tail = static_cast<size_t>(pcm.sampleRate * pcm.channels / 200);  // 5 ms
+    double end = rms(pcm.samples, pcm.samples.size() - tail, tail);
+    if (end > 0.02) std::printf("  final abrupto: %s (rms %.3f)\n", name.c_str(), end);
+    CHECK(end <= 0.02);
+  }
+  // deterministic for a seed, different for another one
+  sfx::Pcm a = sfx::synthesizeShot(sfx::MatchShot::KickShot, 11u);
+  sfx::Pcm b = sfx::synthesizeShot(sfx::MatchShot::KickShot, 11u);
+  sfx::Pcm c = sfx::synthesizeShot(sfx::MatchShot::KickShot, 12u);
+  CHECK(a.samples == b.samples);
+  CHECK(a.samples != c.samples);
+  double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  std::printf("  %d efeitos sintetizados em %.0f ms\n", sfx::kMatchShotCount, ms);
+}
+
+TEST_CASE("áudio da partida: ambientes em loop sem salto no ponto de emenda") {
+  auto t0 = std::chrono::steady_clock::now();
+  for (int i = 0; i < sfx::kMatchLoopCount; ++i) {
+    auto which = static_cast<sfx::MatchLoop>(i);
+    std::string name = sfx::matchLoopName(which);
+    sfx::Pcm pcm = sfx::synthesizeLoop(which, 3u);
+    REQUIRE(!pcm.samples.empty());
+    CHECK_EQ(pcm.channels, 2);
+    CHECK(pcm.seconds() >= 6.0f);
+    CHECK(pcm.seconds() <= 20.0f);
+    CHECK_EQ(pcm.samples.size() % 2, static_cast<size_t>(0));
+    double whole = rms(pcm.samples, 0, pcm.samples.size());
+    CHECK(whole > 0.01);  // not silent
+    // the noise beds keep the same level on both sides of the seam (the chants
+    // are musical phrases: their first beat is accented on purpose)
+    bool rhythmic = which == sfx::MatchLoop::ChantHome || which == sfx::MatchLoop::ChantAway;
+    size_t quarter = static_cast<size_t>(pcm.sampleRate / 4) * 2;
+    double head = rms(pcm.samples, 0, quarter), tail = rms(pcm.samples, pcm.samples.size() - quarter, quarter);
+    double ratio = head / std::max(1e-6, tail);
+    double lo = rhythmic ? 0.25 : 0.5, hi = rhythmic ? 4.0 : 2.0;
+    if (ratio < lo || ratio > hi) std::printf("  nível diferente na emenda: %s (%.2f)\n", name.c_str(), ratio);
+    CHECK(ratio > lo);
+    CHECK(ratio < hi);
+    // the jump from the last frame to the first is like any other step of the signal
+    double meanStep = 0.0;
+    for (size_t k = 2; k < pcm.samples.size(); k += 2) meanStep += std::abs(pcm.samples[k] - pcm.samples[k - 2]);
+    meanStep /= static_cast<double>(pcm.samples.size() / 2);
+    for (size_t ch = 0; ch < 2; ++ch) {
+      double seam = std::abs(pcm.samples[ch] - pcm.samples[pcm.samples.size() - 2 + ch]);
+      if (seam > 8.0 * meanStep + 300.0) std::printf("  emenda: %s canal %zu (%.0f x passo %.0f)\n", name.c_str(), ch, seam, meanStep);
+      CHECK(seam <= 8.0 * meanStep + 300.0);
+    }
+  }
+  double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  std::printf("  %d ambientes sintetizados em %.0f ms\n", sfx::kMatchLoopCount, ms);
+}
+
+TEST_CASE("áudio da partida: WAV gerado tem cabeçalho PCM correto") {
+  sfx::Pcm pcm;
+  pcm.sampleRate = 22050;
+  pcm.channels = 2;
+  pcm.samples = {0, 1000, -1000, 32767, -32768, 5};
+  std::vector<unsigned char> wav = sfx::encodeWav(pcm);
+  REQUIRE(wav.size() == 44 + pcm.samples.size() * 2);
+  CHECK(std::memcmp(wav.data(), "RIFF", 4) == 0);
+  CHECK(std::memcmp(wav.data() + 8, "WAVE", 4) == 0);
+  CHECK(std::memcmp(wav.data() + 12, "fmt ", 4) == 0);
+  CHECK_EQ(le16(wav, 20), 1);  // PCM
+  CHECK_EQ(le16(wav, 22), 2);
+  CHECK_EQ(le32(wav, 24), 22050u);
+  CHECK_EQ(le32(wav, 28), 22050u * 4u);
+  CHECK_EQ(le16(wav, 34), 16);
+  CHECK(std::memcmp(wav.data() + 36, "data", 4) == 0);
+  CHECK_EQ(le32(wav, 40), static_cast<uint32_t>(pcm.samples.size() * 2));
+  CHECK_EQ(le32(wav, 4), static_cast<uint32_t>(wav.size() - 8));
+  CHECK_EQ(static_cast<int16_t>(le16(wav, 44 + 3 * 2)), 32767);
+}
+
+TEST_CASE("configurações: arquivo da versão 1 é migrado sem perder valores") {
+  AppPaths paths;
+  paths.root = rsftest::root();
+  paths.saves = rsftest::tempDir("settings-v1");
+  // settings.json as written by version 0.1 (Etapa 1)
+  const char* v1 = R"({
+    "schemaVersion": 1, "gameVersion": "0.1.0",
+    "display": {"windowMode": "borderless", "windowWidth": 1280, "windowHeight": 720, "vsync": false, "fpsLimit": 75,
+                "showFps": true, "reduceMotion": true},
+    "audio": {"master": 0.4, "music": 0.3, "effects": 0.9, "muteWhenUnfocused": false},
+    "controls": {"hints": "keyboard"},
+    "match": {"halfLengthMinutes": 7, "difficulty": 3, "weather": "rain", "timeOfDay": "night"}
+  })";
+  REQUIRE(writeFileBytes(paths.saves / "settings.json", v1, std::strlen(v1)));
+  std::string warn;
+  Settings s = loadSettings(paths, &warn);
+  CHECK(warn.empty());
+  // version 1 values are kept
+  CHECK(s.windowMode == WindowMode::Borderless);
+  CHECK_EQ(s.windowWidth, 1280);
+  CHECK_EQ(s.fpsLimit, 75);
+  CHECK(!s.vsync);
+  CHECK(s.reduceMotion);
+  CHECK_EQ(s.masterVolume, 0.4f);
+  CHECK_EQ(s.musicVolume, 0.3f);
+  CHECK_EQ(s.effectsVolume, 0.9f);
+  CHECK(s.hints == HintStyle::Keyboard);
+  CHECK_EQ(s.halfLengthMinutes, 7);
+  CHECK_EQ(s.difficulty, 3);
+  CHECK_EQ(s.weather, std::string("rain"));
+  CHECK_EQ(s.timeOfDay, std::string("night"));
+  // new sections start from the defaults
+  Settings d;
+  CHECK_EQ(s.quality, std::string("auto"));
+  CHECK_EQ(s.cameraStyle, d.cameraStyle);
+  CHECK_EQ(s.crowdVolume, d.crowdVolume);
+  CHECK_EQ(s.hud.radar, d.hud.radar);
+  CHECK(controls::findConflicts(s.bindings).empty());
+  // the old file is kept and the new one is version 2
+  CHECK(std::filesystem::exists(paths.saves / "settings.json.v1.bak"));
+  Json j;
+  std::string err;
+  REQUIRE(loadJsonFile(paths.saves / "settings.json", j, &err));
+  CHECK_EQ(jint(j, "schemaVersion", 0), 2);
+  // a second load does not migrate again
+  std::filesystem::remove(paths.saves / "settings.json.v1.bak");
+  Settings again = loadSettings(paths, &warn);
+  CHECK_EQ(again.windowWidth, 1280);
+  CHECK(!std::filesystem::exists(paths.saves / "settings.json.v1.bak"));
+  std::filesystem::remove_all(paths.saves);
+}
+
+TEST_CASE("câmera: enquadramento constante em todo o campo e pênalti atrás da bola") {
+  Database& db = cameraDb();
+  const Club* h = db.club("bra-flamengo");
+  const Club* a = db.club("bra-palmeiras");
+  REQUIRE(h != nullptr);
+  REQUIRE(a != nullptr);
+  match::MatchConfig cfg;
+  cfg.teams[0] = match::makeTeamSheet(db, *h, "home", autoLineup(db.squad(h->id), formationById("4-3-3"), 9));
+  cfg.teams[1] = match::makeTeamSheet(db, *a, "away", autoLineup(db.squad(a->id), formationById("4-4-2"), 9));
+  cfg.humanTeam = -1;
+  match::Match m(cfg);
+  for (int style = 0; style < render::kCameraStyleCount; ++style) {
+    render::MatchCamera cam;
+    render::CameraPrefs prefs;
+    prefs.style = style;
+    cam.setPrefs(prefs);
+    float visible[3], pitchDeg[3];
+    const float zs[3] = {-24.0f, 0.0f, 22.0f};
+    for (int k = 0; k < 3; ++k) {
+      Vector3 ball{10.0f, 0.11f, zs[k]};
+      for (int f = 0; f < 600; ++f) cam.follow(m, ball, {0, 0, 0}, {ball.x, ball.z}, false, 1.0f / 60.0f);
+      const Camera3D& c = cam.camera();
+      float d = Vector3Distance(c.position, c.target);
+      visible[k] = 2.0f * d * std::tan(c.fovy * 0.5f * DEG2RAD);
+      Vector3 dir = Vector3Normalize(Vector3Subtract(c.target, c.position));
+      pitchDeg[k] = std::asin(-dir.y) * RAD2DEG;
+      CHECK(c.position.y > 5.0f);
+      CHECK(c.position.z > c.target.z);  // on the main stand side, looking across the pitch
+    }
+    // players keep the same size on screen wherever the ball is
+    CHECK(std::fabs(visible[0] - visible[1]) < 0.04f * visible[1]);
+    CHECK(std::fabs(visible[2] - visible[1]) < 0.04f * visible[1]);
+    // steeper near the main stand, flatter towards the far touchline
+    CHECK(pitchDeg[2] > pitchDeg[1]);
+    CHECK(pitchDeg[1] > pitchDeg[0]);
+    CHECK(pitchDeg[0] > 12.0f);
+    CHECK(pitchDeg[2] < 60.0f);
+  }
+  // the stand the main camera sits in is hidden
+  render::MatchCamera cam;
+  for (int f = 0; f < 600; ++f) cam.follow(m, {0, 0.11f, 20.0f}, {0, 0, 0}, {0, 20.0f}, false, 1.0f / 60.0f);
+  auto vis = cam.visibleSections(10.0f);
+  CHECK(!vis[render::kNear]);
+  CHECK(vis[render::kFar]);
+  // penalty at +X: behind the spot, looking at the goal
+  cam.penalty({41.5f, 0.0f}, 1, 1.0f / 60.0f);
+  cam.snap();
+  const Camera3D& c = cam.camera();
+  CHECK(c.position.x < 41.5f);
+  CHECK(c.target.x > 41.5f);
+  CHECK(c.position.y > 2.0f);
+  CHECK(cam.mode() == render::CamMode::Penalty);
+}

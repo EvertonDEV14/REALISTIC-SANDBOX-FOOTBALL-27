@@ -18,6 +18,12 @@ class Screen {
   virtual void onLeave(App&) {}
   virtual void frame(App& app) = 0;
   virtual Backdrop backdrop() const { return Backdrop::Menu; }
+  // Optional hooks for real-time screens (the match): update() runs every
+  // frame before drawing (simulation, camera), drawWorld() draws over the
+  // whole window before the 2D canvas (3D scene). Screens that draw a world
+  // usually return Backdrop::None.
+  virtual void update(App&, float /*dt*/) {}
+  virtual void drawWorld(App&) {}
 
   WidgetId savedFocus = 0;  // restored when returning to this screen
 };

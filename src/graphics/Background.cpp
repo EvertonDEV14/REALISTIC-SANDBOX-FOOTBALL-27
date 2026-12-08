@@ -64,6 +64,7 @@ void spotlight(Vector2 p, float size, float strength, float beamAngleDeg, float 
 }  // namespace
 
 void drawBackdrop(Backdrop style, float time, bool animate, const Texture2D* image) {
+  if (style == Backdrop::None) return;
   Rectangle v = canvas::visibleArea();
   float t = animate ? time : 0.0f;
   draw::gradientV(v, theme::bgNavy, theme::bgDeep);

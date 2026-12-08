@@ -24,7 +24,7 @@ enum class EventType : uint8_t {
   Block,         // shot blocked by an outfield player
   Tackle,        // player = tackler, other = victim, extra 1 = won the ball
   Foul,          // player = offender, other = victim, extra 1 = in the penalty area
-  Card,          // player, extra 1 yellow, 2 red, 3 second yellow (red)
+  Card,          // player, value 1 yellow, 2 red, 3 second yellow (red)
   Advantage,     // team that benefits
   Offside,       // player = offender
   Out,           // extra = RestartKind awarded, team = team awarded

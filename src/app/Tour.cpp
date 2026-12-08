@@ -1,5 +1,7 @@
 #include "app/Tour.hpp"
 
+#include <algorithm>
+#include <cstdlib>
 #include <functional>
 #include <string>
 #include <vector>
@@ -9,6 +11,7 @@
 #include "core/Log.hpp"
 #include "customization/CustomizeMenuScreen.hpp"
 #include "menus/MainMenuScreen.hpp"
+#include "matchday/MatchScreen.hpp"
 #include "menus/SettingsScreen.hpp"
 #include "quickmatch/QuickMatchScreens.hpp"
 #include "ui/Ui.hpp"
@@ -66,7 +69,43 @@ class ScreenshotTour : public AppDriver {
         {"20-hub-escritorio", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Office)); }, 0.8f},
         {"21-hub-desenvolvimento", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Development)); }, 0.8f},
         {"22-personalizacao", [](App& a) { a.resetTo(makeCustomizeMenuScreen()); }, 0.8f},
+        // Match: presentation (normal length), play, penalty, pause, half time, full time.
+        {"23-partida-estadio",
+         [this](App& a) {
+           // the tour changes the presentation length; the user's value comes back at the end
+           if (!introSaved_) introBefore_ = a.settings().introLength, introSaved_ = true;
+           a.settings().introLength = "normal";
+           a.resetTo(makeMatchScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras")));
+         },
+         2.0f},
+        {"24-partida-entrada", [](App&) {}, 3.5f},
+        {"25-partida-entrada-2", [](App&) {}, 4.5f},
+        {"26-partida-escalacao", [](App&) {}, 2.5f},
+        {"27-partida-escalacao-2", [](App&) {}, 3.2f},
+        {"28-partida-inicio", [](App& a) { matchScreenCommand(a.top(), "skip-intro"); }, 3.0f},
+        {"29-partida-jogo", [](App&) {}, 6.0f},
+        {"30-partida-penalti", [](App& a) { matchScreenCommand(a.top(), "penalty"); }, 7.5f},
+        {"31-partida-pausa", [](App& a) { matchScreenCommand(a.top(), "pause"); }, 0.4f},
+        {"32-partida-intervalo", [](App& a) { matchScreenCommand(a.top(), "half-time"); }, 3.5f},
+        {"33-partida-fim", [](App& a) { matchScreenCommand(a.top(), "full-time"); }, 4.0f},
+        // CPU x CPU without presentation: the match plays by itself.
+        {"34-cpu-jogo-1",
+         [this](App& a) {
+           if (!introSaved_) introBefore_ = a.settings().introLength, introSaved_ = true;
+           a.settings().introLength = "off";
+           auto m = sampleMatch(a, "bra-flamengo", "bra-palmeiras");
+           m->humanSide = -1;
+           a.resetTo(makeMatchScreen(m));
+         },
+         9.0f},
+        {"35-cpu-jogo-2", [](App&) {}, 10.0f},
+        {"36-cpu-jogo-3", [](App&) {}, 12.0f},
     };
+    // RSF_TOUR_FROM=23 starts the tour at the first step whose name is >= "23" (quicker checks).
+    if (const char* from = std::getenv("RSF_TOUR_FROM")) {
+      std::string f = from;
+      steps_.erase(std::remove_if(steps_.begin(), steps_.end(), [&](const Step& st) { return st.name < f; }), steps_.end());
+    }
   }
 
   bool afterDraw(App& app) override {
@@ -77,7 +116,10 @@ class ScreenshotTour : public AppDriver {
       loadingShot_ = true;
     }
     if (!app.db().ready()) return true;
-    if (index_ >= steps_.size()) return false;
+    if (index_ >= steps_.size()) {
+      if (introSaved_) restoreSettings(app);
+      return false;
+    }
     Step& s = steps_[index_];
     if (!started_) {
       // Wait for the startup hand-over to the main menu before driving.
@@ -103,6 +145,10 @@ class ScreenshotTour : public AppDriver {
     std::function<void(App&)> setup;
     float wait;
   };
+  void restoreSettings(App& app) {
+    app.settings().introLength = introBefore_;
+    introSaved_ = false;
+  }
   void capture(App& app, const std::string& name) {
     std::string err;
     auto file = dir_ / (name + ".png");
@@ -112,6 +158,8 @@ class ScreenshotTour : public AppDriver {
 
   std::filesystem::path dir_;
   std::string careerId_;
+  std::string introBefore_;
+  bool introSaved_ = false;
   std::vector<Step> steps_;
   size_t index_ = 0;
   bool started_ = false, loadingShot_ = false;

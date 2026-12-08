@@ -1,0 +1,642 @@
+#include "matchday/MatchScreen.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+#include "app/App.hpp"
+#include "audio/MatchAudio.hpp"
+#include "controls/Bindings.hpp"
+#include "core/Log.hpp"
+#include "core/Strings.hpp"
+#include "core/Utf8.hpp"
+#include "graphics/Canvas.hpp"
+#include "graphics/Draw.hpp"
+#include "graphics/Icons.hpp"
+#include "graphics/Renderers.hpp"
+#include "graphics/Text.hpp"
+#include "graphics/Theme.hpp"
+#include "matchday/MatchBuilder.hpp"
+#include "matchday/MatchHud.hpp"
+#include "matchday/MatchIntro.hpp"
+#include "matchday/MatchSession.hpp"
+#include "match/MatchAccess.hpp"
+#include "menus/MainMenuScreen.hpp"
+#include "raymath.h"
+#include "render/MatchCamera.hpp"
+#include "render/MatchScene.hpp"
+#include "ui/Widgets.hpp"
+
+namespace rsf {
+
+namespace {
+
+using matchday::IntroStage;
+using matchday::MatchBundle;
+using matchday::MatchHud;
+using matchday::MatchIntro;
+using matchday::MatchSession;
+using match::Phase;
+using match::RestartKind;
+using Clock = std::chrono::steady_clock;
+
+float msSince(Clock::time_point t0) { return std::chrono::duration<float, std::milli>(Clock::now() - t0).count(); }
+
+render::CameraPrefs cameraPrefs(const Settings& s) {
+  return render::CameraPrefs{s.cameraStyle, s.cameraHeight, s.cameraZoom, s.cameraSpeed};
+}
+
+// ---------------------------------------------------------------------------
+// Dialogs of the pause menu
+// ---------------------------------------------------------------------------
+
+// Every command of the match with its keys (read-only; remapped in
+// Configurações > Controles).
+class CommandsDialog : public Dialog {
+ public:
+  bool frame(App& app) override {
+    Ui& u = ui();
+    Rectangle c = drawDialogFrame(1300, 900, "Comandos da partida", Icon::Keyboard, theme::lime);
+    const controls::ControlMap& map = app.settings().bindings;
+    const auto& table = controls::commandTable();
+    int rows = (static_cast<int>(table.size()) + 1) / 2;
+    float colW = (c.width - 40) / 2, rowH = std::min(52.0f, (c.height - 90) / static_cast<float>(rows));
+    for (size_t i = 0; i < table.size(); ++i) {
+      const controls::CmdInfo& ci = table[i];
+      int col = static_cast<int>(i) / rows, row = static_cast<int>(i) % rows;
+      Rectangle r{c.x + col * (colW + 40), c.y + row * rowH, colW, rowH - 6};
+      if (row % 2 == 0) draw::rounded(r, 6, theme::rowAlt);
+      drawTextBox(ci.label, {r.x + 14, r.y, r.width * 0.55f, r.height}, ts(Face::BodyMedium, 22, theme::text), HAlign::Left,
+                  VAlign::Middle, 15);
+      std::string keys = controls::bindingLabel(map.get(ci.cmd, 0));
+      std::string alt = controls::bindingLabel(map.get(ci.cmd, 1));
+      if (map.get(ci.cmd, 0).empty()) keys = "—";
+      if (!map.get(ci.cmd, 1).empty()) keys += "  /  " + alt;
+      drawTextBox(keys, {r.x + r.width * 0.55f, r.y, r.width * 0.45f - 14, r.height}, ts(Face::Heading, 22, theme::limeText),
+                  HAlign::Right, VAlign::Middle, 14);
+    }
+    drawTextBox("Para trocar uma tecla, use Configurações > Controles no menu principal.", {c.x, c.y + c.height - 60, c.width - 300, 60},
+                ts(Face::Body, 22, theme::textSoft), HAlign::Left);
+    widgets::ButtonOpts bo;
+    bo.style = widgets::Style::Primary;
+    bool done = widgets::button(wid("cmd.done"), {c.x + c.width - 260, c.y + c.height - 60, 260, 60}, "Fechar", bo);
+    if (u.interactive() && u.in().pressed(Action::Back)) {
+      u.in().consume(Action::Back);
+      done = true;
+    }
+    return !done;
+  }
+};
+
+// Camera and HUD options applied live (saved with the settings).
+class ViewOptionsDialog : public Dialog {
+ public:
+  bool frame(App& app) override {
+    Ui& u = ui();
+    Rectangle c = drawDialogFrame(1300, 860, "Câmera e HUD", Icon::Gear, theme::lime);
+    Settings& s = app.settings();
+    float colW = (c.width - 60) / 2;
+    float y = c.y;
+    auto left = [&](float h = 66) {
+      Rectangle r{c.x, y, colW, h};
+      y += h + 12;
+      return r;
+    };
+    if (int d = widgets::selector(wid("vo.style"), left(), "Câmera", render::cameraStyleLabel(s.cameraStyle)))
+      s.cameraStyle = (s.cameraStyle + d + render::kCameraStyleCount) % render::kCameraStyleCount;
+    widgets::slider(wid("vo.height"), left(), "Altura", s.cameraHeight, 0.0f, 1.0f, 0.05f, str::fmt("%d%%", int(s.cameraHeight * 100 + 0.5f)));
+    widgets::slider(wid("vo.zoom"), left(), "Enquadramento", s.cameraZoom, 0.0f, 1.0f, 0.05f, str::fmt("%d%%", int(s.cameraZoom * 100 + 0.5f)));
+    widgets::slider(wid("vo.speed"), left(), "Velocidade da câmera", s.cameraSpeed, 0.0f, 1.0f, 0.05f,
+                    str::fmt("%d%%", int(s.cameraSpeed * 100 + 0.5f)));
+    widgets::slider(wid("vo.scale"), left(), "Tamanho do HUD", s.hud.scale, 0.7f, 1.3f, 0.05f, str::fmt("%d%%", int(s.hud.scale * 100 + 0.5f)));
+    widgets::slider(wid("vo.opacity"), left(), "Opacidade do HUD", s.hud.opacity, 0.3f, 1.0f, 0.05f,
+                    str::fmt("%d%%", int(s.hud.opacity * 100 + 0.5f)));
+    const char* scorePos[] = {"Superior esquerdo", "Superior central", "Superior direito"};
+    if (int d = widgets::selector(wid("vo.scorepos"), left(), "Placar", scorePos[std::clamp(s.hud.scorePos, 0, 2)]))
+      s.hud.scorePos = (s.hud.scorePos + d + 3) % 3;
+    y = c.y;
+    auto right = [&] {
+      Rectangle r{c.x + colW + 60, y, colW, 58};
+      y += 66;
+      return r;
+    };
+    widgets::toggle(wid("vo.t1"), right(), "Placar e relógio", s.hud.scoreboard);
+    widgets::toggle(wid("vo.t2"), right(), "Radar", s.hud.radar);
+    const char* radarPos[] = {"Inferior central", "Inferior esquerdo", "Inferior direito", "Superior direito"};
+    if (int d = widgets::selector(wid("vo.radarpos"), right(), "Posição do radar", radarPos[std::clamp(s.hud.radarPos, 0, 3)]))
+      s.hud.radarPos = (s.hud.radarPos + d + 4) % 4;
+    widgets::toggle(wid("vo.t3"), right(), "Painel do jogador", s.hud.playerPanel);
+    widgets::toggle(wid("vo.t4"), right(), "Painel do adversário", s.hud.opponentPanel);
+    widgets::toggle(wid("vo.t5"), right(), "Barra de força", s.hud.powerBar);
+    widgets::toggle(wid("vo.t6"), right(), "Indicador de passe", s.hud.passIndicator);
+    widgets::toggle(wid("vo.t7"), right(), "Nome sobre o jogador", s.hud.playerName);
+    widgets::toggle(wid("vo.t8"), right(), "Mensagens (faltas, cartões...)", s.hud.messages);
+    s.clamp();
+    widgets::ButtonOpts bo;
+    bo.style = widgets::Style::Primary;
+    bool done = widgets::button(wid("vo.done"), {c.x + c.width - 260, c.y + c.height - 60, 260, 60}, "Concluir", bo);
+    if (u.interactive() && u.in().pressed(Action::Back)) {
+      u.in().consume(Action::Back);
+      done = true;
+    }
+    if (done) app.saveSettings();
+    return !done;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// The match screen
+// ---------------------------------------------------------------------------
+enum class Stage { Loading, Intro, Play, HalfTime, FullTime, Failed };
+
+class MatchScreen : public Screen {
+ public:
+  explicit MatchScreen(std::shared_ptr<MatchSetup> setup) : setup_(std::move(setup)) {}
+  ~MatchScreen() override {
+    audio_.shutdown();
+    scene_.shutdown();
+    if (menuAudio_) menuAudio_->setMenuSuspended(false);
+  }
+
+  const char* name() const override { return "match"; }
+  Backdrop backdrop() const override { return world() ? Backdrop::None : Backdrop::Calm; }
+
+  void onEnter(App& app) override {
+    menuAudio_ = &app.audio();
+    app.audio().previewClose();
+    app.audio().setMenuSuspended(true);
+    audio_.suspend(false);
+  }
+  void onLeave(App&) override { audio_.suspend(true); }
+
+  void update(App& app, float dt) override;
+  void drawWorld(App& app) override;
+  void frame(App& app) override;
+  bool command(std::string_view c);
+
+ private:
+  bool world() const { return scene_.ready() && stage_ != Stage::Loading && stage_ != Stage::Failed; }
+  void load(App& app);
+  void startPlay();
+  void updatePlay(App& app, float dt);
+  void updateCamera(float dt);
+  controls::AimInfo aimInfo() const;
+  void drawLoading(App& app);
+  void drawPause(App& app);
+  void drawDiagnostics(App& app);
+  void leaveMatch(App& app);
+
+  std::shared_ptr<MatchSetup> setup_;
+  Stage stage_ = Stage::Loading;
+  int loadFrames_ = 0;
+  std::string failure_;
+  MatchBundle bundle_;
+  std::unique_ptr<MatchSession> session_;
+  render::MatchScene scene_;
+  render::MatchCamera cam_;
+  render::SceneFrame frame_{};
+  MatchIntro intro_;
+  MatchHud hud_;
+  MatchAudio audio_;
+  AudioManager* menuAudio_ = nullptr;
+  bool paused_ = false;
+  bool diagnostics_ = false;
+  bool snapCamera_ = true;
+  bool kickoffWhistled_ = false;
+  bool penaltyCam_ = false;
+  float penaltyHold_ = 0.0f;
+  Vector2 penaltySpot_{0.0f, 0.0f};
+  int penaltyDir_ = 1;
+  float time_ = 0.0f;
+  float frameMs_ = 16.7f, simMs_ = 0.0f, renderMs_ = 0.0f, loadSeconds_ = 0.0f;
+  float worstFrameMs_ = 0.0f;
+  std::vector<std::string> warnings_;
+  std::vector<render::CrowdReaction> reactions_;
+};
+
+void MatchScreen::load(App& app) {
+  auto t0 = Clock::now();
+  const Settings& prefs = app.settings();
+  bundle_ = matchday::buildMatch(app.db(), *setup_, prefs, app.paths());
+  std::string warning;
+  if (!scene_.init(bundle_.scene, &warning)) {
+    failure_ = warning.empty() ? "Não foi possível preparar a cena 3D da partida neste computador." : warning;
+    stage_ = Stage::Failed;
+    log::error("Cena da partida não iniciada: %s", failure_.c_str());
+    return;
+  }
+  if (!warning.empty()) warnings_.push_back(warning);
+  session_ = std::make_unique<MatchSession>(bundle_.config);
+  hud_.init(bundle_, app.db());
+
+  MatchAudioSetup as;
+  as.homeChant = pathFromUtf8(bundle_.sounds.homeChant);
+  as.awayChant = pathFromUtf8(bundle_.sounds.awayChant);
+  as.homeGoal = pathFromUtf8(bundle_.sounds.homeGoal);
+  as.awayGoal = pathFromUtf8(bundle_.sounds.awayGoal);
+  as.homeAnthem = pathFromUtf8(bundle_.sounds.homeAnthem);
+  as.stadiumAmbience = pathFromUtf8(bundle_.sounds.stadiumAmbience);
+  as.cacheDir = app.paths().saves / "cache";
+  as.fill = bundle_.scene.crowd.fill;
+  as.awayShare = 0.06f + 0.12f * bundle_.scene.crowd.awayFill;
+  float front = scene_.stadium().standFront();
+  as.awaySector = Vector3{52.5f + front + 6.0f, 5.0f, 3.0f};
+  audio_.init(as, &warnings_);
+
+  cam_.setPrefs(cameraPrefs(prefs));
+  diagnostics_ = prefs.diagnostics;
+  float secs = introSeconds(prefs.introLength);
+  if (secs > 0.0f) {
+    intro_.start(secs, scene_.stadium().tunnelMouth(), front, static_cast<uint32_t>(bundle_.config.seed));
+    stage_ = Stage::Intro;
+    audio_.setAnthem(true);
+  } else {
+    startPlay();
+  }
+  for (const std::string& w : warnings_) app.toast(w, ToastKind::Warning);
+  loadSeconds_ = msSince(t0) / 1000.0f;
+  log::info("Partida preparada em %.2f s (qualidade %s, escala %.2f). %s", loadSeconds_, render::qualityLabel(bundle_.quality),
+            bundle_.renderScale, bundle_.qualityNote.c_str());
+}
+
+void MatchScreen::startPlay() {
+  stage_ = Stage::Play;
+  audio_.setAnthem(false);
+  audio_.setPresentation(0.0f);
+  hud_.clearMessages();
+  snapCamera_ = true;
+}
+
+controls::AimInfo MatchScreen::aimInfo() const {
+  controls::AimInfo a;
+  const Camera3D& c = cam_.camera();
+  a.cameraYaw = cam_.yaw();
+  Ray ray = GetScreenToWorldRay(GetMousePosition(), c);
+  if (std::fabs(ray.direction.y) > 1e-4f) {
+    float t = -ray.position.y / ray.direction.y;
+    if (t > 0.0f) {
+      a.ground = Vector2{ray.position.x + ray.direction.x * t, ray.position.z + ray.direction.z * t};
+      a.groundValid = true;
+    }
+  }
+  const match::Match& m = session_->match();
+  float gx;
+  if (penaltyCam_) gx = static_cast<float>(penaltyDir_) * 52.5f;
+  else gx = m.oppGoal(std::max(0, m.config().humanTeam)).x;
+  if (std::fabs(ray.direction.x) > 1e-4f) {
+    float t = (gx - ray.position.x) / ray.direction.x;
+    if (t > 0.0f) {
+      a.goalPlane = Vector3Add(ray.position, Vector3Scale(ray.direction, t));
+      a.goalValid = true;
+    }
+  }
+  return a;
+}
+
+void MatchScreen::updateCamera(float dt) {
+  const match::Match& m = session_->match();
+  bool penaltyRestart = m.phase() == Phase::Restart && m.restart.kind == RestartKind::Penalty;
+  bool takerAtSpot = false;
+  if (penaltyRestart) {
+    penaltySpot_ = m.restart.spot;
+    penaltyDir_ = m.restart.spot.x >= 0.0f ? 1 : -1;
+    // cut to the penalty camera once the taker is at the ball (the main camera shows him walking up)
+    int tk = m.restart.taker;
+    Vector2 d{0.0f, 0.0f};
+    if (tk >= 0) {
+      Vector2 p = session_->playerBody(tk).pos;
+      d = {p.x - m.restart.spot.x, p.y - m.restart.spot.y};
+    }
+    takerAtSpot = m.restart.ready || m.restart.timer > 6.0f || (tk >= 0 && d.x * d.x + d.y * d.y < 25.0f);
+  }
+  bool penaltyNow = (penaltyRestart && takerAtSpot) || m.penaltyInProgress;
+  // keep the penalty view a moment after the kick (save, rebound, goal)
+  if (penaltyNow) penaltyHold_ = 1.4f;
+  else penaltyHold_ = std::max(0.0f, penaltyHold_ - dt);
+  bool wasPenalty = penaltyCam_;
+  penaltyCam_ = penaltyNow || (penaltyHold_ > 0.0f && m.phase() != Phase::Restart);
+  if (penaltyCam_) {
+    cam_.penalty(penaltySpot_, penaltyDir_, dt);
+    if (!wasPenalty) cam_.snap();  // cut to the penalty camera
+  } else {
+    int focus = m.config().humanTeam >= 0 ? m.controlled() : m.owner;
+    Vector2 f = focus >= 0 ? session_->playerBody(focus).pos : m.ballGround();
+    cam_.follow(m, session_->ballPosition(), session_->ballVelocity(), f, focus >= 0, dt);
+    if (wasPenalty) cam_.snap();  // cut back to the main camera
+  }
+  if (snapCamera_) {
+    cam_.snap();
+    snapCamera_ = false;
+  }
+}
+
+void MatchScreen::update(App& app, float dt) {
+  if (stage_ == Stage::Loading) {
+    if (++loadFrames_ >= 3) load(app);  // the loading card is on screen first
+    return;
+  }
+  if (stage_ == Stage::Failed || !session_) return;
+  auto t0 = Clock::now();
+  frameMs_ = frameMs_ * 0.92f + dt * 1000.0f * 0.08f;
+  worstFrameMs_ = std::max(worstFrameMs_ * 0.995f, dt * 1000.0f);
+  time_ += dt;
+  Settings& prefs = app.settings();
+  audio_.setVolumes(MatchVolumes{prefs.masterVolume, prefs.musicVolume, prefs.effectsVolume, prefs.ambienceVolume, prefs.crowdVolume,
+                                 prefs.muteWhenUnfocused && !IsWindowFocused()});
+  cam_.setPrefs(cameraPrefs(prefs));
+  if (IsKeyPressed(KEY_F3)) diagnostics_ = !diagnostics_;
+  const controls::ControlMap& map = prefs.bindings;
+  bool dialog = app.hasDialog();
+
+  if (stage_ == Stage::Intro) {
+    bool skip = !dialog && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ESCAPE) ||
+                            IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
+    if (skip) {
+      intro_.skip();
+      app.input().consumeAll();
+    }
+    intro_.update(dt);
+    if (intro_.done()) {
+      startPlay();
+    } else {
+      float pres = intro_.stage() == IntroStage::WalkOut ? 1.0f : intro_.stage() == IntroStage::Stadium ? 0.6f : 0.8f;
+      audio_.setPresentation(pres);
+      session_->frame(dt, false, map, controls::AimInfo{}, false);
+      session_->fillFrame(frame_, time_);
+      frame_.controlled = -1;
+      frame_.passTarget = -1;
+      frame_.showAim = false;
+      intro_.fillFrame(frame_);
+      intro_.driveCamera(cam_, dt);
+      audio_.setListener(cam_.camera());
+      reactions_ = session_->crowd().takeReactions();
+      audio_.update(dt, session_->crowd(), reactions_);
+      scene_.update(frame_, session_->crowd().mood(), dt);
+      simMs_ = msSince(t0);
+      return;
+    }
+  }
+  updatePlay(app, dt);
+  simMs_ = msSince(t0);
+}
+
+void MatchScreen::updatePlay(App& app, float dt) {
+  Settings& prefs = app.settings();
+  const controls::ControlMap& map = prefs.bindings;
+  match::Match& m = session_->match();
+  bool dialog = app.hasDialog();
+  if (stage_ == Stage::Play && !dialog && controls::pressed(map, controls::Cmd::Pause)) {
+    paused_ = !paused_;
+    app.input().consume(Action::Back);
+    app.input().consume(Action::Menu);
+  }
+  bool live = stage_ == Stage::Play && !paused_ && !dialog;
+  if (live && controls::pressed(map, controls::Cmd::ToggleRadar)) prefs.hud.radar = !prefs.hud.radar;
+  if (live && controls::pressed(map, controls::Cmd::CameraZoom)) cam_.setZoomToggle(!cam_.zoomToggle());
+  audio_.setPaused(paused_ || dialog);
+
+  controls::AimInfo aim = aimInfo();
+  session_->frame(dt, !paused_ && !dialog, map, aim, live);
+  for (const match::MatchEvent& e : session_->frameEvents()) {
+    hud_.onEvent(e, m);
+    audio_.onEvent(e);
+    scene_.onEvent(e);
+  }
+  hud_.update(m, paused_ ? 0.0f : dt);
+
+  // referee whistle when the kick-off can be taken
+  bool koReady = m.phase() == Phase::Kickoff && m.restart.ready;
+  if (koReady && !kickoffWhistled_) audio_.whistle(sfx::MatchShot::WhistleShort);
+  kickoffWhistled_ = m.phase() == Phase::Kickoff ? (kickoffWhistled_ || koReady) : false;
+
+  if (stage_ == Stage::Play && m.phase() == Phase::HalfTime && m.phaseTime() > 2.5f) stage_ = Stage::HalfTime;
+  if (stage_ == Stage::Play && m.phase() == Phase::FullTime && m.phaseTime() > 3.0f) stage_ = Stage::FullTime;
+
+  updateCamera(dt);
+  audio_.setListener(cam_.camera());
+  reactions_ = session_->crowd().takeReactions();
+  audio_.update(dt, session_->crowd(), reactions_);
+  session_->fillFrame(frame_, time_);
+  if (!prefs.hud.passIndicator) frame_.passTarget = -1;
+  if (paused_ || stage_ != Stage::Play) frame_.showAim = false;
+  scene_.update(frame_, session_->crowd().mood(), paused_ ? 0.0f : dt);
+}
+
+void MatchScreen::drawWorld(App& app) {
+  if (!world()) return;
+  auto t0 = Clock::now();
+  (void)app;
+  float scale = std::clamp(bundle_.renderScale, 0.5f, 1.0f);
+  scene_.render(cam_.camera(), frame_, session_->crowd().mood(), cam_.visibleSections(scene_.stadium().standFront()), scale);
+  renderMs_ = renderMs_ * 0.9f + msSince(t0) * 0.1f;
+}
+
+void MatchScreen::drawLoading(App& app) {
+  const Database& db = app.db();
+  const Club* home = db.club(setup_->home.clubId);
+  const Club* away = db.club(setup_->away.clubId);
+  Rectangle r{(canvas::kWidth - 1000) * 0.5f, 330, 1000, 380};
+  draw::shadow(r, 14, 30, Color{0, 0, 0, 160});
+  draw::rounded(r, 14, theme::panel);
+  draw::rect({r.x, r.y, r.width, 8}, theme::lime);
+  if (home) drawClubCrest(*home, {r.x + 90, r.y + 70, 170, 170});
+  if (away) drawClubCrest(*away, {r.x + r.width - 260, r.y + 70, 170, 170});
+  drawTextBox("x", {r.x, r.y + 110, r.width, 90}, ts(Face::Display, 80, theme::limeText), HAlign::Center);
+  drawTextBox("PREPARANDO A PARTIDA", {r.x, r.y + 262, r.width, 50}, ts(Face::Display, 42, theme::text), HAlign::Center);
+  drawTextBox("Montando o estádio, a torcida e os sons do jogo...", {r.x, r.y + 312, r.width, 34}, ts(Face::Body, 24, theme::textSoft),
+              HAlign::Center);
+  float t = app.time();
+  for (int i = 0; i < 3; ++i) {
+    float a = 0.35f + 0.65f * (0.5f + 0.5f * std::sin(t * 5.0f - static_cast<float>(i) * 0.9f));
+    draw::circle({canvas::kWidth * 0.5f - 30 + i * 30.0f, r.y + 236}, 7, theme::withAlpha(theme::lime, a));
+  }
+}
+
+void MatchScreen::drawDiagnostics(App& app) {
+  const render::SceneStats& st = scene_.stats();
+  const render::QualityProfile& qp = scene_.profile();
+  std::vector<std::string> lines = {
+      str::fmt("%d FPS  |  quadro %.1f ms (pior %.1f)  |  lógica %.2f ms  |  cena %.2f ms", GetFPS(), frameMs_, worstFrameMs_, simMs_,
+               renderMs_),
+      str::fmt("Qualidade %s  |  cena %dx%d  |  janela %dx%d", render::qualityLabel(bundle_.quality), st.renderWidth, st.renderHeight,
+               GetScreenWidth(), GetScreenHeight()),
+      str::fmt("Triângulos %zu  |  torcedores %zu (%s)  |  bandeiras %zu", st.triangles, st.spectators,
+               st.instancedCrowd ? "instanciados" : "simplificados", st.flags),
+      str::fmt("Sombras: %d luz(es), mapa %d, a cada %d quadro(s)  |  rede %s", st.shadowLights, qp.shadowMapSize, qp.shadowEvery,
+               qp.clothSim ? "dinâmica" : "estática"),
+      audio_.describe(),
+      str::fmt("Simulação %.0f s reais  |  carregamento %.2f s  |  %s", session_->simSeconds(), loadSeconds_,
+               st.degradedShaders ? "shaders simplificados" : "shaders completos"),
+  };
+  if (!bundle_.qualityNote.empty()) lines.push_back(bundle_.qualityNote);
+  float h = 16 + lines.size() * 30.0f;
+  Rectangle r{30, canvas::kHeight - h - 250, 1040, h};
+  draw::rounded(r, 8, Color{0, 0, 0, 185});
+  for (size_t i = 0; i < lines.size(); ++i)
+    drawTextBox(lines[i], {r.x + 14, r.y + 8 + i * 30.0f, r.width - 28, 30}, ts(Face::BodyMedium, 20, i == 0 ? theme::lime : theme::textSoft),
+                HAlign::Left, VAlign::Middle, 13);
+  (void)app;
+}
+
+void MatchScreen::leaveMatch(App& app) {
+  app.confirm("Sair da partida", "A partida será encerrada e o resultado não será registrado.", "Sair", [&app] { app.pop(); }, true);
+}
+
+void MatchScreen::drawPause(App& app) {
+  draw::rect(canvas::visibleArea(), Color{2, 4, 12, 150});
+  Rectangle r{(canvas::kWidth - 560) * 0.5f, 250, 560, 600};
+  draw::shadow(r, 14, 30, Color{0, 0, 0, 180});
+  draw::rounded(r, 14, theme::panelSolid);
+  draw::rect({r.x, r.y, r.width, 8}, theme::lime);
+  drawTextBox("PAUSA", {r.x, r.y + 26, r.width, 60}, ts(Face::Display, 54, theme::text), HAlign::Center);
+  const match::Match& m = session_->match();
+  drawTextBox(str::fmt("%s %d  x  %d %s", bundle_.shortNames[0].c_str(), m.teams[0].score, m.teams[1].score, bundle_.shortNames[1].c_str()),
+              {r.x, r.y + 88, r.width, 36}, ts(Face::Heading, 28, theme::textSoft), HAlign::Center);
+  struct Item {
+    const char* label;
+    Icon icon;
+  };
+  const Item items[] = {{"Continuar", Icon::Play},
+                        {"Comandos", Icon::Keyboard},
+                        {"Câmera e HUD", Icon::Gear},
+                        {"Reiniciar partida", Icon::Refresh},
+                        {"Sair da partida", Icon::Power}};
+  int chosen = -1;
+  for (int i = 0; i < 5; ++i) {
+    widgets::ButtonOpts bo;
+    bo.style = i == 0 ? widgets::Style::Primary : widgets::Style::Secondary;
+    bo.icon = items[i].icon;
+    WidgetId id = wid("pause.item", i);
+    if (i == 0) ui().setDefaultFocus(id);
+    if (widgets::button(id, {r.x + 60, r.y + 150 + i * 84.0f, r.width - 120, 68}, items[i].label, bo)) chosen = i;
+  }
+  Ui& u = ui();
+  if (chosen < 0 && u.interactive() && u.in().pressed(Action::Back)) {
+    u.in().consume(Action::Back);
+    chosen = 0;
+  }
+  switch (chosen) {
+    case 0: paused_ = false; break;
+    case 1: app.openDialog(std::make_unique<CommandsDialog>()); break;
+    case 2: app.openDialog(std::make_unique<ViewOptionsDialog>()); break;
+    case 3: {
+      auto setup = setup_;
+      app.confirm("Reiniciar partida", "A partida começará de novo, do apito inicial.", "Reiniciar",
+                  [&app, setup] { app.replace(makeMatchScreen(setup)); });
+      break;
+    }
+    case 4: leaveMatch(app); break;
+    default: break;
+  }
+}
+
+void MatchScreen::frame(App& app) {
+  if (stage_ == Stage::Loading) {
+    drawLoading(app);
+    return;
+  }
+  if (stage_ == Stage::Failed) {
+    Rectangle c = drawDialogFrame(1000, 460, "Partida indisponível", Icon::Warning, theme::warning);
+    drawWrapped(failure_, {c.x, c.y, c.width, 160}, ts(Face::Body, 26, theme::textSoft));
+    widgets::ButtonOpts bo;
+    bo.style = widgets::Style::Primary;
+    if (widgets::button(wid("mf.back"), {c.x + c.width - 260, c.y + c.height - 64, 260, 64}, "Voltar", bo)) app.pop();
+    return;
+  }
+  const match::Match& m = session_->match();
+  const Settings& prefs = app.settings();
+  if (stage_ == Stage::Intro) {
+    hud_.drawIntro(intro_);
+    hud_.drawSkipHint("Enter / Espaço / clique: pular apresentação");
+  } else if (stage_ == Stage::Play) {
+    hud_.draw(m, session_->human(), prefs.bindings, cam_.camera(), prefs.hud, penaltyCam_);
+    if (paused_ && !app.hasDialog()) drawPause(app);
+    else if (paused_) draw::rect(canvas::visibleArea(), Color{2, 4, 12, 150});
+  } else {
+    bool full = stage_ == Stage::FullTime;
+    Rectangle panel = hud_.drawSummary(m, full);
+    widgets::ButtonOpts primary;
+    primary.style = widgets::Style::Primary;
+    widgets::ButtonOpts secondary;
+    float by = panel.y + panel.height + 24, bw = 340;
+    if (!full) {
+      WidgetId go = wid("sum.second");
+      ui().setDefaultFocus(go);
+      primary.icon = Icon::Play;
+      if (widgets::button(go, {panel.x + panel.width - bw, by, bw, 68}, "Iniciar 2º tempo", primary)) {
+        session_->match().continueAfterBreak();
+        hud_.clearMessages();
+        stage_ = Stage::Play;
+        snapCamera_ = true;
+      }
+      secondary.icon = Icon::Keyboard;
+      if (widgets::button(wid("sum.cmd"), {panel.x + panel.width - bw * 2 - 20, by, bw, 68}, "Comandos", secondary))
+        app.openDialog(std::make_unique<CommandsDialog>());
+      secondary.icon = Icon::Power;
+      if (widgets::button(wid("sum.quit"), {panel.x, by, bw, 68}, "Sair da partida", secondary)) leaveMatch(app);
+    } else {
+      WidgetId again = wid("sum.again");
+      ui().setDefaultFocus(again);
+      primary.icon = Icon::Refresh;
+      if (widgets::button(again, {panel.x + panel.width - bw, by, bw, 68}, "Jogar novamente", primary)) {
+        app.replace(makeMatchScreen(setup_));
+        return;
+      }
+      secondary.icon = Icon::ArrowLeft;
+      if (widgets::button(wid("sum.pre"), {panel.x + panel.width - bw * 2 - 20, by, bw, 68}, "Voltar ao pré-jogo", secondary)) {
+        app.pop();
+        return;
+      }
+      secondary.icon = Icon::Home;
+      if (widgets::button(wid("sum.menu"), {panel.x, by, bw, 68}, "Menu principal", secondary)) {
+        app.resetTo(makeMainMenuScreen());
+        return;
+      }
+    }
+  }
+  if (diagnostics_) drawDiagnostics(app);
+}
+
+bool MatchScreen::command(std::string_view c) {
+  if (!session_) return false;
+  match::Match& m = session_->match();
+  if (c == "skip-intro") {
+    if (stage_ == Stage::Intro) {
+      intro_.skip();
+      startPlay();
+    }
+  } else if (c == "penalty") {
+    int team = std::max(0, m.config().humanTeam);
+    float x = static_cast<float>(m.attackDir(team)) * (52.5f - 11.0f);
+    match::MatchAccess::startRestart(m, RestartKind::Penalty, team, Vector2{x, 0.0f});
+  } else if (c == "pause") {
+    paused_ = true;
+  } else if (c == "resume") {
+    paused_ = false;
+  } else if (c == "half-time") {
+    paused_ = false;
+    if (m.half() == 1 && m.phase() != Phase::HalfTime) match::MatchAccess::endHalf(m);
+  } else if (c == "full-time") {
+    paused_ = false;
+    if (m.half() == 1) {
+      if (m.phase() != Phase::HalfTime) match::MatchAccess::endHalf(m);
+      m.continueAfterBreak();
+    }
+    stage_ = Stage::Play;
+    if (m.phase() != Phase::FullTime) match::MatchAccess::endHalf(m);
+  } else {
+    return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+bool matchScreenCommand(Screen* s, std::string_view command) {
+  auto* ms = dynamic_cast<MatchScreen*>(s);
+  return ms && ms->command(command);
+}
+
+std::unique_ptr<Screen> makeMatchScreen(std::shared_ptr<MatchSetup> setup) { return std::make_unique<MatchScreen>(std::move(setup)); }
+
+}  // namespace rsf

@@ -284,8 +284,10 @@ void Match::step() {
       // a set position (wall, kick-off half); the taker is always his.
       bool inWall = false;
       for (int w = 0; w < restart.wallCount; ++w) inWall = inWall || restart.wall[w] == controlled_;
-      if (!restartHuman || controlled_ == restart.taker || (!inWall && phase_ == Phase::Restart &&
-                                                            restart.kind != RestartKind::Penalty)) {
+      // the taker walks up to the ball by himself; the player takes over once it is ready
+      bool takerWalksUp = restartHuman && controlled_ == restart.taker && !restart.ready;
+      if (!takerWalksUp && (!restartHuman || controlled_ == restart.taker ||
+                            (!inWall && phase_ == Phase::Restart && restart.kind != RestartKind::Penalty))) {
         commands[controlled_] = humanCmd_;
       }
     }

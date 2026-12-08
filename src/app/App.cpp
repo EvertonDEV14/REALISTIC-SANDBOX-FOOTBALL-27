@@ -153,8 +153,11 @@ void App::frame(float dt) {
     }
   }
 
+  if (Screen* live = top()) live->update(*this, dt);
+
   BeginDrawing();
   ClearBackground(theme::bgDeep);
+  if (Screen* live = top()) live->drawWorld(*this);
   canvas::begin();
   Ui& u = ui();
   u.beginFrame(input_, dt, time_, static_cast<int>(dialogs_.size()));

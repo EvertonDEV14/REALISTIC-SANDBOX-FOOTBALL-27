@@ -8,6 +8,7 @@
 #include "graphics/Renderers.hpp"
 #include "graphics/Text.hpp"
 #include "graphics/Theme.hpp"
+#include "matchday/MatchScreen.hpp"
 #include "quickmatch/QuickMatchScreens.hpp"
 #include "ui/GameViews.hpp"
 #include "ui/Widgets.hpp"
@@ -17,7 +18,7 @@ namespace rsf {
 namespace {
 
 const char* kWeathers[] = {"clear", "cloudy", "rain"};
-const char* kTimes[] = {"day", "evening", "night"};
+const char* kTimes[] = {"day", "afternoon", "evening", "night"};
 
 int indexIn(const char* const* arr, int n, const std::string& v) {
   for (int i = 0; i < n; ++i)
@@ -32,7 +33,7 @@ class MatchSettingsDialog : public Dialog {
 
   bool frame(App& app) override {
     Ui& u = ui();
-    Rectangle c = drawDialogFrame(1000, 640, "Configurações da partida", Icon::Gear, theme::lime);
+    Rectangle c = drawDialogFrame(1000, 720, "Configurações da partida", Icon::Gear, theme::lime);
     const Database& db = app.db();
     // Venue options: home ground, visitor ground, then every stadium by name.
     std::vector<std::string> venues;
@@ -75,8 +76,15 @@ class MatchSettingsDialog : public Dialog {
       prefs.weather = m_->weather;
     }
     if (int d = widgets::selector(wid("ms.time"), row(), "Horário", timeOfDayLabel(m_->timeOfDay))) {
-      m_->timeOfDay = kTimes[(indexIn(kTimes, 3, m_->timeOfDay) + d + 3) % 3];
+      m_->timeOfDay = kTimes[(indexIn(kTimes, 4, m_->timeOfDay) + d + 4) % 4];
       prefs.timeOfDay = m_->timeOfDay;
+    }
+    // Side controlled with keyboard and mouse (or none: CPU x CPU).
+    const char* sides[] = {"Mandante", "Visitante", "Nenhum (CPU x CPU)"};
+    int side = m_->humanSide == 1 ? 1 : m_->humanSide < 0 ? 2 : 0;
+    if (int d = widgets::selector(wid("ms.side"), row(), "Você controla", sides[side])) {
+      side = (side + d + 3) % 3;
+      m_->humanSide = side == 2 ? -1 : side;
     }
     widgets::ButtonOpts bo;
     bo.style = widgets::Style::Primary;
@@ -164,8 +172,10 @@ class PreMatchScreen : public Screen {
       draw::rounded({bar.x + split + 2, bar.y, bar.width - split - 2, bar.height}, 5, theme::lightBlue);
     }
     drawTextBox("TUDO PRONTO PARA O APITO INICIAL", {0, 828, canvas::kWidth, 40}, ts(Face::Heading, 32, theme::text), HAlign::Center);
-    drawTextBox("A disputa da partida em campo será implementada na Etapa 2.", {0, 866, canvas::kWidth, 30},
-                ts(Face::BodyMedium, 23, theme::textSoft), HAlign::Center);
+    const char* control = m_->humanSide == 0 ? "Você controla o mandante" : m_->humanSide == 1 ? "Você controla o visitante"
+                                                                                           : "CPU x CPU (apenas assistir)";
+    drawTextBox(str::fmt("%s  |  teclado e mouse", control), {0, 866, canvas::kWidth, 30}, ts(Face::BodyMedium, 23, theme::textSoft),
+                HAlign::Center);
 
     // Bottom tiles
     struct T {
@@ -173,7 +183,7 @@ class PreMatchScreen : public Screen {
       Icon icon;
       bool enabled;
     };
-    const T tiles[] = {{"Iniciar partida", Icon::Ball, false},
+    const T tiles[] = {{"Iniciar partida", Icon::Ball, true},
                        {"Escalações", Icon::Formation, true},
                        {"Uniformes", Icon::Shirt, true},
                        {"Configurações da partida", Icon::Gear, true},
@@ -182,14 +192,12 @@ class PreMatchScreen : public Screen {
     int chosen = -1;
     for (int i = 0; i < 5; ++i) {
       WidgetId id = wid("pm.tile", i);
-      if (i == 1) u.setDefaultFocus(id);
+      if (i == 0) u.setDefaultFocus(id);
       Rectangle r{64 + i * (tw + 12), 914, tw, 92};
-      if (widgets::menuTile(id, r, tiles[i].title, tiles[i].icon, tiles[i].enabled,
-                            "O motor de partida será implementado na Etapa 2. Nenhuma partida foi iniciada."))
-        chosen = i;
-      if (i == 0) widgets::badge({r.x + r.width - 120, r.y + 10, 104, 28}, "Etapa 2", theme::tabRed, WHITE);
+      if (widgets::menuTile(id, r, tiles[i].title, tiles[i].icon, tiles[i].enabled)) chosen = i;
     }
     switch (chosen) {
+      case 0: app.push(makeMatchScreen(m_)); break;
       case 1: app.popUntil("qm-lineup"); break;
       case 2: app.popUntil("qm-kits"); break;
       case 3: app.openDialog(std::make_unique<MatchSettingsDialog>(m_)); break;

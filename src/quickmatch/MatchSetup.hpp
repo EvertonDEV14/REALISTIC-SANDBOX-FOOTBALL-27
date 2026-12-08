@@ -27,6 +27,7 @@ struct MatchSetup {
   int difficulty = 2;
   std::string weather = "clear";
   std::string timeOfDay = "night";
+  int humanSide = 0;  // team controlled with keyboard + mouse: 0 home, 1 away, -1 none (CPU x CPU)
   // Clubs the kits/lineups were prepared for (to know when to rebuild them).
   std::string preparedHome, preparedAway;
 };

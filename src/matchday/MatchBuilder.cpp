@@ -1,0 +1,169 @@
+#include "matchday/MatchBuilder.hpp"
+
+#include <algorithm>
+#include <chrono>
+
+#include "core/Utf8.hpp"
+#include "match/TeamSheetBuilder.hpp"
+#include "render/Atmosphere.hpp"
+
+namespace rsf::matchday {
+
+namespace {
+
+render::SceneFigure figureFor(const Player& p, const Kit& kit, bool keeper) {
+  render::SceneFigure f;
+  f.kit = kit;
+  f.look = p.appearance();
+  f.number = p.number;
+  f.heightCm = p.heightCm > 0 ? p.heightCm : (keeper ? 188 : 180);
+  f.role = keeper ? render::FigureRole::Keeper : render::FigureRole::Outfield;
+  f.seedKey = p.id;
+  return f;
+}
+
+std::string pathOrEmpty(const AppPaths& paths, const std::string& stored) {
+  if (stored.empty()) return {};
+  fs::path p = paths.resolveSavesRelative(stored);
+  std::error_code ec;
+  if (!fs::exists(p, ec)) return {};
+  return pathToUtf8(p);
+}
+
+render::CrowdSide crowdSideFor(const Club& c, const Kit& kit) {
+  render::CrowdSide s;
+  s.name = c.name;
+  const CrowdLook& look = c.matchday.crowd;
+  if (look.customColors) {
+    s.colorA = look.colorA;
+    s.colorB = look.colorB;
+  } else {
+    s.colorA = c.primary;
+    s.colorB = c.secondary;
+    if (colorDistance(s.colorA, s.colorB) < 40.0f) s.colorB = kit.secondary;
+  }
+  s.clubShare = std::clamp(look.clubShare, 0.0f, 1.0f);
+  s.flags = std::clamp(look.flags, 0.0f, 0.2f);
+  s.flagPattern = c.matchday.flagPattern;
+  for (const BannerSpec& b : c.matchday.banners)
+    if (!b.text.empty()) s.banners.push_back({b.text, b.background, b.color});
+  return s;
+}
+
+int starOf(const match::TeamSheet& t) {
+  int best = 0, bestOvr = -1;
+  for (size_t i = 0; i < t.starters.size(); ++i) {
+    int o = t.starters[i].overall();
+    if (o > bestOvr) {
+      bestOvr = o;
+      best = static_cast<int>(i);
+    }
+  }
+  return best;
+}
+
+}  // namespace
+
+render::Quality resolveQuality(const Settings& s, std::string* note) {
+  using render::Quality;
+  if (s.quality != "auto") {
+    Quality q = render::qualityFromKey(s.quality, Quality::Medium);
+    if (note) *note = std::string("Qualidade escolhida nas configurações: ") + render::qualityLabel(q);
+    return q;
+  }
+  render::GpuInfo g = render::detectGpu();
+  render::Recommendation r = render::recommendQuality(g);
+  Quality q = r.quality;
+  if (q == Quality::Ultra && !r.ultraAllowed) q = Quality::High;
+  if (note) *note = std::string("Automática: ") + render::qualityLabel(q) + " (" + r.reason + ")";
+  return q;
+}
+
+MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settings& prefs, const AppPaths& paths) {
+  MatchBundle b;
+  const Club* clubs[2] = {db.club(setup.home.clubId), db.club(setup.away.clubId)};
+  const TeamSelection* sel[2] = {&setup.home, &setup.away};
+  match::MatchConfig& cfg = b.config;
+  for (int t = 0; t < 2; ++t) {
+    const Club& c = *clubs[t];
+    cfg.teams[static_cast<size_t>(t)] = match::makeTeamSheet(db, c, sel[t]->kitId, sel[t]->lineup);
+    const match::TeamSheet& sh = cfg.teams[static_cast<size_t>(t)];
+    b.clubIds[static_cast<size_t>(t)] = c.id;
+    b.names[static_cast<size_t>(t)] = c.name;
+    b.shortNames[static_cast<size_t>(t)] = utf8::upper(sh.shortName);
+    b.colors[static_cast<size_t>(t)] = sh.kit.primary;
+    b.textColors[static_cast<size_t>(t)] = sh.kit.primary.isLight() ? Rgb{18, 20, 28} : Rgb{250, 250, 250};
+    b.starPlayer[static_cast<size_t>(t)] = starOf(sh);
+  }
+  cfg.halfMinutes = static_cast<float>(std::clamp(setup.halfLengthMinutes, 3, 20));
+  cfg.difficulty = std::clamp(setup.difficulty, 0, 4);
+  cfg.humanTeam = std::clamp(setup.humanSide, -1, 1);
+  cfg.offside = prefs.offside;
+  cfg.wetPitch = setup.weather == "rain";
+  cfg.seed = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
+  b.competition = competitionLabel(db, setup);
+
+  // ---- scene ----
+  render::SceneSetup& sc = b.scene;
+  for (int t = 0; t < 2; ++t) {
+    const match::TeamSheet& sh = cfg.teams[static_cast<size_t>(t)];
+    for (size_t k = 0; k < sh.starters.size() && k < 11; ++k)
+      sc.players[static_cast<size_t>(t * 11) + k] = figureFor(sh.starters[k], k == 0 ? sh.keeperKit : sh.kit, k == 0);
+  }
+  Kit refKit = render::officialsKit(cfg.teams[0].kit, cfg.teams[1].kit);
+  for (int k = 0; k < render::kSceneOfficials; ++k) {
+    render::SceneFigure& f = sc.officials[static_cast<size_t>(k)];
+    f.kit = refKit;
+    f.seedKey = "official-" + std::to_string(cfg.seed % 997) + "-" + std::to_string(k);
+    f.look = generatedAppearance(f.seedKey);
+    f.heightCm = 176 + static_cast<int>(cfg.seed % 9);
+    f.role = k == 0 ? render::FigureRole::Referee : render::FigureRole::Assistant;
+  }
+  const Stadium* st = db.stadium(setup.stadiumId);
+  StadiumLayout layout = st ? st->layout : StadiumLayout{};
+  int capacity = st ? st->capacity : 30000;
+  b.stadiumName = st ? st->name : std::string("Estádio");
+  b.stadiumCity = st ? st->city : std::string();
+  sc.stadium = render::resolveStadium(layout, capacity, clubs[0]->primary, clubs[0]->secondary, pathOrEmpty(paths, layout.model));
+  sc.pitch.pattern = render::pitchPatternFromKey(layout.pitchPattern);
+  sc.boards.messages = {utf8::upper(b.names[0]), "REALISTIC SANDBOX FOOTBALL 27", utf8::upper(b.stadiumName), "FAIR PLAY",
+                        utf8::upper(b.names[1]), utf8::upper(b.competition), "RESPEITO", "RSF27"};
+  sc.boards.homeA = clubs[0]->primary;
+  sc.boards.homeB = clubs[0]->secondary;
+  sc.boards.awayA = clubs[1]->primary;
+  sc.boards.awayB = clubs[1]->secondary;
+  // weather and light
+  render::WeatherSetup& w = sc.weather;
+  if (setup.timeOfDay == "day") w.time = render::TimeOfDay::Day;
+  else if (setup.timeOfDay == "afternoon") w.time = render::TimeOfDay::Afternoon;
+  else if (setup.timeOfDay == "evening") w.time = render::TimeOfDay::Sunset;
+  else w.time = render::TimeOfDay::Night;
+  w.rain = setup.weather == "rain";
+  w.clouds = setup.weather == "rain" ? 0.9f : setup.weather == "cloudy" ? 0.72f : 0.18f;
+  w.wind = w.rain ? 0.55f : 0.3f;
+  // crowd
+  render::CrowdSetup& cr = sc.crowd;
+  cr.home = crowdSideFor(*clubs[0], cfg.teams[0].kit);
+  cr.away = crowdSideFor(*clubs[1], cfg.teams[1].kit);
+  bool friendly = b.competition == "Amistoso";
+  cr.fill = friendly ? 0.74f : 0.9f;
+  cr.awayFill = friendly ? 0.55f : 0.8f;
+  cr.seed = static_cast<uint32_t>(cfg.seed & 0xffffffffu);
+  sc.homeColor = cfg.teams[0].kit.primary;
+  sc.awayColor = cfg.teams[1].kit.primary;
+  sc.fontFile = pathToUtf8(paths.assets() / "fonts" / "BarlowCondensed-ExtraBold.ttf");
+  sc.savesRoot = pathToUtf8(paths.saves);
+  b.quality = resolveQuality(prefs, &b.qualityNote);
+  sc.quality = b.quality;
+  b.renderScale = prefs.renderScale;
+  // sounds of the clubs and the stadium
+  b.sounds.homeChant = pathOrEmpty(paths, clubs[0]->audio.chant);
+  b.sounds.awayChant = pathOrEmpty(paths, clubs[1]->audio.chant);
+  b.sounds.homeGoal = pathOrEmpty(paths, clubs[0]->audio.goal);
+  b.sounds.awayGoal = pathOrEmpty(paths, clubs[1]->audio.goal);
+  b.sounds.homeAnthem = pathOrEmpty(paths, clubs[0]->audio.anthem);
+  b.sounds.stadiumAmbience = pathOrEmpty(paths, layout.ambience);
+  return b;
+}
+
+}  // namespace rsf::matchday
