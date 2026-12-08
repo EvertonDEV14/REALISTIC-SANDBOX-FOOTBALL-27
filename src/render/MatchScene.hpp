@@ -1,0 +1,147 @@
+#pragma once
+#include <array>
+#include <string>
+
+#include "match/Ball.hpp"
+#include "match/MatchEvents.hpp"
+#include "match/MatchPlayer.hpp"
+#include "players/Appearance.hpp"
+#include "raylib.h"
+#include "render/Atmosphere.hpp"
+#include "render/BallModel.hpp"
+#include "render/CrowdMood.hpp"
+#include "render/CrowdRenderer.hpp"
+#include "render/GoalNet.hpp"
+#include "render/GroundShadows.hpp"
+#include "render/PitchRenderer.hpp"
+#include "render/PlayerModel.hpp"
+#include "render/Quality.hpp"
+#include "render/SceneText.hpp"
+#include "render/Shaders.hpp"
+#include "render/StadiumModel.hpp"
+#include "teams/Kit.hpp"
+
+namespace rsf::render {
+
+inline constexpr int kScenePlayers = 22;
+inline constexpr int kSceneOfficials = 3;
+inline constexpr int kSceneFigures = kScenePlayers + kSceneOfficials;
+
+// One person on the pitch as the renderer needs it.
+struct SceneFigure {
+  Kit kit;
+  Appearance look;
+  int number = 0;
+  int heightCm = 180;
+  FigureRole role = FigureRole::Outfield;
+  std::string seedKey;
+};
+
+// Everything the 3D scene of a match is built from (prepared by the match
+// screen from the clubs, the stadium, the settings and the quality level).
+struct SceneSetup {
+  std::array<SceneFigure, kScenePlayers> players;
+  std::array<SceneFigure, kSceneOfficials> officials;
+  StadiumSpec stadium;
+  BoardContent boards;
+  PitchLook pitch;
+  WeatherSetup weather;
+  CrowdSetup crowd;
+  BallLook ball;
+  Quality quality = Quality::Medium;
+  std::string fontFile;   // TTF for boards, banners and shirt numbers
+  std::string savesRoot;  // resolves imported faces
+  Color netColor{240, 240, 240, 255};
+  Rgb homeColor{30, 60, 160}, awayColor{200, 40, 40};
+};
+
+// State of one rendered frame (interpolated from the simulation, or from a
+// presentation such as the walk-out).
+struct SceneFrame {
+  std::array<match::Body, kScenePlayers> players{};
+  std::array<bool, kScenePlayers> active{};
+  std::array<match::Body, kSceneOfficials> officials{};
+  bool officialsVisible = true;
+  match::BallState ball;
+  bool ballVisible = true;
+  int controlled = -1;      // human player (ground ring)
+  int controlledTeam = 0;
+  int passTarget = -1;      // teammate that would receive the pass (pulsing ring)
+  bool showAim = false;     // aim arrow while a kick is charged
+  Vector2 aimPoint{0.0f, 0.0f};
+  float power = 0.0f;       // 0..1
+  bool tunnelGateOpen = false;
+  float wear = 0.0f;        // pitch wear 0..1
+  float time = 0.0f;        // presentation clock (animation, flags, boards)
+};
+
+struct SceneStats {
+  size_t triangles = 0;
+  size_t spectators = 0;
+  size_t flags = 0;
+  int shadowLights = 0;
+  bool instancedCrowd = false;
+  bool degradedShaders = false;
+  int renderWidth = 0, renderHeight = 0;
+};
+
+// The 3D match scene: owns every renderer of the match and draws a frame.
+class MatchScene {
+ public:
+  bool init(const SceneSetup& setup, std::string* warning);
+  void shutdown();
+  bool ready() const { return ready_; }
+
+  // Substitution: the figure of player slot i changes.
+  void setPlayerFigure(int i, const SceneFigure& f);
+  // Nets react to shots (Net / OuterNet events).
+  void onEvent(const match::MatchEvent& e);
+  void update(const SceneFrame& frame, const CrowdMood& mood, float dt);
+  // Draws the whole world to the screen (renderScale < 1 renders to a
+  // smaller texture first). Must be called between BeginDrawing and the 2D canvas.
+  void render(const Camera3D& cam, const SceneFrame& frame, const CrowdMood& mood,
+              const std::array<bool, kSectionCount>& visible, float renderScale);
+
+  const StadiumModel& stadium() const { return stadium_; }
+  const QualityProfile& profile() const { return profile_; }
+  const SceneStats& stats() const { return stats_; }
+  bool floodlightsOn() const { return atmo_.floodlightsOn(); }
+  const WeatherSetup& weather() const { return atmo_.weather(); }
+
+ private:
+  void buildFigure(int slot, const SceneFigure& f);
+  void drawScene(const Camera3D& cam, const SceneFrame& frame, const CrowdMood& mood,
+                 const std::array<bool, kSectionCount>& visible);
+  void drawDecals(const SceneFrame& frame) const;
+  void renderShadows(const SceneFrame& frame, const Environment& env);
+
+  bool ready_ = false;
+  SceneSetup setup_;
+  QualityProfile profile_;
+  ShaderLib lib_;
+  PlayerModel model_;
+  PitchRenderer pitch_;
+  std::array<GoalNet, 2> nets_;
+  BallModel ball_;
+  StadiumModel stadium_;
+  CrowdRenderer crowd_;
+  Atmosphere atmo_;
+  GroundShadows shadows_;
+  SceneFont font_;
+  std::array<FigureStyle, kSceneFigures> styles_{};
+  std::array<AnimState, kSceneFigures> anim_{};
+  std::array<Pose, kSceneFigures> poses_{};
+  std::array<bool, kSceneFigures> drawn_{};
+  Texture2D ringTex_{};
+  Texture2D arrowTex_{};
+  Texture2D blobTex_{};
+  RenderTexture2D sceneRt_{};
+  std::array<bool, kSectionCount> lastVisible_{};
+  Vector3 lastCamPos_{0.0f, 30.0f, 60.0f};
+  int frameCounter_ = 0;
+  float time_ = 0.0f;
+  float lastDt_ = 0.016f;
+  SceneStats stats_;
+};
+
+}  // namespace rsf::render

@@ -1,0 +1,337 @@
+#include "render/MatchScene.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "rlgl.h"
+
+namespace rsf::render {
+
+namespace {
+
+Image ringImage(int size) {
+  Image img = GenImageColor(size, size, BLANK);
+  Color* px = static_cast<Color*>(img.data);
+  float c = size * 0.5f;
+  for (int y = 0; y < size; ++y)
+    for (int x = 0; x < size; ++x) {
+      float d = std::sqrt((x + 0.5f - c) * (x + 0.5f - c) + (y + 0.5f - c) * (y + 0.5f - c)) / c;
+      float a = std::clamp((d - 0.68f) * 18.0f, 0.0f, 1.0f) * std::clamp((0.96f - d) * 18.0f, 0.0f, 1.0f);
+      float inner = std::clamp((0.68f - d) * 4.0f, 0.0f, 1.0f) * 0.18f * (d < 0.68f ? 1.0f : 0.0f);
+      a = std::max(a, inner);
+      px[y * size + x] = Color{255, 255, 255, static_cast<unsigned char>(a * 255)};
+    }
+  return img;
+}
+
+// Arrow pointing to +u: shaft then head.
+Image arrowImage(int w, int h) {
+  Image img = GenImageColor(w, h, BLANK);
+  Color* px = static_cast<Color*>(img.data);
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      float u = (x + 0.5f) / w, v = std::fabs((y + 0.5f) / h - 0.5f) * 2.0f;  // 0 centre .. 1 edge
+      float a = 0.0f;
+      if (u < 0.72f) a = v < 0.34f ? std::clamp((0.34f - v) * 12.0f, 0.0f, 1.0f) * std::clamp(u * 6.0f, 0.0f, 1.0f) : 0.0f;
+      else {
+        float lim = (1.0f - u) / 0.28f;  // 1 at the base of the head, 0 at the tip
+        a = v < lim ? std::clamp((lim - v) * 10.0f, 0.0f, 1.0f) : 0.0f;
+      }
+      px[y * w + x] = Color{255, 255, 255, static_cast<unsigned char>(a * 255)};
+    }
+  return img;
+}
+
+void groundQuad(const Texture2D& tex, Vector2 c, float halfLen, float halfWid, float angle, Color col, float y) {
+  float ca = std::cos(angle), sa = std::sin(angle);
+  auto P = [&](float u, float v) { return Vector3{c.x + u * ca - v * sa, y, c.y + u * sa + v * ca}; };
+  Vector3 a = P(-halfLen, -halfWid), b = P(-halfLen, halfWid), d = P(halfLen, halfWid), e = P(halfLen, -halfWid);
+  rlSetTexture(tex.id);
+  rlBegin(RL_QUADS);
+  rlColor4ub(col.r, col.g, col.b, col.a);
+  rlNormal3f(0.0f, 1.0f, 0.0f);
+  rlTexCoord2f(0.0f, 0.0f);
+  rlVertex3f(a.x, a.y, a.z);
+  rlTexCoord2f(0.0f, 1.0f);
+  rlVertex3f(b.x, b.y, b.z);
+  rlTexCoord2f(1.0f, 1.0f);
+  rlVertex3f(d.x, d.y, d.z);
+  rlTexCoord2f(1.0f, 0.0f);
+  rlVertex3f(e.x, e.y, e.z);
+  rlEnd();
+  rlSetTexture(0);
+}
+
+int ballSegments(Quality q) { return q <= Quality::Low ? 12 : q == Quality::Medium ? 18 : 24; }
+
+}  // namespace
+
+bool MatchScene::init(const SceneSetup& setup, std::string* warning) {
+  shutdown();
+  setup_ = setup;
+  profile_ = profileFor(setup.quality);
+  std::string notes;
+  auto note = [&](const std::string& w) {
+    if (w.empty()) return;
+    if (!notes.empty()) notes += "\n";
+    notes += w;
+  };
+  std::string w;
+  if (!lib_.init(&w)) {
+    if (warning) *warning = w.empty() ? "Não foi possível preparar os shaders da partida." : w;
+    return false;
+  }
+  note(w);
+  if (!font_.load(setup.fontFile, 64)) note("Fonte das placas não encontrada; textos de placas e faixas omitidos.");
+  if (!model_.init(profile_.limbSegments, setup.fontFile)) {
+    if (warning) *warning = "Não foi possível criar o modelo 3D dos jogadores.";
+    lib_.shutdown();
+    return false;
+  }
+  for (int i = 0; i < kScenePlayers; ++i) buildFigure(i, setup.players[static_cast<size_t>(i)]);
+  for (int k = 0; k < kSceneOfficials; ++k) buildFigure(kScenePlayers + k, setup.officials[static_cast<size_t>(k)]);
+
+  pitch_.init(setup.pitch, profile_.grassDetail, profile_.anisotropic);
+  nets_[0].init(-1, profile_.netCols, profile_.netRows, profile_.clothSim, setup.netColor);
+  nets_[1].init(1, profile_.netCols, profile_.netRows, profile_.clothSim, setup.netColor);
+  w.clear();
+  ball_.init(setup.ball, ballSegments(setup.quality), &w);
+  note(w);
+  w.clear();
+  stadium_.init(setup.stadium, setup.boards, profile_.stadiumDetail, font_, &w);
+  note(w);
+  CrowdSetup cs = setup.crowd;
+  cs.density *= profile_.crowdDensity;
+  cs.detailed = cs.detailed && profile_.crowdDetailed;
+  cs.flags = cs.flags && profile_.flags;
+  w.clear();
+  crowd_.init(stadium_, cs, font_, lib_, &w);
+  note(w);
+  atmo_.init(setup.weather, profile_.clouds, setup.weather.rain ? profile_.rainDrops : 0);
+  if (profile_.shadowLights > 0) shadows_.init(profile_.shadowMapSize);
+
+  Image ri = ringImage(128);
+  ringTex_ = gfx::textureFromImage(ri, true, false, false);
+  UnloadImage(ri);
+  Image ai = arrowImage(256, 64);
+  arrowTex_ = gfx::textureFromImage(ai, true, false, false);
+  UnloadImage(ai);
+  Image bi = blobImage(64);
+  blobTex_ = gfx::textureFromImage(bi, true, false, false);
+  UnloadImage(bi);
+
+  lastVisible_.fill(true);
+  stats_ = SceneStats{};
+  stats_.spectators = crowd_.spectators();
+  stats_.flags = crowd_.flagCount();
+  stats_.instancedCrowd = crowd_.instanced();
+  stats_.degradedShaders = lib_.degraded();
+  ready_ = true;
+  if (warning) *warning = notes;
+  return true;
+}
+
+void MatchScene::shutdown() {
+  if (!ready_ && !lib_.ready()) return;
+  for (auto& s : styles_) releaseFigureStyle(s);
+  model_.shutdown();
+  pitch_.shutdown();
+  for (auto& n : nets_) n.shutdown();
+  ball_.shutdown();
+  crowd_.shutdown();
+  stadium_.shutdown();
+  atmo_.shutdown();
+  shadows_.shutdown();
+  font_.unload();
+  for (Texture2D* t : {&ringTex_, &arrowTex_, &blobTex_}) {
+    if (t->id) UnloadTexture(*t);
+    *t = Texture2D{};
+  }
+  if (sceneRt_.id) UnloadRenderTexture(sceneRt_);
+  sceneRt_ = RenderTexture2D{};
+  lib_.shutdown();
+  anim_ = {};
+  ready_ = false;
+}
+
+void MatchScene::buildFigure(int slot, const SceneFigure& f) {
+  auto idx = static_cast<size_t>(slot);
+  releaseFigureStyle(styles_[idx]);
+  styles_[idx] = makeFigureStyle(f.kit, f.look, f.number, f.heightCm, f.role, f.seedKey);
+  if (setup_.quality >= Quality::Low) {
+    Image img = buildHeadImage(f.look, setup_.savesRoot);
+    if (img.data) {
+      styles_[idx].headTexture = gfx::textureFromImage(img, true, false, false);
+      UnloadImage(img);
+    }
+  }
+  anim_[idx] = AnimState{};
+}
+
+void MatchScene::setPlayerFigure(int i, const SceneFigure& f) {
+  if (i < 0 || i >= kScenePlayers || !ready_) return;
+  setup_.players[static_cast<size_t>(i)] = f;
+  buildFigure(i, f);
+}
+
+void MatchScene::onEvent(const match::MatchEvent& e) {
+  if (!ready_) return;
+  if (e.type == match::EventType::Net || e.type == match::EventType::OuterNet) {
+    int end = e.extra != 0 ? e.extra : (e.pos.x >= 0.0f ? 1 : -1);
+    nets_[end > 0 ? 1 : 0].impulse(e.pos, e.type == match::EventType::OuterNet ? -e.value * 0.6f : e.value);
+  }
+}
+
+void MatchScene::update(const SceneFrame& f, const CrowdMood& mood, float dt) {
+  if (!ready_) return;
+  time_ = f.time;
+  lastDt_ = dt;
+  for (int i = 0; i < kScenePlayers; ++i) {
+    auto k = static_cast<size_t>(i);
+    drawn_[k] = f.active[k];
+    if (drawn_[k]) PlayerModel::computePose(f.players[k], styles_[k], time_, dt, anim_[k], poses_[k]);
+  }
+  for (int j = 0; j < kSceneOfficials; ++j) {
+    auto k = static_cast<size_t>(kScenePlayers + j);
+    drawn_[k] = f.officialsVisible;
+    if (drawn_[k]) PlayerModel::computePose(f.officials[static_cast<size_t>(j)], styles_[k], time_, dt, anim_[k], poses_[k]);
+  }
+  float wind = atmo_.weather().wind;
+  for (auto& n : nets_) n.update(dt, f.ball, time_, wind);
+  stadium_.update(dt, time_, wind);
+  crowd_.update(dt, time_, wind, mood, lastVisible_);
+  atmo_.updateRain(dt, lastCamPos_, time_);
+}
+
+void MatchScene::renderShadows(const SceneFrame& f, const Environment& env) {
+  if (!shadows_.enabled()) return;
+  ++frameCounter_;
+  if (frameCounter_ % std::max(1, profile_.shadowEvery) != 0) return;
+  std::vector<ShadowLight> lights;
+  if (atmo_.floodlightsOn()) lights = stadium_.floodlightShadows(profile_.shadowLights);
+  if (lights.empty()) {
+    float strength = 0.48f * (1.0f - 0.55f * atmo_.weather().clouds) * (atmo_.weather().rain ? 0.55f : 1.0f);
+    lights.push_back({env.sunDir, true, strength});
+  } else if (atmo_.weather().rain) {
+    for (auto& l : lights) l.weight *= 0.75f;
+  }
+  shadows_.setLights(lights);
+  stats_.shadowLights = shadows_.lightCount();
+  shadows_.render([&](const Matrix& flat) {
+    for (int i = 0; i < kSceneFigures; ++i)
+      if (drawn_[static_cast<size_t>(i)])
+        model_.drawShadow(lib_, styles_[static_cast<size_t>(i)], poses_[static_cast<size_t>(i)], flat);
+    if (f.ballVisible) ball_.drawShadow(lib_, f.ball, flat);
+    for (const auto& n : nets_) n.drawShadow(lib_, flat);
+    stadium_.drawShadowCasters(lib_, flat);
+  });
+}
+
+void MatchScene::drawDecals(const SceneFrame& f) const {
+  rlDisableBackfaceCulling();
+  rlDisableDepthMask();
+  // soft contact shadows when the projected shadows are off
+  if (!shadows_.enabled()) {
+    for (int i = 0; i < kSceneFigures; ++i) {
+      if (!drawn_[static_cast<size_t>(i)]) continue;
+      const match::Body& b = i < kScenePlayers ? f.players[static_cast<size_t>(i)] : f.officials[static_cast<size_t>(i - kScenePlayers)];
+      groundQuad(blobTex_, b.pos, 0.55f, 0.42f, b.facing, Color{0, 0, 0, 120}, 0.018f);
+    }
+  }
+  float t = time_;
+  if (f.passTarget >= 0 && f.passTarget < kScenePlayers && drawn_[static_cast<size_t>(f.passTarget)]) {
+    const match::Body& b = f.players[static_cast<size_t>(f.passTarget)];
+    float pulse = 0.55f + 0.1f * std::sin(t * 9.0f);
+    groundQuad(ringTex_, b.pos, pulse, pulse, 0.0f, Color{255, 214, 64, 220}, 0.03f);
+  }
+  if (f.controlled >= 0 && f.controlled < kScenePlayers && drawn_[static_cast<size_t>(f.controlled)]) {
+    const match::Body& b = f.players[static_cast<size_t>(f.controlled)];
+    groundQuad(ringTex_, b.pos, 0.68f, 0.68f, 0.0f, Color{70, 225, 255, 235}, 0.032f);
+    if (f.showAim) {
+      Vector2 d{f.aimPoint.x - b.pos.x, f.aimPoint.y - b.pos.y};
+      float len = std::sqrt(d.x * d.x + d.y * d.y);
+      if (len > 0.3f) {
+        float ang = std::atan2(d.y, d.x);
+        float arrowLen = 1.6f + 5.5f * std::clamp(f.power, 0.0f, 1.0f);
+        Vector2 c{b.pos.x + std::cos(ang) * (0.9f + arrowLen * 0.5f), b.pos.y + std::sin(ang) * (0.9f + arrowLen * 0.5f)};
+        float p = std::clamp(f.power, 0.0f, 1.0f);
+        Color col{255, static_cast<unsigned char>(240 - 150 * p), static_cast<unsigned char>(120 - 100 * p), 210};
+        groundQuad(arrowTex_, c, arrowLen * 0.5f, 0.42f, ang, col, 0.034f);
+      }
+    }
+  }
+  rlDrawRenderBatchActive();
+  rlEnableDepthMask();
+  rlEnableBackfaceCulling();
+}
+
+void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const CrowdMood& mood,
+                           const std::array<bool, kSectionCount>& visible) {
+  Environment env = atmo_.environment(cam.position, time_);
+  lib_.applyEnvironment(env);
+  PitchLook look = setup_.pitch;
+  atmo_.grassColors(look.grassA, look.grassB);
+  pitch_.setLook(look);
+
+  gfx::begin3D(cam, 0.25f, 1600.0f);
+  atmo_.drawSky(lib_, cam, time_);
+  pitch_.draw(lib_, shadows_.enabled() ? &shadows_ : nullptr, f.wear);
+  stadium_.drawOpaque(lib_, visible, atmo_.floodlightsOn(), f.tunnelGateOpen);
+  crowd_.draw(lib_, mood, visible);
+  for (int i = 0; i < kSceneFigures; ++i)
+    if (drawn_[static_cast<size_t>(i)]) model_.draw(lib_, styles_[static_cast<size_t>(i)], poses_[static_cast<size_t>(i)]);
+  if (f.ballVisible) {
+    ball_.drawBlob(lib_, f.ball);
+    ball_.draw(lib_, f.ball);
+  }
+  for (const auto& n : nets_) n.drawFrame(lib_);
+  drawDecals(f);
+  for (const auto& n : nets_) n.drawNet(lib_);
+  stadium_.drawTransparent(lib_);
+  atmo_.drawRain(cam);
+  if (atmo_.floodlightsOn() && profile_.glow) atmo_.drawGlows(cam, stadium_.lamps(), 7.0f);
+  gfx::end3D();
+
+  size_t tris = stadium_.triangles() + crowd_.trianglesDrawn() + nets_[0].triangles() + nets_[1].triangles();
+  int figures = 0;
+  for (bool d : drawn_) figures += d ? 1 : 0;
+  tris += model_.triangles() * static_cast<size_t>(figures) + 2 * 12 * 8 * 2;
+  stats_.triangles = tris;
+}
+
+void MatchScene::render(const Camera3D& cam, const SceneFrame& frame, const CrowdMood& mood,
+                        const std::array<bool, kSectionCount>& visible, float renderScale) {
+  if (!ready_) return;
+  lastVisible_ = visible;
+  lastCamPos_ = cam.position;
+  Environment env = atmo_.environment(cam.position, time_);
+  renderShadows(frame, env);
+  int sw = GetRenderWidth(), sh = GetRenderHeight();
+  float scale = std::clamp(renderScale, 0.5f, 1.0f);
+  if (scale < 0.99f) {
+    int w = std::max(320, static_cast<int>(sw * scale)), h = std::max(180, static_cast<int>(sh * scale));
+    if (sceneRt_.id == 0 || sceneRt_.texture.width != w || sceneRt_.texture.height != h) {
+      if (sceneRt_.id) UnloadRenderTexture(sceneRt_);
+      sceneRt_ = LoadRenderTexture(w, h);
+      SetTextureFilter(sceneRt_.texture, TEXTURE_FILTER_BILINEAR);
+    }
+    BeginTextureMode(sceneRt_);
+    ClearBackground(BLACK);
+    drawScene(cam, frame, mood, visible);
+    EndTextureMode();
+    DrawTexturePro(sceneRt_.texture, {0.0f, 0.0f, static_cast<float>(w), -static_cast<float>(h)},
+                   {0.0f, 0.0f, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight())}, {0.0f, 0.0f}, 0.0f,
+                   WHITE);
+    stats_.renderWidth = w;
+    stats_.renderHeight = h;
+  } else {
+    if (sceneRt_.id) UnloadRenderTexture(sceneRt_);
+    sceneRt_ = RenderTexture2D{};
+    drawScene(cam, frame, mood, visible);
+    stats_.renderWidth = sw;
+    stats_.renderHeight = sh;
+  }
+  stats_.spectators = crowd_.spectators();
+}
+
+}  // namespace rsf::render

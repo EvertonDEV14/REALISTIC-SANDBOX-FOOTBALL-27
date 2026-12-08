@@ -261,6 +261,13 @@ void MeshBuilder::setUv2(size_t first, Vector2 t2) {
   }
 }
 
+void MeshBuilder::setUv(size_t first, Vector2 t) {
+  for (size_t v = first; v < vertexCount(); ++v) {
+    uv_[v * 2] = t.x;
+    uv_[v * 2 + 1] = t.y;
+  }
+}
+
 Mesh MeshBuilder::build(bool dynamic) const {
   Mesh m{};
   if (idx_.empty()) return m;

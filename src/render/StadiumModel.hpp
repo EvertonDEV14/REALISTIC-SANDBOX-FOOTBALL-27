@@ -96,6 +96,7 @@ class StadiumModel {
   float front_ = 10.0f;
   std::array<gfx::MeshBatch, kSectionCount> stands_;   // concrete steps and walls (vertex colours)
   std::array<gfx::MeshBatch, kSectionCount> seatMesh_; // seats (alpha-cut seat texture)
+  std::array<gfx::MeshBatch, kSectionCount> roofLights_; // lamps under each stand's roof edge
   gfx::MeshBatch structure_;   // roofs, masts, walls, surroundings
   gfx::MeshBatch lightsMesh_;  // emissive lamp panels
   Mesh boards_{};              // LED boards (emissive, textured)

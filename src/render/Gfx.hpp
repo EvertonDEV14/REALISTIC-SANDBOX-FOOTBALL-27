@@ -72,6 +72,7 @@ class MeshBuilder {
   // Applies a transform to the vertices added since `firstVertex`.
   void transform(size_t firstVertex, const Matrix& xf);
   void setUv2(size_t firstVertex, Vector2 uv2);
+  void setUv(size_t firstVertex, Vector2 uv);
 
   // Uploads to the GPU. `dynamic` keeps the CPU copy updatable with UpdateMeshBuffer.
   Mesh build(bool dynamic = false) const;

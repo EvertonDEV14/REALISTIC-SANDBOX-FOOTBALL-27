@@ -182,6 +182,7 @@ bool StadiumModel::init(const StadiumSpec& spec, const BoardContent& boards, int
 void StadiumModel::shutdown() {
   for (auto& b : stands_) b.unload();
   for (auto& b : seatMesh_) b.unload();
+  for (auto& b : roofLights_) b.unload();
   structure_.unload();
   lightsMesh_.unload();
   for (Mesh* m : {&boards_, &gate_, &shells_, &flags_, &poles_}) gfx::unloadMesh(*m);
@@ -364,9 +365,10 @@ void StadiumModel::buildStands(int detail) {
     if (roofHere[run.section]) {
       float rFront = std::max(2.0f, rBack * 0.22f);
       float yBackRoof = yTop + 4.0f, yFrontRoof = yTop + 6.2f;
-      Color roofTop{214, 216, 220, 255}, roofUnder{70, 74, 82, 255};
+      Color roofTop{132, 137, 146, 255}, roofUnder{70, 74, 82, 255};
       for (int i = 0; i < segs; ++i) {
-        gfx::MeshBuilder& b = structure_.reserve(16);
+        // the roof belongs to its stand so it is hidden with it (camera above or inside the stand)
+        gfx::MeshBuilder& b = con.reserve(16);
         Vector3 a0 = P(rBack, i), a1 = P(rBack, i + 1), f0 = P(rFront, i), f1 = P(rFront, i + 1);
         Vector3 q0{a0.x, yBackRoof, a0.z}, q1{a1.x, yBackRoof, a1.z}, q2{f1.x, yFrontRoof, f1.z}, q3{f0.x, yFrontRoof, f0.z};
         quadToward(b, q0, q1, q2, q3, up, roofTop, {0, 0}, {1, 1});
@@ -383,7 +385,7 @@ void StadiumModel::buildStands(int detail) {
         if (!spec_.masts) {  // lamps under the roof edge
           float len = Vector3Distance(f0, f1);
           int n = std::max(1, static_cast<int>(len / 7.0f));
-          gfx::MeshBuilder& lb = lightsMesh_.reserve(static_cast<size_t>(n) * 24);
+          gfx::MeshBuilder& lb = roofLights_[static_cast<size_t>(run.section)].reserve(static_cast<size_t>(n) * 24);
           for (int q = 0; q < n; ++q) {
             Vector3 c = Vector3Lerp(f0, f1, (q + 0.5f) / n);
             Vector3 lp{c.x, yFrontRoof - 1.5f, c.z};
@@ -459,6 +461,7 @@ void StadiumModel::buildStands(int detail) {
   }
   for (auto& b : stands_) b.finish();
   for (auto& b : seatMesh_) b.finish();
+  for (auto& b : roofLights_) b.finish();
 }
 
 // ---------------------------------------------------------------------------
@@ -698,6 +701,10 @@ void StadiumModel::drawOpaque(const ShaderLib& lib, const std::array<bool, kSect
   for (const Mesh& mesh : structure_.meshes()) DrawMesh(mesh, m, MatrixIdentity());
   gfx::setFloat(lib.lit, lib.litU.emitBoost, nightBoost ? 1.6f : 1.15f);
   for (const Mesh& mesh : lightsMesh_.meshes()) DrawMesh(mesh, m, MatrixIdentity());
+  for (int s = 0; s < kSectionCount; ++s) {
+    if (!visible[static_cast<size_t>(s)]) continue;
+    for (const Mesh& mesh : roofLights_[static_cast<size_t>(s)].meshes()) DrawMesh(mesh, m, MatrixIdentity());
+  }
   gfx::setFloat(lib.lit, lib.litU.emitBoost, nightBoost ? 1.25f : 1.0f);
   if (poles_.vaoId) DrawMesh(poles_, m, MatrixIdentity());
   if (flags_.vaoId) {
@@ -761,6 +768,7 @@ size_t StadiumModel::triangles() const {
   size_t t = structure_.triangles() + lightsMesh_.triangles();
   for (const auto& b : stands_) t += b.triangles();
   for (const auto& b : seatMesh_) t += b.triangles();
+  for (const auto& b : roofLights_) t += b.triangles();
   for (const Mesh* m : {&boards_, &gate_, &shells_, &flags_, &poles_}) t += static_cast<size_t>(m->triangleCount);
   if (modelLoaded_)
     for (int i = 0; i < model_.meshCount; ++i) t += static_cast<size_t>(model_.meshes[i].triangleCount);
