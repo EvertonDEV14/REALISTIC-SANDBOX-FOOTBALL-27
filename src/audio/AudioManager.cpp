@@ -9,9 +9,8 @@
 
 namespace rsf {
 
-namespace {
 // Detects the container from the file signature (extensions can lie).
-const char* audioType(const std::vector<unsigned char>& b) {
+const char* audioFileType(const std::vector<unsigned char>& b) {
   auto starts = [&](const char* sig, size_t off = 0) {
     size_t n = std::strlen(sig);
     return b.size() >= off + n && std::memcmp(b.data() + off, sig, n) == 0;
@@ -23,6 +22,7 @@ const char* audioType(const std::vector<unsigned char>& b) {
   return nullptr;
 }
 
+namespace {
 Sound soundFromSamples(const std::vector<int16_t>& samples) {
   Wave w{};
   w.frameCount = static_cast<unsigned int>(samples.size());
@@ -83,7 +83,7 @@ void AudioManager::applyMusicVolume() {
 void AudioManager::update(float dt) {
   if (!ready_) return;
   bool previewing = previewPlaying();
-  float target = previewing ? 0.0f : 1.0f;
+  float target = previewing || menuSuspended_ ? 0.0f : 1.0f;
   float speed = dt / 0.6f;
   if (menuFade_ < target) menuFade_ = std::min(target, menuFade_ + speed);
   else if (menuFade_ > target) menuFade_ = std::max(target, menuFade_ - speed * 2.0f);
@@ -120,7 +120,7 @@ bool AudioManager::setEffectOverride(sfx::Builtin which, const std::filesystem::
   if (file.empty()) return true;
   std::vector<unsigned char> bytes;
   if (!readFileBytes(file, bytes, err)) return false;
-  const char* type = audioType(bytes);
+  const char* type = audioFileType(bytes);
   if (!type) {
     if (err) *err = "Formato de áudio não reconhecido.";
     return false;
@@ -147,7 +147,7 @@ bool AudioManager::loadTrack(Track& t, const std::filesystem::path& file, std::s
     return false;
   }
   if (!readFileBytes(file, t.data, err)) return false;
-  const char* type = audioType(t.data);
+  const char* type = audioFileType(t.data);
   if (!type) {
     t.data.clear();
     if (err) *err = "Formato de áudio não reconhecido.";

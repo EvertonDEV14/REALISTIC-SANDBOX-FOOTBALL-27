@@ -9,6 +9,10 @@
 
 namespace rsf {
 
+// Container of an audio file detected from its signature (".wav", ".ogg",
+// ".flac", ".mp3"), nullptr when unknown. Extensions can lie.
+const char* audioFileType(const std::vector<unsigned char>& bytes);
+
 // Sound output of the game: interface effects (built-in or imported), the
 // menu music and a preview player used by the media manager and editors.
 // Every file is read through std::filesystem and decoded from memory, so
@@ -33,6 +37,8 @@ class AudioManager {
   bool setMenuMusic(const std::filesystem::path& file, std::string* err);
   const std::filesystem::path& menuMusicFile() const { return menu_.file; }
   bool menuMusicPlaying() const { return menu_.loaded; }
+  // Fades the menu music out while a match owns the sound (and back in).
+  void setMenuSuspended(bool suspended) { menuSuspended_ = suspended; }
 
   // Preview player (one file at a time).
   bool previewOpen(const std::filesystem::path& file, std::string* err);
@@ -70,6 +76,7 @@ class AudioManager {
   float menuFade_ = 0.0f;  // 0..1 (ducked while previewing)
   float previewVolume_ = 1.0f;
   bool previewWasPlaying_ = false;
+  bool menuSuspended_ = false;
 };
 
 }  // namespace rsf
