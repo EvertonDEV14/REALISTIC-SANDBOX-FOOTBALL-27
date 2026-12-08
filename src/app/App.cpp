@@ -163,6 +163,8 @@ void App::frame(float dt) {
   BeginDrawing();
   ClearBackground(theme::bgDeep);
   if (Screen* live = top()) live->drawWorld(*this);
+  rlDrawRenderBatchActive();
+  rlDisableBackfaceCulling();  // whatever a 3D pass left, interface shapes need culling off
   canvas::begin();
   Ui& u = ui();
   u.beginFrame(input_, dt, time_, static_cast<int>(dialogs_.size()));

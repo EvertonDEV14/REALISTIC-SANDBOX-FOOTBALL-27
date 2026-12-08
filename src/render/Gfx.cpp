@@ -86,10 +86,14 @@ void begin3D(const Camera3D& cam, float nearZ, float farZ) {
   gPrevFar = rlGetCullDistanceFar();
   rlSetClipPlanes(nearZ, farZ);
   BeginMode3D(cam);
+  // 3D passes cull back faces; the 2D interface draws shapes of either
+  // winding with culling off (see App::initWindow)
+  rlEnableBackfaceCulling();
 }
 
 void end3D() {
-  EndMode3D();
+  EndMode3D();  // flushes the batch before the state changes
+  rlDisableBackfaceCulling();
   rlSetClipPlanes(gPrevNear, gPrevFar);
 }
 

@@ -289,9 +289,9 @@ class SettingsScreen : public Screen {
     widgets::ButtonOpts bo;
     bo.icon = Icon::Music;
     if (widgets::button(idMedia, {info.x + info.width - 380, info.y + 16, 360, 64}, "Gerenciar mídia", bo))
-      app.push(makeMediaManagerScreen(MediaManagerTab::Audio));
+      app.push(makeMediaManagerScreen(MediaManagerTab::System));
     describe(idMedia, "Gerenciar mídia",
-             "Abre a biblioteca de mídia para importar músicas (WAV, OGG, MP3) e definir a música do menu e os sons da interface.");
+             "Abre a biblioteca de mídia para importar músicas e sons (WAV, OGG, MP3, FLAC) e definir a música do menu, o apito, o efeito de gol, o ambiente da torcida e os sons da interface.");
   }
 
   void controls(App& app, const Rectangle& list) {
