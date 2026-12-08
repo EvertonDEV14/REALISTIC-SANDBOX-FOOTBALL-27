@@ -8,6 +8,7 @@
 #include "graphics/Text.hpp"
 #include "graphics/TextureCache.hpp"
 #include "graphics/Theme.hpp"
+#include "render/Minifaces.hpp"
 
 namespace rsf {
 
@@ -121,6 +122,32 @@ void drawPlayerAvatar(const Player& p, const Kit* kit, Rectangle box, bool round
     if (const Texture2D* t = textures().get(p.miniface, 256)) {
       draw::textureFit(*t, box, WHITE, true);
       drewImage = true;
+    }
+  }
+  if (!drewImage && !p.id.empty()) {
+    // miniface generated from the player's look by the match player model
+    // (rendered between frames; the silhouette stands in until it is ready)
+    render::MinifaceCache& cache = render::minifaces();
+    static const Kit kNoKit{};
+    const Kit& k = kit ? *kit : kNoKit;
+    bool keeper = kit && kit->type == KitType::Goalkeeper;
+    Appearance look = p.appearance();
+    std::string key = render::minifaceKey(p.id, look, k, keeper, top, bottom);
+    Rectangle src{};
+    if (cache.find(key, &src)) {
+      DrawTexturePro(cache.atlas(), src, box, {0, 0}, 0.0f, WHITE);
+      drewImage = true;
+    } else if (!cache.queued(key)) {
+      render::MinifaceRequest req;
+      req.key = std::move(key);
+      req.seedKey = p.id;
+      req.look = std::move(look);
+      req.kit = k;
+      req.heightCm = p.heightCm;
+      req.keeper = keeper;
+      req.top = top;
+      req.bottom = bottom;
+      cache.request(std::move(req));
     }
   }
   if (!drewImage) {

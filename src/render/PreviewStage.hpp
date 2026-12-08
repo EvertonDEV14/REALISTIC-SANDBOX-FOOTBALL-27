@@ -55,6 +55,7 @@ class PreviewStage {
   void setFigure(const Kit& kit, const Appearance& look, int number, int heightCm, FigureRole role, const std::string& seedKey,
                  const std::string& savesRoot, const BootSpec& boots, std::string* warning);
   bool hasFigure() const { return figureOk_; }
+  float figureHeight() const { return 1.8f * style_.heightScale; }  // metres
   void drawFigure(float yawDeg, float time, float dt);
 
  private:

@@ -15,6 +15,7 @@
 #include "graphics/TextureCache.hpp"
 #include "graphics/Theme.hpp"
 #include "menus/LoadingScreen.hpp"
+#include "render/Minifaces.hpp"
 #include "render/ModelFile.hpp"
 #include "rlgl.h"
 #include "ui/Widgets.hpp"
@@ -52,6 +53,7 @@ App::App(AppPaths paths, AppOptions options) : paths_(std::move(paths)), options
 App::~App() {
   dialogs_.clear();
   screens_.clear();
+  render::minifaces().shutdown();
   textures().clear();
   Fonts::shutdown();
   audio_.shutdown();
@@ -163,6 +165,9 @@ void App::frame(float dt) {
   BeginDrawing();
   ClearBackground(theme::bgDeep);
   if (Screen* live = top()) live->drawWorld(*this);
+  // minifaces asked for by the interface last frame (outside the 2D canvas)
+  render::minifaces().process(pathToUtf8(paths_.saves), pathToUtf8(paths_.assets() / "fonts" / "BarlowCondensed-ExtraBold.ttf"), 0.003,
+                              2);
   rlDrawRenderBatchActive();
   rlDisableBackfaceCulling();  // whatever a 3D pass left, interface shapes need culling off
   canvas::begin();
