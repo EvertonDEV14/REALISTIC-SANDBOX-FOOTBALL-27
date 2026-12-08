@@ -1,0 +1,604 @@
+#include "render/Shaders.hpp"
+
+#include "core/Log.hpp"
+#include "render/Gfx.hpp"
+#include "rlgl.h"
+
+namespace rsf::render {
+
+namespace {
+
+// ---------------------------------------------------------------------------
+// Shared fragment code: hemisphere ambient + key light, Blinn specular, fog.
+// ---------------------------------------------------------------------------
+const char* kLightFns = R"(
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uSkyAmb;
+uniform vec3 uGroundAmb;
+uniform vec3 uViewPos;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
+vec3 lightDiffuse(vec3 base, vec3 n) {
+  float ndl = max(dot(n, -uSunDir), 0.0);
+  vec3 amb = mix(uGroundAmb, uSkyAmb, n.y * 0.5 + 0.5);
+  return base * (amb + uSunColor * ndl);
+}
+float specTerm(vec3 n, vec3 pos, float power) {
+  vec3 v = normalize(uViewPos - pos);
+  vec3 h = normalize(v - uSunDir);
+  return pow(max(dot(n, h), 0.0), power);
+}
+vec3 applyFog(vec3 c, vec3 pos) {
+  float d = length(uViewPos - pos);
+  float f = 1.0 - exp(-uFogDensity * d);
+  return mix(c, uFogColor, clamp(f, 0.0, 1.0));
+}
+)";
+
+// ---------------------------------------------------------------------------
+// Lit: static scenery (stadium, goal frames, boards, props, nets, flags).
+// uv2.x = emissive amount (LED boards, lamps, lit windows).
+// ---------------------------------------------------------------------------
+const char* kLitVs = R"(
+ATTR vec3 vertexPosition;
+ATTR vec2 vertexTexCoord;
+ATTR vec2 vertexTexCoord2;
+ATTR vec3 vertexNormal;
+ATTR vec4 vertexColor;
+uniform mat4 mvp;
+uniform mat4 matModel;
+uniform mat4 matNormal;
+VARY vec3 vPos;
+VARY vec3 vNrm;
+VARY vec2 vUv;
+VARY vec4 vCol;
+VARY float vEmit;
+void main() {
+  vec4 wp = matModel * vec4(vertexPosition, 1.0);
+  vPos = wp.xyz;
+  vNrm = normalize((matNormal * vec4(vertexNormal, 0.0)).xyz);
+  vUv = vertexTexCoord;
+  vCol = vertexColor;
+  vEmit = vertexTexCoord2.x;
+  gl_Position = mvp * vec4(vertexPosition, 1.0);
+}
+)";
+
+const char* kLitFs = R"(
+VARY vec3 vPos;
+VARY vec3 vNrm;
+VARY vec2 vUv;
+VARY vec4 vCol;
+VARY float vEmit;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+uniform float uAlphaCut;
+uniform float uSpec;
+uniform vec2 uUvOffset;
+uniform float uTwoSided;
+uniform float uEmitBoost;
+LIGHT_FNS
+void main() {
+  vec4 t = TEX(texture0, vUv + uUvOffset);
+  vec4 base = t * colDiffuse * vCol;
+  if (base.a < uAlphaCut) discard;
+  vec3 n = normalize(vNrm);
+  if (uTwoSided > 0.5 && dot(n, uViewPos - vPos) < 0.0) n = -n;
+  vec3 c = lightDiffuse(base.rgb, n);
+  if (uSpec > 0.0) c += uSunColor * uSpec * specTerm(n, vPos, 40.0);
+  c = mix(c, base.rgb * uEmitBoost, clamp(vEmit, 0.0, 1.0));
+  FRAG = vec4(applyFog(c, vPos), base.a);
+}
+)";
+
+// ---------------------------------------------------------------------------
+// Pitch: mowing patterns, analytic markings (always sharp), wear, wetness and
+// the ground shadow texture (one floodlight per channel).
+// ---------------------------------------------------------------------------
+const char* kPitchVs = R"(
+ATTR vec3 vertexPosition;
+uniform mat4 mvp;
+uniform mat4 matModel;
+VARY vec3 vPos;
+void main() {
+  vPos = (matModel * vec4(vertexPosition, 1.0)).xyz;
+  gl_Position = mvp * vec4(vertexPosition, 1.0);
+}
+)";
+
+const char* kPitchFs = R"(
+VARY vec3 vPos;
+uniform sampler2D texture0;
+uniform sampler2D texture1;
+uniform vec3 uGrassA;
+uniform vec3 uGrassB;
+uniform float uPattern;
+uniform mat4 uShadowVP;
+uniform vec4 uShadowWeights;
+uniform float uShadowOn;
+uniform float uWet;
+uniform vec3 uLineColor;
+uniform float uWear;
+uniform float uDetailOn;
+uniform float uTechArea;
+LIGHT_FNS
+float segX(vec2 p, float x0, float x1, float z) { return length(vec2(max(max(x0 - p.x, p.x - x1), 0.0), p.y - z)); }
+float segZ(vec2 p, float z0, float z1, float x) { return length(vec2(p.x - x, max(max(z0 - p.y, p.y - z1), 0.0))); }
+float markings(vec2 p) {
+  vec2 q = abs(p);
+  float d = segX(q, 0.0, 52.5, 34.0);
+  d = min(d, segZ(q, 0.0, 34.0, 52.5));
+  d = min(d, segZ(q, 0.0, 34.0, 0.0));
+  d = min(d, abs(length(p) - 9.15));
+  d = min(d, max(length(p) - 0.05, 0.0));
+  d = min(d, segZ(q, 0.0, 20.16, 36.0));
+  d = min(d, segX(q, 36.0, 52.5, 20.16));
+  d = min(d, segZ(q, 0.0, 9.16, 47.0));
+  d = min(d, segX(q, 47.0, 52.5, 9.16));
+  d = min(d, max(length(q - vec2(41.5, 0.0)) - 0.05, 0.0));
+  if (q.x < 36.0) d = min(d, abs(length(q - vec2(41.5, 0.0)) - 9.15));
+  if (q.x <= 52.5 && q.y <= 34.0) d = min(d, abs(length(q - vec2(52.5, 34.0)) - 1.0));
+  return d;
+}
+float techArea(vec2 p) {
+  if (p.y > -34.7 || p.y < -38.3) return 10.0;
+  vec2 q = vec2(abs(p.x), p.y);
+  float d = segX(q, 5.0, 17.0, -35.0);
+  d = min(d, segZ(q, -38.3, -35.0, 5.0));
+  d = min(d, segZ(q, -38.3, -35.0, 17.0));
+  float dash = step(0.5, fract((q.x - q.y) * 1.4));
+  return mix(10.0, d, dash);
+}
+float sqInt(float x) { return floor(x * 0.5) + max(0.0, 2.0 * fract(x * 0.5) - 1.0); }
+float band(float x) {
+  float w = max(fwidth(x), 0.0001);
+  return clamp((sqInt(x + 0.5 * w) - sqInt(x - 0.5 * w)) / w, 0.0, 1.0);
+}
+void main() {
+  vec2 p = vPos.xz;
+  float par = 0.0;
+  if (uPattern < 0.5) par = band((p.x + 52.5) / 5.25);
+  else if (uPattern < 1.5) {
+    float a = band((p.x + 52.5) / 5.25);
+    float b = band((p.y + 34.0) / 5.6667);
+    par = a + b - 2.0 * a * b;
+  } else if (uPattern < 2.5) par = band(length(p) / 4.6);
+  else if (uPattern < 3.5) par = band((p.x + p.y) / 6.2);
+  vec3 grass = mix(uGrassA, uGrassB, par);
+  float n1 = TEX(texture0, p * 0.29).r;
+  float n2 = TEX(texture0, p * 0.041 + vec2(0.37, 0.11)).r;
+  grass *= mix(1.0, 0.87 + 0.24 * n1, uDetailOn) * (0.93 + 0.14 * n2);
+  float gm = exp(-((abs(p.x) - 49.5) * (abs(p.x) - 49.5) / 16.0 + p.y * p.y / 26.0));
+  float cc = exp(-dot(p, p) / 14.0) * 0.45;
+  float wear = clamp((gm + cc) * uWear * (0.55 + 0.9 * n2), 0.0, 1.0);
+  grass = mix(grass, vec3(0.43, 0.40, 0.27) * (0.8 + 0.3 * n1), wear * 0.5);
+  float d = markings(p);
+  float fw = max(fwidth(p.x), fwidth(p.y)) * 0.75 + 0.002;
+  float lm = 1.0 - smoothstep(0.06 - fw, 0.06 + fw, d);
+  float ta = techArea(p);
+  lm = max(lm, (1.0 - smoothstep(0.05 - fw, 0.05 + fw, ta)) * uTechArea);
+  vec3 base = mix(grass, uLineColor * (0.92 + 0.08 * n1), lm * 0.94);
+  base *= mix(1.0, 0.8, uWet);
+  vec3 n = vec3(0.0, 1.0, 0.0);
+  vec3 c = lightDiffuse(base, n);
+  c += uSunColor * (0.05 + 0.3 * uWet) * specTerm(n, vPos, 70.0 - 30.0 * uWet);
+  if (uShadowOn > 0.5) {
+    vec4 sc = uShadowVP * vec4(vPos, 1.0);
+    vec2 suv = sc.xy / sc.w * 0.5 + 0.5;
+    if (suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0) {
+      vec4 s = TEX(texture1, suv);
+      c *= 1.0 - clamp(dot(s, uShadowWeights), 0.0, 0.8);
+    }
+  }
+  FRAG = vec4(applyFog(c, vPos), 1.0);
+}
+)";
+
+// ---------------------------------------------------------------------------
+// Player: one shared mesh with rigid bones (uv2.x = bone, uv2.y = material
+// slot), hair/beard variants selected per player (color.r = group, color.g =
+// style), procedural kit patterns, back number from a digit atlas and an
+// optional head texture (face + painted hair).
+// ---------------------------------------------------------------------------
+const char* kPlayerVs = R"(
+ATTR vec3 vertexPosition;
+ATTR vec2 vertexTexCoord;
+ATTR vec2 vertexTexCoord2;
+ATTR vec3 vertexNormal;
+ATTR vec4 vertexColor;
+uniform mat4 mvp;
+uniform mat4 matModel;
+uniform vec4 uBones[48];
+uniform vec4 uSlotColors[14];
+uniform float uProp;
+uniform float uHairStyle;
+uniform float uBeardStyle;
+VARY vec3 vPos;
+VARY vec3 vNrm;
+VARY vec2 vUv;
+VARY vec3 vColor;
+VARY float vSlot;
+void main() {
+  float group = floor(vertexColor.r * 255.0 + 0.5);
+  float style = floor(vertexColor.g * 255.0 + 0.5);
+  float hide = 0.0;
+  if (group > 0.5 && group < 1.5 && abs(style - uHairStyle) > 0.5) hide = 1.0;
+  if (group > 1.5 && group < 2.5 && abs(style - uBeardStyle) > 0.5) hide = 1.0;
+  if (group > 2.5 && abs(style - uProp) > 0.5) hide = 1.0;
+  int b = int(vertexTexCoord2.x + 0.5) * 3;
+  vec4 r0 = uBones[b];
+  vec4 r1 = uBones[b + 1];
+  vec4 r2 = uBones[b + 2];
+  vec4 p = vec4(vertexPosition, 1.0);
+  vec3 lp = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
+  vec3 ln = vec3(dot(r0.xyz, vertexNormal), dot(r1.xyz, vertexNormal), dot(r2.xyz, vertexNormal));
+  if (hide > 0.5) lp = vec3(0.0, -60.0, 0.0);
+  vPos = (matModel * vec4(lp, 1.0)).xyz;
+  vNrm = normalize((matModel * vec4(ln, 0.0)).xyz);
+  vUv = vertexTexCoord;
+  int s = int(vertexTexCoord2.y + 0.5);
+  vColor = uSlotColors[s].rgb;
+  vSlot = vertexTexCoord2.y;
+  gl_Position = mvp * vec4(lp, 1.0);
+}
+)";
+
+const char* kPlayerFs = R"(
+VARY vec3 vPos;
+VARY vec3 vNrm;
+VARY vec2 vUv;
+VARY vec3 vColor;
+VARY float vSlot;
+uniform sampler2D texture0;
+uniform sampler2D texture1;
+uniform sampler2D texture2;
+uniform float uPattern;
+uniform vec3 uShirt2;
+uniform vec3 uShirt3;
+uniform vec4 uNumber;
+uniform vec3 uNumberColor;
+uniform float uKitTex;
+uniform float uHeadTex;
+uniform float uShadowPass;
+uniform float uRim;
+uniform vec4 uTint;
+LIGHT_FNS
+float kitMask(vec2 uv) {
+  float u = uv.x;
+  float v = uv.y;
+  float fu = u > 0.5 ? u - 1.0 : u;
+  if (uPattern < 0.5) return 0.0;
+  if (uPattern < 1.5) return step(0.5, fract(u * 10.0));
+  if (uPattern < 2.5) return step(0.86, fract(u * 26.0));
+  if (uPattern < 3.5) return step(0.5, fract(v * 4.5 + 0.25));
+  if (uPattern < 4.5) { float s = fu * 2.2 + v * 0.9; return (abs(fu) < 0.26 && abs(s - 0.45) < 0.15) ? 1.0 : 0.0; }
+  if (uPattern < 5.5) return step(0.5, u);
+  if (uPattern < 6.5) return 0.0;
+  if (uPattern < 7.5) return abs(v - 0.62) < 0.09 ? 1.0 : 0.0;
+  if (uPattern < 8.5) return (abs(fu) < 0.1 && fract(fu * 15.0 + 0.5) < 0.5) ? 1.0 : 0.0;
+  return abs(step(0.5, u) - step(0.5, v));
+}
+void main() {
+  if (uShadowPass > 0.5) { FRAG = vec4(1.0); return; }
+  vec3 base = vColor;
+  float slot = floor(vSlot + 0.5);
+  if (slot < 0.5) {
+    base = mix(base, uShirt2, kitMask(vUv));
+    if (uKitTex > 0.5) { vec4 t = TEX(texture0, vUv); base = mix(base, t.rgb, t.a); }
+    if (vUv.y > 0.94) base = uShirt3;
+    if (uNumber.z > 0.5 && vUv.y > 0.30 && vUv.y < 0.80) {
+      float single = uNumber.x < 0.0 ? 1.0 : 0.0;
+      float u0 = single > 0.5 ? 0.445 : 0.385;
+      float w = 0.115;
+      float cell = (vUv.x - u0) / w;
+      if (cell >= 0.0 && cell < (single > 0.5 ? 1.0 : 2.0)) {
+        float digit = single > 0.5 ? uNumber.y : (cell < 1.0 ? uNumber.x : uNumber.y);
+        vec2 auv = vec2((digit + fract(cell)) * 0.1, 1.0 - (vUv.y - 0.30) / 0.50);
+        float a = TEX(texture1, auv).a;
+        base = mix(base, uNumberColor, a);
+      }
+    }
+  } else if (slot < 1.5) {
+    if (uPattern > 5.5 && uPattern < 6.5) base = uShirt2;
+    if (vUv.y > 0.86) base = uShirt3;
+  } else if (slot > 4.5 && slot < 5.5 && uHeadTex > 0.5) {
+    vec2 fuv = vec2((vUv.x - 0.5) / 0.36 + 0.5, 1.0 - (vUv.y - 0.12) / 0.66);
+    if (fuv.x > 0.0 && fuv.x < 1.0 && fuv.y > 0.0 && fuv.y < 1.0) {
+      vec4 t = TEX(texture2, vec2(fuv.x * 0.5, fuv.y));
+      base = mix(base, t.rgb, t.a);
+    }
+    vec4 h = TEX(texture2, vec2(0.5 + fract(vUv.x) * 0.5, 1.0 - vUv.y));
+    base = mix(base, h.rgb, h.a);
+  } else if (slot > 5.5 && slot < 6.5 && uHeadTex > 0.5) {
+    vec4 t = TEX(texture2, vec2(0.5 + fract(vUv.x) * 0.5, 1.0 - vUv.y));
+    base = mix(base, t.rgb, t.a);
+  }
+  vec3 n = normalize(vNrm);
+  vec3 c = lightDiffuse(base, n);
+  if (slot > 6.5 && slot < 7.5) c += uSunColor * 0.35 * specTerm(n, vPos, 30.0);
+  vec3 v = normalize(uViewPos - vPos);
+  float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * uRim;
+  c += uSunColor * rim * 0.35;
+  c = mix(c, uTint.rgb, uTint.a);
+  FRAG = vec4(applyFog(c, vPos), 1.0);
+}
+)";
+
+// ---------------------------------------------------------------------------
+// Crowd: one small spectator mesh drawn with instancing. Per instance:
+//   instA = position.xyz + yaw, instB = shirt rgb + phase,
+//   instC = skin, side (0 home, 1 away, 2 neutral), scale, standing.
+// uv.x = body part (0 legs, 1 torso, 2 head, 3 left arm, 4 right arm),
+// uv.y = 1 on the hair (top of the head).
+// ---------------------------------------------------------------------------
+const char* kCrowdVs = R"(
+ATTR vec3 vertexPosition;
+ATTR vec2 vertexTexCoord;
+ATTR vec3 vertexNormal;
+ATTR vec4 instA;
+ATTR vec4 instB;
+ATTR vec4 instC;
+uniform mat4 uVP;
+uniform float uTime;
+uniform vec3 uExcite;
+uniform vec3 uCheer;
+uniform vec3 uDejected;
+VARY vec3 vPos;
+VARY vec3 vNrm;
+VARY vec3 vCol;
+float pickSide(vec3 v, float side) { return side < 0.5 ? v.x : (side < 1.5 ? v.y : v.z); }
+void main() {
+  float part = vertexTexCoord.x;
+  float side = instC.y;
+  float ex = pickSide(uExcite, side);
+  float ch = pickSide(uCheer, side);
+  float dj = pickSide(uDejected, side);
+  float ph = instB.w * 6.2831;
+  float rate = 0.8 + fract(instB.w * 7.31) * 0.6;
+  float stand = clamp(max(instC.w, max(ch * 1.2, ex * 0.7)), 0.0, 1.0);
+  vec3 p = vertexPosition;
+  if (part > 2.5) {
+    float sideSign = part < 3.5 ? -1.0 : 1.0;
+    float wave = 0.5 + 0.5 * sin(uTime * 6.0 * rate + ph);
+    float up = clamp(ch * 1.25 + ex * 0.45 * wave, 0.0, 1.0);
+    float ang = mix(0.12, 2.75, up) * sideSign;
+    vec3 pivot = vec3(0.21 * sideSign, 1.36, 0.0);
+    vec3 d = p - pivot;
+    float c = cos(ang);
+    float s = sin(ang);
+    p = pivot + vec3(d.x * c - d.y * s, d.x * s + d.y * c, d.z);
+  }
+  if (part < 0.5) p.y *= mix(0.52, 1.0, stand);
+  else p.y -= 0.4 * (1.0 - stand);
+  float hop = max(0.0, sin(uTime * (5.0 + 2.5 * rate) + ph));
+  p.y += (0.015 + 0.08 * ex + 0.24 * ch) * hop * stand;
+  p.y -= dj * 0.06;
+  p.z += dj * 0.05;
+  p *= instC.z;
+  float cy = cos(instA.w);
+  float sy = sin(instA.w);
+  vec3 wp = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy) + instA.xyz;
+  vNrm = vec3(vertexNormal.x * cy + vertexNormal.z * sy, vertexNormal.y, -vertexNormal.x * sy + vertexNormal.z * cy);
+  vec3 skin = mix(vec3(0.95, 0.78, 0.64), vec3(0.32, 0.2, 0.13), instC.x);
+  vec3 col = instB.rgb;
+  if (part < 0.5) col = mix(vec3(0.13, 0.14, 0.17), instB.rgb, 0.12);
+  else if (part < 1.5) col = instB.rgb;
+  else if (part < 2.5) col = vertexTexCoord.y > 0.5 ? mix(vec3(0.08, 0.06, 0.05), vec3(0.55, 0.42, 0.25), fract(instB.w * 3.7)) : skin;
+  else col = vertexPosition.y < 1.05 ? skin : instB.rgb;
+  vCol = col;
+  vPos = wp;
+  gl_Position = uVP * vec4(wp, 1.0);
+}
+)";
+
+const char* kCrowdFs = R"(
+VARY vec3 vPos;
+VARY vec3 vNrm;
+VARY vec3 vCol;
+LIGHT_FNS
+void main() {
+  vec3 n = normalize(vNrm);
+  vec3 c = lightDiffuse(vCol, n);
+  FRAG = vec4(applyFog(c, vPos), 1.0);
+}
+)";
+
+// ---------------------------------------------------------------------------
+// Sky dome (drawn around the camera without depth writes).
+// ---------------------------------------------------------------------------
+const char* kSkyVs = R"(
+ATTR vec3 vertexPosition;
+uniform mat4 mvp;
+VARY vec3 vDir;
+void main() {
+  vDir = vertexPosition;
+  gl_Position = mvp * vec4(vertexPosition, 1.0);
+}
+)";
+
+const char* kSkyFs = R"(
+VARY vec3 vDir;
+uniform sampler2D texture0;
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uGround;
+uniform vec3 uSkySunDir;
+uniform vec3 uSkySunColor;
+uniform float uStars;
+uniform float uClouds;
+uniform float uTime;
+uniform vec3 uCloudColor;
+uniform float uSunSize;
+void main() {
+  vec3 d = normalize(vDir);
+  float h = d.y;
+  vec3 col = h > 0.0 ? mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.5)) : mix(uHorizon, uGround, clamp(-h * 5.0, 0.0, 1.0));
+  float sd = max(dot(d, -uSkySunDir), 0.0);
+  col += uSkySunColor * (smoothstep(1.0 - 0.0006 * uSunSize, 1.0, sd) * 2.0 + pow(sd, 10.0) * 0.22);
+  if (uClouds > 0.0 && h > 0.0) {
+    vec2 cuv = d.xz / (h + 0.12) * 0.16 + vec2(uTime * 0.004, uTime * 0.0013);
+    float n = TEX(texture0, cuv).r * 0.62 + TEX(texture0, cuv * 2.9).r * 0.38;
+    float c = smoothstep(0.42, 0.78, n) * uClouds * smoothstep(0.0, 0.18, h);
+    col = mix(col, uCloudColor, c);
+  }
+  if (uStars > 0.0 && h > 0.04) {
+    vec3 g = floor(d * 380.0);
+    float r = fract(sin(dot(g, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    col += vec3(step(0.9968, r) * uStars * smoothstep(0.04, 0.3, h) * (0.6 + 0.4 * sin(uTime * 2.0 + r * 50.0)));
+  }
+  FRAG = vec4(col, 1.0);
+}
+)";
+
+// Flat color (ground shadow pass, blob shadows, helpers).
+const char* kFlatVs = R"(
+ATTR vec3 vertexPosition;
+uniform mat4 mvp;
+void main() { gl_Position = mvp * vec4(vertexPosition, 1.0); }
+)";
+const char* kFlatFs = R"(
+uniform vec4 colDiffuse;
+void main() { FRAG = colDiffuse; }
+)";
+
+std::string withLight(const char* src) {
+  std::string s = src;
+  auto at = s.find("LIGHT_FNS");
+  if (at != std::string::npos) s.replace(at, 9, kLightFns);
+  return s;
+}
+
+void lightLocs(const Shader& s, LightLocs& l) {
+  l.sunDir = gfx::uniform(s, "uSunDir");
+  l.sunColor = gfx::uniform(s, "uSunColor");
+  l.skyAmb = gfx::uniform(s, "uSkyAmb");
+  l.groundAmb = gfx::uniform(s, "uGroundAmb");
+  l.viewPos = gfx::uniform(s, "uViewPos");
+  l.fogColor = gfx::uniform(s, "uFogColor");
+  l.fogDensity = gfx::uniform(s, "uFogDensity");
+}
+
+void applyLight(const Shader& s, const LightLocs& l, const Environment& e) {
+  if (s.id == 0) return;
+  gfx::setVec3(s, l.sunDir, e.sunDir);
+  gfx::setVec3(s, l.sunColor, e.sunColor);
+  gfx::setVec3(s, l.skyAmb, e.skyAmbient);
+  gfx::setVec3(s, l.groundAmb, e.groundAmbient);
+  gfx::setVec3(s, l.viewPos, e.viewPos);
+  gfx::setVec3(s, l.fogColor, e.fogColor);
+  gfx::setFloat(s, l.fogDensity, e.fogDensity);
+}
+
+}  // namespace
+
+bool ShaderLib::init(std::string* warning) {
+  shutdown();
+  std::string err;
+  bool ok = true;
+  auto load = [&](const char* name, const char* vs, const char* fs, Shader& out) {
+    if (!gfx::loadShader(name, withLight(vs), withLight(fs), out, &err)) {
+      ok = false;
+      out = LoadShader(nullptr, nullptr);  // raylib default shader (unlit)
+      degraded_ = true;
+    }
+  };
+  load("lit", kLitVs, kLitFs, lit);
+  load("pitch", kPitchVs, kPitchFs, pitch);
+  load("player", kPlayerVs, kPlayerFs, player);
+  load("crowd", kCrowdVs, kCrowdFs, crowd);
+  load("sky", kSkyVs, kSkyFs, sky);
+  load("flat", kFlatVs, kFlatFs, flat);
+
+  lightLocs(lit, litU.l);
+  litU.alphaCut = gfx::uniform(lit, "uAlphaCut");
+  litU.spec = gfx::uniform(lit, "uSpec");
+  litU.uvOffset = gfx::uniform(lit, "uUvOffset");
+  litU.twoSided = gfx::uniform(lit, "uTwoSided");
+  litU.emitBoost = gfx::uniform(lit, "uEmitBoost");
+
+  lightLocs(pitch, pitchU.l);
+  pitchU.grassA = gfx::uniform(pitch, "uGrassA");
+  pitchU.grassB = gfx::uniform(pitch, "uGrassB");
+  pitchU.pattern = gfx::uniform(pitch, "uPattern");
+  pitchU.shadowVP = gfx::uniform(pitch, "uShadowVP");
+  pitchU.shadowWeights = gfx::uniform(pitch, "uShadowWeights");
+  pitchU.shadowOn = gfx::uniform(pitch, "uShadowOn");
+  pitchU.wet = gfx::uniform(pitch, "uWet");
+  pitchU.lineColor = gfx::uniform(pitch, "uLineColor");
+  pitchU.wear = gfx::uniform(pitch, "uWear");
+  pitchU.detailOn = gfx::uniform(pitch, "uDetailOn");
+  pitchU.techArea = gfx::uniform(pitch, "uTechArea");
+  // second sampler of the pitch (ground shadows) is bound through the material maps
+  if (pitch.id && pitch.id != rlGetShaderIdDefault() && pitch.locs) pitch.locs[SHADER_LOC_MAP_SPECULAR] = gfx::uniform(pitch, "texture1");
+
+  lightLocs(player, playerU.l);
+  playerU.bones = gfx::uniform(player, "uBones");
+  playerU.slotColors = gfx::uniform(player, "uSlotColors");
+  playerU.hairStyle = gfx::uniform(player, "uHairStyle");
+  playerU.beardStyle = gfx::uniform(player, "uBeardStyle");
+  playerU.pattern = gfx::uniform(player, "uPattern");
+  playerU.shirt2 = gfx::uniform(player, "uShirt2");
+  playerU.shirt3 = gfx::uniform(player, "uShirt3");
+  playerU.number = gfx::uniform(player, "uNumber");
+  playerU.numberColor = gfx::uniform(player, "uNumberColor");
+  playerU.kitTex = gfx::uniform(player, "uKitTex");
+  playerU.headTex = gfx::uniform(player, "uHeadTex");
+  playerU.shadowPass = gfx::uniform(player, "uShadowPass");
+  playerU.rim = gfx::uniform(player, "uRim");
+  playerU.tint = gfx::uniform(player, "uTint");
+  playerU.prop = gfx::uniform(player, "uProp");
+  if (player.id && player.id != rlGetShaderIdDefault() && player.locs) {
+    player.locs[SHADER_LOC_MAP_SPECULAR] = gfx::uniform(player, "texture1");
+    player.locs[SHADER_LOC_MAP_NORMAL] = gfx::uniform(player, "texture2");
+  }
+
+  lightLocs(crowd, crowdU.l);
+  crowdU.mvp = gfx::uniform(crowd, "uVP");
+  crowdU.time = gfx::uniform(crowd, "uTime");
+  crowdU.excite = gfx::uniform(crowd, "uExcite");
+  crowdU.cheer = gfx::uniform(crowd, "uCheer");
+  crowdU.dejected = gfx::uniform(crowd, "uDejected");
+  if (crowd.id && crowd.id != rlGetShaderIdDefault()) {
+    crowdU.instA = rlGetLocationAttrib(crowd.id, "instA");
+    crowdU.instB = rlGetLocationAttrib(crowd.id, "instB");
+    crowdU.instC = rlGetLocationAttrib(crowd.id, "instC");
+  }
+
+  skyU.zenith = gfx::uniform(sky, "uZenith");
+  skyU.horizon = gfx::uniform(sky, "uHorizon");
+  skyU.ground = gfx::uniform(sky, "uGround");
+  skyU.sunDir = gfx::uniform(sky, "uSkySunDir");
+  skyU.sunColor = gfx::uniform(sky, "uSkySunColor");
+  skyU.stars = gfx::uniform(sky, "uStars");
+  skyU.clouds = gfx::uniform(sky, "uClouds");
+  skyU.time = gfx::uniform(sky, "uTime");
+  skyU.cloudColor = gfx::uniform(sky, "uCloudColor");
+  skyU.sunSize = gfx::uniform(sky, "uSunSize");
+
+  // Neutral defaults
+  gfx::setFloat(lit, litU.alphaCut, 0.5f);
+  gfx::setFloat(lit, litU.emitBoost, 1.0f);
+  gfx::setFloat(player, playerU.rim, 0.6f);
+  ready_ = true;
+  if (!ok && warning) *warning = "Alguns efeitos gráficos não são suportados pelo driver; usando modo de compatibilidade.";
+  return ok;
+}
+
+void ShaderLib::shutdown() {
+  for (Shader* s : {&lit, &pitch, &player, &crowd, &sky, &flat}) gfx::unloadShader(*s);
+  ready_ = false;
+  degraded_ = false;
+}
+
+void ShaderLib::applyEnvironment(const Environment& e) {
+  applyLight(lit, litU.l, e);
+  applyLight(pitch, pitchU.l, e);
+  applyLight(player, playerU.l, e);
+  applyLight(crowd, crowdU.l, e);
+  gfx::setFloat(pitch, pitchU.wet, e.wet);
+  gfx::setFloat(crowd, crowdU.time, e.time);
+  gfx::setFloat(sky, skyU.time, e.time);
+}
+
+}  // namespace rsf::render

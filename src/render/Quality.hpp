@@ -1,0 +1,66 @@
+#pragma once
+#include <string>
+#include <string_view>
+
+namespace rsf::render {
+
+// The five graphics levels. They change only what is drawn (never the match
+// simulation), and are independent from the resolution and render scale.
+enum class Quality : int { Minimal = 0, Low, Medium, High, Ultra };
+inline constexpr int kQualityCount = 5;
+
+const char* qualityKey(Quality q);    // "minimal", "low", "medium", "high", "ultra"
+const char* qualityLabel(Quality q);  // "Mínima", "Baixa", "Média", "Alta", "Ultra"
+Quality qualityFromKey(std::string_view key, Quality fallback);
+
+struct QualityProfile {
+  int shadowLights = 1;        // ground shadows per player (0 = soft blob only)
+  int shadowMapSize = 1024;    // width of the ground shadow texture
+  int shadowEvery = 1;         // frames between shadow texture updates
+  float crowdDensity = 1.0f;   // share of the occupied seats that get a spectator
+  bool crowdDetailed = true;   // full spectator figure (arms, head) vs simple figure
+  bool clothSim = true;        // animated nets (static nets otherwise)
+  int netCols = 20, netRows = 8;
+  int clothIterations = 3;
+  int rainDrops = 1200;
+  bool clouds = true;
+  bool msaa = true;            // window multisampling (applied when the game starts)
+  float renderScale = 1.0f;    // suggested internal resolution scale
+  bool anisotropic = true;
+  int limbSegments = 10;
+  bool flags = true;           // waving flags in the crowd
+  bool glow = true;            // floodlight halos
+  bool grassDetail = true;
+  int stadiumDetail = 1;       // 0 basic, 1 normal, 2 extra structure (trusses, seat backs)
+  float lodNear = 45.0f;       // players further than this use fewer bones updates
+};
+
+QualityProfile profileFor(Quality q);
+
+// Hardware facts used by the automatic recommendation.
+struct GpuInfo {
+  std::string vendor, renderer, version;
+  int vramMB = 0;          // 0 = unknown
+  bool software = false;   // llvmpipe, SwiftShader, Microsoft Basic Render...
+  bool integrated = false;
+  bool discrete = false;
+  int cpuThreads = 1;
+  long long ramMB = 0;
+};
+
+// Reads the OpenGL strings and memory extensions (needs a current context).
+GpuInfo detectGpu();
+
+struct Recommendation {
+  Quality quality = Quality::Medium;
+  bool ultraAllowed = false;  // Ultra is never chosen automatically otherwise
+  std::string reason;         // short explanation in Portuguese
+};
+Recommendation recommendQuality(const GpuInfo& g);
+
+// Refines a level with the frame time measured in a real match scene.
+// Only ever lowers the level (or keeps it): the hardware recommendation
+// stays the upper bound.
+Quality refineWithFrameTime(Quality current, float avgFrameMs, float targetFps);
+
+}  // namespace rsf::render
