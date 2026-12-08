@@ -495,7 +495,7 @@ void MatchScreen::drawDiagnostics(App& app) {
   };
   if (!bundle_.qualityNote.empty()) lines.push_back(bundle_.qualityNote);
   float h = 16 + lines.size() * 30.0f;
-  Rectangle r{30, canvas::kHeight - h - 250, 1040, h};
+  Rectangle r{30, canvas::kHeight - h - 316, 1040, h};  // above the restart hint and the radar
   draw::rounded(r, 8, Color{0, 0, 0, 185});
   for (size_t i = 0; i < lines.size(); ++i)
     drawTextBox(lines[i], {r.x + 14, r.y + 8 + i * 30.0f, r.width - 28, 30}, ts(Face::BodyMedium, 20, i == 0 ? theme::lime : theme::textSoft),
