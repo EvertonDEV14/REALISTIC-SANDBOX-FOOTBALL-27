@@ -157,8 +157,12 @@ class ClubBrowserScreen : public Screen {
     line(Icon::Music, sounds.empty() ? std::string("Sons do jogo (nenhum som próprio)") : "Sons próprios: " + str::join(sounds, ", "),
          theme::textSoft);
     const CrowdLook& cl = c->matchday.crowd;
-    line(Icon::Flag, str::fmt("Torcida: %d%% com as cores do clube, %s, %zu faixas", static_cast<int>(std::lround(cl.clubShare * 100)),
-                              flagPatternLabel(c->matchday.flagPattern), c->matchday.banners.size()),
+    size_t nb = c->matchday.banners.size();
+    std::string bannersText = nb == 0 ? std::string("faixas automáticas") : nb == 1 ? std::string("1 faixa") : str::fmt("%zu faixas", nb);
+    line(Icon::Flag,
+         str::fmt("Torcida: %d%% com as cores do clube  \xC2\xB7  bandeira: %s  \xC2\xB7  ", static_cast<int>(std::lround(cl.clubShare * 100)),
+                  utf8::lower(flagPatternLabel(c->matchday.flagPattern)).c_str()) +
+             bannersText,
          theme::textSoft);
 
     // actions

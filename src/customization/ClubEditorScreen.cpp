@@ -26,7 +26,7 @@ namespace {
 
 constexpr int kMaxBanners = 6;
 constexpr int kMaxKits = 8;
-constexpr int kFoundedUnknown = 1849;  // slider value shown as "Desconhecida"
+constexpr int kFoundedUnknown = 1849;  // slider value shown as a dash (year unknown)
 
 const std::vector<std::string>& tabLabels() {
   static const std::vector<std::string> t{"Identidade", "Uniformes", "Estádio", "Torcida", "Sons"};
@@ -216,7 +216,7 @@ class ClubEditorScreen : public Screen {
     y += 74;
     float f = club_.info.founded <= 0 ? static_cast<float>(kFoundedUnknown) : static_cast<float>(club_.info.founded);
     if (widgets::slider(wid("ce.founded"), {x, y, w, 62}, "Fundação", f, kFoundedUnknown, 2026, 1,
-                        f <= kFoundedUnknown ? std::string("Desconhecida") : std::to_string(static_cast<int>(f))))
+                        f <= kFoundedUnknown ? std::string("\xE2\x80\x94") : std::to_string(static_cast<int>(f))))
       club_.info.founded = f <= kFoundedUnknown ? 0 : static_cast<int>(f);
     y += 74;
     float half = (w - 16) / 2;
@@ -312,7 +312,10 @@ class ClubEditorScreen : public Screen {
       if (sel) draw::rect({row.x, row.y + 10, 4, row.height - 20}, theme::lime);
       drawShirt(k, {row.x + 16, row.y + 10, 64, 64});
       drawTextBox(k.name, {row.x + 96, row.y + 8, row.width - 110, 38}, ts(Face::BodySemi, 24, theme::text), HAlign::Left, VAlign::Middle, 16);
-      drawTextBox(kitTypeLabel(k.type), {row.x + 96, row.y + 46, row.width - 110, 28}, ts(Face::Body, 19, theme::textMuted), HAlign::Left);
+      // second line: the kit type, or its design when the name already says the type
+      std::string sub = kitTypeLabel(k.type);
+      if (utf8::lower(k.name) == utf8::lower(sub)) sub = k.texture.empty() ? kitPatternLabel(k.pattern) : "Textura importada";
+      drawTextBox(sub, {row.x + 96, row.y + 46, row.width - 110, 28}, ts(Face::Body, 19, theme::textMuted), HAlign::Left);
     });
     // only a real choice (arrows, click, Enter) picks another kit: the mouse
     // passing over the rows on its way to the editor does not
@@ -517,7 +520,7 @@ class ClubEditorScreen : public Screen {
 
     venuePanel(app, {796, 244, 1060, 596}, stadiumView_, "ce.st");
     drawWrapped("A prévia usa as cores e a torcida deste clube, inclusive alterações ainda não salvas.",
-                {1360, 852, 496, 62}, ts(Face::Body, 19, theme::textMuted), 1.25f);
+                {796, 934, 1060, 40}, ts(Face::Body, 19, theme::textMuted), 1.25f);
   }
 
   void supportersTab(App& app) {

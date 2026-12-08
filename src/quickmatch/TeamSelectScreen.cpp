@@ -183,6 +183,17 @@ class TeamSelectScreen : public Screen {
       ui().cue(Cue::Error);
       return;
     }
+    // a created club starts without players: a match needs eleven on each side
+    for (const TeamSelection* t : {&m_->home, &m_->away}) {
+      size_t players = app.db().squad(t->clubId).size();
+      if (players >= 11) continue;
+      const Club* c = app.db().club(t->clubId);
+      app.toast(str::fmt("%s tem %zu %s no elenco: uma partida precisa de pelo menos 11.", c ? c->name.c_str() : t->clubId.c_str(), players,
+                         players == 1 ? "jogador" : "jogadores"),
+                ToastKind::Warning);
+      ui().cue(Cue::Error);
+      return;
+    }
     ui().cue(Cue::Confirm);
     prepareMatchDefaults(app.db(), *m_, app.settings());
     app.push(makeKitSelectScreen(m_));
