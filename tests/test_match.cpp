@@ -173,7 +173,7 @@ TEST_CASE("chute: finalização cruza a linha do gol na altura pedida") {
 }
 
 TEST_CASE("partida: CPU x CPU completa sem erros e com estatísticas plausíveis") {
-  int totalGoals = 0, totalShots = 0, totalPasses = 0, totalCompleted = 0, totalFouls = 0;
+  int totalGoals = 0, totalShots = 0, totalPasses = 0, totalCompleted = 0, totalFouls = 0, totalCorners = 0;
   int matches = 0;
   for (uint64_t seed : {11ull, 22ull, 33ull, 44ull}) {
     MatchConfig cfg = makeConfig(seed % 2 ? "bra-flamengo" : "eng-coventry-city", "esp-racing-santander", seed);
@@ -203,12 +203,14 @@ TEST_CASE("partida: CPU x CPU completa sem erros e com estatísticas plausíveis
     totalPasses += passes;
     totalCompleted += completed;
     totalFouls += fouls;
+    totalCorners += st.team[0].corners + st.team[1].corners;
     ++matches;
   }
   CHECK(totalGoals >= 2);                                  // goals do happen
   CHECK(totalGoals <= 9 * matches);                        // but not absurdly many
   CHECK(totalCompleted > totalPasses / 2);                 // most passes arrive
   CHECK(totalShots >= 10);
+  CHECK(totalCorners >= 2);  // fingertip saves and blocks put the ball behind
   (void)totalFouls;
 }
 

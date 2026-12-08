@@ -1046,12 +1046,34 @@ void Match::keeperHands(int i) {
   } else {
     touch(i);
     p.touchCooldown = 0.4f;
-    // parry away from the goal, towards the side
     int ownEnd = -attackDir(p.team);
-    Vector2 out{-static_cast<float>(ownEnd), ball.pos.z >= b.pos.y ? 0.8f : -0.8f};
-    out = norm(out);
-    float s = sp * frand(rng_, 0.25f, 0.45f);
-    ball.vel = Vector3{out.x * s, std::max(1.0f, std::fabs(ball.vel.y) * 0.4f + frand(rng_, 0.5f, 3.0f)), out.y * s};
+    float end = static_cast<float>(ownEnd);
+    // A shot close to the goal that is high or near a post is often only
+    // fingertipped: it keeps going and leaves over the bar or round the post
+    // (corner kick). Otherwise the parry goes away from the goal, to the side.
+    float toLine = std::fabs(end * kHalfLength - ball.pos.x);
+    bool high = ball.pos.y > 1.3f;
+    bool wide = std::fabs(ball.pos.z) > kGoalHalfWidth - 1.6f;
+    float tipChance = 0.0f;
+    if (shot && ball.vel.x * end > 3.0f && toLine < 7.0f && (high || wide)) tipChance = high && wide ? 0.6f : 0.45f;
+    if (chance(rng_, tipChance)) {
+      float vx = end * std::max(5.0f, sp * frand(rng_, 0.3f, 0.45f));
+      float t = std::max(0.1f, (toLine + 0.4f) / std::fabs(vx));
+      Vector3 v{vx, 0.0f, ball.vel.z * 0.3f};
+      if (high) {  // over the bar: clear it at the goal line
+        v.y = clampf((kGoalHeight + 0.45f - ball.pos.y + 0.5f * kGravity * t * t) / t, 2.0f, 14.0f);
+      } else {  // round the nearer post
+        float side = ball.pos.z >= 0.0f ? 1.0f : -1.0f;
+        v.z = side * clampf((kGoalHalfWidth + 0.6f - std::fabs(ball.pos.z)) / t + 1.0f, 2.0f, 14.0f);
+        v.y = frand(rng_, 0.5f, 2.0f);
+      }
+      ball.vel = v;
+    } else {
+      Vector2 out{-end, ball.pos.z >= b.pos.y ? 0.8f : -0.8f};
+      out = norm(out);
+      float s = sp * frand(rng_, 0.25f, 0.45f);
+      ball.vel = Vector3{out.x * s, std::max(1.0f, std::fabs(ball.vel.y) * 0.4f + frand(rng_, 0.5f, 3.0f)), out.y * s};
+    }
     ball.spin = Vector3{frand(rng_, -10, 10), frand(rng_, -10, 10), frand(rng_, -10, 10)};
     ball.onGround = false;
     passPending = false;
