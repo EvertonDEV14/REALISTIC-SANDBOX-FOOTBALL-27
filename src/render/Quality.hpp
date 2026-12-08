@@ -25,6 +25,7 @@ struct QualityProfile {
   bool clouds = true;
   bool anisotropic = true;
   int limbSegments = 10;
+  float figureLightBelowPx = 72.0f;  // people shorter than this on screen use the light mesh
   bool flags = true;           // waving flags in the crowd
   bool glow = true;            // floodlight halos
   bool grassDetail = true;

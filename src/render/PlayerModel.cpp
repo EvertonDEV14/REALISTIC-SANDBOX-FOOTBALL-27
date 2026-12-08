@@ -115,33 +115,48 @@ Matrix mul(const Matrix& a, const Matrix& b) { return MatrixMultiply(b, a); }
 Matrix T(Vector3 v) { return MatrixTranslate(v.x, v.y, v.z); }
 Matrix R(float x, float y, float z) { return mul(mul(MatrixRotateY(y), MatrixRotateX(x)), MatrixRotateZ(z)); }
 
+// Detail of one mesh level. The light level (distant figures and ground
+// shadows) keeps every piece and variant, so a figure looks the same at any
+// distance, with fewer rings and segments and without the nose and ears.
+struct Detail {
+  bool light = false;
+  int ls = 10;  // limb segments
+  int rings(int n) const { return light ? std::max(2, (n + 1) / 2) : n; }
+  int extra(int n) const { return light ? n / 3 : n; }  // extra segments of the big pieces
+  int fixed(int n) const { return light ? std::max(4, (n * 2 + 2) / 3) : n; }
+};
+
 // Hair cap that follows the head (grown by `grow`) with a hairline that is
 // higher on the forehead (latFront) than on the nape (latBack).
-void scalp(gfx::MeshBuilder& b, int style, float grow, float latFront, float latBack, float topBoost, int segs) {
+void scalp(gfx::MeshBuilder& b, int style, float grow, float latFront, float latBack, float topBoost, int segs, int rings) {
   Vector3 r{kHeadR.x + grow, kHeadR.y + grow + topBoost, kHeadR.z + grow};
   Vector3 c{kHeadC.x, kHeadC.y - topBoost * 0.35f, kHeadC.z};
   auto low = [latFront, latBack](float lon) {
     float f = 0.5f + 0.5f * std::cos(lon);  // 1 at the front, 0 at the back
     return latBack + (latFront - latBack) * f;
   };
-  patchFn(b, c, r, low, PI / 2, -PI, PI, 7, segs, tag(1, style), bs(kHead, kSlotHair));
+  patchFn(b, c, r, low, PI / 2, -PI, PI, rings, segs, tag(1, style), bs(kHead, kSlotHair));
 }
 
 // Beard pieces leave the lips free: chin (below the mouth), cheeks and moustache.
-void beardPieces(gfx::MeshBuilder& b, int style, float grow, bool chin, float chinWidth, bool cheeks, bool moustache, float chinDrop) {
+void beardPieces(gfx::MeshBuilder& b, const Detail& d, int style, float grow, bool chin, float chinWidth, bool cheeks, bool moustache,
+                 float chinDrop) {
   Vector3 r{kHeadR.x + grow, kHeadR.y + grow, kHeadR.z + grow};
   Color col = tag(2, style);
   Vector2 uv = bs(kHead, kSlotBeard);
-  if (chin) patch(b, kHeadC, {r.x, r.y + chinDrop, r.z}, -1.42f, -0.575f, -chinWidth, chinWidth, 4, 8, col, uv);
+  if (chin) patch(b, kHeadC, {r.x, r.y + chinDrop, r.z}, -1.42f, -0.575f, -chinWidth, chinWidth, d.rings(4), d.fixed(8), col, uv);
   if (cheeks) {
-    patch(b, kHeadC, r, -1.30f, -0.20f, 0.30f, 1.52f, 5, 6, col, uv);
-    patch(b, kHeadC, r, -1.30f, -0.20f, -1.52f, -0.30f, 5, 6, col, uv);
+    patch(b, kHeadC, r, -1.30f, -0.20f, 0.30f, 1.52f, d.rings(5), d.fixed(6), col, uv);
+    patch(b, kHeadC, r, -1.30f, -0.20f, -1.52f, -0.30f, d.rings(5), d.fixed(6), col, uv);
   }
-  if (moustache) patch(b, kHeadC, r, -0.462f, -0.36f, -0.44f, 0.44f, 2, 8, col, uv);
+  if (moustache) patch(b, kHeadC, r, -0.462f, -0.36f, -0.44f, 0.44f, d.rings(2), d.fixed(8), col, uv);
 }
 
-void buildMesh(gfx::MeshBuilder& b, int seg) {
-  const int ls = std::max(6, seg);
+void buildMesh(gfx::MeshBuilder& b, int seg, bool light) {
+  Detail d;
+  d.light = light;
+  d.ls = light ? 6 : std::max(6, seg);
+  const int ls = d.ls;
   // ---- Torso (shirt) ----
   tube(b,
        {{0.93f, 0.150f, 0.104f},
@@ -151,62 +166,64 @@ void buildMesh(gfx::MeshBuilder& b, int seg) {
         {1.42f, 0.196f, 0.112f},
         {1.475f, 0.135f, 0.088f},
         {1.505f, 0.066f, 0.060f}},
-       ls + 6, tag(), bs(kSpine, kSlotShirt), 0.0f, 1.0f);
+       ls + d.extra(6), tag(), bs(kSpine, kSlotShirt), 0.0f, 1.0f);
   // ---- Shorts ----
-  tube(b, {{0.80f, 0.172f, 0.120f}, {0.92f, 0.168f, 0.117f}, {1.0f, 0.163f, 0.113f}}, ls + 4, tag(), bs(kPelvis, kSlotShorts), 0.0f,
+  tube(b, {{0.80f, 0.172f, 0.120f}, {0.92f, 0.168f, 0.117f}, {1.0f, 0.163f, 0.113f}}, ls + d.extra(4), tag(), bs(kPelvis, kSlotShorts), 0.0f,
        1.0f);
   // ---- Neck and head ----
   b.cylinder({0, 1.455f, -0.004f}, {0, 1.575f, 0.008f}, 0.056f, 0.052f, ls, tag(), false, bs(kHead, kSlotSkin));
-  sphere(b, kHeadC, kHeadR, 12, ls + 8, tag(), bs(kHead, kSlotFace));
-  sphere(b, {0.0f, 1.646f, 0.110f}, {0.017f, 0.027f, 0.021f}, 4, 6, tag(), bs(kHead, kSlotSkin));  // nose
-  for (int s = -1; s <= 1; s += 2) sphere(b, {s * 0.092f, 1.655f, 0.0f}, {0.015f, 0.03f, 0.022f}, 4, 6, tag(), bs(kHead, kSlotSkin));
+  sphere(b, kHeadC, kHeadR, d.rings(12), ls + d.extra(8), tag(), bs(kHead, kSlotFace));
+  if (!light) {  // nose and ears: a pixel or two at a distance
+    sphere(b, {0.0f, 1.646f, 0.110f}, {0.017f, 0.027f, 0.021f}, 4, 6, tag(), bs(kHead, kSlotSkin));
+    for (int s = -1; s <= 1; s += 2) sphere(b, {s * 0.092f, 1.655f, 0.0f}, {0.015f, 0.03f, 0.022f}, 4, 6, tag(), bs(kHead, kSlotSkin));
+  }
   // ---- Hair styles (group 1, style = HairStyle) ----
-  const int hs = ls + 6;
-  scalp(b, 1, 0.0045f, 0.62f, -0.30f, 0.0f, hs);   // buzz
-  scalp(b, 2, 0.011f, 0.56f, -0.36f, 0.006f, hs);  // short
-  scalp(b, 3, 0.019f, 0.44f, -0.62f, 0.010f, hs);  // medium
-  scalp(b, 4, 0.019f, 0.46f, -0.70f, 0.008f, hs);  // long: cap + fall on the back
+  const int hs = ls + d.extra(6), hr = d.rings(7);
+  scalp(b, 1, 0.0045f, 0.62f, -0.30f, 0.0f, hs, hr);   // buzz
+  scalp(b, 2, 0.011f, 0.56f, -0.36f, 0.006f, hs, hr);  // short
+  scalp(b, 3, 0.019f, 0.44f, -0.62f, 0.010f, hs, hr);  // medium
+  scalp(b, 4, 0.019f, 0.46f, -0.70f, 0.008f, hs, hr);  // long: cap + fall on the back
   {
     size_t first = b.vertexCount();
-    patch(b, {0, 0, 0}, {0.104f, 0.17f, 0.05f}, -PI / 2, PI / 2, -PI, PI, 6, ls + 2, tag(1, 4), bs(kHead, kSlotHair));
+    patch(b, {0, 0, 0}, {0.104f, 0.17f, 0.05f}, -PI / 2, PI / 2, -PI, PI, d.rings(6), ls + d.extra(2), tag(1, 4), bs(kHead, kSlotHair));
     b.transform(first, mul(T({0.0f, 1.565f, -0.068f}), MatrixRotateX(0.12f)));
   }
   {  // afro: large rounded volume above the forehead
     Vector3 c{0.0f, 1.692f, -0.012f}, r{0.142f, 0.132f, 0.136f};
     auto low = [](float lon) { return -0.38f + 0.86f * (0.5f + 0.5f * std::cos(lon)); };
-    patchFn(b, c, r, low, PI / 2, -PI, PI, 8, ls + 8, tag(1, 5), bs(kHead, kSlotHair));
+    patchFn(b, c, r, low, PI / 2, -PI, PI, d.rings(8), ls + d.extra(8), tag(1, 5), bs(kHead, kSlotHair));
   }
   {  // curly: cap + curls
-    scalp(b, 6, 0.020f, 0.50f, -0.45f, 0.008f, hs);
+    scalp(b, 6, 0.020f, 0.50f, -0.45f, 0.008f, hs, hr);
     for (int k = 0; k < 16; ++k) {
       float lon = -PI + 2 * PI * gfx::hash01(static_cast<uint32_t>(k * 3 + 1));
       float lat = -0.15f + 1.45f * gfx::hash01(static_cast<uint32_t>(k * 7 + 5));
       float hairline = -0.45f + 0.95f * (0.5f + 0.5f * std::cos(lon));
       if (lat < hairline + 0.05f) lat = hairline + 0.12f;
       Vector3 p = ellipsoidPoint(kHeadC, {kHeadR.x + 0.022f, kHeadR.y + 0.022f, kHeadR.z + 0.022f}, lat, lon, nullptr);
-      sphere(b, p, {0.03f, 0.028f, 0.03f}, 3, 5, tag(1, 6), bs(kHead, kSlotHair));
+      sphere(b, p, {0.03f, 0.028f, 0.03f}, d.rings(3), d.fixed(5), tag(1, 6), bs(kHead, kSlotHair));
     }
   }
   {  // mohawk: shaved sides + crest
-    scalp(b, 7, 0.0035f, 0.62f, -0.30f, 0.0f, hs);
+    scalp(b, 7, 0.0035f, 0.62f, -0.30f, 0.0f, hs, hr);
     size_t first = b.vertexCount();
     b.box(Vector3{0, 0, 0}, Vector3{0.017f, 0.032f, 0.095f}, tag(1, 7), bs(kHead, kSlotHair));
     b.transform(first, mul(T({0.0f, 1.772f, -0.005f}), MatrixRotateX(-0.25f)));
   }
   {  // ponytail
-    scalp(b, 8, 0.015f, 0.50f, -0.40f, 0.004f, hs);
+    scalp(b, 8, 0.015f, 0.50f, -0.40f, 0.004f, hs, hr);
     b.cylinder({0.0f, 1.71f, -0.1f}, {0.0f, 1.50f, -0.165f}, 0.034f, 0.016f, ls, tag(1, 8), true, bs(kHead, kSlotHair));
   }
   {  // bun
-    scalp(b, 9, 0.012f, 0.50f, -0.40f, 0.004f, hs);
-    sphere(b, {0.0f, 1.77f, -0.072f}, {0.05f, 0.045f, 0.05f}, 5, 8, tag(1, 9), bs(kHead, kSlotHair));
+    scalp(b, 9, 0.012f, 0.50f, -0.40f, 0.004f, hs, hr);
+    sphere(b, {0.0f, 1.77f, -0.072f}, {0.05f, 0.045f, 0.05f}, d.rings(5), d.fixed(8), tag(1, 9), bs(kHead, kSlotHair));
   }
   // ---- Beards (group 2, style = BeardStyle) ----
-  beardPieces(b, 1, 0.0022f, true, 0.62f, true, true, 0.0f);    // stubble
-  beardPieces(b, 2, 0.008f, true, 0.34f, false, true, 0.006f);  // goatee
-  beardPieces(b, 3, 0.007f, true, 0.62f, true, true, 0.004f);   // short
-  beardPieces(b, 4, 0.016f, true, 0.66f, true, true, 0.022f);   // full
-  beardPieces(b, 5, 0.008f, false, 0.0f, false, true, 0.0f);    // moustache
+  beardPieces(b, d, 1, 0.0022f, true, 0.62f, true, true, 0.0f);    // stubble
+  beardPieces(b, d, 2, 0.008f, true, 0.34f, false, true, 0.006f);  // goatee
+  beardPieces(b, d, 3, 0.007f, true, 0.62f, true, true, 0.004f);   // short
+  beardPieces(b, d, 4, 0.016f, true, 0.66f, true, true, 0.022f);   // full
+  beardPieces(b, d, 5, 0.008f, false, 0.0f, false, true, 0.0f);    // moustache
   // ---- Arms ----
   for (int side = 0; side < 2; ++side) {
     float sx = side == 0 ? 1.0f : -1.0f;
@@ -214,14 +231,14 @@ void buildMesh(gfx::MeshBuilder& b, int seg) {
     int fore = side == 0 ? kForearmL : kForearmR;
     Vector3 sh = kJ[upper], el = kJ[fore];
     Vector3 wr = side == 0 ? kWristL : kWristR;
-    sphere(b, sh, {0.064f, 0.064f, 0.062f}, 5, ls, tag(), bs(upper, kSlotSleeve));
+    sphere(b, sh, {0.064f, 0.064f, 0.062f}, d.rings(5), ls, tag(), bs(upper, kSlotSleeve));
     Vector3 mid = lerp3(sh, el, 0.62f);
     b.cylinder(sh, mid, 0.058f, 0.050f, ls, tag(), false, bs(upper, kSlotSleeve));
     // below the sleeve: skin for outfield players, sleeve for keepers (forearm slot)
     b.cylinder(Vector3Add(mid, {0, 0.01f, 0}), el, 0.045f, 0.040f, ls, tag(), false, bs(upper, kSlotForearm));
-    sphere(b, el, {0.041f, 0.041f, 0.041f}, 4, ls, tag(), bs(fore, kSlotForearm));
+    sphere(b, el, {0.041f, 0.041f, 0.041f}, d.rings(4), ls, tag(), bs(fore, kSlotForearm));
     b.cylinder(el, wr, 0.040f, 0.031f, ls, tag(), false, bs(fore, kSlotForearm));
-    sphere(b, {wr.x + sx * 0.004f, wr.y - 0.065f, wr.z + 0.008f}, {0.032f, 0.072f, 0.026f}, 5, ls, tag(), bs(fore, kSlotGloves));
+    sphere(b, {wr.x + sx * 0.004f, wr.y - 0.065f, wr.z + 0.008f}, {0.032f, 0.072f, 0.026f}, d.rings(5), ls, tag(), bs(fore, kSlotGloves));
   }
   // ---- Legs ----
   for (int side = 0; side < 2; ++side) {
@@ -231,15 +248,16 @@ void buildMesh(gfx::MeshBuilder& b, int seg) {
     Vector3 hip = kJ[thigh], knee = kJ[shin], ankle = kJ[foot];
     Vector3 top = Vector3Add(hip, {0, 0.02f, 0});
     Vector3 sh = lerp3(top, knee, 0.44f);
-    b.cylinder(top, sh, 0.094f, 0.086f, ls + 2, tag(), false, bs(thigh, kSlotShorts));
+    b.cylinder(top, sh, 0.094f, 0.086f, ls + d.extra(2), tag(), false, bs(thigh, kSlotShorts));
     b.cylinder(Vector3Add(sh, {0, 0.012f, 0}), knee, 0.074f, 0.054f, ls, tag(), false, bs(thigh, kSlotSkin));
-    sphere(b, knee, {0.055f, 0.058f, 0.058f}, 4, ls, tag(), bs(shin, kSlotSkin));
+    sphere(b, knee, {0.055f, 0.058f, 0.058f}, d.rings(4), ls, tag(), bs(shin, kSlotSkin));
     Vector3 sock = lerp3(knee, ankle, 0.10f);
     b.cylinder(knee, sock, 0.055f, 0.054f, ls, tag(), false, bs(shin, kSlotSkin));
     b.cylinder(sock, Vector3Add(ankle, {0, 0.01f, 0}), 0.053f, 0.035f, ls, tag(), false, bs(shin, kSlotSocks));
-    sphere(b, {ankle.x, 0.105f, 0.0f}, {0.04f, 0.05f, 0.045f}, 4, ls, tag(), bs(foot, kSlotSocks));
+    sphere(b, {ankle.x, 0.105f, 0.0f}, {0.04f, 0.05f, 0.045f}, d.rings(4), ls, tag(), bs(foot, kSlotSocks));
     b.box(Vector3{ankle.x, 0.042f, 0.058f}, Vector3{0.047f, 0.042f, 0.115f}, tag(), bs(foot, kSlotBoots));
-    patch(b, {ankle.x, 0.038f, 0.168f}, {0.047f, 0.038f, 0.05f}, -PI / 2, PI / 2, -PI / 2, PI / 2, 4, 6, tag(), bs(foot, kSlotBoots));
+    patch(b, {ankle.x, 0.038f, 0.168f}, {0.047f, 0.038f, 0.05f}, -PI / 2, PI / 2, -PI / 2, PI / 2, d.rings(4), d.fixed(6), tag(),
+          bs(foot, kSlotBoots));
   }
   // ---- Props (group 3): assistant flag (1), card (2) ----
   {
@@ -801,13 +819,58 @@ Image buildHeadImage(const Appearance& a, const std::string& savesRoot) {
 }
 
 // ---------------------------------------------------------------------------
+// Mesh levels
+// ---------------------------------------------------------------------------
+void buildPlayerMeshes(PlayerMeshBuilders& out, int limbSegments, bool light) {
+  gfx::MeshBuilder all;
+  buildMesh(all, limbSegments, light);
+  // vertex color: r = group (0 body, 1 hair, 2 beard, 3 prop), g = style
+  out.base.clear();
+  out.base.appendTriangles(all, [](Color c) { return c.r == 0; });
+  auto split = [&all](auto& parts, int group) {
+    for (size_t i = 0; i < parts.size(); ++i) {
+      parts[i].clear();
+      if (i == 0) continue;  // no hair / no beard / no prop
+      parts[i].appendTriangles(all, [group, i](Color c) { return c.r == group && c.g == i; });
+    }
+  };
+  split(out.hair, 1);
+  split(out.beard, 2);
+  split(out.prop, 3);
+}
+
+float projectedHeightPx(const Camera3D& cam, float heightM, float distance, int viewportHeight) {
+  if (viewportHeight <= 0) return 0.0f;
+  if (cam.projection == CAMERA_ORTHOGRAPHIC) return cam.fovy > 0.0f ? heightM / cam.fovy * viewportHeight : 0.0f;
+  float halfTan = std::tan(cam.fovy * DEG2RAD * 0.5f);
+  if (halfTan <= 0.0f) return 0.0f;
+  return heightM / (2.0f * std::max(distance, 0.05f) * halfTan) * static_cast<float>(viewportHeight);
+}
+
+int nextFigureLod(int current, float heightPx, float lightBelowPx) {
+  constexpr float kMargin = 0.08f;
+  if (current == kLodLight) return heightPx > lightBelowPx * (1.0f + kMargin) ? kLodFull : kLodLight;
+  return heightPx < lightBelowPx * (1.0f - kMargin) ? kLodLight : kLodFull;
+}
+
+namespace {
+int variantIndex(float style, int count) { return std::clamp(static_cast<int>(std::lround(style)), 0, count - 1); }
+}  // namespace
+
+// ---------------------------------------------------------------------------
 // PlayerModel
 // ---------------------------------------------------------------------------
 bool PlayerModel::init(int limbSegments, const std::string& fontFile) {
   shutdown();
-  gfx::MeshBuilder b;
-  buildMesh(b, limbSegments);
-  mesh_ = b.build(false);
+  for (int lod = 0; lod < kFigureLods; ++lod) {
+    PlayerMeshBuilders parts;
+    buildPlayerMeshes(parts, limbSegments, lod == kLodLight);
+    MeshSet& set = lods_[static_cast<size_t>(lod)];
+    set.base = parts.base.build(false);
+    for (size_t i = 0; i < set.hair.size(); ++i) set.hair[i] = parts.hair[i].build(false);
+    for (size_t i = 0; i < set.beard.size(); ++i) set.beard[i] = parts.beard[i].build(false);
+    for (size_t i = 0; i < set.prop.size(); ++i) set.prop[i] = parts.prop[i].build(false);
+  }
   material_ = LoadMaterialDefault();
   Image w = GenImageColor(4, 4, WHITE);
   white_ = LoadTextureFromImage(w);
@@ -830,11 +893,16 @@ bool PlayerModel::init(int limbSegments, const std::string& fontFile) {
   }
   digits_ = gfx::textureFromImage(atlas, true, false, false);
   UnloadImage(atlas);
-  return mesh_.vaoId != 0;
+  return ready();
 }
 
 void PlayerModel::shutdown() {
-  gfx::unloadMesh(mesh_);
+  for (MeshSet& set : lods_) {
+    gfx::unloadMesh(set.base);
+    for (Mesh& m : set.hair) gfx::unloadMesh(m);
+    for (Mesh& m : set.beard) gfx::unloadMesh(m);
+    for (Mesh& m : set.prop) gfx::unloadMesh(m);
+  }
   // The material only borrows shaders and textures: free the map array only.
   if (material_.maps) MemFree(material_.maps);
   material_ = Material{};
@@ -947,7 +1015,7 @@ void PlayerModel::uploadPose(const ShaderLib& lib, const FigureStyle& st, const 
   gfx::setFloat(sh, lib.playerU.prop, pose.propStyle);
 }
 
-void PlayerModel::draw(const ShaderLib& lib, const FigureStyle& st, const Pose& pose, Vector4 tint) {
+void PlayerModel::draw(const ShaderLib& lib, const FigureStyle& st, const Pose& pose, Vector4 tint, int lod) {
   if (!ready()) return;
   const Shader& sh = lib.player;
   uploadPose(lib, st, pose);
@@ -968,7 +1036,25 @@ void PlayerModel::draw(const ShaderLib& lib, const FigureStyle& st, const Pose& 
   material_.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
   material_.maps[MATERIAL_MAP_SPECULAR].texture = digits_;
   material_.maps[MATERIAL_MAP_NORMAL].texture = st.headTexture.id ? st.headTexture : white_;
-  DrawMesh(mesh_, material_, pose.model);
+  drawParts(lods_[static_cast<size_t>(std::clamp(lod, 0, kFigureLods - 1))], st, pose, pose.model);
+}
+
+void PlayerModel::drawParts(const MeshSet& set, const FigureStyle& st, const Pose& pose, const Matrix& xf) {
+  auto put = [&](const Mesh& m) {
+    if (m.vertexCount > 0) DrawMesh(m, material_, xf);
+  };
+  put(set.base);
+  put(set.hair[static_cast<size_t>(variantIndex(st.hairStyle, kHairStyleCount))]);
+  put(set.beard[static_cast<size_t>(variantIndex(st.beardStyle, kBeardStyleCount))]);
+  put(set.prop[static_cast<size_t>(variantIndex(pose.propStyle, kPropStyles))]);
+}
+
+size_t PlayerModel::triangles(const FigureStyle& st, const Pose& pose, int lod) const {
+  const MeshSet& set = lods_[static_cast<size_t>(std::clamp(lod, 0, kFigureLods - 1))];
+  auto n = [](const Mesh& m) { return static_cast<size_t>(m.triangleCount); };
+  return n(set.base) + n(set.hair[static_cast<size_t>(variantIndex(st.hairStyle, kHairStyleCount))]) +
+         n(set.beard[static_cast<size_t>(variantIndex(st.beardStyle, kBeardStyleCount))]) +
+         n(set.prop[static_cast<size_t>(variantIndex(pose.propStyle, kPropStyles))]);
 }
 
 void PlayerModel::drawShadow(const ShaderLib& lib, const FigureStyle& st, const Pose& pose, const Matrix& shadowMatrix) {
@@ -980,7 +1066,7 @@ void PlayerModel::drawShadow(const ShaderLib& lib, const FigureStyle& st, const 
   material_.maps[MATERIAL_MAP_DIFFUSE].texture = white_;
   material_.maps[MATERIAL_MAP_SPECULAR].texture = white_;
   material_.maps[MATERIAL_MAP_NORMAL].texture = white_;
-  DrawMesh(mesh_, material_, MatrixMultiply(pose.model, shadowMatrix));
+  drawParts(lods_[kLodLight], st, pose, MatrixMultiply(pose.model, shadowMatrix));
   gfx::setFloat(sh, lib.playerU.shadowPass, 0.0f);
 }
 

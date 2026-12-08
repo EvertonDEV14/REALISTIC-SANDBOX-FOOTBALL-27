@@ -5,6 +5,7 @@
 #include "match/MatchPlayer.hpp"
 #include "players/Appearance.hpp"
 #include "raylib.h"
+#include "render/Gfx.hpp"
 #include "render/Shaders.hpp"
 #include "teams/Kit.hpp"
 
@@ -74,25 +75,58 @@ struct Pose {
   Vector3 propColor{1, 1, 0};
 };
 
+// Levels of detail of the footballer: full, and light for figures that are
+// small on screen and for the ground shadows (the shadow texture has about
+// 10-25 texels per metre, so the finer geometry would never show there).
+inline constexpr int kFigureLods = 2;
+inline constexpr int kLodFull = 0, kLodLight = 1;
+inline constexpr int kPropStyles = 3;  // 0 none, 1 assistant flag, 2 card
+
+// The geometry of one level, split so that each figure draws only its own
+// hair, beard and prop instead of every variant.
+struct PlayerMeshBuilders {
+  gfx::MeshBuilder base;
+  std::array<gfx::MeshBuilder, kHairStyleCount> hair;    // index = HairStyle (Bald: empty)
+  std::array<gfx::MeshBuilder, kBeardStyleCount> beard;  // index = BeardStyle (None: empty)
+  std::array<gfx::MeshBuilder, kPropStyles> prop;
+};
+// Builds the meshes of one level on the CPU (no GPU needed).
+void buildPlayerMeshes(PlayerMeshBuilders& out, int limbSegments, bool light);
+
+// Height in pixels of something `heightM` tall seen at `distance` metres.
+float projectedHeightPx(const Camera3D& cam, float heightM, float distance, int viewportHeight);
+// Level for a figure `heightPx` tall: light below `lightBelowPx`, with a
+// margin around the threshold so a figure does not switch every frame.
+int nextFigureLod(int current, float heightPx, float lightBelowPx);
+
 class PlayerModel {
  public:
   bool init(int limbSegments, const std::string& fontFile);
   void shutdown();
-  bool ready() const { return mesh_.vaoId != 0; }
+  bool ready() const { return lods_[kLodFull].base.vertexCount > 0; }
 
   // Animation from the simulated body (dt = frame time for smoothing).
   static void computePose(const match::Body& body, const FigureStyle& st, float time, float dt, AnimState& state, Pose& out);
 
-  void draw(const ShaderLib& lib, const FigureStyle& st, const Pose& pose, Vector4 tint = {0, 0, 0, 0});
-  // Flattened onto the ground with `shadowMatrix` (shadow pass, flat white).
+  void draw(const ShaderLib& lib, const FigureStyle& st, const Pose& pose, Vector4 tint = {0, 0, 0, 0}, int lod = kLodFull);
+  // Flattened onto the ground with `shadowMatrix` (shadow pass, flat white,
+  // light level).
   void drawShadow(const ShaderLib& lib, const FigureStyle& st, const Pose& pose, const Matrix& shadowMatrix);
 
   const Texture2D& digits() const { return digits_; }
-  size_t triangles() const { return static_cast<size_t>(mesh_.triangleCount); }
+  // Triangles sent to the GPU for one figure at a level.
+  size_t triangles(const FigureStyle& st, const Pose& pose, int lod) const;
 
  private:
+  struct MeshSet {
+    Mesh base{};
+    std::array<Mesh, kHairStyleCount> hair{};
+    std::array<Mesh, kBeardStyleCount> beard{};
+    std::array<Mesh, kPropStyles> prop{};
+  };
   void uploadPose(const ShaderLib& lib, const FigureStyle& st, const Pose& pose);
-  Mesh mesh_{};
+  void drawParts(const MeshSet& set, const FigureStyle& st, const Pose& pose, const Matrix& xf);
+  std::array<MeshSet, kFigureLods> lods_{};
   Material material_{};
   Texture2D digits_{};
   Texture2D white_{};

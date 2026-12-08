@@ -240,6 +240,25 @@ void MeshBuilder::append(const MeshBuilder& o, const Matrix& xf) {
   transform(first, xf);
 }
 
+void MeshBuilder::appendTriangles(const MeshBuilder& src, const std::function<bool(Color)>& keep) {
+  std::vector<int> remap(src.vertexCount(), -1);
+  for (size_t t = 0; t + 2 < src.idx_.size(); t += 3) {
+    if (!keep(src.vertexColor(src.idx_[t]))) continue;
+    uint16_t out[3];
+    for (size_t k = 0; k < 3; ++k) {
+      size_t v = src.idx_[t + k];
+      if (remap[v] < 0) {
+        Vector3 p{src.pos_[v * 3], src.pos_[v * 3 + 1], src.pos_[v * 3 + 2]};
+        Vector3 n{src.nrm_[v * 3], src.nrm_[v * 3 + 1], src.nrm_[v * 3 + 2]};
+        Vector2 uv{src.uv_[v * 2], src.uv_[v * 2 + 1]};
+        remap[v] = vertex(p, n, uv, src.vertexColor(v), src.vertexUv2(v));
+      }
+      out[k] = static_cast<uint16_t>(remap[v]);
+    }
+    triangle(out[0], out[1], out[2]);
+  }
+}
+
 void MeshBuilder::transform(size_t first, const Matrix& xf) {
   Matrix nm = MatrixTranspose(MatrixInvert(xf));
   for (size_t v = first; v < vertexCount(); ++v) {

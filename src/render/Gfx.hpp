@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -48,6 +49,9 @@ class MeshBuilder {
 
   size_t vertexCount() const { return pos_.size() / 3; }
   size_t indexCount() const { return idx_.size(); }
+  size_t triangleCount() const { return idx_.size() / 3; }
+  Color vertexColor(size_t v) const { return {col_[v * 4], col_[v * 4 + 1], col_[v * 4 + 2], col_[v * 4 + 3]}; }
+  Vector2 vertexUv2(size_t v) const { return {uv2_[v * 2], uv2_[v * 2 + 1]}; }
   bool empty() const { return idx_.empty(); }
   bool fits(size_t extraVertices) const { return vertexCount() + extraVertices <= kMaxVertices; }
   void clear();
@@ -69,6 +73,9 @@ class MeshBuilder {
                  float yMin = -1.0f, float yMax = 1.0f);
   // Appends another builder transformed by xf (normals rotated).
   void append(const MeshBuilder& o, const Matrix& xf);
+  // Copies the triangles of `src` whose first vertex color passes `keep`
+  // (only the vertices those triangles use are copied).
+  void appendTriangles(const MeshBuilder& src, const std::function<bool(Color)>& keep);
   // Applies a transform to the vertices added since `firstVertex`.
   void transform(size_t firstVertex, const Matrix& xf);
   void setUv2(size_t firstVertex, Vector2 uv2);

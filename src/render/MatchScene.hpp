@@ -79,8 +79,10 @@ struct SceneFrame {
 
 struct SceneStats {
   size_t triangles = 0;
+  size_t shadowTriangles = 0;  // figures drawn into the shadow texture (all lights)
   size_t spectators = 0;
   size_t flags = 0;
+  int figuresFull = 0, figuresLight = 0;  // level of detail of the people on the pitch
   int shadowLights = 0;
   bool instancedCrowd = false;
   bool degradedShaders = false;
@@ -120,6 +122,8 @@ class MatchScene {
                  const std::array<bool, kSectionCount>& visible);
   void drawDecals(const SceneFrame& frame) const;
   void renderShadows(const SceneFrame& frame, const Environment& env);
+  // Level of detail of each figure from its height on screen.
+  void chooseLods(const Camera3D& cam, int viewportHeight);
 
   bool ready_ = false;
   SceneSetup setup_;
@@ -141,6 +145,7 @@ class MatchScene {
   std::array<AnimState, kSceneFigures> anim_{};
   std::array<Pose, kSceneFigures> poses_{};
   std::array<bool, kSceneFigures> drawn_{};
+  std::array<int, kSceneFigures> lod_{};
   Texture2D ringTex_{};
   Texture2D arrowTex_{};
   Texture2D blobTex_{};

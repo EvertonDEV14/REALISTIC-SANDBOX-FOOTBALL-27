@@ -246,10 +246,14 @@ void MatchScene::renderShadows(const SceneFrame& f, const Environment& env) {
   }
   shadows_.setLights(lights);
   stats_.shadowLights = shadows_.lightCount();
+  stats_.shadowTriangles = 0;
   shadows_.render([&](const Matrix& flat) {
-    for (int i = 0; i < kSceneFigures; ++i)
-      if (drawn_[static_cast<size_t>(i)])
-        model_.drawShadow(lib_, styles_[static_cast<size_t>(i)], poses_[static_cast<size_t>(i)], flat);
+    for (int i = 0; i < kSceneFigures; ++i) {
+      auto k = static_cast<size_t>(i);
+      if (!drawn_[k]) continue;
+      model_.drawShadow(lib_, styles_[k], poses_[k], flat);
+      stats_.shadowTriangles += model_.triangles(styles_[k], poses_[k], kLodLight);
+    }
     if (f.ballVisible) ball_.drawShadow(lib_, f.ball, flat);
     for (const auto& n : nets_) n.drawShadow(lib_, flat);
     stadium_.drawShadowCasters(lib_, flat);
@@ -307,8 +311,10 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
   pitch_.draw(lib_, shadows_.enabled() ? &shadows_ : nullptr, f.wear);
   stadium_.drawOpaque(lib_, visible, atmo_.floodlightsOn(), f.tunnelGateOpen);
   crowd_.draw(lib_, mood, visible);
-  for (int i = 0; i < kSceneFigures; ++i)
-    if (drawn_[static_cast<size_t>(i)]) model_.draw(lib_, styles_[static_cast<size_t>(i)], poses_[static_cast<size_t>(i)]);
+  for (int i = 0; i < kSceneFigures; ++i) {
+    auto k = static_cast<size_t>(i);
+    if (drawn_[k]) model_.draw(lib_, styles_[k], poses_[k], {0, 0, 0, 0}, lod_[k]);
+  }
   if (!boots_.empty())
     for (int i = 0; i < kScenePlayers; ++i)
       if (drawn_[static_cast<size_t>(i)]) boots_.draw(lib_, bootFit_[static_cast<size_t>(i)], poses_[static_cast<size_t>(i)]);
@@ -324,13 +330,27 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
   if (atmo_.floodlightsOn() && profile_.glow) atmo_.drawGlows(cam, stadium_.lamps(), 7.0f);
   gfx::end3D();
 
-  size_t tris = stadium_.triangles() + crowd_.trianglesDrawn() + nets_[0].triangles() + nets_[1].triangles();
-  int figures = 0;
-  for (bool d : drawn_) figures += d ? 1 : 0;
-  tris += model_.triangles() * static_cast<size_t>(figures) + 2 * 12 * 8 * 2;
-  for (int i = 0; i < kScenePlayers; ++i)
-    if (drawn_[static_cast<size_t>(i)]) tris += boots_.triangles(bootFit_[static_cast<size_t>(i)]);
+  size_t tris = stadium_.triangles() + crowd_.trianglesDrawn() + nets_[0].triangles() + nets_[1].triangles() + 2 * 12 * 8 * 2;
+  stats_.figuresFull = stats_.figuresLight = 0;
+  for (int i = 0; i < kSceneFigures; ++i) {
+    auto k = static_cast<size_t>(i);
+    if (!drawn_[k]) continue;
+    tris += model_.triangles(styles_[k], poses_[k], lod_[k]);
+    (lod_[k] == kLodLight ? stats_.figuresLight : stats_.figuresFull) += 1;
+    if (i < kScenePlayers) tris += boots_.triangles(bootFit_[k]);
+  }
   stats_.triangles = tris;
+}
+
+void MatchScene::chooseLods(const Camera3D& cam, int viewportHeight) {
+  for (int i = 0; i < kSceneFigures; ++i) {
+    auto k = static_cast<size_t>(i);
+    if (!drawn_[k]) continue;
+    const Pose& p = poses_[k];
+    Vector3 centre{p.model.m12, p.head.y * 0.5f, p.model.m14};  // pelvis height, roughly
+    float px = projectedHeightPx(cam, 1.8f * styles_[k].heightScale, Vector3Distance(cam.position, centre), viewportHeight);
+    lod_[k] = nextFigureLod(lod_[k], px, profile_.figureLightBelowPx);
+  }
 }
 
 void MatchScene::render(const Camera3D& cam, const SceneFrame& frame, const CrowdMood& mood,
@@ -349,6 +369,7 @@ void MatchScene::render(const Camera3D& cam, const SceneFrame& frame, const Crow
       sceneRt_ = LoadRenderTexture(w, h);
       SetTextureFilter(sceneRt_.texture, TEXTURE_FILTER_BILINEAR);
     }
+    chooseLods(cam, h);
     BeginTextureMode(sceneRt_);
     ClearBackground(BLACK);
     drawScene(cam, frame, mood, visible);
@@ -361,6 +382,7 @@ void MatchScene::render(const Camera3D& cam, const SceneFrame& frame, const Crow
   } else {
     if (sceneRt_.id) UnloadRenderTexture(sceneRt_);
     sceneRt_ = RenderTexture2D{};
+    chooseLods(cam, sh);
     drawScene(cam, frame, mood, visible);
     stats_.renderWidth = sw;
     stats_.renderHeight = sh;
@@ -375,6 +397,7 @@ void MatchScene::renderInto(RenderTexture2D& target, const Camera3D& cam, const 
   lastCamPos_ = cam.position;
   Environment env = atmo_.environment(cam.position, time_);
   renderShadows(frame, env);
+  chooseLods(cam, target.texture.height);
   BeginTextureMode(target);
   ClearBackground(BLACK);
   drawScene(cam, frame, mood, visible);

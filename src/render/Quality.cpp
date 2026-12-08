@@ -91,6 +91,7 @@ QualityProfile profileFor(Quality q) {
       p.clouds = false;
       p.anisotropic = false;
       p.limbSegments = 6;
+      p.figureLightBelowPx = 160.0f;
       p.flags = false;
       p.glow = false;
       p.grassDetail = false;
@@ -109,6 +110,7 @@ QualityProfile profileFor(Quality q) {
       p.clouds = false;
       p.anisotropic = false;
       p.limbSegments = 8;
+      p.figureLightBelowPx = 110.0f;
       p.flags = false;
       p.glow = true;
       p.grassDetail = true;
@@ -133,6 +135,7 @@ QualityProfile profileFor(Quality q) {
       p.netRows = 11;
       p.rainDrops = 2200;
       p.limbSegments = 12;
+      p.figureLightBelowPx = 52.0f;
       p.stadiumDetail = 2;
       break;
     case Quality::Ultra:
@@ -143,6 +146,7 @@ QualityProfile profileFor(Quality q) {
       p.netRows = 14;
       p.rainDrops = 3500;
       p.limbSegments = 14;
+      p.figureLightBelowPx = 38.0f;
       p.stadiumDetail = 2;
       break;
   }
