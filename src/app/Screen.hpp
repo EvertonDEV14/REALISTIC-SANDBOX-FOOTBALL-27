@@ -1,4 +1,6 @@
 #pragma once
+#include <string_view>
+
 #include "graphics/Background.hpp"
 #include "ui/Ui.hpp"
 
@@ -24,6 +26,9 @@ class Screen {
   // usually return Backdrop::None.
   virtual void update(App&, float /*dt*/) {}
   virtual void drawWorld(App&) {}
+  // Automation hook of the screenshot tour (e.g. "tab", 2): switches views
+  // the way the player would. Returns false for unknown commands.
+  virtual bool tourCommand(std::string_view /*name*/, int /*value*/) { return false; }
 
   WidgetId savedFocus = 0;  // restored when returning to this screen
 };

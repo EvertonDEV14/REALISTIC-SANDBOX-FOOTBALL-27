@@ -11,9 +11,11 @@
 #include "career/Career.hpp"
 #include "career/CareerMenuScreen.hpp"
 #include "core/Log.hpp"
+#include "customization/ClubEditorScreen.hpp"
 #include "customization/CustomizeMenuScreen.hpp"
 #include "customization/EquipmentScreen.hpp"
 #include "customization/MediaManagerScreen.hpp"
+#include "customization/StadiumEditorScreen.hpp"
 #include "equipment/Equipment.hpp"
 #include "imports/MediaValidator.hpp"
 #include "imports/ModelValidator.hpp"
@@ -134,6 +136,11 @@ TourSamples prepareSamples(App& app) {
   return out;
 }
 
+void tourCommand(App& app, std::string_view name, int value) {
+  if (!app.top() || !app.top()->tourCommand(name, value))
+    log::error("Tour: comando \"%.*s\" ignorado pela tela atual", static_cast<int>(name.size()), name.data());
+}
+
 class ScreenshotTour : public AppDriver {
  public:
   explicit ScreenshotTour(std::filesystem::path dir) : dir_(std::move(dir)) {
@@ -185,6 +192,24 @@ class ScreenshotTour : public AppDriver {
         {"22f-equip-bola-textura", [this](App& a) { a.resetTo(makeEquipmentScreen(0, samples_.textureBall)); }, 1.0f},
         {"22g-equip-bola-3d", [this](App& a) { a.resetTo(makeEquipmentScreen(0, samples_.modelBall)); }, 1.0f},
         {"22h-equip-chuteira", [this](App& a) { a.resetTo(makeEquipmentScreen(1, samples_.boots)); }, 1.5f},
+        {"22i-estadios", [](App& a) { a.resetTo(makeStadiumListScreen()); }, 0.8f},
+        {"22j-estadio-editor", [](App& a) { a.resetTo(makeStadiumEditorScreen("bra-maracana")); }, 2.5f},
+        {"22k-estadio-tv", [](App& a) { tourCommand(a, "view", 1); }, 1.5f},
+        {"22l-estadio-torcida", [](App& a) { tourCommand(a, "view", 2); }, 1.5f},
+        {"22m-estadio-estrutura", [](App& a) { tourCommand(a, "tab", 1); tourCommand(a, "night", 1); }, 2.5f},
+        {"22n-clubes", [](App& a) { a.resetTo(makeClubBrowserScreen()); }, 0.8f},
+        {"22o-clube-identidade", [](App& a) { a.resetTo(makeClubEditorScreen("bra-flamengo")); }, 0.8f},
+        {"22p-clube-uniformes", [](App& a) { tourCommand(a, "tab", 1); tourCommand(a, "kit", 1); }, 1.5f},
+        {"22q-clube-estadio", [](App& a) { tourCommand(a, "tab", 2); }, 2.5f},
+        {"22r-clube-torcida",
+         [](App& a) {
+           tourCommand(a, "tab", 3);
+           tourCommand(a, "add-banner", 0);
+           tourCommand(a, "add-banner", 0);
+         },
+         3.0f},
+        {"22s-clube-sons", [](App& a) { tourCommand(a, "tab", 4); }, 0.8f},
+        {"22t-clube-novo", [](App& a) { a.resetTo(makeClubEditorScreen({})); }, 0.8f},
         // Match: presentation (normal length), play, penalty, pause, half time, full time.
         {"23-partida-estadio",
          [this](App& a) {

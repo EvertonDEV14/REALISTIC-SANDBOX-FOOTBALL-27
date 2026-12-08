@@ -7,9 +7,11 @@
 
 #include "app/App.hpp"
 #include "core/Strings.hpp"
+#include "customization/ClubEditorScreen.hpp"
 #include "customization/EquipmentScreen.hpp"
 #include "customization/MediaDialogs.hpp"
 #include "customization/MediaManagerScreen.hpp"
+#include "customization/StadiumEditorScreen.hpp"
 #include "equipment/Equipment.hpp"
 #include "graphics/Draw.hpp"
 #include "graphics/Text.hpp"
@@ -42,7 +44,7 @@ class CustomizeMenuScreen : public Screen {
 
   void frame(App& app) override {
     Ui& u = ui();
-    widgets::header("Personalização", "Equipamentos, sons e arquivos importados", "Salvo automaticamente em saves/");
+    widgets::header("Personalização", "Clubes, estádios, equipamentos, sons e arquivos importados", "Salvo automaticamente em saves/");
 
     // ---- Section tiles (3 per row) ----
     constexpr float kX = 64, kY = 236, kGap = 24, kW = (1920 - 2 * kX - 2 * kGap) / 3, kH = 250;
@@ -102,7 +104,26 @@ class CustomizeMenuScreen : public Screen {
     for (const char* s : systemSlots)
       if (!media.slot(s).empty()) ++assigned;
 
+    size_t stadiumsCreated = 0, stadiumsEdited = 0;
+    for (const Stadium* st : app.db().stadiums()) {
+      if (st->custom) ++stadiumsCreated;
+      else if (app.db().isStadiumModified(st->id)) ++stadiumsEdited;
+    }
+
+    size_t clubsEdited = 0;
+    for (const Club* c : app.db().allClubs())
+      if (!c->custom && app.db().isModified(c->id)) ++clubsEdited;
+
     sections_.clear();
+    sections_.push_back({"cz.clubs", "Clubes e uniformes",
+                         str::fmt("%zu clubes (%zu criados, %zu editados). ", app.db().allClubs().size(), app.db().customClubs().size(),
+                                  clubsEdited) +
+                             "Nome, escudo, cores, uniformes, estádio, torcida, faixas e sons.",
+                         Icon::Shield, [] { return makeClubBrowserScreen(); }});
+    sections_.push_back({"cz.stadiums", "Estádios",
+                         str::fmt("%zu estádios (%zu criados, %zu editados). ", app.db().stadiums().size(), stadiumsCreated, stadiumsEdited) +
+                             "Estrutura, gramado, cadeiras, foto, modelo 3D e som, com prévia 3D.",
+                         Icon::Stadium, [] { return makeStadiumListScreen(); }});
     sections_.push_back({"cz.equipment", "Bolas e chuteiras",
                          plural(eq.balls().size(), "bola criada", "bolas criadas") + "  •  " +
                              plural(eq.boots().size(), "chuteira", "chuteiras") +

@@ -7,6 +7,7 @@
 #include "graphics/Draw.hpp"
 #include "graphics/Renderers.hpp"
 #include "graphics/Text.hpp"
+#include "graphics/TextureCache.hpp"
 #include "graphics/Theme.hpp"
 #include "matchday/MatchScreen.hpp"
 #include "quickmatch/QuickMatchScreens.hpp"
@@ -123,6 +124,14 @@ class PreMatchScreen : public Screen {
     const Kit& ak = kitOrHome(*away, m_->away.kitId);
     TeamRatings hr = teamRatings(db.squad(home->id), m_->home.lineup);
     TeamRatings ar = teamRatings(db.squad(away->id), m_->away.lineup);
+    // photo of the venue (imported in the stadium editor) behind everything
+    if (const Stadium* venue = db.stadium(m_->stadiumId); venue && !venue->image.empty()) {
+      if (const Texture2D* photo = textures().get(venue->image, 2048)) {
+        Rectangle full{0, 0, static_cast<float>(canvas::kWidth), static_cast<float>(canvas::kHeight)};
+        draw::textureFit(*photo, full, Color{255, 255, 255, 120}, true);
+        draw::gradientV(full, Color{5, 8, 23, 150}, Color{5, 8, 23, 230});
+      }
+    }
 
     // Top strip
     Rectangle tab{760, 40, 400, 54};
