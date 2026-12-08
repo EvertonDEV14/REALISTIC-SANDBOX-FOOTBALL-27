@@ -410,3 +410,72 @@ TEST_CASE("HUD: posições sem sobreposição no padrão e aviso quando dois ele
   CHECK(l.opponentCrest.x + l.opponentCrest.width <= 1920.0f);
   CHECK(l.player.y + l.player.height <= 1080.0f);
 }
+
+TEST_CASE("estádio da partida: torcida, faixas, cadeiras e placas vêm do clube e do estádio") {
+  Database& db = cameraDb();
+  const Club* fla = db.club("bra-flamengo");
+  const Stadium* mara = db.stadium("bra-maracana");
+  REQUIRE(fla != nullptr);
+  REQUIRE(mara != nullptr);
+  AppPaths paths = db.paths();
+
+  Club home = *fla;
+  home.matchday.crowd.customColors = true;
+  home.matchday.crowd.colorA = Rgb{1, 2, 3};
+  home.matchday.crowd.colorB = Rgb{200, 201, 202};
+  home.matchday.crowd.clubShare = 0.6f;
+  home.matchday.crowd.flags = 0.5f;  // above the limit
+  home.matchday.flagPattern = 2;
+  home.matchday.banners = {{"RAÇA", Rgb{9, 9, 9}, Rgb{250, 250, 0}}, {"   ", Rgb{}, Rgb{}}};
+  Stadium st = *mara;
+  st.layout.clubSeats = false;
+  st.layout.seatColor = Rgb{40, 90, 50};
+  st.layout.roof = "open";
+  st.layout.size = "large";
+  st.layout.pitchPattern = "checker";
+
+  render::SceneSetup sc = matchday::venuePreviewScene(&st, home, true, render::Quality::Ultra, paths);
+  CHECK(sc.quality == render::Quality::High);  // the preview never asks for more than High
+  CHECK(sc.weather.time == render::TimeOfDay::Night);
+  CHECK(!sc.weather.rain);
+  CHECK(sc.crowd.home.colorA == (Rgb{1, 2, 3}));
+  CHECK(sc.crowd.home.colorB == (Rgb{200, 201, 202}));
+  CHECK(std::fabs(sc.crowd.home.clubShare - 0.6f) < 1e-6f);
+  CHECK(std::fabs(sc.crowd.home.flags - 0.2f) < 1e-6f);  // clamped
+  CHECK_EQ(sc.crowd.home.flagPattern, 2);
+  REQUIRE(sc.crowd.home.banners.size() == 1);  // the blank banner is dropped
+  CHECK_EQ(sc.crowd.home.banners[0].text, std::string("RAÇA"));
+  CHECK(sc.crowd.home.banners[0].background == (Rgb{9, 9, 9}));
+  CHECK(sc.crowd.home.banners[0].color == (Rgb{250, 250, 0}));
+  CHECK(sc.stadium.seatA == (Rgb{40, 90, 50}));
+  CHECK_EQ(sc.stadium.roof, 0);
+  CHECK_EQ(sc.stadium.size, 2);
+  CHECK(sc.stadium.accent == home.primary);
+  REQUIRE(sc.boards.messages.size() >= 3);
+  CHECK_EQ(sc.boards.messages[0], std::string("FLAMENGO"));
+  CHECK_EQ(sc.boards.messages[2], std::string("MARACANÃ"));
+  CHECK(sc.boards.homeA == home.primary);
+
+  // the same club gives the same crowd on every rebuild; another club another one
+  render::SceneSetup again = matchday::venuePreviewScene(&st, home, false, render::Quality::Low, paths);
+  CHECK_EQ(again.crowd.seed, sc.crowd.seed);
+  CHECK(again.weather.time == render::TimeOfDay::Afternoon);
+  CHECK(again.quality == render::Quality::Low);
+  const Club* flu = db.club("bra-fluminense");
+  if (flu) CHECK(matchday::venuePreviewScene(&st, *flu, false, render::Quality::Low, paths).crowd.seed != sc.crowd.seed);
+
+  // without its own colours the crowd wears the club colours; seats too when asked
+  Club plain = *fla;
+  plain.matchday = ClubMatchday{};
+  Stadium seats = *mara;
+  seats.layout.clubSeats = true;
+  render::SceneSetup sp = matchday::venuePreviewScene(&seats, plain, false, render::Quality::Medium, paths);
+  CHECK(sp.crowd.home.colorA == plain.primary);
+  CHECK(sp.crowd.home.banners.empty());  // generated from the name when the scene is built
+  CHECK(sp.stadium.seatA == plain.primary);
+
+  // no stadium: a default 30.000-seat venue
+  render::SceneSetup none = matchday::venuePreviewScene(nullptr, plain, false, render::Quality::Medium, paths);
+  CHECK_EQ(none.stadium.size, 1);
+  CHECK_EQ(none.boards.messages[2], std::string("ESTÁDIO"));
+}

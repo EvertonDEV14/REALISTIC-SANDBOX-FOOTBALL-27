@@ -164,3 +164,105 @@ TEST_CASE("formações: estrutura e escalação automática") {
   CHECK_EQ(starsForOverall(74), 3.5f);
   std::filesystem::remove_all(paths.saves);
 }
+
+TEST_CASE("banco: estádios editados, criados, restaurados e excluídos") {
+  AppPaths paths = testPaths("stadiums");
+  std::string err, customId, freeId;
+  {
+    Database db;
+    REQUIRE(db.loadAll(paths, &err));
+    const Stadium* m = db.stadium("bra-maracana");
+    REQUIRE(m != nullptr);
+    CHECK(!m->custom);
+    CHECK(!db.isStadiumModified("bra-maracana"));
+    auto users = db.clubsAtStadium("bra-maracana");
+    REQUIRE(users.size() >= 1);
+    for (size_t i = 1; i < users.size(); ++i) CHECK(users[i - 1]->name <= users[i]->name);  // sorted by name
+    CHECK(db.clubsAtStadium("").empty());
+
+    Stadium s = *m;
+    s.name = "Maracanã Editado";
+    s.layout.size = "large";
+    s.layout.roof = "open";
+    s.layout.clubSeats = false;
+    s.layout.seatColor = Rgb{10, 20, 30};
+    REQUIRE(db.saveStadium(s, &err));
+    CHECK(db.isStadiumModified("bra-maracana"));
+    CHECK(!db.stadium("bra-maracana")->custom);  // an edited original stays an original
+
+    Stadium n;
+    n.id = db.makeStadiumId("Arena Nova");
+    n.name = "Arena Nova";
+    n.country = "BRA";
+    n.capacity = 12000;
+    CHECK_EQ(n.id, std::string("custom-arena-nova"));
+    REQUIRE(db.saveStadium(n, &err));
+    customId = n.id;
+    REQUIRE(db.stadium(customId) != nullptr);
+    CHECK(db.stadium(customId)->custom);
+    CHECK(!db.isStadiumModified(customId));  // created, not an edited original
+    CHECK(db.makeStadiumId("Arena Nova") != customId);
+
+    Stadium unused;
+    unused.id = db.makeStadiumId("Estádio Livre");
+    unused.name = "Estádio Livre";
+    unused.country = "BRA";
+    REQUIRE(db.saveStadium(unused, &err));
+    freeId = unused.id;
+
+    Stadium nameless;
+    nameless.id = "custom-sem-nome";
+    CHECK(!db.saveStadium(nameless, &err));  // a name is required
+
+    Club c;
+    c.name = "Clube da Arena";
+    c.shortName = "CDA";
+    c.country = "BRA";
+    c.stadiumId = customId;
+    auto cid = db.createClub(c, &err);
+    REQUIRE(cid.has_value());
+    CHECK_EQ(db.clubsAtStadium(customId).size(), static_cast<size_t>(1));
+    err.clear();
+    CHECK(!db.deleteCustomStadium(customId, &err));  // still the home of a club
+    CHECK(err.find("Clube da Arena") != std::string::npos);
+    CHECK(!db.deleteCustomStadium("bra-maracana", &err));  // originals are never deleted
+    CHECK(db.deleteCustomStadium(freeId, &err));
+    CHECK(db.stadium(freeId) == nullptr);
+  }
+  {
+    Database db;
+    REQUIRE(db.loadAll(paths, &err));
+    CHECK(db.warnings().empty());
+    const Stadium* m = db.stadium("bra-maracana");
+    REQUIRE(m != nullptr);
+    CHECK_EQ(m->name, std::string("Maracanã Editado"));
+    CHECK_EQ(m->layout.size, std::string("large"));
+    CHECK_EQ(m->layout.roof, std::string("open"));
+    CHECK(!m->layout.clubSeats);
+    CHECK(m->layout.seatColor == (Rgb{10, 20, 30}));
+    CHECK(db.isStadiumModified("bra-maracana"));
+    REQUIRE(db.stadium(customId) != nullptr);
+    CHECK(db.stadium(customId)->custom);
+    CHECK(db.stadium(freeId) == nullptr);
+
+    CHECK(db.restoreStadium("bra-maracana", &err));
+    CHECK_EQ(db.stadium("bra-maracana")->name, std::string("Maracanã"));
+    CHECK(db.stadium("bra-maracana")->layout.clubSeats);
+    CHECK(!db.isStadiumModified("bra-maracana"));
+    CHECK(!db.restoreStadium(customId, &err));  // nothing original to go back to
+
+    // deleting the club also removes the stadium created only for it
+    REQUIRE(db.customClubs().size() == 1);
+    CHECK(db.deleteCustomClub(db.customClubs().front()->id, &err));
+    CHECK(db.stadium(customId) == nullptr);
+  }
+  {
+    Database db;
+    REQUIRE(db.loadAll(paths, &err));
+    CHECK_EQ(db.stadium("bra-maracana")->name, std::string("Maracanã"));
+    CHECK(!db.isStadiumModified("bra-maracana"));
+    CHECK(db.stadium(customId) == nullptr);
+    CHECK(db.customClubs().empty());
+  }
+  std::filesystem::remove_all(paths.saves);
+}
