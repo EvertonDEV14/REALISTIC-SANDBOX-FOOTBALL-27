@@ -15,6 +15,7 @@
 #include "customization/CustomizeMenuScreen.hpp"
 #include "customization/EquipmentScreen.hpp"
 #include "customization/MediaManagerScreen.hpp"
+#include "customization/PlayerEditorScreen.hpp"
 #include "customization/StadiumEditorScreen.hpp"
 #include "equipment/Equipment.hpp"
 #include "imports/MediaValidator.hpp"
@@ -210,6 +211,28 @@ class ScreenshotTour : public AppDriver {
          3.0f},
         {"22s-clube-sons", [](App& a) { tourCommand(a, "tab", 4); }, 0.8f},
         {"22t-clube-novo", [](App& a) { a.resetTo(makeClubEditorScreen({})); }, 0.8f},
+        // Player editor: data, attributes, face (drawn / AI), painted hair, body.
+        {"22u-jogador-dados", [](App& a) { a.resetTo(makePlayerEditorScreen("bra-flamengo", "pedro-1997")); }, 2.0f},
+        {"22v-jogador-atributos", [](App& a) { tourCommand(a, "tab", 1); }, 0.8f},
+        {"22w-jogador-rosto", [](App& a) { tourCommand(a, "tab", 2); }, 1.5f},
+        {"22x-jogador-ia", [](App& a) { tourCommand(a, "face-mode", 2); }, 0.8f},
+        {"22y-jogador-cabelo",
+         [](App& a) {
+           tourCommand(a, "face-mode", 0);
+           tourCommand(a, "tab", 3);
+           tourCommand(a, "paint-demo", 0);
+           tourCommand(a, "yaw", 35);
+           tourCommand(a, "pitch", 30);
+         },
+         1.5f},
+        {"22z-jogador-corpo",
+         [](App& a) {
+           tourCommand(a, "tab", 4);
+           tourCommand(a, "view", 1);
+           tourCommand(a, "yaw", 0);
+           tourCommand(a, "pitch", 4);
+         },
+         2.0f},
         // Match: presentation (normal length), play, penalty, pause, half time, full time.
         {"23-partida-estadio",
          [this](App& a) {

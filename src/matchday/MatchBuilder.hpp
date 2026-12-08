@@ -76,6 +76,10 @@ render::SceneSetup venuePreviewScene(const Stadium* st, const Club& home, bool n
 // every player the boots picked in the player editor, else the default boots.
 // Returns notes about designs whose files are missing.
 std::vector<std::string> applyEquipment(MatchBundle& b, const EquipmentLibrary& eq, const AppPaths& paths);
+// Boots of one player (his own design, else the default boots, else the
+// colour of his look): sets look.bootColor and returns the imported model to
+// fit (empty model = built-in boots). `missing` = the model file is gone.
+render::BootSpec bootsFor(Appearance& look, const EquipmentLibrary& eq, const AppPaths& paths, bool* missing);
 // System sounds imported in the media library: whistle, goal effect, and the
 // crowd ambience when the stadium has none of its own.
 void applySystemSounds(MatchBundle& b, const MediaLibrary& media);

@@ -232,28 +232,38 @@ std::vector<std::string> applyEquipment(MatchBundle& b, const EquipmentLibrary& 
   }
   bool missingBoots = false;
   for (render::SceneFigure& f : sc.players) {
-    const BootDesign* d = f.look.bootModel.empty() ? nullptr : eq.boot(f.look.bootModel);
-    if (!d) d = eq.boot(eq.defaultBoots());
-    if (!d) continue;
-    f.look.bootColor = d->color;
-    if (d->model.empty()) continue;
-    render::BootSpec spec;
-    spec.model = pathOrEmpty(paths, d->model);
-    if (spec.model.empty()) {
-      missingBoots = true;
-      continue;
-    }
-    spec.yaw = d->yaw;
-    spec.zUp = d->zUp;
-    spec.leftFoot = d->leftFoot;
-    spec.scale = d->scale;
-    spec.lift = d->lift;
-    spec.tint = d->tint;
-    spec.color = d->color;
-    f.boots = spec;
+    bool missing = false;
+    f.boots = bootsFor(f.look, eq, paths, &missing);
+    missingBoots = missingBoots || missing;
   }
   if (missingBoots) notes.push_back("Modelo de chuteira não encontrado; usando a chuteira padrão.");
   return notes;
+}
+
+render::BootSpec bootsFor(Appearance& look, const EquipmentLibrary& eq, const AppPaths& paths, bool* missing) {
+  render::BootSpec spec;
+  if (missing) *missing = false;
+  const BootDesign* d = look.bootModel.empty() ? nullptr : eq.boot(look.bootModel);
+  if (!d) d = eq.boot(eq.defaultBoots());
+  if (!d) {
+    spec.color = look.bootColor;
+    return spec;
+  }
+  look.bootColor = d->color;
+  spec.color = d->color;
+  if (d->model.empty()) return spec;
+  spec.model = pathOrEmpty(paths, d->model);
+  if (spec.model.empty()) {
+    if (missing) *missing = true;
+    return spec;
+  }
+  spec.yaw = d->yaw;
+  spec.zUp = d->zUp;
+  spec.leftFoot = d->leftFoot;
+  spec.scale = d->scale;
+  spec.lift = d->lift;
+  spec.tint = d->tint;
+  return spec;
 }
 
 void applySystemSounds(MatchBundle& b, const MediaLibrary& media) {
