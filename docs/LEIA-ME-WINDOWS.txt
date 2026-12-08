@@ -9,33 +9,61 @@ COMO JOGAR
 3. Se o Windows SmartScreen avisar que o aplicativo não é reconhecido (o
    executável não tem assinatura digital), clique em "Mais informações" e depois
    em "Executar assim mesmo".
+4. Para jogar: menu principal > Partida Rápida > liga > clubes > uniformes >
+   escalação > pré-jogo > Jogar.
 
 REQUISITOS
 - Windows 10 ou 11, 64 bits.
 - Placa de vídeo com suporte a OpenGL 3.3 (praticamente qualquer PC dos
   últimos 10 anos). Atualize o driver de vídeo se a janela não abrir.
 
-CONTROLES
+CONTROLES DOS MENUS
 - Mouse: clique nos botões, abas e listas; roda do mouse rola as listas.
 - Teclado: setas navegam, Enter confirma, Esc volta, Q/E trocam de aba,
   R e F executam as ações indicadas na barra inferior, Tab abre a ação
   principal da tela.
 - Controle (gamepad): direcional/analógico navega, A confirma, B volta,
-  LB/RB trocam de aba.
+  LB/RB trocam de aba. Nas partidas o jogo usa teclado e mouse.
 - F11 ou Alt+Enter: tela cheia. F12: captura de tela (salva em saves\screenshots).
+
+CONTROLES DA PARTIDA (padrão; troque em Configurações > Controles)
+- W A S D: mover. Shift esquerdo (segure): correr.
+- Botão esquerdo: chutar (mira no cursor; segure para dar força).
+- Botão direito: passe para o companheiro mais próximo do cursor.
+- Q: passe em profundidade. F: passe alto / cruzamento.
+- Segure ao soltar o chute: Ctrl = colocado, C = rasteiro, R = cavadinha.
+- Espaço: proteger a bola (com a bola) ou desarme (sem a bola). X: carrinho.
+- E: trocar de jogador. Sem a bola: botão esquerdo pressiona, botão direito
+  contém, C chama a pressão de um companheiro, Q faz o goleiro sair.
+- Esc ou P: pausa. Tab: radar. V: câmera aberta ou próxima.
+- F3: diagnóstico de desempenho (FPS, tempo de quadro, triângulos, níveis de
+  detalhe, torcida e sombras).
+
+DESEMPENHO
+- Configurações > Gráficos: qualidade Mínima, Baixa, Média, Alta, Ultra ou
+  Automática (escolhida pela placa de vídeo e ajustada pelo tempo de quadro
+  medido nas partidas).
+- Configurações > Vídeo: escala de renderização 3D (desenha a cena em
+  resolução menor) e limite de FPS.
+- Se a partida ficar lenta, baixe a qualidade ou a escala de renderização.
 
 ONDE FICAM OS SEUS DADOS
 Configurações, carreiras, clubes editados e arquivos importados ficam na pasta
 "saves", ao lado do executável. Se essa pasta não puder ser gravada, o jogo usa
 %APPDATA%\RealisticSandboxFootball27. Para levar seu progresso para outro PC, copie a pasta "saves".
 
-ETAPA ATUAL (prévia da Etapa 1)
-Disponível: menu principal, Configurações, Partida Rápida até o pré-jogo e a
-base do Modo Carreira (criar, continuar, hub com elenco, calendário,
-classificação, mensagens e finanças estimadas).
-Em desenvolvimento: Personalização (editor de clubes e elencos, biblioteca de
-imagens e áudios) — chega na próxima atualização deste pacote.
-A disputa das partidas em campo será implementada na Etapa 2.
+ETAPA ATUAL (Etapa 2 — sistema de partidas)
+Disponível: Partida Rápida com a partida jogável em 3D (bola com física,
+controles, IA, regras, árbitro, cartões, estádio, torcida, apresentação, HUD,
+intervalo e resumo), Personalização (clubes, elencos, jogadores, rostos,
+cabelo, estádios, bolas, chuteiras, sons e arquivos importados, usados
+automaticamente nas partidas) e Configurações de vídeo, gráficos, áudio,
+controles, partida, câmera e HUD.
+O Modo Carreira tem a base (criar, continuar, elenco, calendário,
+classificação, mensagens e finanças estimadas), mas ainda não avança o
+calendário nem joga as partidas da temporada: para jogar, use a Partida Rápida.
+Rostos por IA só funcionam com um provedor configurado por você (o jogo não
+inclui modelo de IA); veja o arquivo IA-FACIAL.md.
 
 Avaliações e atributos são estimativas próprias do RSF27, não dados oficiais.
 Licenças de terceiros: THIRD_PARTY_NOTICES.md

@@ -51,33 +51,53 @@ src/customization/ editores (clubes, uniformes, estádios, jogadores, rosto, cab
 
 ## Blocos e critérios
 
+Situação ao fim da Etapa 2 (verificado por testes automáticos, partidas
+CPU x CPU e o tour de capturas `--screenshot-tour`).
+
 ### A — Motor de partidas
-- [ ] Campo, bola (gravidade, arrasto, efeito Magnus, quique, rolagem, traves)
-- [ ] Jogadores (aceleração, curvas, corrida, energia, colisões)
-- [ ] Controles teclado+mouse com mapeamento editável
-- [ ] Passe curto/longo/profundidade/cruzamento, chutes (colocado, forte, rasteiro, alto) com força por tempo
-- [ ] Troca de jogador, desarme, carrinho, ações defensivas contextuais
-- [ ] IA de equipe/jogador/goleiro
-- [ ] Câmera principal
+- [x] Campo, bola (gravidade, arrasto, efeito Magnus, quique, rolagem, traves)
+- [x] Jogadores (aceleração, curvas, corrida, energia, colisões)
+- [x] Controles teclado+mouse com mapeamento editável
+- [x] Passe curto/longo/profundidade/cruzamento, chutes (colocado, forte, rasteiro, alto) com força por tempo
+- [x] Troca de jogador, desarme, carrinho, ações defensivas contextuais
+- [x] IA de equipe/jogador/goleiro (o goleiro segura, espalma ou desvia para escanteio)
+- [x] Câmera principal
 
 ### B — Regras
-- [ ] Gol (autor/assistência), lateral, escanteio, tiro de meta, falta, tiro livre (barreira), pênalti, impedimento
-- [ ] Cartões, árbitro, relógio, acréscimos, intervalo, fim de jogo
+- [x] Gol (autor/assistência), lateral, escanteio, tiro de meta, falta, tiro livre (barreira), pênalti, impedimento
+- [x] Cartões, árbitro, relógio, acréscimos, intervalo, fim de jogo
 
 ### C — Estádios e gráficos
-- [ ] Estádios 3D procedurais (variações), gols 3D, rede deformável
-- [ ] Jogadores aprimorados, iluminação, sombras, 5 qualidades + automática, resolução/escala independentes
+- [x] Estádios 3D procedurais (variações), gols 3D, rede deformável
+- [x] Jogadores aprimorados, iluminação, sombras, 5 qualidades + automática, resolução/escala independentes
 
 ### D — Torcida e apresentação
-- [ ] Torcida dinâmica com cores dos clubes, bandeiras, faixas, reações, áudio
-- [ ] Introdução (classificação da partida, entrada dos times, escalações), câmera de pênalti
+- [x] Torcida dinâmica com cores dos clubes, bandeiras, faixas, reações, áudio
+- [x] Introdução (classificação da partida, entrada dos times, escalações), câmera de pênalti
 
 ### E — Personalização
-- [ ] Clubes (criar/editar/escudo/cores/uniformes/estádio/bandeiras/faixas/sons/torcida)
-- [ ] Estádios a partir de modelos-base + importação GLB/GLTF/OBJ
-- [ ] Jogadores (criar/editar, atributos, aparência), rosto (manual, PNG, IA), cabelo (pintura em camadas), minifaces
-- [ ] Bolas e chuteiras (cores, texturas, modelos), sons e músicas
+- [x] Clubes (criar/editar/escudo/cores/uniformes/estádio/bandeiras/faixas/sons/torcida/elenco)
+- [x] Estádios a partir de modelos-base + importação GLB/GLTF/OBJ
+- [x] Jogadores (criar/editar, atributos, aparência), rosto (manual, PNG, IA por provedor configurado), cabelo (pintura em camadas), minifaces
+- [x] Bolas e chuteiras (cores, texturas, modelos), sons e músicas
 
 ### F — Integração e otimização
-- [ ] Partida Rápida → partida → resumo; diagnóstico de desempenho (F3)
-- [ ] Testes (física, regras, IA x IA, controles), pacote Windows, relatório
+- [x] Partida Rápida → partida → resumo; diagnóstico de desempenho (F3)
+- [x] Torcida instanciada; jogadores em dois níveis de detalhe pela altura na tela, só com o próprio cabelo/barba/adereço; sombras com a malha leve
+- [x] Testes (física dos chutes, partida CPU x CPU, determinismo, controles, câmera, HUD, áudio, editores, malhas), pacote Windows, relatório
+
+## Limitações conhecidas
+
+- O Modo Carreira ainda não avança o calendário nem joga as partidas da
+  temporada (fica para a etapa de carreira); as partidas são jogadas pela
+  Partida Rápida.
+- A partida usa teclado e mouse; o controle (gamepad) funciona só nos menus.
+- Rostos por IA dependem de um provedor configurado pelo usuário
+  (`docs/FACE_AI.md`); o jogo não inclui modelo de IA.
+- As regras não têm testes isolados por regra: são verificadas pela partida
+  CPU x CPU completa e pelo tour. Nessas partidas de teste, laterais e
+  impedimentos ainda são raros (a IA quase não põe a bola para fora pela
+  lateral nem fica em impedimento) — ponto de calibração da IA.
+- A versão para navegador não é gerada nesta etapa; os shaders seguem
+  compatíveis com GLSL ES (WebGL) e a torcida cai para malha única sem
+  instâncias nesse caso.

@@ -32,6 +32,7 @@ rm -f "$STAGE/assets/icons/rsf27.rc.in"
 cp "$ROOT/saves/README.md" "$STAGE/saves/README.md"
 cp "$ROOT/README.md" "$ROOT/THIRD_PARTY_NOTICES.md" "$STAGE/"
 cp "$ROOT/docs/LEIA-ME-WINDOWS.txt" "$STAGE/LEIA-ME.txt"
+cp "$ROOT/docs/FACE_AI.md" "$STAGE/IA-FACIAL.md"
 
 mkdir -p "$OUT"
 ZIP="$OUT/RSF27-Windows-x64.zip"

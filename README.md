@@ -1,14 +1,17 @@
 # REALISTIC SANDBOX FOOTBALL 27
 
-Simulador de futebol 2D em estilo *sandbox*, feito em **C++20** com **raylib**,
+Simulador de futebol em estilo *sandbox*, feito em **C++20** com **raylib**,
 **CMake** e dados em **JSON**. O universo inicial traz o **Brasileirão Série A
 2026**, a **Premier League 2026/27** e **La Liga 2026/27**, com 60 clubes e cerca
 de 1.700 jogadores reais. Todas as avaliações são estimativas próprias do jogo.
 
-> Status: **Etapa 1 — Fundamentos**, em andamento. Prontos: menus,
-> configurações, Partida Rápida até o pré-jogo e a base do Modo Carreira. Em
-> desenvolvimento: Personalização (editor de clubes/elencos e biblioteca de
-> imagens e áudios). A partida em campo chega na Etapa 2.
+> Status: **Etapa 2 — Sistema de partidas**. Prontos: partida jogável em 3D
+> pela Partida Rápida (física da bola, controles, IA, regras, árbitro,
+> estádios, torcida, apresentação e resumo), editores de clubes, estádios,
+> jogadores, rostos, cabelo, bolas, chuteiras e sons, e o que é editado vale
+> automaticamente nas partidas. O Modo Carreira tem a base (criação, elenco,
+> calendário, finanças estimadas), mas ainda não avança o calendário nem joga
+> as partidas da temporada.
 
 ## Baixar e jogar (Windows)
 
@@ -18,11 +21,15 @@ de 1.700 jogadores reais. Todas as avaliações são estimativas próprias do jo
 3. Abra **`REALISTIC SANDBOX FOOTBALL 27.exe`**. Se o SmartScreen avisar que o
    aplicativo não é reconhecido, clique em *Mais informações* → *Executar assim
    mesmo* (o executável não tem assinatura digital).
+4. No menu principal, escolha **Partida Rápida** → liga → clubes → uniformes →
+   escalação → pré-jogo → **Jogar**.
 
 Requisitos: Windows 10/11 64 bits e vídeo com OpenGL 3.3. Instruções completas
 no arquivo `LEIA-ME.txt` dentro do pacote.
 
 ## Controles
+
+Menus:
 
 | Ação | Teclado | Controle |
 | --- | --- | --- |
@@ -37,6 +44,68 @@ no arquivo `LEIA-ME.txt` dentro do pacote.
 
 O mouse funciona em todas as telas (clique, roda para rolar). A barra inferior
 de cada tela mostra os atalhos disponíveis.
+
+Partida (teclado e mouse; todos os comandos podem ser trocados em
+**Configurações → Controles**):
+
+| Ação | Padrão |
+| --- | --- |
+| Mover | W A S D |
+| Correr | Shift esquerdo (segure) |
+| Chutar (mira no cursor, segure para dar força) | Botão esquerdo |
+| Passe (para o companheiro mais próximo do cursor) | Botão direito |
+| Passe em profundidade / passe alto e cruzamento | Q / F |
+| Chute colocado / rasteiro / cavadinha (segure ao soltar o chute) | Ctrl / C / R |
+| Proteger a bola | Espaço |
+| Trocar de jogador | E |
+| Desarme / carrinho | Espaço / X |
+| Pressionar / conter (sem a bola) | Botão esquerdo / botão direito |
+| Pressão do companheiro / saída do goleiro | C / Q |
+| Pausar | Esc ou P |
+| Radar / câmera aberta ou próxima | Tab / V |
+| Diagnóstico de desempenho | F3 |
+
+O controle (gamepad) navega pelos menus, mas não é necessário: a partida é
+jogada com teclado e mouse.
+
+## Personalização
+
+Em **Personalização** (menu principal):
+
+- **Clubes**: criar e editar nome, sigla, escudo (desenhado ou importado),
+  cores, uniformes (cores, padrões, textura importada), estádio, torcida
+  (bandeiras, faixas, densidade), sons (hino, canto da torcida, som de gol) e o
+  **elenco** (criar, editar, remover jogadores criados e completar o elenco
+  com jogadores genéricos fictícios identificados como tal).
+- **Jogadores**: dados (nome, nacionalidade, nascimento, altura, número,
+  posições), 28 atributos com geral calculado por posição, rosto desenhado pelo
+  jogo, foto PNG/JPG importada (tamanho, posição, proporção e opacidade) ou
+  rosto feito por IA, cabelo e barba com camadas pintadas, corpo e chuteiras.
+  Cada jogador tem uma miniface 3D gerada da própria aparência.
+- **Estádios**: a partir de modelos-base (lugares, tamanho, distância do campo,
+  cobertura, cantos, refletores, corte da grama) ou de um modelo 3D importado
+  (GLB, GLTF ou OBJ).
+- **Bolas** (cores, textura, modelo 3D importado) e **chuteiras** (cor, modelo
+  3D importado).
+- **Sons** e **biblioteca de mídia** (imagens, áudios e modelos importados).
+
+Tudo é gravado na pasta `saves` e usado automaticamente na próxima partida.
+Rostos por IA só funcionam com um provedor configurado pelo usuário — o jogo
+não inclui modelo de IA. Veja [`docs/FACE_AI.md`](docs/FACE_AI.md).
+
+## Desempenho
+
+- **Configurações → Gráficos**: qualidade Mínima, Baixa, Média, Alta, Ultra ou
+  Automática (recomendação pela placa de vídeo, refinada pelo tempo de quadro
+  medido nas partidas). **Configurações → Vídeo**: escala de renderização 3D e
+  limite de FPS.
+- Torcida desenhada com **instâncias** na GPU: figura completa no anel inferior
+  e simplificada nos anéis superiores.
+- Jogadores com **dois níveis de detalhe** escolhidos pela altura na tela (o
+  limite depende da qualidade); cada jogador desenha só o próprio cabelo,
+  barba e adereço, e as sombras usam a versão leve.
+- **F3** durante a partida mostra FPS, tempo de quadro, lógica e cena,
+  triângulos, níveis de detalhe, torcida, sombras e resolução da cena.
 
 ## Compilar
 
@@ -75,15 +144,22 @@ tools/package_windows.sh
 
 ```
 src/
-  app/            janela, pilha de telas, transições, diálogos, avisos
+  app/            janela, pilha de telas, transições, diálogos, avisos, tour de capturas
   graphics/       fontes, texto, ícones, fundo, escudos, uniformes, bandeiras
   ui/             entrada (teclado/mouse/controle), foco, widgets, visões do jogo
-  audio/          efeitos sintetizados, música do menu, prévia de áudio
+  audio/          efeitos e áudio de estádio sintetizados, mixer, prévia de áudio
   menus/          carregamento, menu principal, configurações
   quickmatch/     Partida Rápida (liga, clubes, uniformes, escalação, pré-jogo)
+  match/ ai/      motor da partida (bola, jogadores, regras, árbitro) e IA
+  controls/       comandos da partida e mapeamento editável
+  matchday/       tela da partida, HUD, apresentação, câmera, resumo
+  render/         cena 3D: shaders, gramado, gols e rede, estádio, torcida,
+                  jogadores, bola, sombras, céu e chuva, níveis de qualidade
   career/         Modo Carreira (dados, calendário, saves, menu, criação, hub)
-  customization/  Personalização e biblioteca de mídia
-  imports/        validação, cópia e catálogo de imagens/áudios importados
+  customization/  Personalização: editores de clubes, estádios, jogadores,
+                  equipamentos, sons e biblioteca de mídia; IA facial
+  imports/        validação, cópia e catálogo de imagens, áudios e modelos 3D
+  equipment/      bolas e chuteiras
   leagues/ teams/ players/ storage/ core/   modelo de dados e persistência
 data/             universo 2026/27 (ligas, clubes, jogadores, estádios, regras)
 assets/           fontes (Barlow, OFL), ícone
@@ -91,6 +167,7 @@ config/           configurações padrão
 saves/            dados do jogador (criada pelo jogo, fora do Git)
 tests/            testes unitários (rsf_tests)
 tools/            pipeline de dados (Python) e empacotamento
+docs/             plano da Etapa 2, IA facial, leia-me do pacote Windows
 ```
 
 ## Dados e avaliações
