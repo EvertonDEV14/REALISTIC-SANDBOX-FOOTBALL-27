@@ -58,7 +58,9 @@ class Database {
 
   // Stadiums
   const Stadium* stadium(const std::string& id) const;
-  std::vector<const Stadium*> stadiums() const;
+  std::vector<const Stadium*> stadiums() const;                                   // sorted by name
+  std::vector<const Club*> clubsAtStadium(const std::string& stadiumId) const;  // sorted by name
+  bool isStadiumModified(const std::string& stadiumId) const;  // original stadium with saved edits
 
   // ---- Editing (persisted immediately in the override layer) ----
   bool saveClub(const Club& club, std::string* err);
@@ -69,6 +71,10 @@ class Database {
   bool deleteCustomClub(const std::string& clubId, std::string* err);
   // Drops the saved edits of a registered club, going back to the original data.
   bool restoreClub(const std::string& clubId, std::string* err);
+  // Same for an original stadium.
+  bool restoreStadium(const std::string& stadiumId, std::string* err);
+  // Removes a stadium created in the editor that no club uses.
+  bool deleteCustomStadium(const std::string& stadiumId, std::string* err);
 
   std::string makeClubId(const std::string& name) const;
   std::string makePlayerId(const std::string& name) const;
@@ -100,7 +106,7 @@ class Database {
   std::map<std::string, std::string> squadSeasons_;
   std::map<std::string, Stadium> stadiums_;
   std::map<std::string, std::filesystem::path> baseClubFiles_, baseSquadFiles_, baseStadiumFiles_;
-  std::set<std::string> modifiedClubs_, modifiedSquads_;
+  std::set<std::string> modifiedClubs_, modifiedSquads_, modifiedStadiums_;
   std::map<std::string, std::pair<std::string, size_t>> playerIndex_;
 
   std::vector<Task> tasks_;

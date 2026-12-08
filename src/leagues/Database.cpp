@@ -170,7 +170,15 @@ void Database::runTask(const Task& t) {
         warn("Estádio: " + err);
         return;
       }
-      if (t.kind == TaskKind::Stadium) baseStadiumFiles_[s.id] = t.path;
+      if (t.kind == TaskKind::Stadium) {
+        baseStadiumFiles_[s.id] = t.path;
+        s.custom = false;
+      } else if (baseStadiumFiles_.count(s.id)) {
+        s.custom = false;
+        modifiedStadiums_.insert(s.id);
+      } else {
+        s.custom = true;  // a stadium that only exists in the player's saves
+      }
       stadiums_[s.id] = std::move(s);
       return;
     }
@@ -334,6 +342,17 @@ std::vector<const Stadium*> Database::stadiums() const {
   return out;
 }
 
+std::vector<const Club*> Database::clubsAtStadium(const std::string& stadiumId) const {
+  std::vector<const Club*> out;
+  if (stadiumId.empty()) return out;
+  for (const auto& [id, c] : clubs_)
+    if (c.stadiumId == stadiumId) out.push_back(&c);
+  std::sort(out.begin(), out.end(), byName);
+  return out;
+}
+
+bool Database::isStadiumModified(const std::string& stadiumId) const { return modifiedStadiums_.count(stadiumId) > 0; }
+
 std::string Database::seasonOf(const std::string& clubId) const {
   auto it = squadSeasons_.find(clubId);
   if (it != squadSeasons_.end() && !it->second.empty()) return it->second;
@@ -390,8 +409,49 @@ bool Database::saveStadium(const Stadium& s, std::string* err) {
   }
   Stadium copy = s;
   copy.custom = !baseStadiumFiles_.count(s.id);
+  if (copy.custom && copy.source.empty()) copy.source = "Criado no editor do RSF27";
   if (!saveJsonFile(overrideDir("stadiums") / (s.id + ".json"), stadiumToJson(copy), err, true)) return false;
+  if (!copy.custom) modifiedStadiums_.insert(s.id);
   stadiums_[s.id] = std::move(copy);
+  return true;
+}
+
+bool Database::restoreStadium(const std::string& stadiumId, std::string* err) {
+  auto base = baseStadiumFiles_.find(stadiumId);
+  if (base == baseStadiumFiles_.end()) {
+    if (err) *err = "Este estádio não possui dados originais.";
+    return false;
+  }
+  Json j;
+  Stadium s;
+  if (!loadJsonFile(base->second, j, err) || !stadiumFromJson(j, s, err)) return false;
+  std::error_code ec;
+  fs::remove(overrideDir("stadiums") / (stadiumId + ".json"), ec);
+  s.custom = false;
+  modifiedStadiums_.erase(stadiumId);
+  stadiums_[stadiumId] = std::move(s);
+  return true;
+}
+
+bool Database::deleteCustomStadium(const std::string& stadiumId, std::string* err) {
+  const Stadium* s = stadium(stadiumId);
+  if (!s || !s->custom) {
+    if (err) *err = "Somente estádios criados no editor podem ser excluídos.";
+    return false;
+  }
+  if (auto users = clubsAtStadium(stadiumId); !users.empty()) {
+    if (err)
+      *err = users.size() == 1 ? "O estádio é a casa de " + users.front()->name + ": escolha outro estádio para o clube antes."
+                               : "O estádio é a casa de " + std::to_string(users.size()) + " clubes: escolha outro estádio para eles antes.";
+    return false;
+  }
+  std::error_code ec;
+  fs::remove(overrideDir("stadiums") / (stadiumId + ".json"), ec);
+  if (ec) {
+    if (err) *err = "Não foi possível apagar o arquivo do estádio.";
+    return false;
+  }
+  stadiums_.erase(stadiumId);
   return true;
 }
 
