@@ -44,14 +44,14 @@ void calendarPanel(App& app, State& s, Rectangle r) {
   bool focused = false;
   if (dashPanel(wid("hub.c.calendar"), r, focused)) {
     ui().cue(Cue::Error);
-    app.toast("Avançar no calendário: a simulação dos dias e das partidas chega na Etapa 2.", ToastKind::Warning);
+    app.toast("Avançar no calendário ainda não está disponível na carreira. Para jogar uma partida, use a Partida Rápida.", ToastKind::Warning);
   }
   const CareerSave& c = s.career;
   // Title: disabled "advance" action with its stage badge.
   drawTextBox("AVANÇAR", {r.x + 24, r.y + 12, 260, 56}, ts(Face::Display, 50, theme::textDisabled), HAlign::Left);
   float tw = textWidth("AVANÇAR", ts(Face::Display, 50, WHITE));
   drawIcon(Icon::Lock, {r.x + 24 + tw + 14, r.y + 26, 28, 28}, theme::textDisabled);
-  widgets::badge({r.x + 24 + tw + 54, r.y + 26, 104, 28}, "Etapa 2", theme::panelLighter, theme::textSoft);
+  widgets::badge({r.x + 24 + tw + 54, r.y + 26, 150, 28}, "Indisponível", theme::panelLighter, theme::textSoft);
   const Date& today = c.currentDate;
   std::string month = utf8::upper(monthNamePt(today.month)) + " " + std::to_string(today.year);
   drawTextBox(month, {r.x + r.width - 424, r.y + 14, 400, 34}, ts(Face::Heading, 32, theme::text), HAlign::Right);

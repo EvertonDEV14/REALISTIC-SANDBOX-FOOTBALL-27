@@ -33,7 +33,7 @@ struct Entry {
 const Entry kEntries[] = {
     {"Partida Rápida",
      "Monte um confronto entre clubes reais ou criados por você: escolha a liga, os dois clubes, os uniformes e as escalações.",
-     "A disputa da partida chega na Etapa 2.", Icon::Ball},
+     "Jogue com teclado e mouse ou assista a uma partida CPU x CPU.", Icon::Ball},
     {"Modo Carreira",
      "Assuma o comando de um clube do Brasileirão 2026, da Premier League 2026/27 ou da LaLiga 2026/27 e acompanhe elenco, calendário e finanças.",
      "Crie uma nova carreira ou continue de onde parou.", Icon::Briefcase},

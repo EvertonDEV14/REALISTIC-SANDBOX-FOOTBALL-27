@@ -177,7 +177,8 @@ bool createCareer(const Database& db, const NewCareerOptions& opt, CareerSave& c
   }
   c.inbox.push_back(message("msg-system-stage", d, "RSF27", "system", "Fundação do modo carreira",
                             "Esta versão traz a base do modo carreira: elenco, calendário, classificação, finanças "
-                            "estimadas e mensagens. A disputa das partidas chega na Etapa 2 do desenvolvimento."));
+                            "estimadas e mensagens. As partidas da carreira ainda não podem ser disputadas nesta versão; "
+                            "as partidas jogáveis estão na Partida Rápida."));
   return true;
 }
 

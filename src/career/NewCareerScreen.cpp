@@ -258,8 +258,8 @@ class NewCareerScreen : public Screen {
     int s = widgets::selector(wid("nc.board"), {x, y, w, 62}, "Exigência da diretoria", boardStrictnessLabel(strictness_));
     if (s != 0) strictness_ = std::clamp(strictness_ + s, 0, 4);
     y += 72;
-    drawWrapped("Define o rigor com que a diretoria vai avaliar os resultados quando as partidas passarem a ser disputadas "
-                "(Etapa 2).",
+    drawWrapped("Define o rigor com que a diretoria vai avaliar os resultados quando as partidas da carreira passarem a ser "
+                "disputadas.",
                 {x, y, w, 60}, ts(Face::Body, 20, theme::textMuted), 1.3f);
 
     Rectangle createR{x, form.y + form.height - 96, 380, 66};

@@ -21,7 +21,7 @@ namespace {
 
 const int kFpsOptions[] = {30, 60, 120, 144, 240, 0};
 const char* kWeathers[] = {"clear", "cloudy", "rain"};
-const char* kTimes[] = {"day", "evening", "night"};
+const char* kTimes[] = {"day", "afternoon", "evening", "night"};
 
 template <class T, size_t N>
 int indexOf(const T (&arr)[N], const T& v) {
@@ -291,13 +291,13 @@ class SettingsScreen : public Screen {
       s.halfLengthMinutes = std::clamp(s.halfLengthMinutes + d, 3, 10);
       app.saveSettings();
     }
-    describe(idHalf, "Duração de cada tempo", "Tempo real de cada metade da partida. Usado pelo motor de partida (Etapa 2).");
+    describe(idHalf, "Duração de cada tempo", "Tempo real de cada metade da partida (o relógio do jogo corre proporcionalmente até 45 minutos).");
     WidgetId idDiff = wid("set.diff");
     if (int d = widgets::selector(idDiff, nextRow(list), "Dificuldade", difficultyLabel(s.difficulty))) {
       s.difficulty = (s.difficulty + d + 5) % 5;
       app.saveSettings();
     }
-    describe(idDiff, "Dificuldade", "Nível do adversário controlado pelo computador (Etapa 2). Também aparece no pré-jogo.");
+    describe(idDiff, "Dificuldade", "Nível do time controlado pelo computador: velocidade de decisão, precisão e agressividade. Também aparece no pré-jogo.");
     WidgetId idWeather = wid("set.weather");
     if (int d = widgets::selector(idWeather, nextRow(list), "Clima", weatherLabel(s.weather))) {
       int i = (indexOfStr(kWeathers, 3, s.weather) + d + 3) % 3;
@@ -307,7 +307,7 @@ class SettingsScreen : public Screen {
     describe(idWeather, "Clima", "Condição do tempo padrão das partidas rápidas.");
     WidgetId idTime = wid("set.time");
     if (int d = widgets::selector(idTime, nextRow(list), "Horário", timeOfDayLabel(s.timeOfDay))) {
-      int i = (indexOfStr(kTimes, 3, s.timeOfDay) + d + 3) % 3;
+      int i = (indexOfStr(kTimes, 4, s.timeOfDay) + d + 4) % 4;
       s.timeOfDay = kTimes[i];
       app.saveSettings();
     }
@@ -315,7 +315,7 @@ class SettingsScreen : public Screen {
     Rectangle note = nextRow(list, 96);
     widgets::card(note, Color{30, 40, 70, 200});
     drawIcon(Icon::Info, {note.x + 20, note.y + 30, 34, 34}, theme::info);
-    drawWrapped("Estas preferências ficam salvas e aparecem no pré-jogo. A partida em campo será implementada na Etapa 2.",
+    drawWrapped("Estas preferências ficam salvas e são usadas como padrão no pré-jogo de cada Partida Rápida, onde ainda podem ser trocadas.",
                 {note.x + 72, note.y + 16, note.width - 92, 70}, ts(Face::BodyMedium, 23, theme::textSoft), 1.3f);
   }
 
