@@ -163,15 +163,22 @@ carreira, Background, FlagAvatarRenderer, Version, CMakeLists.txt,
 test_database, README, LEIA-ME do pacote, configurações padrão, script do
 pacote e o próprio pacote `download/RSF27-Windows-x64.zip`.
 
+Correção dos campos de texto (feita depois, dentro da Etapa 2):
+`src/ui/Widgets.cpp`, `src/ui/Ui.cpp`, o teste novo `tests/test_ui_text.cpp`,
+este relatório e o pacote Windows.
+
 ## 5. Testes
 
-`./build/rsf_tests --root .` → **51 testes, 21.895 verificações, 0 falhas**.
+`./build/rsf_tests --root .` → **53 testes, 21.936 verificações, 0 falhas**.
+Os 2 testes de interface abrem uma janela oculta; sem tela (sem `DISPLAY` no
+Linux) eles são ignorados com aviso, e o resultado é 53 testes, 21.897
+verificações, 0 falhas.
 
-O executável de testes do Windows (`build-win/rsf_tests.exe`, rodado no Wine)
-→ **51 testes, 21.878 verificações, 0 falhas**. O número de verificações muda
-porque, com a mesma semente, a partida CPU x CPU do Windows não é idêntica à
-do Linux (compiladores e bibliotecas de matemática diferentes); em cada
-plataforma, a mesma semente repete a mesma partida.
+O executável de testes do Windows (`build-win/rsf_tests.exe`, rodado no Wine
+com tela virtual) → **53 testes, 21.919 verificações, 0 falhas**. O número de
+verificações muda porque, com a mesma semente, a partida CPU x CPU do Windows
+não é idêntica à do Linux (compiladores e bibliotecas de matemática
+diferentes); em cada plataforma, a mesma semente repete a mesma partida.
 
 Cobrem: física dos chutes (passe rasteiro, passe alto, efeito, finalização),
 partida CPU x CPU completa (4 partidas com estatísticas plausíveis e
@@ -180,7 +187,9 @@ câmera, HUD, áudio sintetizado (sem estalos, loops sem salto, WAV),
 qualidade automática, migrações de configurações e de mídia, banco de dados
 (edições, estádios, elencos), equipamentos usados na partida, modelos 3D
 (OBJ, validação de caminhos), IA facial (sem provedor e com programa de
-teste), pintura de cabelo, gerador de jogadores e malhas/níveis de detalhe.
+teste), pintura de cabelo, gerador de jogadores, malhas/níveis de detalhe e
+campos de texto (continuam em edição depois de selecionados e quando o mouse
+passa sobre outro controle).
 
 Além dos testes, o tour automático (`--screenshot-tour`) percorre 71 telas,
 dos menus aos editores e à partida (apresentação, jogo, pênalti, escanteio,
@@ -260,6 +269,13 @@ e a finalização do quadro, que o llvmpipe também faz na CPU.
 - O diagnóstico F3 mostrava no máximo 100 ms por quadro, porque usava o passo
   limitado da simulação. Agora mostra o tempo real, e a qualidade automática
   também mede o tempo real.
+- Campos de texto (nome do treinador, nome do jogador, buscas, editores e
+  diálogos) perdiam a seleção ao serem clicados ou ao receberem Enter: a
+  edição era cancelada no mesmo quadro em que começava, e as letras digitadas
+  acionavam atalhos (A/D trocavam opções, Backspace voltava de tela). Agora o
+  campo continua em edição até Enter, Esc ou um clique fora dele. Passar o
+  mouse sobre outro controle durante a digitação também não tira mais o foco
+  do campo.
 
 ## 8. Recursos gráficos
 
