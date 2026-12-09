@@ -440,9 +440,21 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
     float k = std::max(0.0f, 1.0f - 2.1f * kDt);
     b.vel = Vector2{b.vel.x * k, b.vel.y * k};
   } else if (b.act == Act::GkDive) {
-    // airborne dive: lateral speed decays, then the keeper lands
-    float k = b.actTime < 0.45f ? std::max(0.0f, 1.0f - 1.2f * kDt) : std::max(0.0f, 1.0f - 6.0f * kDt);
-    b.vel = Vector2{b.vel.x * k, b.vel.y * k};
+    if (b.actTime < dive::kPushOff) {
+      // push-off: the keeper drives off his feet, the speed builds up (a
+      // keeper caught moving the other way first has to stop)
+      Vector2 target{b.actDir.x * b.actSpeed, b.actDir.y * b.actSpeed};
+      Vector2 dv{target.x - b.vel.x, target.y - b.vel.y};
+      float maxDv = std::max(20.0f, b.actSpeed / dive::kPushOff) * kDt;
+      float dvl = len(dv);
+      if (dvl > maxDv) dv = Vector2{dv.x * maxDv / dvl, dv.y * maxDv / dvl};
+      b.vel = Vector2{b.vel.x + dv.x, b.vel.y + dv.y};
+    } else {
+      // airborne: lateral speed decays, then the keeper lands
+      float k = b.actTime < dive::kPushOff + dive::kFlight ? std::max(0.0f, 1.0f - 1.2f * kDt)
+                                                           : std::max(0.0f, 1.0f - 6.0f * kDt);
+      b.vel = Vector2{b.vel.x * k, b.vel.y * k};
+    }
   } else if (locked) {
     float k = std::max(0.0f, 1.0f - 9.0f * kDt);
     b.vel = Vector2{b.vel.x * k, b.vel.y * k};
@@ -1003,10 +1015,10 @@ void Match::keeperHands(int i) {
   Vector3 hands;
   float reach;
   if (b.act == Act::GkDive) {
-    float ext = clampf(b.actTime / 0.25f, 0.0f, 1.0f);
+    float ext = dive::kArm * clampf(b.actTime / dive::kArmTime, 0.0f, 1.0f);
     float hgt = 0.25f + b.actParam * 1.9f;
-    hands = Vector3{b.pos.x + b.actDir.x * 0.85f * ext, hgt, b.pos.y + b.actDir.y * 0.85f * ext};
-    reach = 0.55f + 0.18f * p.sk.gkDiving;
+    hands = Vector3{b.pos.x + b.actDir.x * ext, hgt, b.pos.y + b.actDir.y * ext};
+    reach = dive::handReach(p.sk);
   } else {
     float jump = b.act == Act::GkCatch ? 0.35f + 0.4f * p.sk.jumping : 0.0f;
     float y = clampf(ball.pos.y, 0.2f, 1.9f + jump);

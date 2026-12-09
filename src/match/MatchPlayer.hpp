@@ -83,6 +83,7 @@ struct Body {
   float actDur = 0.0f;
   Vector2 actDir{1.0f, 0.0f};
   float actParam = 0.0f;
+  float actSpeed = 0.0f;     // keeper dive: speed reached at the end of the push-off
   bool hasBall = false;      // dribbling
   bool holdingBall = false;  // hands (keeper, throw-in)
   float height = 1.80f;      // metres (from the player data)
@@ -99,6 +100,26 @@ struct Skills {
   float gkDiving, gkHandling, gkKicking, gkReflexes, gkPositioning;
 };
 Skills skillsFrom(const Player& p);
+
+// Goalkeeper dive, shared by the physics (Match) and the keeper AI. The
+// keeper first pushes off the ground (his speed builds up), then flies with
+// the sideways speed slowly decaying, then lands; the arms stretch out beyond
+// the head during the first quarter of a second.
+namespace dive {
+inline constexpr float kPushOff = 0.18f;  // s
+inline constexpr float kFlight = 0.35f;   // s
+inline constexpr float kArm = 1.05f;      // m: hands beyond the body centre
+inline constexpr float kArmTime = 0.25f;  // s
+inline constexpr float kDuration = 1.15f; // s: until he starts getting up
+// Top speed of the push-off (m/s).
+float topSpeed(const Skills& sk);
+// Radius around the stretched arms within which the ball is reached.
+float handReach(const Skills& sk);
+// Sideways distance of the body centre `t` s into a dive from a standstill.
+float bodyTravel(float speed, float t);
+// Sideways distance the hands reach `t` s into a dive from a standstill.
+float cover(float speed, float t, float handReach);
+}  // namespace dive
 
 struct MatchPlayer {
   // identity
