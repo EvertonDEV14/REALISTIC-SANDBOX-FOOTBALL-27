@@ -39,6 +39,10 @@ CONTROLES DA PARTIDA (padrão; troque em Configurações > Controles)
 - Cobranças do seu time (saída de bola, lateral, escanteio, tiro de meta,
   falta e pênalti): você controla o cobrador e a partida espera a cobrança;
   a tela mostra quais teclas usar.
+- Cobranças do adversário: seu jogador respeita as distâncias da regra
+  (9,15 m na falta e no escanteio, 2 m no lateral, fora da área no tiro de
+  meta e no pênalti) e se afasta sozinho se estiver perto da bola. Ninguém
+  disputa a bola com o goleiro que a segura nas mãos.
 - F3: diagnóstico de desempenho (FPS, tempo de quadro, triângulos, níveis de
   detalhe, torcida e sombras).
 

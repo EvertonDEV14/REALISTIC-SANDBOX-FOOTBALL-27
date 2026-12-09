@@ -8,6 +8,7 @@
 #include "match/Kick.hpp"
 #include "match/MatchEvents.hpp"
 #include "match/MatchPlayer.hpp"
+#include "match/RestartZones.hpp"
 #include "teams/Formation.hpp"
 #include "teams/Kit.hpp"
 
@@ -174,7 +175,7 @@ class Match {
   Vector2 ballGround() const { return ground(ball.pos); }
   bool ballInPlay() const { return phase_ == Phase::Play; }
   bool ballDead() const { return phase_ != Phase::Play && phase_ != Phase::Kickoff; }
-  int possessionTeam() const;     // team of the owner, else of the last touch (-1 at start)
+  int possessionTeam() const;     // team of the owner, the team restarting a dead ball, else of the last touch (-1 at start)
   // Second-to-last defender line of `team` (absolute X) for offside.
   float offsideLine(int defendingTeam) const;
   // Base position of a player from the formation, the ball and the phase.
@@ -267,6 +268,10 @@ class Match {
   bool humanCallsPress = false;   // human asks a teammate to press too
   bool humanKeeperRush = false;   // human asks the keeper to come out
   float lastBallTouchTime = 0.0f;
+  // restriction zones of the current step (filled by zones::steer)
+  std::array<zones::Region, 22> zoneRegion{};
+  std::array<bool, 22> zoneClear{};  // clear of his zone when the step began
+  bool zoneRestart = false;          // the step began with the ball dead for a restart
   bool penaltyDiveSet() const { return penaltyDiveSet_; }
   int penaltyDiveDir() const { return penaltyDiveDir_; }
   float penaltyDiveHeight() const { return penaltyDiveHeight_; }

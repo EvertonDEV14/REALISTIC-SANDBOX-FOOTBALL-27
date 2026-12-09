@@ -120,6 +120,9 @@ int Match::keeperOf(int team) const {
 
 int Match::possessionTeam() const {
   if (owner >= 0) return teamOf(owner);
+  // a dead ball belongs to the team that restarts the game (not to the team
+  // that put it out): the shapes of both teams are set from it
+  if ((phase_ == Phase::Restart || phase_ == Phase::Kickoff) && restart.team >= 0) return restart.team;
   return lastTeam;
 }
 
@@ -280,8 +283,9 @@ void Match::step() {
     if (phase_ == Phase::Restart || phase_ == Phase::Kickoff) setPieceCommands(*this);
     if (controlled_ >= 0 && players[controlled_].active) {
       bool restartHuman = phase_ == Phase::Restart || phase_ == Phase::Kickoff;
-      // During a restart the human moves freely unless his team must stay in
-      // a set position (wall, kick-off half); the taker is always his.
+      // During a restart the human moves freely (outside the restart zones,
+      // see zones::steer) unless his team must stay in a set position (wall,
+      // kick-off half); the taker is always his.
       bool inWall = false;
       for (int w = 0; w < restart.wallCount; ++w) inWall = inWall || restart.wall[w] == controlled_;
       // the taker walks up to the ball by himself; the player takes over once it is ready
@@ -292,6 +296,9 @@ void Match::step() {
       }
     }
   }
+  // Restart distances and the room of a keeper holding the ball apply to
+  // every command, the human's included.
+  zones::steer(*this);
 
   // ---- Players ----
   for (int i = 0; i < static_cast<int>(players.size()); ++i) {
@@ -308,6 +315,7 @@ void Match::step() {
   updateBall();
   if (phase_ == Phase::Play || phase_ == Phase::Kickoff || phase_ == Phase::Restart) ballInteractions();
   playerCollisions();
+  zones::settle(*this);
   if (phase_ == Phase::Play) checkGoalAndOut();
   updateRestart();
   updateAdvantage();
@@ -1204,6 +1212,16 @@ void Match::playerCollisions() {
       if (a.keeper && a.body.holdingBall) ma *= 3.0f;
       if (b.keeper && b.body.holdingBall) mb *= 3.0f;
       float wa = mb / (ma + mb), wb = ma / (ma + mb);
+      // during a restart nobody is pushed into the area he must keep out of:
+      // the other player takes the whole correction
+      if (zoneRestart) {
+        bool lockA = zones::wouldEnter(*this, i, Vector2{a.body.pos.x - nrm.x * pen * wa, a.body.pos.y - nrm.y * pen * wa});
+        bool lockB = zones::wouldEnter(*this, j, Vector2{b.body.pos.x + nrm.x * pen * wb, b.body.pos.y + nrm.y * pen * wb});
+        if (lockA != lockB) {
+          wa = lockA ? 0.0f : 1.0f;
+          wb = 1.0f - wa;
+        }
+      }
       a.body.pos = Vector2{a.body.pos.x - nrm.x * pen * wa, a.body.pos.y - nrm.y * pen * wa};
       b.body.pos = Vector2{b.body.pos.x + nrm.x * pen * wb, b.body.pos.y + nrm.y * pen * wb};
       Vector2 rv{b.body.vel.x - a.body.vel.x, b.body.vel.y - a.body.vel.y};

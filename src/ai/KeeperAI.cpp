@@ -376,6 +376,9 @@ void keeperCommand(Match& m, int i) {
     p.aiThink += kDt;
     Vector2 edge{goal.x - ownEnd * 11.0f, clampf(b.pos.y, -8.0f, 8.0f)};
     moveTo(c, p, edge, 0.2f);
+    // at a walk (about 1.8 m/s), not a jog, with the ball in his hands
+    float ml = len(c.move);
+    if (ml > 0.4f) c.move = Vector2{c.move.x * 0.4f / ml, c.move.y * 0.4f / ml};
     if (p.aiThink > 1.3f + 1.2f * (1.0f - m.teams[t].brain.reaction)) {
       distribute(m, i);
       p.aiThink = 0.0f;
@@ -393,11 +396,13 @@ void keeperCommand(Match& m, int i) {
     }
     if (r.kind == RestartKind::GoalKick && r.team == t) return;  // the set-piece AI moves the taker
     // corners: a step off the line, a little towards the near post; any other
-    // restart: the same spot on the bisector as in open play
-    Vector2 tgt{goal.x - ownEnd * 2.0f, clampf(bp.y * 0.12f, -2.0f, 2.0f)};
-    if (r.kind != RestartKind::Corner) tgt = keeperSpot(m, i, bp);
+    // restart: the same spot on the bisector as in open play (from where the
+    // ball will be put, not from where it went out)
+    Vector2 ref = m.phase() == Phase::Restart ? r.spot : bp;
+    Vector2 tgt{goal.x - ownEnd * 2.0f, clampf(ref.y * 0.12f, -2.0f, 2.0f)};
+    if (r.kind != RestartKind::Corner) tgt = keeperSpot(m, i, ref);
     moveTo(c, p, tgt, 0.3f, 0.3f);
-    face(c, bp);
+    face(c, ref);
     return;
   }
 

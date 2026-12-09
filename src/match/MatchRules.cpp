@@ -8,6 +8,8 @@ namespace rsf::match {
 
 namespace {
 float sgn(float v) { return v >= 0.0f ? 1.0f : -1.0f; }
+constexpr float kZoneTolerance = 0.15f;  // metres inside a restart zone still accepted
+constexpr float kZoneWait = 6.0f;        // longest wait for the distances (s)
 }  // namespace
 
 void Match::checkGoalAndOut() {
@@ -359,8 +361,10 @@ void Match::chooseTaker() {
 void Match::updateRestart() {
   if (phase_ != Phase::Restart && phase_ != Phase::Kickoff) return;
   restart.timer += kDt;
+  // Everybody must respect the distances before the ball can be played; a
+  // player who cannot get clear does not hold the game up for ever.
   if (phase_ == Phase::Kickoff) {
-    if (!restart.ready && restart.timer > 1.0f) {
+    if (!restart.ready && restart.timer > 1.0f && (zones::allClear(*this, kZoneTolerance) || restart.timer > kZoneWait)) {
       restart.ready = true;
       restart.readyTime = restart.timer;
     }
@@ -404,7 +408,8 @@ void Match::updateRestart() {
     p.body.vel = Vector2{0, 0};
     atBall = true;
   }
-  if (atBall && restart.timer >= minTime) {
+  bool clear = zones::allClear(*this, kZoneTolerance) || restart.timer >= minTime + kZoneWait;
+  if (atBall && restart.timer >= minTime && clear) {
     restart.ready = true;
     restart.readyTime = restart.timer;
     if (restart.kind == RestartKind::ThrowIn) {

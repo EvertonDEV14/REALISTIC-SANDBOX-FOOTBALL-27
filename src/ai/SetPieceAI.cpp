@@ -2,6 +2,7 @@
 // free kicks (wall) and penalties: positions of both teams and the CPU
 // taker's decision.
 #include <algorithm>
+#include <cmath>
 
 #include "ai/AiCommon.hpp"
 
@@ -12,6 +13,36 @@ using namespace ai;
 namespace {
 
 float sgn(float v) { return v >= 0.0f ? 1.0f : -1.0f; }
+
+constexpr float kWallSpacing = 2.0f * kPlayerRadius + 0.04f;  // shoulder to shoulder
+constexpr float kTargetGap = 1.3f;                            // nobody else shares a spot
+constexpr float kTargetMargin = 0.5f;                         // targets clear of the restart zones
+
+bool inWall(const RestartState& r, int j) {
+  for (int w = 0; w < r.wallCount; ++w)
+    if (r.wall[w] == j) return true;
+  return false;
+}
+
+// Length of the shortest walk from `from` to `to` that keeps out of the disc
+// of radius R around c (players must stay 9.15 m from the ball): out of it
+// first when he starts inside, then straight or round its edge.
+float walkAround(Vector2 c, float R, Vector2 from, Vector2 to) {
+  float cost = 0.0f;
+  Vector2 d{from.x - c.x, from.y - c.y};
+  float df = len(d);
+  if (df < R) {
+    Vector2 u = df > 1e-3f ? Vector2{d.x / df, d.y / df} : Vector2{1.0f, 0.0f};
+    cost += R - df;
+    from = Vector2{c.x + u.x * R, c.y + u.y * R};
+    df = R;
+  }
+  if (segmentDistance(c, from, to) >= R - 1e-3f) return cost + dist(from, to);
+  float dt = std::max(dist(to, c), R);
+  float ang = std::fabs(wrapAngle(angleOf(Vector2{from.x - c.x, from.y - c.y}) - angleOf(Vector2{to.x - c.x, to.y - c.y})));
+  float arc = std::max(0.0f, ang - std::acos(clampf(R / df, -1.0f, 1.0f)) - std::acos(clampf(R / dt, -1.0f, 1.0f)));
+  return cost + std::sqrt(std::max(0.0f, df * df - R * R)) + std::sqrt(std::max(0.0f, dt * dt - R * R)) + R * arc;
+}
 
 // Keeps a position at least `r` metres from the ball spot.
 Vector2 keepAway(Vector2 p, Vector2 spot, float r) {
@@ -199,21 +230,42 @@ void positions(Match& m, std::array<Vector2, 22>& tgt, std::array<bool, 22>& has
         float shift = -sgn(spot.y) * 0.35f * static_cast<float>(n) * 0.6f;
         if (std::fabs(spot.y) < 3.0f) shift = 0.0f;
         center = Vector2{center.x + side.x * shift, center.y + side.y * shift};
-        std::vector<std::pair<float, int>> cand;
-        for (int k = 0; k < kPlayersPerTeam; ++k) {
-          int j = m.first(def) + k;
-          const MatchPlayer& q = m.players[j];
-          if (!q.active || q.keeper) continue;
-          cand.push_back({dist(q.body.pos, center), j});
+        auto slot = [&](int k, int count) {
+          float off = (static_cast<float>(k) - 0.5f * static_cast<float>(count - 1)) * kWallSpacing;
+          return Vector2{center.x + side.x * off, center.y + side.y * off};
+        };
+        // The wall is chosen once and keeps its members: the players with the
+        // shortest walk to it (round the 9.15 m the ball demands), each sent to
+        // the place that makes the walks shortest, so nobody has to cross the
+        // others to reach his own.
+        if (m.restart.wallCount == 0) {
+          std::vector<std::pair<float, int>> cand;
+          for (int k = 0; k < kPlayersPerTeam; ++k) {
+            int j = m.first(def) + k;
+            const MatchPlayer& q = m.players[j];
+            if (!q.active || q.keeper) continue;
+            cand.push_back({walkAround(spot, kWallDistance, q.body.pos, center), j});
+          }
+          std::sort(cand.begin(), cand.end());
+          int count = std::min(n, static_cast<int>(cand.size()));
+          std::array<int, 6> order{0, 1, 2, 3, 4, 5};
+          std::array<int, 6> best = order;
+          float bestCost = 1e30f;
+          do {
+            float cost = 0.0f;
+            for (int k = 0; k < count; ++k) {
+              float w = walkAround(spot, kWallDistance, m.players[cand[order[k]].second].body.pos, slot(k, count));
+              cost += w * w;
+            }
+            if (cost < bestCost) {
+              bestCost = cost;
+              best = order;
+            }
+          } while (std::next_permutation(order.begin(), order.begin() + count));
+          for (int k = 0; k < count; ++k) m.restart.wall[m.restart.wallCount++] = cand[best[k]].second;
         }
-        std::sort(cand.begin(), cand.end());
-        m.restart.wallCount = 0;
-        for (int k = 0; k < n && k < static_cast<int>(cand.size()); ++k) {
-          int j = cand[k].second;
-          float off = (static_cast<float>(k) - 0.5f * static_cast<float>(n - 1)) * 0.62f;
-          tgt[j] = Vector2{center.x + side.x * off, center.y + side.y * off};
-          m.restart.wall[m.restart.wallCount++] = j;
-        }
+        int wn = m.restart.wallCount;
+        for (int k = 0; k < wn; ++k) tgt[m.restart.wall[k]] = slot(k, wn);
         m.restart.wallCenter = center;
         // attackers into the box
         std::vector<int> attackers;
@@ -285,9 +337,7 @@ void positions(Match& m, std::array<Vector2, 22>& tgt, std::array<bool, 22>& has
     for (int k = 0; k < kPlayersPerTeam; ++k) {
       int j = m.first(def) + k;
       if (!has[j]) continue;
-      bool wall = false;
-      for (int w = 0; w < m.restart.wallCount; ++w) wall = wall || m.restart.wall[w] == j;
-      if (!wall && !m.players[j].keeper) tgt[j] = keepAway(tgt[j], spot, minD);
+      if (!inWall(m.restart, j) && !m.players[j].keeper) tgt[j] = keepAway(tgt[j], spot, minD);
     }
   }
   // taker: behind the ball
@@ -302,6 +352,59 @@ void positions(Match& m, std::array<Vector2, 22>& tgt, std::array<bool, 22>& has
   }
 }
 
+// Final touch on the targets: each one moves out of its player's restriction
+// zone (zones::regionFor) to the nearest legal point, and targets that share
+// a spot are pushed apart (corner and free-kick slots, marks on the same man,
+// the keeper's place). Players positioned by somebody else (keepers, the
+// human, the wall and the taker) are obstacles that do not move.
+void organise(const Match& m, std::array<Vector2, 22>& tgt, const std::array<bool, 22>& has, int human) {
+  // `human`: the player the human moves himself right now (-1 when the AI places him)
+  const RestartState& r = m.restart;
+  std::array<zones::Region, 22> zr{};
+  std::array<bool, 22> fixed{};
+  std::array<bool, 22> live{};
+  std::array<Vector2, 22> at{};
+  for (int i = 0; i < 22; ++i) {
+    const MatchPlayer& p = m.players[i];
+    if (!p.active) continue;
+    live[i] = true;
+    zr[i] = zones::regionFor(m, i);
+    bool elsewhere = !has[i] || (p.keeper && i != r.taker) || i == human;
+    at[i] = elsewhere ? p.body.pos : tgt[i];
+    fixed[i] = elsewhere || i == r.taker || inWall(r, i);
+    if (inWall(r, i)) at[i] = zones::legalPoint(zr[i], at[i], 0.05f);
+    else if (!fixed[i]) at[i] = zones::legalPoint(zr[i], at[i], kTargetMargin);
+  }
+  for (int it = 0; it < 6; ++it) {
+    bool moved = false;
+    for (int i = 0; i < 22; ++i) {
+      if (!live[i]) continue;
+      for (int j = i + 1; j < 22; ++j) {
+        if (!live[j] || (fixed[i] && fixed[j])) continue;
+        Vector2 d{at[j].x - at[i].x, at[j].y - at[i].y};
+        float l = len(d);
+        if (l >= kTargetGap) continue;
+        // apart along the line between them (sideways when they coincide)
+        Vector2 u = l > 1e-3f ? Vector2{d.x / l, d.y / l} : Vector2{0.0f, 1.0f};
+        float push = kTargetGap - l;
+        float si = fixed[i] ? 0.0f : (fixed[j] ? 1.0f : 0.5f);
+        float sj = fixed[j] ? 0.0f : 1.0f - si;
+        at[i] = Vector2{at[i].x - u.x * push * si, at[i].y - u.y * push * si};
+        at[j] = Vector2{at[j].x + u.x * push * sj, at[j].y + u.y * push * sj};
+        moved = true;
+      }
+    }
+    for (int i = 0; i < 22; ++i)
+      if (live[i] && !fixed[i]) at[i] = zones::legalPoint(zr[i], at[i], kTargetMargin);
+    if (!moved) break;
+  }
+  for (int i = 0; i < 22; ++i) {
+    if (!has[i] || !live[i]) continue;
+    if ((m.players[i].keeper && i != r.taker) || i == human) continue;
+    tgt[i] = at[i];
+  }
+}
+
 }  // namespace
 
 void setPieceCommands(Match& m) {
@@ -311,21 +414,44 @@ void setPieceCommands(Match& m) {
   positions(m, tgt, has);
   Vector2 bp = m.phase() == Phase::Restart ? r.spot : Vector2{0, 0};
   int human = m.config().humanTeam >= 0 ? m.controlled() : -1;
+  // The human moves his player himself during a restart (Match::step), except
+  // the taker walking up to the ball, a wall member, the kick-off and
+  // penalties: then the AI places him like the others.
+  int humanFree = -1;
+  if (human >= 0 && human != r.taker && !inWall(r, human) && m.phase() == Phase::Restart &&
+      r.kind != RestartKind::Penalty)
+    humanFree = human;
+  organise(m, tgt, has, humanFree);
   for (int i = 0; i < 22; ++i) {
     if (!has[i]) continue;
     MatchPlayer& p = m.players[i];
     if (p.keeper && i != r.taker) continue;  // keepers position themselves
-    if (i == human && i != r.taker) continue;
+    if (i == humanFree) continue;
     PlayerCommand& c = m.commands[i];
     c = PlayerCommand{};
     float urg = dist(p.body.pos, tgt[i]) > 10.0f ? 0.75f : 0.45f;
     if (i == r.taker) urg = 0.7f;
-    moveTo(c, p, tgt[i], urg, i == r.taker ? 0.15f : 0.5f);
+    // the taker and the wall stand exactly on their marks
+    moveTo(c, p, tgt[i], urg, i == r.taker || inWall(r, i) ? 0.15f : 0.5f);
     face(c, bp);
   }
-  // CPU taker decides once everything is ready.
+  // The CPU taker plays once everything is ready and the players involved
+  // (the wall, those placed near the ball and, for a ball into the box, those
+  // placed in it) have taken their places; somebody who does not get there in
+  // a few seconds does not hold the game up.
   if (r.taker >= 0 && r.ready && r.taker != human) {
-    if (r.timer - r.readyTime >= r.cpuDelay) cpuTake(m);
+    bool intoBox = r.kind == RestartKind::FreeKick || r.kind == RestartKind::IndirectFreeKick || r.kind == RestartKind::Corner;
+    bool organised = true;
+    for (int i = 0; i < 22 && organised; ++i) {
+      const MatchPlayer& q = m.players[i];
+      if (!has[i] || !q.active || i == r.taker || (q.keeper && i != r.taker) || i == humanFree) continue;
+      bool wall = inWall(r, i);
+      bool involved = wall || dist(tgt[i], r.spot) < 18.0f || (intoBox && inPenaltyArea(tgt[i], m.attackDir(r.team)));
+      if (!involved) continue;
+      if (dist(q.body.pos, tgt[i]) > (wall ? 0.7f : 2.0f)) organised = false;
+    }
+    float waited = r.timer - r.readyTime;
+    if (waited >= r.cpuDelay && (organised || waited > r.cpuDelay + 4.0f)) cpuTake(m);
   }
 }
 

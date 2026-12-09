@@ -81,7 +81,9 @@ Vector2 Match::shapePosition(int i) const {
   const FormationSlot& s = teams[t].formation->slots[p.slot];
   int pt = possessionTeam();
   bool attack = pt == t;
-  Vector2 b = ballGround();
+  // During a restart the shape is set from where the ball will be put (it is
+  // placed on the spot a moment after the whistle), so nobody turns round then.
+  Vector2 b = phase_ == Phase::Restart ? restart.spot : ballGround();
   float bx = b.x * dir;  // ball, relative to this team (forward +)
 
   // Defensive line and depth of the block.
@@ -163,11 +165,14 @@ void defend(Match& m, int team, std::array<bool, 22>& done) {
       cover = i;
     }
   }
+  // A goalkeeper with the ball in his hands may not be challenged (Law 12):
+  // nobody presses him; the players mark his short options instead.
+  if (carrier >= 0 && m.players[carrier].keeper && m.players[carrier].body.holdingBall) presser = cover = -1;
   brain.presser = presser;
   brain.cover = cover;
   // a human player close to the ball does the pressing himself
   int human = m.config().humanTeam == team ? m.controlled() : -1;
-  if (human >= 0 && presser != human && m.timeToReach(human, bp) < best + 0.6f) {
+  if (human >= 0 && presser >= 0 && presser != human && m.timeToReach(human, bp) < best + 0.6f) {
     cover = presser;
     presser = human;
   }

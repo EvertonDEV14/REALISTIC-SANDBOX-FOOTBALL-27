@@ -175,7 +175,12 @@ TEST_CASE("chute: finalização cruza a linha do gol na altura pedida") {
 TEST_CASE("partida: CPU x CPU completa sem erros e com estatísticas plausíveis") {
   int totalGoals = 0, totalShots = 0, totalPasses = 0, totalCompleted = 0, totalFouls = 0, totalCorners = 0;
   int matches = 0;
-  for (uint64_t seed : {11ull, 22ull, 33ull, 44ull}) {
+  // Eight matches: CPU teams score about 0.85 goals in a 10-minute match now
+  // that a goalkeeper with the ball in his hands is not pressed and nobody is
+  // in the area at a goal kick (those turnovers gave a third of the goals), so
+  // four matches with fewer than two goals happen about once in seven runs;
+  // in eight matches, less than once in a hundred.
+  for (uint64_t seed : {11ull, 22ull, 33ull, 44ull, 55ull, 66ull, 77ull, 88ull}) {
     MatchConfig cfg = makeConfig(seed % 2 ? "bra-flamengo" : "eng-coventry-city", "esp-racing-santander", seed);
     Match m(cfg);
     Summary s = simulate(m);

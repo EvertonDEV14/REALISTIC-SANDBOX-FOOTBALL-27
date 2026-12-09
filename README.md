@@ -69,6 +69,14 @@ Nas cobranças do seu time (saída de bola, lateral, escanteio, tiro de meta,
 falta e pênalti) você controla o cobrador e a partida espera a cobrança; a
 tela mostra quais teclas usar.
 
+Nas cobranças do adversário, seu jogador respeita as distâncias da regra como
+todos os outros (9,15 m na falta e no escanteio, 2 m no lateral, fora da área
+no tiro de meta e no pênalti, no próprio campo na saída de bola): se estiver
+perto da bola, ele se afasta sozinho, e a cobrança espera (alguns segundos,
+no máximo) até que todos respeitem a distância. Ninguém pode disputar a bola
+com o goleiro que a segura nas mãos. As restrições acabam assim que a bola
+entra em jogo.
+
 O controle (gamepad) navega pelos menus, mas não é necessário: a partida é
 jogada com teclado e mouse.
 
