@@ -14,12 +14,31 @@
 
 namespace rsf::matchday {
 
+// What the goal card shows for one goal of the match, taken from the match
+// records: the club credited with the goal, the scorer, the minute and how
+// many goals the scorer has in the match ("23' — 2 GOLS NA PARTIDA").
+struct GoalCardInfo {
+  int goal = -1;          // index in Match::stats.goals (-1 = none)
+  int team = 0;           // team credited with the goal
+  int scorer = -1;        // match player index of the scorer (-1 = unknown)
+  int scorerTeam = 0;     // the scorer's own team (the other one on an own goal)
+  bool ownGoal = false, penalty = false;
+  std::string scorerName;
+  std::string minute;     // "23'", "45+2'"
+  int goalsInMatch = 0;   // goals of the scorer in the match up to this one (own goals not counted)
+  std::string line;       // minute and goals: "23' — 2 GOLS NA PARTIDA"
+};
+GoalCardInfo goalCardInfo(const match::Match& m, size_t goal);
+
 // Minimalist broadcast-style HUD of the match: scoreboard with clock,
-// competition and added time, controlled player panel (crest, miniface,
-// number, name, position, stamina, kick power), nearest opponent panel,
-// radar, pass indicator, marker over the controlled player, and messages
-// for goals, fouls, cards and restarts. Also draws the presentation
-// overlays (title card, lineups) and the half/full time summary.
+// competition and added time, the goal card that opens under the scoreboard
+// (GOL! and the club, then the scorer's miniface, name, crest, minute and
+// goals in the match), controlled player panel (crest, number, name,
+// position, stamina, kick power), nearest opponent panel, radar, pass
+// indicator, marker over the controlled player, and discreet referee notes
+// under the scoreboard (fouls, cards, offside, advantage, penalty). Also
+// draws the presentation overlays (title card, lineups) and the half/full
+// time summary.
 class MatchHud {
  public:
   void init(const MatchBundle& bundle, const Database& db);
@@ -32,14 +51,21 @@ class MatchHud {
   // Summary panel for half time / full time (content only, buttons are the screen's).
   Rectangle drawSummary(const match::Match& m, bool fullTime);
   void drawSkipHint(const char* text);
-  void clearMessages() { messages_.clear(); }
+  void clearMessages();
+
+  // Goal card and referee notes (read by the tests).
+  static constexpr float kGoalCardLength = 7.6f;  // seconds on screen
+  bool goalCardActive() const { return card_.goal >= 0 && cardAge_ < kGoalCardLength; }
+  const GoalCardInfo& goalCard() const { return card_; }
+  int goalCardsShown() const { return cardsShown_; }
+  size_t messageCount() const { return messages_.size(); }
+  std::string lastMessage() const { return messages_.empty() ? std::string() : messages_.back().title; }
 
  private:
-  struct Message {
+  struct Message {  // referee note under the scoreboard
     std::string title, detail;
     Color accent;
     float age = 0.0f, duration = 2.6f;
-    bool big = false;
   };
   struct TeamInfo {
     std::string name, shortName;
@@ -50,12 +76,14 @@ class MatchHud {
     std::string formation;
   };
 
-  void push(std::string title, std::string detail, Color accent, float duration = 2.6f, bool big = false);
+  void push(std::string title, std::string detail, Color accent, float duration = 2.6f);
+  void presentGoals(const match::Match& m);
   void drawScoreboard(const match::Match& m, const HudPrefs& prefs, float scale, float alpha);
   void drawPlayerPanel(const match::Match& m, int player, bool right, float power, const char* kickLabel, const HudPrefs& prefs,
                        float scale, float alpha);
   void drawRadar(const match::Match& m, const HudPrefs& prefs, float scale, float alpha);
-  void drawMessages(float scale, float alpha);
+  void drawMessages(const HudPrefs& prefs, float scale, float alpha);
+  void drawGoalCard(const HudPrefs& prefs, float scale, float alpha);
   void drawMarker(const match::Match& m, const Camera3D& cam, int player, float alpha);
   void drawLineupCard(int team, float t);
   std::string playerName(const match::Match& m, int i) const;
@@ -67,8 +95,14 @@ class MatchHud {
   std::deque<Message> messages_;
   match::RestartKind lastRestart_ = match::RestartKind::None;
   int lastAdded_ = 0;
-  match::Phase lastPhase_ = match::Phase::Kickoff;
   float time_ = 0.0f;
+  float addedFlash_ = 10.0f;  // seconds since the added time appeared on the scoreboard
+  // goal card: one per goal, never repeated
+  GoalCardInfo card_;
+  Player cardPlayer_;
+  bool cardKeeper_ = false;
+  float cardAge_ = 0.0f;
+  int cardsShown_ = 0;  // goals of the match already presented
 };
 
 }  // namespace rsf::matchday

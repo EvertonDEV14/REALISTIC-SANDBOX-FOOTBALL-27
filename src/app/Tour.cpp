@@ -261,6 +261,9 @@ class ScreenshotTour : public AppDriver {
         {"29-partida-jogo", [](App&) {}, 6.0f},
         {"30-partida-penalti", [](App& a) { matchScreenCommand(a.top(), "penalty"); }, 7.5f},
         {"30b-partida-escanteio", [](App& a) { matchScreenCommand(a.top(), "corner"); }, 11.0f},
+        // goal card under the scoreboard: GOL! and the club, then the scorer
+        {"30c-partida-gol", [](App& a) { matchScreenCommand(a.top(), "goal"); }, 0.9f},
+        {"30d-partida-gol-painel", [](App&) {}, 2.4f},
         {"31-partida-pausa", [](App& a) { matchScreenCommand(a.top(), "pause"); }, 0.4f},
         {"31b-partida-camera-hud", [](App& a) { matchScreenCommand(a.top(), "view-options"); }, 0.5f},
         {"32-partida-intervalo",

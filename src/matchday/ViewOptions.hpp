@@ -24,6 +24,13 @@ struct HudLayout {
   Rectangle score{}, radarBox{}, player{}, playerCrest{}, opponent{}, opponentCrest{}, power{}, message{};
 };
 HudLayout hudLayout(const HudPrefs& hud);
+// Scoreboard box (clock, team names, score) and the area under it where the
+// goal card and the referee notes open (also when the scoreboard is hidden).
+// Shared by the match HUD and its preview.
+Rectangle hudScoreboardBox(const HudPrefs& hud);
+Rectangle hudEventArea(const HudPrefs& hud);
+// Width of the bottom player panels (number, name, position and stamina).
+float hudPlayerPanelWidth(const HudPrefs& hud);
 // Names of HUD elements that cover each other ("Placar e radar"), empty when none.
 std::string hudOverlaps(const HudLayout& l);
 

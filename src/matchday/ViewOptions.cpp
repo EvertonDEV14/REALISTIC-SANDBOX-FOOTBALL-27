@@ -142,14 +142,16 @@ bool viewOptions(Settings& s, Rectangle area, const DescribeFn& describe) {
   }
   tell(id, "Posição do radar", "Canto da tela onde o radar aparece. A prévia mostra se ele cobre outro elemento do HUD.");
   const Toggle rest[] = {
-      {"vo.t3", "Painel do jogador", &s.hud.playerPanel, "Jogador controlado: miniface, número, nome, posição e energia."},
-      {"vo.t4", "Painel do adversário", &s.hud.opponentPanel, "Adversário com a bola ou o mais próximo dela, com miniface e energia."},
+      {"vo.t3", "Painel do jogador", &s.hud.playerPanel, "Jogador controlado: escudo, número, nome, posição e energia."},
+      {"vo.t4", "Painel do adversário", &s.hud.opponentPanel,
+       "Adversário com a bola ou o mais próximo dela: escudo, número, nome, posição e energia."},
       {"vo.t5", "Barra de força", &s.hud.powerBar,
        "Força do chute ou do passe enquanto o botão está pressionado, com o tipo de toque (colocado, rasteiro, cavadinha...)."},
       {"vo.t6", "Indicador de passe", &s.hud.passIndicator, "Destaca o companheiro que vai receber o passe e mostra a direção da mira."},
       {"vo.t7", "Nome sobre o jogador", &s.hud.playerName, "Seta, número e nome acima do jogador controlado."},
-      {"vo.t8", "Mensagens (faltas, cartões...)", &s.hud.messages,
-       "Avisos de faltas, cartões, impedimentos, laterais, escanteios, pênaltis, gols e acréscimos."},
+      {"vo.t8", "Gols e avisos do árbitro", &s.hud.messages,
+       "Abaixo do placar: apresentação dos gols (clube, miniface, nome, minuto e gols na partida) e avisos discretos de "
+       "faltas, cartões, impedimentos, vantagem e pênaltis."},
   };
   for (const Toggle& t : rest) {
     id = wid(t.key);
@@ -160,17 +162,32 @@ bool viewOptions(Settings& s, Rectangle area, const DescribeFn& describe) {
   return changed;
 }
 
+Rectangle hudScoreboardBox(const HudPrefs& hud) {
+  const float W = canvas::kWidth, s = hud.scale;
+  float total = (112 + 6 + 108 * 2 + 104) * s;  // clock, gap, two team names and the score
+  float x = 40 * s;
+  if (hud.scorePos == 1) x = (W - total) * 0.5f;
+  else if (hud.scorePos == 2) x = W - total - 40 * s;
+  return {x, 34 * s, total, 46 * s};
+}
+
+Rectangle hudEventArea(const HudPrefs& hud) {
+  Rectangle sb = hudScoreboardBox(hud);
+  const float s = hud.scale;
+  // below the half / added time boxes under the clock
+  return {sb.x, sb.y + sb.height + 36 * s, sb.width, 122 * s};
+}
+
+float hudPlayerPanelWidth(const HudPrefs& hud) { return 340 * hud.scale; }
+
 HudLayout hudLayout(const HudPrefs& hud) {
   HudLayout l;
   const float W = canvas::kWidth, H = canvas::kHeight, s = hud.scale;
   l.scoreboard = hud.scoreboard;
   if (l.scoreboard) {
-    float total = (112 + 6 + 108 * 2 + 104) * s;
-    float x = 40 * s;
-    if (hud.scorePos == 1) x = (W - total) * 0.5f;
-    else if (hud.scorePos == 2) x = W - total - 40 * s;
+    Rectangle sb = hudScoreboardBox(hud);
     // competition tab above, half and added time below the clock
-    l.score = {x, 34 * s - 24 * s, total, (24 + 46 + 28) * s};
+    l.score = {sb.x, sb.y - 24 * s, sb.width, (24 + 46 + 28) * s};
   }
   l.radar = hud.radar;
   if (l.radar) {
@@ -181,7 +198,7 @@ HudLayout hudLayout(const HudPrefs& hud) {
     else if (hud.radarPos == 3) x = W - w - 40 * s, y = 40 * s;
     l.radarBox = {x, y, w, h};
   }
-  float w = 400 * s, h = 74 * s, crest = 74 * s, py = H - h - 30 * s;
+  float w = hudPlayerPanelWidth(hud), h = 74 * s, crest = 74 * s, py = H - h - 30 * s;
   l.playerPanel = hud.playerPanel;
   if (l.playerPanel) {
     l.playerCrest = {40 * s, py, crest, h};
@@ -196,8 +213,9 @@ HudLayout hudLayout(const HudPrefs& hud) {
     l.opponent = {x, py, w, h};
     l.opponentCrest = {x + w + 6 * s, py, crest, h};
   }
+  // goal card and referee notes open under the scoreboard, never in the middle of the screen
   l.messages = hud.messages;
-  if (l.messages) l.message = {(W - 520 * s) * 0.5f, 128 * s, 520 * s, 82 * s};
+  if (l.messages) l.message = hudEventArea(hud);
   return l;
 }
 
@@ -331,12 +349,11 @@ void drawHudPreview(const HudPrefs& hud, Rectangle r) {
     Rectangle c = map(crestBox), b = map(body);
     draw::rounded(c, 3, fade(team, a * 0.9f));
     draw::rounded(b, 3, fade(Color{14, 17, 28, 228}, a));
-    // miniface, name and stamina
-    Rectangle face{b.x + b.height * 0.12f, b.y + b.height * 0.12f, b.height * 0.76f, b.height * 0.76f};
-    draw::rounded(face, 2, fade(Color{60, 66, 86, 255}, a));
-    draw::rect({b.x + b.height + 4, b.y + b.height * 0.22f, b.width * 0.42f, std::max(2.0f, b.height * 0.16f)}, fade(theme::text, a));
-    draw::rect({b.x + b.height + 4, b.y + b.height * 0.52f, b.width * 0.26f, std::max(2.0f, b.height * 0.12f)}, fade(theme::textSoft, a));
-    draw::rect({b.x + b.height + 4, b.y + b.height * 0.78f, (b.width - b.height - 12) * (controlledOne ? 0.72f : 0.55f),
+    // number and name, position and stamina (no miniface in the bottom panels)
+    float pad = b.height * 0.2f;
+    draw::rect({b.x + pad, b.y + b.height * 0.22f, b.width * 0.55f, std::max(2.0f, b.height * 0.16f)}, fade(theme::text, a));
+    draw::rect({b.x + pad, b.y + b.height * 0.62f, b.height * 0.5f, std::max(2.0f, b.height * 0.2f)}, fade(theme::textSoft, a));
+    draw::rect({b.x + pad + b.height * 0.62f, b.y + b.height * 0.68f, (b.width - pad * 2 - b.height * 0.62f) * (controlledOne ? 0.72f : 0.55f),
                 std::max(1.5f, b.height * 0.08f)},
                fade(theme::lime, a));
   };
@@ -352,11 +369,20 @@ void drawHudPreview(const HudPrefs& hud, Rectangle r) {
   }
   if (l.opponentPanel) panel(l.opponentCrest, l.opponent, away, false);
   if (l.messages) {
+    // goal card under the scoreboard: GOL! and the club, then the scorer
     Rectangle mr = map(l.message);
-    draw::rounded(mr, 3, fade(Color{12, 15, 26, 228}, a));
-    draw::rect({mr.x, mr.y, std::max(2.0f, 8 * s * kx), mr.height}, fade(Color{255, 196, 40, 255}, a));
-    drawTextBox("FALTA", {mr.x, mr.y + mr.height * 0.08f, mr.width, mr.height * 0.5f}, ts(Face::Display, std::max(8.0f, 38 * s * ky), fade(theme::text, a)),
-                HAlign::Center);
+    float head = mr.height * 0.38f;
+    draw::rect({mr.x, mr.y, mr.width, head}, fade(home, a));
+    drawTextBox("GOL!  CLUBE", {mr.x + 6 * s * kx, mr.y, mr.width, head}, ts(Face::Display, std::max(7.0f, 34 * s * ky), fade(theme::text, a)),
+                HAlign::Left);
+    Rectangle body{mr.x, mr.y + head, mr.width, mr.height - head};
+    draw::rect(body, fade(Color{12, 15, 26, 236}, a));
+    Rectangle face{body.x + body.height * 0.95f, body.y + body.height * 0.1f, body.height * 0.8f, body.height * 0.8f};
+    draw::rounded({body.x + body.height * 0.12f, face.y, body.height * 0.7f, face.height}, 2, fade(home, a));  // crest
+    draw::rounded(face, 2, fade(Color{60, 66, 86, 255}, a));
+    float tx = face.x + face.width + body.height * 0.2f;
+    draw::rect({tx, body.y + body.height * 0.26f, mr.width * 0.36f, std::max(2.0f, body.height * 0.16f)}, fade(theme::text, a));
+    draw::rect({tx, body.y + body.height * 0.6f, mr.width * 0.28f, std::max(2.0f, body.height * 0.12f)}, fade(theme::textSoft, a));
   }
   draw::roundedOutline(r, 6, 2, theme::panelBorder);
 }

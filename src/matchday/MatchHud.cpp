@@ -11,6 +11,7 @@
 #include "graphics/Renderers.hpp"
 #include "graphics/Text.hpp"
 #include "graphics/Theme.hpp"
+#include "matchday/ViewOptions.hpp"
 #include "players/RatingModel.hpp"
 #include "teams/Formation.hpp"
 
@@ -35,22 +36,43 @@ std::string minuteText(int minute, int added) {
   return str::fmt("%d'", minute);
 }
 
-const char* restartTitle(RestartKind k) {
-  switch (k) {
-    case RestartKind::ThrowIn: return "LATERAL";
-    case RestartKind::Corner: return "ESCANTEIO";
-    case RestartKind::GoalKick: return "TIRO DE META";
-    case RestartKind::FreeKick: return "TIRO LIVRE";
-    case RestartKind::IndirectFreeKick: return "TIRO LIVRE INDIRETO";
-    case RestartKind::Penalty: return "PÊNALTI!";
-    case RestartKind::DropBall: return "BOLA AO CHÃO";
-    default: return "";
-  }
+float clamp01(float v) { return std::clamp(v, 0.0f, 1.0f); }
+
+float easeOutCubic(float t) {
+  float u = 1.0f - clamp01(t);
+  return 1.0f - u * u * u;
 }
 
-void slantBox(Rectangle r, Color c) { draw::slanted(r, r.height * 0.25f, c); }
-
 }  // namespace
+
+GoalCardInfo goalCardInfo(const Match& m, size_t goal) {
+  GoalCardInfo c;
+  if (goal >= m.stats.goals.size()) return c;
+  const GoalRecord& g = m.stats.goals[goal];
+  c.goal = static_cast<int>(goal);
+  c.team = g.team & 1;
+  c.scorer = g.scorer >= 0 && g.scorer < static_cast<int>(m.players.size()) ? g.scorer : -1;
+  c.scorerTeam = c.scorer >= 0 ? m.teamOf(c.scorer) & 1 : (g.ownGoal ? 1 - c.team : c.team);
+  c.ownGoal = g.ownGoal;
+  c.penalty = g.penalty;
+  c.scorerName = g.scorerName;
+  c.minute = minuteText(g.minute, g.added);
+  if (!g.ownGoal && c.scorer >= 0) {
+    // the same player: same match index and name (a substitute takes over the index)
+    for (size_t k = 0; k <= goal; ++k) {
+      const GoalRecord& o = m.stats.goals[k];
+      if (!o.ownGoal && o.scorer == g.scorer && o.scorerName == g.scorerName) ++c.goalsInMatch;
+    }
+  }
+  if (g.ownGoal) {
+    c.line = c.minute + " — GOL CONTRA";
+  } else {
+    c.line = c.minute + (g.penalty ? " (PÊNALTI)" : "");
+    if (c.goalsInMatch > 0)
+      c.line += str::fmt(" — %d %s NA PARTIDA", c.goalsInMatch, c.goalsInMatch == 1 ? "GOL" : "GOLS");
+  }
+  return c;
+}
 
 void MatchHud::init(const MatchBundle& b, const Database& db) {
   for (int t = 0; t < 2; ++t) {
@@ -71,19 +93,28 @@ void MatchHud::init(const MatchBundle& b, const Database& db) {
   city_ = b.stadiumCity;
   star_ = b.starPlayer;
   messages_.clear();
+  card_ = GoalCardInfo{};
+  cardAge_ = kGoalCardLength;
+  cardsShown_ = 0;
+  addedFlash_ = 10.0f;
+  lastAdded_ = 0;
+  lastRestart_ = RestartKind::None;
 }
 
-void MatchHud::push(std::string title, std::string detail, Color accent, float duration, bool big) {
+void MatchHud::push(std::string title, std::string detail, Color accent, float duration) {
   if (!messages_.empty() && messages_.back().title == title && messages_.back().detail == detail) return;
   Message msg;
   msg.title = std::move(title);
   msg.detail = std::move(detail);
   msg.accent = accent;
   msg.duration = duration;
-  msg.big = big;
-  if (big) messages_.clear();
   messages_.push_back(std::move(msg));
   while (messages_.size() > 3) messages_.pop_front();
+}
+
+void MatchHud::clearMessages() {
+  messages_.clear();
+  cardAge_ = kGoalCardLength;  // a goal card still open is done; it is never shown again
 }
 
 const Player* MatchHud::playerInfo(const Match& m, int i) const {
@@ -98,22 +129,15 @@ std::string MatchHud::playerName(const Match& m, int i) const {
 }
 
 void MatchHud::onEvent(const MatchEvent& e, const Match& m) {
-  auto teamColor = [&](int t) { return t == 0 || t == 1 ? teams_[static_cast<size_t>(t)].color : theme::lime; };
+  // Goals open the goal card under the scoreboard; the referee's decisions
+  // (fouls, cards, offside, advantage, penalty) become discreet notes there.
+  // Saves, woodwork, restarts, added time and the end of each half are plain
+  // to see (or shown by the scoreboard), so they get no notice in the middle
+  // of the screen. The match keeps every event in its records.
   switch (e.type) {
-    case EventType::Goal: {
-      const GoalRecord* g = m.stats.goals.empty() ? nullptr : &m.stats.goals.back();
-      std::string detail;
-      if (g) {
-        detail = (g->scorerName.empty() ? playerName(m, e.player) : g->scorerName) + "  " + minuteText(g->minute, g->added);
-        if (g->ownGoal) detail += "  (gol contra)";
-        else if (g->penalty) detail += "  (pênalti)";
-        else if (!g->assistName.empty()) detail += "  ·  assistência: " + g->assistName;
-      } else {
-        detail = playerName(m, e.player);
-      }
-      push("GOL!", detail, teamColor(e.team), 4.5f, true);
+    case EventType::Goal:
+      presentGoals(m);
       break;
-    }
     case EventType::Foul: {
       std::string who = playerName(m, e.player);
       push("FALTA", who.empty() ? std::string() : "de " + who, theme::warning);
@@ -133,65 +157,69 @@ void MatchHud::onEvent(const MatchEvent& e, const Match& m) {
     case EventType::Advantage:
       push("VANTAGEM", e.team >= 0 ? teams_[static_cast<size_t>(e.team & 1)].name : std::string(), theme::success, 1.8f);
       break;
-    case EventType::Save:
-      if (e.value > 18.0f) push("DEFESA!", playerName(m, e.player), teamColor(e.team), 1.6f);
-      break;
-    case EventType::Post:
-    case EventType::Crossbar:
-      push(e.type == EventType::Post ? "NA TRAVE!" : "NO TRAVESSÃO!", std::string(), theme::warning, 1.8f);
-      break;
-    case EventType::HalfTime:
-      push("FIM DO PRIMEIRO TEMPO", std::string(), theme::lime, 2.5f, true);
-      break;
-    case EventType::FullTime:
-      push("FIM DE JOGO", std::string(), theme::lime, 2.5f, true);
-      break;
     default:
       break;
   }
 }
 
+void MatchHud::presentGoals(const Match& m) {
+  // the match records are the source: every goal is presented once, the latest first
+  int goal = static_cast<int>(m.stats.goals.size()) - 1;
+  if (goal < cardsShown_) return;
+  card_ = goalCardInfo(m, static_cast<size_t>(goal));
+  const Player* p = playerInfo(m, card_.scorer);
+  cardPlayer_ = p ? *p : Player{};
+  cardKeeper_ = p && m.players[static_cast<size_t>(card_.scorer)].keeper;
+  cardAge_ = 0.0f;
+  cardsShown_ = goal + 1;
+  messages_.clear();
+}
+
 void MatchHud::update(const Match& m, float dt) {
+  presentGoals(m);  // also when the goal event was not seen (the records always are)
   time_ += dt;
+  if (card_.goal >= 0 && cardAge_ < kGoalCardLength) cardAge_ = std::min(kGoalCardLength, cardAge_ + dt);
+  addedFlash_ = std::min(addedFlash_ + dt, 10.0f);
   for (auto& msg : messages_) msg.age += dt;
   while (!messages_.empty() && messages_.front().age > messages_.front().duration) messages_.pop_front();
-  // restarts announced when the referee gives them
+  // a penalty is announced when the referee gives it; the other restarts are plain to see
   RestartKind rk = m.phase() == Phase::Restart ? m.restart.kind : RestartKind::None;
-  if (rk != lastRestart_ && rk != RestartKind::None && rk != RestartKind::Kickoff) {
+  if (rk != lastRestart_ && rk == RestartKind::Penalty) {
     std::string who = m.restart.team == 0 || m.restart.team == 1 ? teams_[static_cast<size_t>(m.restart.team)].name : "";
-    push(restartTitle(rk), who, rk == RestartKind::Penalty ? theme::tabRed : theme::lightBlue,
-         rk == RestartKind::Penalty ? 3.0f : 2.2f);
+    push("PÊNALTI", who, theme::tabRed, 3.0f);
   }
   lastRestart_ = rk;
-  if (m.addedMinutes() > 0 && m.addedMinutes() != lastAdded_) {
-    push("ACRÉSCIMOS", str::fmt("+%d minuto%s", m.addedMinutes(), m.addedMinutes() > 1 ? "s" : ""), theme::lime, 3.0f);
-  }
+  // added time: the scoreboard shows it, with a short highlight when it appears
+  if (m.addedMinutes() > 0 && m.addedMinutes() != lastAdded_) addedFlash_ = 0.0f;
   lastAdded_ = m.addedMinutes();
-  if (m.phase() == Phase::Kickoff && lastPhase_ == Phase::HalfTime) push("SEGUNDO TEMPO", std::string(), theme::lime, 2.0f);
-  lastPhase_ = m.phase();
 }
 
 // ---------------------------------------------------------------------------
 // In-play HUD
 // ---------------------------------------------------------------------------
 void MatchHud::drawScoreboard(const Match& m, const HudPrefs& prefs, float s, float a) {
-  float clockW = 112 * s, teamW = 108 * s, scoreW = 104 * s, h = 46 * s, gap = 6 * s;
-  float total = clockW + gap + teamW * 2 + scoreW;
-  float x = 40 * s, y = 34 * s;
-  if (prefs.scorePos == 1) x = (canvas::kWidth - total) * 0.5f;
-  else if (prefs.scorePos == 2) x = canvas::kWidth - total - 40 * s;
+  float clockW = 112 * s, teamW = 108 * s, scoreW = 104 * s, gap = 6 * s;
+  Rectangle box = hudScoreboardBox(prefs);
+  float x = box.x, y = box.y, h = box.height;
   // clock (+ added time)
   Rectangle clock{x, y, clockW, h};
   draw::rounded(clock, 8 * s, alphaOf(Color{14, 17, 28, 235}, a));
   drawTextBox(clockText(m), clock, ts(Face::Display, 34 * s, alphaOf(theme::text, a)), HAlign::Center);
   if (m.addedMinutes() > 0) {
-    Rectangle add{x + clockW - 34 * s, y + h + 4 * s, 40 * s, 24 * s};
+    // slides out from under the clock and glows for a moment when announced
+    float in = easeOutCubic(addedFlash_ / 0.35f);
+    Rectangle add{x + clockW - 34 * s, y + h + 4 * s - (1.0f - in) * 26 * s, 40 * s, 24 * s};
+    canvas::pushClip({add.x - 2 * s, y + h, add.width + 4 * s, 30 * s});
     draw::rounded(add, 5 * s, alphaOf(theme::lime, a));
+    if (addedFlash_ < 2.4f)
+      draw::rounded(add, 5 * s, alphaOf(WHITE, a * 0.45f * (1.0f - addedFlash_ / 2.4f) * (0.5f + 0.5f * std::cos(addedFlash_ * 9.0f))));
     drawTextBox(str::fmt("+%d", m.addedMinutes()), add, ts(Face::Heading, 20 * s, alphaOf(theme::textOnLime, a)), HAlign::Center);
+    canvas::popClip();
   }
   Rectangle half{x, y + h + 4 * s, 64 * s, 24 * s};
   draw::rounded(half, 5 * s, alphaOf(Color{14, 17, 28, 200}, a));
-  drawTextBox(m.half() == 1 ? "1º T" : "2º T", half, ts(Face::Heading, 19 * s, alphaOf(theme::textSoft, a)), HAlign::Center);
+  const char* halfLabel = m.phase() == Phase::FullTime ? "FIM" : m.phase() == Phase::HalfTime ? "INT" : m.half() == 1 ? "1º T" : "2º T";
+  drawTextBox(halfLabel, half, ts(Face::Heading, 19 * s, alphaOf(theme::textSoft, a)), HAlign::Center);
   float bx = x + clockW + gap;
   // competition tab above the score
   Rectangle tab{bx + teamW + scoreW * 0.5f - 100 * s, y - 24 * s, 200 * s, 24 * s};
@@ -205,20 +233,27 @@ void MatchHud::drawScoreboard(const Match& m, const HudPrefs& prefs, float s, fl
     Rectangle stripe{t == 0 ? r.x : r.x + r.width - 5 * s, r.y, 5 * s, r.height};
     draw::rect(stripe, alphaOf(theme::fromRgb(ti.kit.secondary), a));
     drawTextBox(ti.shortName, r, ts(Face::Display, 32 * s, alphaOf(ti.text, a)), HAlign::Center, VAlign::Middle, 18 * s);
+    // the club that scored lights up while GOL! is shown
+    if (goalCardActive() && (card_.team & 1) == t && cardAge_ < 2.6f)
+      draw::rect(r, alphaOf(WHITE, a * 0.32f * (1.0f - cardAge_ / 2.6f) * (0.55f + 0.45f * std::sin(cardAge_ * 11.0f))));
   }
   Rectangle score{bx + teamW, y, scoreW, h};
   draw::rect(score, alphaOf(Color{14, 17, 28, 240}, a));
   drawTextBox(str::fmt("%d - %d", m.teams[0].score, m.teams[1].score), score, ts(Face::Display, 34 * s, alphaOf(theme::text, a)),
               HAlign::Center);
+  if (goalCardActive()) {  // underline in the scoring club's colour under the new score
+    float k = easeOutCubic(cardAge_ / 0.4f) * clamp01((kGoalCardLength - cardAge_) / 0.45f);
+    draw::rect({score.x + score.width * (1.0f - k) * 0.5f, score.y + score.height - 4 * s, score.width * k, 4 * s},
+               alphaOf(teams_[static_cast<size_t>(card_.team & 1)].color, a));
+  }
 }
 
 void MatchHud::drawPlayerPanel(const Match& m, int i, bool right, float power, const char* kickLabel, const HudPrefs& prefs,
                                float s, float a) {
-  (void)prefs;
   if (i < 0 || i >= static_cast<int>(m.players.size())) return;
   const MatchPlayer& mp = m.players[static_cast<size_t>(i)];
   const TeamInfo& ti = teams_[static_cast<size_t>(mp.team & 1)];
-  float w = 400 * s, h = 74 * s, crest = 74 * s;
+  float w = hudPlayerPanelWidth(prefs), h = 74 * s, crest = 74 * s;
   float y = canvas::kHeight - h - 30 * s;
   float x = right ? canvas::kWidth - 40 * s - w - crest - 6 * s : 40 * s;
   Rectangle crestBox{right ? x + w + 6 * s : x, y, crest, h};
@@ -227,11 +262,10 @@ void MatchHud::drawPlayerPanel(const Match& m, int i, bool right, float power, c
   if (ti.club) drawClubCrest(*ti.club, {crestBox.x + 6 * s, crestBox.y + 6 * s, crestBox.width - 12 * s, crestBox.height - 12 * s});
   draw::rounded(panel, 6 * s, alphaOf(Color{12, 15, 26, 232}, a));
   draw::rect({panel.x, panel.y, panel.width, 5 * s}, alphaOf(ti.color, a));
-  // miniface
-  Rectangle face{right ? panel.x + panel.width - 66 * s : panel.x + 6 * s, panel.y + 9 * s, 60 * s, 60 * s};
-  drawPlayerAvatar(mp.info, mp.keeper ? &ti.keeperKit : &ti.kit, face, true);
-  float tx = right ? panel.x + 12 * s : face.x + face.width + 12 * s;
-  float tw = panel.width - face.width - 30 * s;
+  // number, name, position and stamina; no miniface here during play (the
+  // lineups, player lists and the goal card keep it)
+  float tx = panel.x + 14 * s;
+  float tw = panel.width - 28 * s;
   std::string num = mp.info.number > 0 ? std::to_string(mp.info.number) : "";
   TextStyle numSt = ts(Face::Display, 30 * s, alphaOf(theme::limeText, a));
   TextStyle nameSt = ts(Face::Display, 30 * s, alphaOf(theme::text, a));
@@ -302,32 +336,83 @@ void MatchHud::drawRadar(const Match& m, const HudPrefs& prefs, float s, float a
   draw::circle(b, 3.2f * s, alphaOf(WHITE, a));
 }
 
-void MatchHud::drawMessages(float s, float a) {
-  if (messages_.empty()) return;
+void MatchHud::drawMessages(const HudPrefs& prefs, float s, float a) {
+  // referee notes: a slim bar that slides out under the scoreboard
+  if (messages_.empty() || goalCardActive()) return;
   const Message& msg = messages_.back();
-  float fadeIn = std::clamp(msg.age / 0.18f, 0.0f, 1.0f), fadeOut = std::clamp((msg.duration - msg.age) / 0.35f, 0.0f, 1.0f);
-  float k = std::min(fadeIn, fadeOut) * a;
+  float in = easeOutCubic(msg.age / 0.22f), out = clamp01((msg.duration - msg.age) / 0.35f);
+  float k = std::min(in, out) * a;
   if (k <= 0.01f) return;
-  if (msg.big) {
-    float w = 760 * s, h = 132 * s;
-    Rectangle r{(canvas::kWidth - w) * 0.5f, 170 * s - (1.0f - fadeIn) * 30 * s, w, h};
-    slantBox({r.x - 8 * s, r.y + 8 * s, r.width, r.height}, alphaOf(Color{0, 0, 0, 120}, k));
-    slantBox(r, alphaOf(Color{12, 15, 26, 238}, k));
-    draw::rect({r.x + 20 * s, r.y + r.height - 8 * s, r.width - 40 * s, 6 * s}, alphaOf(msg.accent, k));
-    drawTextBox(msg.title, {r.x, r.y + 6 * s, r.width, 74 * s}, ts(Face::Display, 72 * s, alphaOf(msg.accent, k)), HAlign::Center);
-    drawTextBox(msg.detail, {r.x + 20 * s, r.y + 80 * s, r.width - 40 * s, 36 * s}, ts(Face::Heading, 30 * s, alphaOf(theme::text, k)),
-                HAlign::Center, VAlign::Middle, 18 * s);
-    return;
-  }
-  float w = 520 * s, h = msg.detail.empty() ? 54 * s : 82 * s;
-  Rectangle r{(canvas::kWidth - w) * 0.5f, 128 * s - (1.0f - fadeIn) * 20 * s, w, h};
-  draw::rounded(r, 8 * s, alphaOf(Color{12, 15, 26, 228}, k));
-  draw::rect({r.x, r.y, 8 * s, r.height}, alphaOf(msg.accent, k));
-  drawTextBox(msg.title, {r.x + 22 * s, r.y + 6 * s, r.width - 36 * s, 42 * s}, ts(Face::Display, 38 * s, alphaOf(theme::text, k)),
-              HAlign::Center);
+  Rectangle area = hudEventArea(prefs);
+  TextStyle titleSt = ts(Face::Display, 26 * s, alphaOf(theme::text, k));
+  TextStyle detailSt = ts(Face::Heading, 22 * s, alphaOf(theme::textSoft, k));
+  float h = 40 * s, tw = std::min(textWidth(msg.title, titleSt), area.width - 40 * s);
+  float dw = msg.detail.empty() ? 0.0f : textWidth(msg.detail, detailSt) + 16 * s;
+  float w = std::min(area.width, 20 * s + tw + dw + 16 * s);
+  canvas::pushClip({area.x, area.y, area.width, h + 2 * s});
+  Rectangle r{area.x, area.y - (1.0f - in) * h, w, h};
+  draw::rect(r, alphaOf(Color{12, 15, 26, 232}, k));
+  draw::rect({r.x, r.y, 6 * s, r.height}, alphaOf(msg.accent, k));
+  drawTextBox(msg.title, {r.x + 20 * s, r.y, tw + 2 * s, h}, titleSt, HAlign::Left, VAlign::Middle, 16 * s);
   if (!msg.detail.empty())
-    drawTextBox(msg.detail, {r.x + 22 * s, r.y + 46 * s, r.width - 36 * s, 28 * s}, ts(Face::Heading, 24 * s, alphaOf(theme::textSoft, k)),
-                HAlign::Center, VAlign::Middle, 16 * s);
+    drawTextBox(msg.detail, {r.x + 20 * s + tw + 16 * s, r.y, std::max(0.0f, w - tw - 52 * s), h}, detailSt, HAlign::Left,
+                VAlign::Middle, 14 * s);
+  canvas::popClip();
+}
+
+void MatchHud::drawGoalCard(const HudPrefs& prefs, float s, float a) {
+  if (!goalCardActive()) return;
+  const TeamInfo& ti = teams_[static_cast<size_t>(card_.team & 1)];
+  const TeamInfo& own = teams_[static_cast<size_t>(card_.scorerTeam & 1)];
+  Rectangle area = hudEventArea(prefs);
+  float t = cardAge_;
+  bool scorer = card_.scorer >= 0;
+  float headH = 46 * s, bodyH = scorer ? 76 * s : 0.0f;
+  // 1) GOL! and the club slide out from under the scoreboard; 2) the scorer's
+  // panel opens below; 3) both slide back up under the scoreboard and fade
+  float enter = easeOutCubic(t / 0.35f);
+  float open = scorer ? easeOutCubic((t - 1.6f) / 0.4f) : 0.0f;
+  float leave = easeOutCubic((kGoalCardLength - t) / 0.45f);
+  float k = a * std::min(enter, leave);
+  if (k <= 0.01f) return;
+  float shown = headH + bodyH * open;
+  float y = area.y - (1.0f - enter) * headH - (1.0f - leave) * shown;
+  canvas::pushClip({area.x, area.y, area.width, area.height});
+  Rectangle head{area.x, y, area.width, headH};
+  draw::rect(head, alphaOf(ti.color, k));
+  draw::rect({head.x, head.y + headH - 4 * s, head.width, 4 * s}, alphaOf(theme::fromRgb(ti.kit.secondary), k));
+  if (t > 0.2f && t < 1.1f) {  // a light sweeps across once
+    float u = (t - 0.2f) / 0.9f, sx = head.x - 70 * s + (head.width + 140 * s) * u;
+    Color hi = alphaOf(Color{255, 255, 255, 105}, k), lo = alphaOf(Color{255, 255, 255, 0}, k);
+    canvas::pushClip(head);
+    draw::gradientH({sx - 70 * s, head.y, 70 * s, headH}, lo, hi);
+    draw::gradientH({sx, head.y, 70 * s, headH}, hi, lo);
+    canvas::popClip();
+  }
+  TextStyle golSt = ts(Face::Display, 40 * s, alphaOf(ti.text, k));
+  float gw = textWidth("GOL!", golSt);
+  drawTextBox("GOL!", {head.x + 16 * s, head.y, gw + 4 * s, headH}, golSt, HAlign::Left);
+  drawTextBox(utf8::upper(ti.name), {head.x + 34 * s + gw, head.y, head.width - gw - 50 * s, headH},
+              ts(Face::Display, 30 * s, alphaOf(ti.text, k)), HAlign::Left, VAlign::Middle, 16 * s);
+  if (scorer && open > 0.0f) {
+    Rectangle body{area.x, head.y + headH, area.width, bodyH};
+    canvas::pushClip({body.x, body.y, body.width, bodyH * open});
+    draw::rect(body, alphaOf(Color{12, 15, 26, 238}, k));
+    float kb = k * clamp01((t - 1.75f) / 0.3f);  // the text fades in as the panel opens
+    Rectangle crest{body.x + 12 * s, body.y + 10 * s, 56 * s, 56 * s};
+    if (own.club) drawClubCrest(*own.club, crest);
+    Rectangle face{crest.x + crest.width + 10 * s, body.y + 8 * s, 60 * s, 60 * s};
+    drawPlayerAvatar(cardPlayer_, cardKeeper_ ? &own.keeperKit : &own.kit, face, true);
+    float tx = face.x + face.width + 14 * s, tw = body.x + body.width - tx - 12 * s;
+    std::string name = card_.scorerName.empty() ? (cardPlayer_.shortName.empty() ? cardPlayer_.name : cardPlayer_.shortName)
+                                                : card_.scorerName;
+    drawTextBox(utf8::upper(name), {tx, body.y + 8 * s, tw, 36 * s}, ts(Face::Display, 32 * s, alphaOf(theme::text, kb)), HAlign::Left,
+                VAlign::Middle, 18 * s);
+    drawTextBox(card_.line, {tx, body.y + 44 * s, tw, 26 * s}, ts(Face::Heading, 22 * s, alphaOf(theme::limeText, kb)), HAlign::Left,
+                VAlign::Middle, 14 * s);
+    canvas::popClip();
+  }
+  canvas::popClip();
 }
 
 void MatchHud::drawMarker(const Match& m, const Camera3D& cam, int i, float a) {
@@ -396,7 +481,10 @@ void MatchHud::draw(const Match& m, const controls::HumanController& hc, const c
     if (best >= 0) drawPlayerPanel(m, best, true, 0.0f, "", prefs, s, a);
   }
   if (prefs.radar && !penaltyView) drawRadar(m, prefs, s, a);
-  if (prefs.messages) drawMessages(s, a);
+  if (prefs.messages) {
+    drawGoalCard(prefs, s, a);
+    drawMessages(prefs, s, a);
+  }
   if (penaltyView && m.phase() == Phase::Restart && m.restart.kind == RestartKind::Penalty && m.config().humanTeam >= 0) {
     bool shooting = m.restart.team == m.config().humanTeam;
     auto key = [&](controls::Cmd c) { return controls::bindingLabel(map.get(c, 0)); };

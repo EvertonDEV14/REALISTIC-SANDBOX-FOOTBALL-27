@@ -642,6 +642,11 @@ bool MatchScreen::command(std::string_view c) {
     int team = std::max(0, m.config().humanTeam);
     float x = static_cast<float>(m.attackDir(team)) * (52.5f - 0.35f);
     match::MatchAccess::startRestart(m, RestartKind::Corner, team, Vector2{x, 34.0f - 0.35f});
+  } else if (c == "goal") {
+    // the striker of the player's team (CPU x CPU: the home side) scores
+    int team = std::max(0, m.config().humanTeam);
+    if (m.phase() == Phase::Play || m.phase() == Phase::Kickoff || m.phase() == Phase::Restart)
+      match::MatchAccess::scoreGoal(m, m.first(team) + match::kPlayersPerTeam - 1);
   } else if (c == "pause") {
     paused_ = true;
   } else if (c == "view-options") {
