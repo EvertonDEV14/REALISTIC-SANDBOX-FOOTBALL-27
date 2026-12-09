@@ -43,6 +43,9 @@ CONTROLES DA PARTIDA (padrão; troque em Configurações > Controles)
   (9,15 m na falta e no escanteio, 2 m no lateral, fora da área no tiro de
   meta e no pênalti) e se afasta sozinho se estiver perto da bola. Ninguém
   disputa a bola com o goleiro que a segura nas mãos.
+- Escanteio: a câmera mostra o cobrador, a bola e a área e acompanha o
+  cruzamento. Pênalti: a câmera fica atrás do cobrador, acompanha a bola até
+  o lance terminar (gol, defesa ou bola fora) e volta suavemente ao jogo.
 - F3: diagnóstico de desempenho (FPS, tempo de quadro, triângulos, níveis de
   detalhe, torcida e sombras).
 

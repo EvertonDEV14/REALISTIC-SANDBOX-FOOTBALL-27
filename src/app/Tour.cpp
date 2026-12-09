@@ -266,6 +266,9 @@ class ScreenshotTour : public AppDriver {
         {"29b-partida-tiro-de-meta-adversario", [](App& a) { matchScreenCommand(a.top(), "goal-kick"); }, 2.5f},
         {"30-partida-penalti", [](App& a) { matchScreenCommand(a.top(), "penalty"); }, 7.5f},
         {"30b-partida-escanteio", [](App& a) { matchScreenCommand(a.top(), "corner"); }, 11.0f},
+        // corner cameras (Etapa 2.5, item 10): the taker, the ball and the box
+        // on screen on either side of the pitch
+        {"30b2-partida-escanteio-lado-oposto", [](App& a) { matchScreenCommand(a.top(), "corner-far"); }, 4.0f},
         // goal card under the scoreboard: GOL! and the club, then the scorer
         {"30c-partida-gol", [](App& a) { matchScreenCommand(a.top(), "goal"); }, 0.9f},
         {"30d-partida-gol-painel", [](App&) {}, 2.4f},

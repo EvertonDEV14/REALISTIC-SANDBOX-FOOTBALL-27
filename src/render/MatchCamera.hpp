@@ -23,9 +23,19 @@ const char* cameraStyleLabel(int style);
 // What the camera is doing.
 enum class CamMode : unsigned char {
   Follow,     // main elevated camera following the play
-  Penalty,    // behind the penalty taker, looking at the goal
+  Penalty,    // behind the penalty taker, looking at the goal (then at the ball)
+  Corner,     // a corner: the taker, the ball and the box, then the cross
   Cinematic,  // presentation shots (intro, half time, full time)
 };
+
+// Part of the screen the set-piece cameras keep their subject in, clear of
+// the HUD (scoreboard at the top; player panels, radar and the restart hint
+// at the bottom), as fractions of the width and height.
+inline constexpr Rectangle kSetPieceSafeArea{0.06f, 0.14f, 0.88f, 0.56f};
+
+// Where p appears in a camera's image: x, y from 0 (left / top) to 1 (right /
+// bottom), z the distance in front of the camera (negative: behind it).
+Vector3 screenPoint(const Camera3D& cam, Vector3 p, float aspect);
 
 // Stand sections to draw for a camera: a stand the camera is in, above or
 // behind is hidden (standFront: distance of the first row beyond the lines).
@@ -45,9 +55,22 @@ class MatchCamera {
   void follow(const match::Match& m, Vector3 ball, Vector3 ballVel, Vector2 focus, bool hasFocus, float dt);
   // Penalty camera behind the spot (attackDir: +1 penalty at +X).
   void penalty(Vector2 spot, int attackDir, float dt);
+  // The same camera after the kick: it stays in place and turns to keep the
+  // ball in view when it leaves the goal frame (wide, over, a rebound).
+  void penaltyFollow(Vector2 spot, int attackDir, Vector3 ball, Vector3 ballVel, float dt);
+  // Corner at `spot`. Before the kick: the ball, the taker (at `taker`) and
+  // the box he crosses into; after it: the ball and the area where it lands.
+  // The view stays within ~15 degrees of the main camera's direction, so the
+  // controls (relative to the camera) keep their sense.
+  void corner(Vector2 spot, Vector2 taker, Vector3 ball, Vector3 ballVel, bool kicked, float aspect, float dt);
   // Presentation shot: blends to the given framing (rate 0 = cut).
   void shot(Vector3 pos, Vector3 target, float fovy, float rate, float dt);
   void snap();  // jump to the current goal framing (after a cut)
+  // The next change of framing is a smooth move of `seconds` (easing in and
+  // out from the camera as it is now) instead of a cut, e.g. back to the main
+  // camera after a set piece. A snap() ends it.
+  void smoothNextChange(float seconds);
+  bool changing() const { return changeTime_ < changeLength_; }
 
   const Camera3D& camera() const { return cam_; }
   CamMode mode() const { return mode_; }
@@ -58,12 +81,18 @@ class MatchCamera {
 
  private:
   void blend(Vector3 pos, Vector3 target, float fovy, float rate, float dt);
+  void styleAngles(float* elevDeg, float* fovDeg, float* distance) const;
 
   CameraPrefs prefs_;
   CamMode mode_ = CamMode::Follow;
   bool zoomToggle_ = false;
   bool initialized_ = false;
+  // cam_ is what is shown; live_ the framing of the current shot. They are
+  // the same except during a smooth change, which eases from `from_` to live_.
   Camera3D cam_{{0.0f, 30.0f, 60.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 30.0f, CAMERA_PERSPECTIVE};
+  Camera3D live_ = cam_;
+  Camera3D from_ = cam_;
+  float changeTime_ = 0.0f, changeLength_ = 0.0f;
   Vector3 goalPos_{0.0f, 30.0f, 60.0f}, goalTarget_{0.0f, 0.0f, 0.0f};
   float goalFov_ = 30.0f;
   Vector3 smoothFocus_{0.0f, 0.0f, 0.0f};

@@ -1,6 +1,7 @@
 #include "render/MatchCamera.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "match/Match.hpp"
@@ -18,30 +19,149 @@ const char* cameraStyleLabel(int style) {
 
 namespace {
 float expK(float rate, float dt) { return 1.0f - std::exp(-rate * std::max(0.0f, dt)); }
+
+float smooth01(float x) {
+  x = std::clamp(x, 0.0f, 1.0f);
+  return x * x * (3.0f - 2.0f * x);
+}
+
+// Where the ball will be in t seconds (gravity only; enough for framing).
+Vector3 ballAhead(Vector3 p, Vector3 v, float t) {
+  Vector3 q{p.x + v.x * t, p.y + v.y * t - 4.9f * t * t, p.z + v.z * t};
+  q.y = std::max(q.y, 0.11f);
+  return q;
+}
+
+struct Fit {
+  Vector3 pos, target;
+};
+
+// The closest camera looking along (yaw, pitch) (radians; yaw on the ground,
+// pitch downwards) that shows every point inside `safe` (screen fractions),
+// centred in it. For a fixed direction each point limits the camera's
+// sideways and vertical place to an interval that widens as the camera moves
+// back, so the closest distance is found by bisection.
+Fit fitView(float yaw, float pitch, float fovy, float aspect, const Vector3* pts, int n, Rectangle safe) {
+  Vector3 f{std::cos(pitch) * std::cos(yaw), -std::sin(pitch), std::cos(pitch) * std::sin(yaw)};
+  Vector3 r = Vector3Normalize(Vector3CrossProduct(f, Vector3{0.0f, 1.0f, 0.0f}));
+  Vector3 u = Vector3CrossProduct(r, f);
+  float ty = std::tan(fovy * 0.5f * DEG2RAD), tx = ty * std::max(0.2f, aspect);
+  // safe area in normalised device coordinates (y upwards)
+  float ax0 = 2.0f * safe.x - 1.0f, ax1 = 2.0f * (safe.x + safe.width) - 1.0f;
+  float ay0 = 1.0f - 2.0f * (safe.y + safe.height), ay1 = 1.0f - 2.0f * safe.y;
+  std::array<Vector3, 16> q{};
+  n = std::clamp(n, 1, static_cast<int>(q.size()));
+  float zNear = 1e9f, zSum = 0.0f;
+  for (int i = 0; i < n; ++i) {
+    q[i] = Vector3{Vector3DotProduct(pts[i], r), Vector3DotProduct(pts[i], u), Vector3DotProduct(pts[i], f)};
+    zNear = std::min(zNear, q[i].z);
+    zSum += q[i].z;
+  }
+  float crLo = 0, crHi = 0, cuLo = 0, cuHi = 0;
+  auto fits = [&](float cf) {
+    crLo = cuLo = -1e9f;
+    crHi = cuHi = 1e9f;
+    for (int i = 0; i < n; ++i) {
+      float z = q[i].z - cf;
+      crLo = std::max(crLo, q[i].x - ax1 * tx * z);
+      crHi = std::min(crHi, q[i].x - ax0 * tx * z);
+      cuLo = std::max(cuLo, q[i].y - ay1 * ty * z);
+      cuHi = std::min(cuHi, q[i].y - ay0 * ty * z);
+    }
+    return crLo <= crHi && cuLo <= cuHi;
+  };
+  float hi = zNear - 4.0f;  // the nearest point at least 4 m in front
+  float lo = hi - 600.0f;
+  if (!fits(hi)) {
+    for (int it = 0; it < 40; ++it) {
+      float mid = 0.5f * (lo + hi);
+      if (fits(mid)) lo = mid;
+      else hi = mid;
+    }
+    hi = lo;
+    fits(hi);
+  }
+  float cr = 0.5f * (crLo + crHi), cu = 0.5f * (cuLo + cuHi), cf = hi;
+  Vector3 pos = Vector3Add(Vector3Add(Vector3Scale(r, cr), Vector3Scale(u, cu)), Vector3Scale(f, cf));
+  float depth = std::max(4.0f, zSum / static_cast<float>(n) - cf);
+  return Fit{pos, Vector3Add(pos, Vector3Scale(f, depth))};
+}
 }  // namespace
+
+Vector3 screenPoint(const Camera3D& cam, Vector3 p, float aspect) {
+  Vector3 f = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
+  Vector3 r = Vector3Normalize(Vector3CrossProduct(f, cam.up));
+  Vector3 u = Vector3CrossProduct(r, f);
+  Vector3 v = Vector3Subtract(p, cam.position);
+  float z = Vector3DotProduct(v, f);
+  float ty = std::tan(cam.fovy * 0.5f * DEG2RAD), tx = ty * std::max(0.2f, aspect);
+  float zz = std::fabs(z) > 1e-4f ? z : 1e-4f;
+  return Vector3{0.5f + 0.5f * Vector3DotProduct(v, r) / (zz * tx), 0.5f - 0.5f * Vector3DotProduct(v, u) / (zz * ty), z};
+}
+
+void MatchCamera::smoothNextChange(float seconds) {
+  if (!initialized_ || seconds <= 0.0f) return;
+  from_ = cam_;
+  changeTime_ = 0.0f;
+  changeLength_ = seconds;
+}
 
 void MatchCamera::blend(Vector3 pos, Vector3 target, float fovy, float rate, float dt) {
   goalPos_ = pos;
   goalTarget_ = target;
   goalFov_ = fovy;
-  if (!initialized_ || rate <= 0.0f) {
+  if (!initialized_) {
     snap();
     return;
   }
-  float k = expK(rate, dt);
-  cam_.position = Vector3Lerp(cam_.position, goalPos_, k);
-  cam_.target = Vector3Lerp(cam_.target, goalTarget_, k);
-  cam_.fovy += (goalFov_ - cam_.fovy) * k;
-  cam_.up = {0.0f, 1.0f, 0.0f};
+  // the shot's own camera: a cut (rate 0) or a smooth follow of its framing
+  float k = rate <= 0.0f ? 1.0f : expK(rate, dt);
+  live_.position = Vector3Lerp(live_.position, goalPos_, k);
+  live_.target = Vector3Lerp(live_.target, goalTarget_, k);
+  live_.fovy += (goalFov_ - live_.fovy) * k;
+  if (changing()) {
+    // a smooth change of shot: from where the camera was, starting and
+    // ending gently, to the new shot (which may itself be moving); the
+    // camera travels in a straight line and turns at an even rate
+    changeTime_ = std::min(changeLength_, changeTime_ + std::max(0.0f, dt));
+    float s = smooth01(changeTime_ / changeLength_);
+    Vector3 fd = Vector3Subtract(from_.target, from_.position), ld = Vector3Subtract(live_.target, live_.position);
+    float fl = std::max(0.01f, Vector3Length(fd)), ll = std::max(0.01f, Vector3Length(ld));
+    Vector3 fn = Vector3Scale(fd, 1.0f / fl), ln = Vector3Scale(ld, 1.0f / ll);
+    cam_.position = Vector3Lerp(from_.position, live_.position, s);
+    if (Vector3DotProduct(fn, ln) > -0.95f) {
+      Quaternion turn = QuaternionSlerp(QuaternionIdentity(), QuaternionFromVector3ToVector3(fn, ln), s);
+      cam_.target = Vector3Add(cam_.position, Vector3Scale(Vector3RotateByQuaternion(fn, turn), fl + (ll - fl) * s));
+    } else {
+      cam_.target = Vector3Lerp(from_.target, live_.target, s);
+    }
+    cam_.fovy = from_.fovy + (live_.fovy - from_.fovy) * s;
+  } else {
+    cam_.position = live_.position;
+    cam_.target = live_.target;
+    cam_.fovy = live_.fovy;
+  }
 }
 
 void MatchCamera::snap() {
-  cam_.position = goalPos_;
-  cam_.target = goalTarget_;
-  cam_.fovy = goalFov_;
-  cam_.up = {0.0f, 1.0f, 0.0f};
-  cam_.projection = CAMERA_PERSPECTIVE;
+  live_.position = goalPos_;
+  live_.target = goalTarget_;
+  live_.fovy = goalFov_;
+  cam_ = live_;
+  cam_.up = live_.up = {0.0f, 1.0f, 0.0f};
+  cam_.projection = live_.projection = CAMERA_PERSPECTIVE;
+  changeTime_ = changeLength_ = 0.0f;  // a cut ends a smooth change
   initialized_ = true;
+}
+
+void MatchCamera::styleAngles(float* elevDeg, float* fovDeg, float* distance) const {
+  float h = std::clamp(prefs_.height, 0.0f, 1.0f), z = std::clamp(prefs_.zoom, 0.0f, 1.0f);
+  // distance to the action and elevation angle of each style
+  switch (prefs_.style) {
+    case 1: *distance = 60.0f + 28.0f * (1.0f - z); *elevDeg = 30.0f + 14.0f * h; *fovDeg = 21.0f; break;   // alta (tele)
+    case 2: *distance = 18.0f + 12.0f * (1.0f - z); *elevDeg = 18.0f + 14.0f * h; *fovDeg = 40.0f; break;   // próxima
+    default: *distance = 30.0f + 24.0f * (1.0f - z); *elevDeg = 22.0f + 14.0f * h; *fovDeg = 30.0f; break;  // transmissão
+  }
 }
 
 void MatchCamera::follow(const match::Match& m, Vector3 ball, Vector3 ballVel, Vector2 focus, bool hasFocus, float dt) {
@@ -55,10 +175,7 @@ void MatchCamera::follow(const match::Match& m, Vector3 ball, Vector3 ballVel, V
   }
   if (m.phase() == match::Phase::Restart) {
     const auto& r = m.restart;
-    if (r.kind == match::RestartKind::Corner) {  // frame the box the corner goes into
-      want.x = r.spot.x * 0.78f;
-      want.z = r.spot.y * 0.35f;
-    } else if (r.kind == match::RestartKind::FreeKick || r.kind == match::RestartKind::IndirectFreeKick) {
+    if (r.kind == match::RestartKind::FreeKick || r.kind == match::RestartKind::IndirectFreeKick) {
       float goalX = r.spot.x > 0 ? 52.5f : -52.5f;
       if (std::fabs(goalX - r.spot.x) < 35.0f) want.x = r.spot.x + (goalX - r.spot.x) * 0.4f;
     }
@@ -69,14 +186,8 @@ void MatchCamera::follow(const match::Match& m, Vector3 ball, Vector3 ballVel, V
   if (!initialized_ || !wasFollowing) smoothFocus_ = want;
   else smoothFocus_ = Vector3Lerp(smoothFocus_, want, expK(rate, dt));
 
-  float h = std::clamp(prefs_.height, 0.0f, 1.0f), z = std::clamp(prefs_.zoom, 0.0f, 1.0f);
-  // distance to the action and elevation angle of each style
   float dist, elev, fov;
-  switch (prefs_.style) {
-    case 1: dist = 60.0f + 28.0f * (1.0f - z); elev = 30.0f + 14.0f * h; fov = 21.0f; break;   // alta (tele)
-    case 2: dist = 18.0f + 12.0f * (1.0f - z); elev = 18.0f + 14.0f * h; fov = 40.0f; break;   // próxima
-    default: dist = 30.0f + 24.0f * (1.0f - z); elev = 22.0f + 14.0f * h; fov = 30.0f; break;  // transmissão
-  }
+  styleAngles(&elev, &fov, &dist);
   float H = dist * std::sin(elev * DEG2RAD), back = dist * std::cos(elev * DEG2RAD);
   zoomBlend_ += ((zoomToggle_ ? 1.0f : 0.0f) - zoomBlend_) * expK(4.0f, dt);
   float closer = 1.0f - 0.3f * zoomBlend_;
@@ -102,6 +213,68 @@ void MatchCamera::penalty(Vector2 spot, int attackDir, float dt) {
   Vector3 pos{spot.x - d * 16.0f, 8.5f, spot.y * 0.3f};
   Vector3 target{goalX - d * 5.0f, 1.2f, spot.y * 0.15f};
   blend(pos, target, 36.0f, cut ? 0.0f : 3.0f, dt);
+}
+
+void MatchCamera::penaltyFollow(Vector2 spot, int attackDir, Vector3 ball, Vector3 ballVel, float dt) {
+  mode_ = CamMode::Penalty;
+  float d = attackDir >= 0 ? 1.0f : -1.0f;
+  float goalX = 52.5f * d;
+  // the place of the penalty camera; its view holds while the ball is within
+  // the goal frame and turns to the ball (slightly ahead of it) beyond it
+  Vector3 pos{spot.x - d * 16.0f, 8.5f, spot.y * 0.3f};
+  Vector3 base{goalX - d * 5.0f, 1.2f, spot.y * 0.15f};
+  Vector3 lead = ballAhead(ball, ballVel, 0.12f);
+  Vector3 vb = Vector3Normalize(Vector3Subtract(base, pos));
+  Vector3 vl = Vector3Normalize(Vector3Subtract(lead, pos));
+  float ang = std::acos(std::clamp(Vector3DotProduct(vb, vl), -1.0f, 1.0f));
+  float k = smooth01((ang - 0.10f) / 0.16f);  // from ~6 to ~15 degrees off the goal
+  blend(pos, Vector3Lerp(base, lead, k), 36.0f, 5.0f, dt);
+}
+
+void MatchCamera::corner(Vector2 spot, Vector2 taker, Vector3 ball, Vector3 ballVel, bool kicked, float aspect, float dt) {
+  bool enter = mode_ != CamMode::Corner;
+  mode_ = CamMode::Corner;
+  float end = spot.x >= 0.0f ? 1.0f : -1.0f, side = spot.y >= 0.0f ? 1.0f : -1.0f;
+  float elev, fov, distance;
+  styleAngles(&elev, &fov, &distance);
+  float pitch = std::max(elev, 28.0f) * DEG2RAD;
+  // the goal and the area the ball is crossed into (heads included), then
+  // the ball and the taker (head and feet)
+  const std::array<Vector3, 8> setup{{{end * 52.5f, 2.44f, 3.66f},
+                                      {end * 52.5f, 2.44f, -3.66f},
+                                      {end * 47.0f, 0.0f, 9.16f},
+                                      {end * 47.0f, 0.0f, -9.16f},
+                                      {end * 41.5f, 1.9f, 0.0f},
+                                      {spot.x, 0.11f, spot.y},
+                                      {taker.x, 1.9f, taker.y},
+                                      {taker.x, 0.0f, taker.y}}};
+  // A corner on the main camera's side is seen from behind the flag, into the
+  // box; a far one across the pitch from the main stand. Both directions are
+  // within about 15 degrees of the main camera's. Beyond the goal line the
+  // camera would be inside the stand behind the goal, which is then hidden
+  // (visibleSectionsFor): it turns towards the main camera's direction until
+  // it is in front of the closest stand a stadium can have.
+  constexpr float kMaxX = 52.5f + 5.0f;
+  float yaw = side > 0.0f ? std::atan2(-spot.y, end * 45.0f - spot.x) : std::atan2(-1.0f, end * 0.25f);
+  Fit v = fitView(yaw, pitch, fov, aspect, setup.data(), static_cast<int>(setup.size()), kSetPieceSafeArea);
+  for (int i = 0; i < 16 && std::fabs(v.pos.x) > kMaxX; ++i) {
+    yaw += (-0.5f * PI - yaw) * 0.2f;
+    v = fitView(yaw, pitch, fov, aspect, setup.data(), static_cast<int>(setup.size()), kSetPieceSafeArea);
+  }
+  if (kicked) {
+    // the same direction after the kick: the ball, where it is going and the
+    // area where it is contested
+    std::array<Vector3, 8> flight{setup[0], setup[1], setup[2], setup[3], setup[4], ball, ballAhead(ball, ballVel, 0.35f),
+                                  ballAhead(ball, ballVel, 0.7f)};
+    v = fitView(yaw, pitch, fov, aspect, flight.data(), static_cast<int>(flight.size()), kSetPieceSafeArea);
+  }
+  float over = std::fabs(v.pos.x) - kMaxX;
+  if (over > 0.0f) {
+    float dx = v.pos.x > 0.0f ? -over : over;
+    v.pos.x += dx;
+    v.target.x += dx;
+  }
+  blend(v.pos, v.target, fov, enter ? 0.0f : (kicked ? 4.5f : 3.0f), dt);
 }
 
 void MatchCamera::shot(Vector3 pos, Vector3 target, float fovy, float rate, float dt) {

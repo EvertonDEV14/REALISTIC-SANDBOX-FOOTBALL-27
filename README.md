@@ -77,6 +77,12 @@ no máximo) até que todos respeitem a distância. Ninguém pode disputar a bola
 com o goleiro que a segura nas mãos. As restrições acabam assim que a bola
 entra em jogo.
 
+No escanteio a câmera mostra o cobrador, a bola e a área enquanto a cobrança
+é preparada e acompanha o cruzamento. No pênalti ela fica atrás do cobrador
+quando ele chega à bola, acompanha a bola depois do chute até o lance
+terminar (gol, defesa ou bola fora, inclusive além da linha de fundo) e
+volta à câmera de jogo com um movimento suave, sem cortes.
+
 O controle (gamepad) navega pelos menus, mas não é necessário: a partida é
 jogada com teclado e mouse.
 

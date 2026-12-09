@@ -16,6 +16,7 @@
 #include "graphics/Renderers.hpp"
 #include "graphics/Text.hpp"
 #include "graphics/Theme.hpp"
+#include "matchday/CameraDirector.hpp"
 #include "matchday/MatchBuilder.hpp"
 #include "matchday/MatchHud.hpp"
 #include "matchday/MatchIntro.hpp"
@@ -33,6 +34,8 @@ namespace rsf {
 
 namespace {
 
+using matchday::CameraDirector;
+using matchday::CameraInputs;
 using matchday::IntroStage;
 using matchday::MatchBundle;
 using matchday::MatchHud;
@@ -183,9 +186,9 @@ class MatchScreen : public Screen {
   // players wearing the goalkeeper's kit (the starting keepers, and an outfield
   // player who goes in goal when his keeper is sent off)
   std::array<bool, render::kScenePlayers> keeperDressed_{};
-  bool penaltyCam_ = false;
-  float penaltyHold_ = 0.0f;
-  Vector2 penaltySpot_{0.0f, 0.0f};
+  // shots of the match camera: the main one, corners and penalties (item 10)
+  CameraDirector director_;
+  bool penaltyCam_ = false;  // a penalty shot is on screen (aim at its goal, penalty HUD)
   int penaltyDir_ = 1;
   float time_ = 0.0f;
   float frameMs_ = 16.7f, simMs_ = 0.0f, renderMs_ = 0.0f, loadSeconds_ = 0.0f;
@@ -286,35 +289,19 @@ controls::AimInfo MatchScreen::aimInfo() const {
 
 void MatchScreen::updateCamera(float dt) {
   const match::Match& m = session_->match();
-  bool penaltyRestart = m.phase() == Phase::Restart && m.restart.kind == RestartKind::Penalty;
-  bool takerAtSpot = false;
-  if (penaltyRestart) {
-    penaltySpot_ = m.restart.spot;
-    penaltyDir_ = m.restart.spot.x >= 0.0f ? 1 : -1;
-    // cut to the penalty camera once the taker is at the ball (the main camera shows him walking up)
-    int tk = m.restart.taker;
-    Vector2 d{0.0f, 0.0f};
-    if (tk >= 0) {
-      Vector2 p = session_->playerBody(tk).pos;
-      d = {p.x - m.restart.spot.x, p.y - m.restart.spot.y};
-    }
-    takerAtSpot = m.restart.ready || m.restart.timer > 6.0f || (tk >= 0 && d.x * d.x + d.y * d.y < 25.0f);
-  }
-  bool penaltyNow = (penaltyRestart && takerAtSpot) || m.penaltyInProgress;
-  // keep the penalty view a moment after the kick (save, rebound, goal)
-  if (penaltyNow) penaltyHold_ = 1.4f;
-  else penaltyHold_ = std::max(0.0f, penaltyHold_ - dt);
-  bool wasPenalty = penaltyCam_;
-  penaltyCam_ = penaltyNow || (penaltyHold_ > 0.0f && m.phase() != Phase::Restart);
-  if (penaltyCam_) {
-    cam_.penalty(penaltySpot_, penaltyDir_, dt);
-    if (!wasPenalty) cam_.snap();  // cut to the penalty camera
-  } else {
-    int focus = m.config().humanTeam >= 0 ? m.controlled() : m.owner;
-    Vector2 f = focus >= 0 ? session_->playerBody(focus).pos : m.ballGround();
-    cam_.follow(m, session_->ballPosition(), session_->ballVelocity(), f, focus >= 0, dt);
-    if (wasPenalty) cam_.snap();  // cut back to the main camera
-  }
+  // the main camera, or the corner and penalty cameras with their states
+  // (preparation, the kick, the ball, the outcome, back to play)
+  CameraInputs in;
+  in.ball = session_->ballPosition();
+  in.ballVel = session_->ballVelocity();
+  int focus = m.config().humanTeam >= 0 ? m.controlled() : m.owner;
+  in.focus = focus >= 0 ? session_->playerBody(focus).pos : m.ballGround();
+  in.hasFocus = focus >= 0;
+  in.taker = m.restart.taker >= 0 ? session_->playerBody(m.restart.taker).pos : m.restart.spot;
+  in.aspect = static_cast<float>(GetScreenWidth()) / static_cast<float>(std::max(1, GetScreenHeight()));
+  director_.update(m, cam_, in, dt);
+  penaltyCam_ = director_.penaltyView();
+  penaltyDir_ = director_.penaltyDir();
   if (snapCamera_) {
     cam_.snap();
     snapCamera_ = false;
@@ -659,10 +646,13 @@ bool MatchScreen::command(std::string_view c) {
     int team = std::max(0, m.config().humanTeam);
     float x = static_cast<float>(m.attackDir(team)) * (52.5f - 11.0f);
     match::MatchAccess::startRestart(m, RestartKind::Penalty, team, Vector2{x, 0.0f});
-  } else if (c == "corner") {
+  } else if (c == "corner" || c == "corner-far") {
+    // the player's corner on the main camera's side, or the opponents' on the far side
+    bool far = c == "corner-far";
     int team = std::max(0, m.config().humanTeam);
+    if (far) team = 1 - team;
     float x = static_cast<float>(m.attackDir(team)) * (52.5f - 0.35f);
-    match::MatchAccess::startRestart(m, RestartKind::Corner, team, Vector2{x, 34.0f - 0.35f});
+    match::MatchAccess::startRestart(m, RestartKind::Corner, team, Vector2{x, far ? -(34.0f - 0.35f) : 34.0f - 0.35f});
   } else if (c == "free-kick" || c == "goal-kick") {
     // The opponents restart with the player's man right next to the ball (the
     // cases reported in Etapa 2.5): the restriction zones walk him away
