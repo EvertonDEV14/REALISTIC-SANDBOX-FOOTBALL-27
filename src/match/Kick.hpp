@@ -6,9 +6,9 @@ namespace rsf::match {
 
 struct KickInput {
   KickOrder order;
-  Vector3 ballPos;
-  Vector3 ballVel;        // for first-time kicks
-  Vector2 playerPos;
+  Vector3 ballPos{0.0f, 0.0f, 0.0f};
+  Vector3 ballVel{0.0f, 0.0f, 0.0f};  // for first-time kicks
+  Vector2 playerPos{0.0f, 0.0f};
   float playerFacing = 0.0f;
   Vector2 receiverVel{0.0f, 0.0f};
   int attackDir = 1;      // +1 / -1 (shots aim at that goal)
