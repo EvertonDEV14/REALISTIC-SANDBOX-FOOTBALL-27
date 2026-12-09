@@ -317,7 +317,6 @@ bool textField(WidgetId id, Rectangle r, std::string& text, std::string_view pla
   bool focused = u.focusable(id, r);
   bool editing = gEditing == id;
   bool committed = false;
-  if (editing) gEditingSeen = true;
   if (!editing && enabled && u.activated(id, r)) {
     gEditing = id;
     gEditBackup = text;
@@ -366,6 +365,9 @@ bool textField(WidgetId id, Rectangle r, std::string& text, std::string_view pla
     }
   }
   editing = gEditing == id;
+  // Mark the edited field as present this frame, including the frame its edit
+  // begins, so widgets::endFrame does not cancel an edit that just started.
+  if (editing) gEditingSeen = true;
   Color bg = editing ? Color{10, 14, 30, 255} : (focused ? theme::panelLighter : theme::panelLight);
   draw::rounded(r, theme::radiusSmall, bg);
   draw::roundedOutline(r, theme::radiusSmall, focused || editing ? 2.0f : 1.0f,

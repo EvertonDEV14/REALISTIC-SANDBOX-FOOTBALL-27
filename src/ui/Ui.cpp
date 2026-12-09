@@ -99,7 +99,10 @@ bool Ui::focusable(WidgetId id, Rectangle r, bool navigable) {
   // Only the visible part counts for mouse hit testing; navigation uses the full rect.
   items_.push_back({id, r, layer_, navigable, region});
   if (layer_ != topLayer_ || !enabled_) return false;
-  if (input_->mouseMoved() && hovered(r) && focus() != id) {
+  // Hovering moves the focus, except while a text field is being edited: the
+  // keyboard stays with that field until the user confirms, cancels or clicks
+  // somewhere else.
+  if (input_->mouseMoved() && !input_->textMode() && hovered(r) && focus() != id) {
     focus_[static_cast<size_t>(layer_)] = id;
   }
   if (focus() == id) focusRect_ = r;
