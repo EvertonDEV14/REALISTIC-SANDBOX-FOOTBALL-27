@@ -43,7 +43,8 @@ class LineupScreen : public Screen {
     TeamSelection& t = team_ == 0 ? m_->home : m_->away;
     const auto& squad = db.squad(club.id);
     const Kit& kit = kitOrHome(club, t.kitId);
-    LineupEditor::Result r = editor_.frame(app, squad, t.lineup, kit, club, db.universe().referenceDate, {64, 236, 1792, 764});
+    const Kit& keeperKit = keeperKitOr(club, t.keeperKitId);
+    LineupEditor::Result r = editor_.frame(app, squad, t.lineup, kit, keeperKit, club, db.universe().referenceDate, {64, 236, 1792, 764});
 
     widgets::ButtonOpts bo;
     bo.style = widgets::Style::Primary;

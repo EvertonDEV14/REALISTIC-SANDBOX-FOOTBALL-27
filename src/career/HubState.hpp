@@ -48,6 +48,9 @@ const char* sortLabel(SquadSort s);
 
 const Club* managedClub(App& app, const State& s);
 const Kit* managedKit(App& app, const State& s);
+// Kit a squad player of the managed club is shown in: the club's goalkeeper
+// kit for goalkeepers, the home kit for the others.
+const Kit* managedKitFor(App& app, const State& s, const Player& p);
 // Most recent messages first (indices into career.inbox).
 std::vector<int> inboxOrder(const State& s);
 void markRead(State& s, int inboxIndex);

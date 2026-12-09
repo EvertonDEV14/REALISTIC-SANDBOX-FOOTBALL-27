@@ -96,6 +96,14 @@ const Kit* managedKit(App& app, const State& s) {
   return c ? &c->homeKit() : nullptr;
 }
 
+const Kit* managedKitFor(App& app, const State& s, const Player& p) {
+  const Club* c = managedClub(app, s);
+  if (!c) return nullptr;
+  if (p.isGoalkeeper())
+    if (const Kit* gk = c->goalkeeperKit()) return gk;
+  return &c->homeKit();
+}
+
 std::vector<int> inboxOrder(const State& s) {
   std::vector<int> order(s.career.inbox.size());
   for (size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);

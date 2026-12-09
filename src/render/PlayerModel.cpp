@@ -647,7 +647,7 @@ Color rgba(Rgb c, unsigned char a = 255) { return Color{c.r, c.g, c.b, a}; }
 // ---------------------------------------------------------------------------
 // Styles
 // ---------------------------------------------------------------------------
-Kit officialsKit(const Kit& home, const Kit& away) {
+Kit officialsKit(const Kit& home, const Kit& away, const Kit* homeKeeper, const Kit* awayKeeper) {
   static const Rgb kShirts[] = {{22, 22, 26}, {236, 236, 40}, {230, 60, 70}, {70, 220, 120}, {70, 190, 240}, {240, 120, 200}};
   float best = -1;
   Kit k;
@@ -656,6 +656,8 @@ Kit officialsKit(const Kit& home, const Kit& away) {
   for (const Rgb& shirt : kShirts) {
     float d = std::min({colorDistance(shirt, home.dominant()), colorDistance(shirt, away.dominant()),
                         colorDistance(shirt, home.primary) + 40, colorDistance(shirt, away.primary) + 40});
+    for (const Kit* keeper : {homeKeeper, awayKeeper})
+      if (keeper) d = std::min(d, colorDistance(shirt, keeper->dominant()));
     if (d > best) {
       best = d;
       k.primary = shirt;

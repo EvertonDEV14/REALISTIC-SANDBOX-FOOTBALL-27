@@ -15,6 +15,8 @@ struct TeamSelection {
   std::string collection;  // league id (or kCustomCollection) browsed in the selection panel
   std::string clubId;
   std::string kitId;       // outfield kit
+  std::string keeperKitId;       // goalkeeper kit (primary or secondary)
+  bool keeperKitChosen = false;  // picked by the player (otherwise chosen automatically)
   Lineup lineup;
 };
 
@@ -47,5 +49,17 @@ std::string chooseAwayKit(const Club& away, const Kit& homeKit);
 void prepareMatchDefaults(const Database& db, MatchSetup& m, const Settings& prefs);
 
 const Kit& kitOrHome(const Club& c, const std::string& kitId);
+
+// Goalkeeper kit with this id, else the club's primary goalkeeper kit.
+const Kit& keeperKitOr(const Club& c, const std::string& kitId);
+// Goalkeeper kit that stands out from both outfield kits (and, for the
+// visiting keeper, from the home keeper): the primary one when it does, else
+// the secondary one, else the most distinct of them.
+std::string chooseKeeperKit(const Club& c, const Kit& ownKit, const Kit& opponentKit, const Kit* opponentKeeper);
+// Chooses again the goalkeeper kits the player did not pick (after a club or
+// an outfield kit changes); a valid kit picked by the player is kept.
+void refreshKeeperKits(const Database& db, MatchSetup& m);
+// Kit a player wears in a lineup: the goalkeeper kit in goal, else the outfield one.
+inline const Kit& lineupKit(bool inGoal, const Kit& outfield, const Kit& keeper) { return inGoal ? keeper : outfield; }
 
 }  // namespace rsf

@@ -153,6 +153,7 @@ class MatchScreen : public Screen {
   void load(App& app);
   void startPlay();
   void updatePlay(App& app, float dt);
+  void dressKeepers(const match::Match& m);
   void updateCamera(float dt);
   controls::AimInfo aimInfo() const;
   void drawLoading(App& app);
@@ -179,6 +180,9 @@ class MatchScreen : public Screen {
   bool diagnostics_ = false;
   bool snapCamera_ = true;
   bool kickoffWhistled_ = false;
+  // players wearing the goalkeeper's kit (the starting keepers, and an outfield
+  // player who goes in goal when his keeper is sent off)
+  std::array<bool, render::kScenePlayers> keeperDressed_{};
   bool penaltyCam_ = false;
   float penaltyHold_ = 0.0f;
   Vector2 penaltySpot_{0.0f, 0.0f};
@@ -210,6 +214,8 @@ void MatchScreen::load(App& app) {
   }
   if (!warning.empty()) warnings_.push_back(warning);
   session_ = std::make_unique<MatchSession>(bundle_.config);
+  for (size_t i = 0; i < keeperDressed_.size(); ++i)
+    keeperDressed_[i] = bundle_.scene.players[i].role == render::FigureRole::Keeper;
   hud_.init(bundle_, app.db());
 
   MatchAudioSetup as;
@@ -368,6 +374,20 @@ void MatchScreen::update(App& app, float dt) {
   simMs_ = msSince(t0);
 }
 
+void MatchScreen::dressKeepers(const match::Match& m) {
+  // A player who takes over in goal puts on the keeper's kit and gloves.
+  for (int i = 0; i < render::kScenePlayers && i < static_cast<int>(m.players.size()); ++i) {
+    const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
+    if (!p.keeper || !p.active || keeperDressed_[static_cast<size_t>(i)]) continue;
+    render::SceneFigure f = bundle_.scene.players[static_cast<size_t>(i)];
+    f.kit = bundle_.config.teams[static_cast<size_t>(m.teamOf(i))].keeperKit;
+    f.role = render::FigureRole::Keeper;
+    bundle_.scene.players[static_cast<size_t>(i)] = f;
+    scene_.setPlayerFigure(i, f);
+    keeperDressed_[static_cast<size_t>(i)] = true;
+  }
+}
+
 void MatchScreen::updatePlay(App& app, float dt) {
   Settings& prefs = app.settings();
   const controls::ControlMap& map = prefs.bindings;
@@ -391,6 +411,7 @@ void MatchScreen::updatePlay(App& app, float dt) {
     audio_.onEvent(e);
     scene_.onEvent(e);
   }
+  dressKeepers(m);
   hud_.update(m, paused_ ? 0.0f : dt);
 
   // referee whistle when the kick-off can be taken

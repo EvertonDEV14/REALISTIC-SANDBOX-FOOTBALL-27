@@ -4,7 +4,8 @@
 
 namespace rsf::match {
 
-TeamSheet makeTeamSheet(const Database& db, const Club& club, const std::string& kitId, const Lineup& lineupIn) {
+TeamSheet makeTeamSheet(const Database& db, const Club& club, const std::string& kitId, const Lineup& lineupIn,
+                        const std::string& keeperKitId) {
   TeamSheet s;
   s.clubId = club.id;
   s.name = club.name;
@@ -12,9 +13,11 @@ TeamSheet makeTeamSheet(const Database& db, const Club& club, const std::string&
   s.primary = club.primary;
   s.secondary = club.secondary;
   s.kit = kitOrHome(club, kitId);
-  if (const Kit* gk = club.goalkeeperKit()) s.keeperKit = *gk;
-  else {
+  if (!club.goalkeeperKits().empty()) {
+    s.keeperKit = keeperKitOr(club, keeperKitId);
+  } else {
     s.keeperKit = s.kit;
+    s.keeperKit.type = KitType::Goalkeeper;
     s.keeperKit.primary = Rgb{40, 40, 44};
   }
   const auto& squad = db.squad(club.id);

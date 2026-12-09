@@ -157,9 +157,18 @@ class PreMatchScreen : public Screen {
     metaItem(Icon::Trophy, comp, w2);
     metaItem(Icon::Clock, dur, w3);
 
-    // Kits on the sides
+    // Kits on the sides, with the goalkeeper's kit under each one
     drawKitFull(hk, {70, 220, 300, 600});
     drawKitFull(ak, {1550, 220, 300, 600});
+    for (int side = 0; side < 2; ++side) {
+      const Club& c = side == 0 ? *home : *away;
+      const Kit& gk = keeperKitOr(c, side == 0 ? m_->home.keeperKitId : m_->away.keeperKitId);
+      float gx = side == 0 ? 70 : 1550;
+      drawShirt(gk, {gx + 40, 826, 64, 64});
+      drawTextBox("GOLEIRO", {gx + 116, 828, 200, 24}, ts(Face::Label, 18, theme::textMuted), HAlign::Left);
+      drawTextBox(gk.name.empty() ? std::string("Goleiro") : gk.name, {gx + 116, 852, 220, 34}, ts(Face::Heading, 26, theme::text),
+                  HAlign::Left, VAlign::Middle, 16);
+    }
 
     // Clubs
     drawClub(app, *home, hr, {430, 220, 360, 400}, theme::limeText, "MANDANTE", 0);

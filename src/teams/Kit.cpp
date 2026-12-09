@@ -1,10 +1,26 @@
 #include "teams/Kit.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace rsf {
 
 namespace {
+// Hue in degrees (0..360) and saturation (0..1) of a color.
+void hueSaturation(Rgb c, float& hue, float& sat) {
+  float r = c.r / 255.0f, g = c.g / 255.0f, b = c.b / 255.0f;
+  float mx = std::max({r, g, b}), mn = std::min({r, g, b}), d = mx - mn;
+  sat = mx > 0.0f ? d / mx : 0.0f;
+  hue = 0.0f;
+  if (d <= 0.0f) return;
+  if (mx == r)
+    hue = 60.0f * std::fmod((g - b) / d + 6.0f, 6.0f);
+  else if (mx == g)
+    hue = 60.0f * ((b - r) / d + 2.0f);
+  else
+    hue = 60.0f * ((r - g) / d + 4.0f);
+}
+
 const char* kTypeKeys[] = {"home", "away", "third", "goalkeeper", "alternative"};
 const char* kTypeLabels[] = {"Principal", "Reserva", "Terceiro", "Goleiro", "Alternativo"};
 const char* kPatternKeys[] = {"plain", "stripes", "pinstripes", "hoops", "sash", "halves", "sleeves", "chestband", "tristripes", "quarters"};
@@ -106,6 +122,21 @@ float kitContrast(const Kit& a, const Kit& b) {
 bool kitsClash(const Kit& a, const Kit& b) {
   float shirt = colorDistance(a.dominant(), b.dominant());
   return shirt < 120.0f || kitContrast(a, b) < 150.0f;
+}
+
+bool keeperKitClash(const Kit& keeper, const Kit& other) {
+  if (kitsClash(keeper, other)) return true;
+  // Law 4: the keeper must stand out from every other player. From the
+  // broadcast camera two shirts of the same strong hue read as one colour even
+  // when their lightness differs (a light green keeper among dark green shirts).
+  Rgb a = keeper.dominant(), b = other.dominant();
+  float ha = 0, sa = 0, hb = 0, sb = 0;
+  hueSaturation(a, ha, sa);
+  hueSaturation(b, hb, sb);
+  if (sa < 0.35f || sb < 0.35f) return false;
+  float dh = std::fabs(ha - hb);
+  dh = std::min(dh, 360.0f - dh);
+  return dh < 30.0f && colorDistance(a, b) < 200.0f;
 }
 
 }  // namespace rsf

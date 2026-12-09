@@ -185,7 +185,6 @@ void squadTab(App& app, State& s, Rectangle area) {
   }
 
   Rectangle listR{area.x, head.y + head.height + 4, leftW, area.y + area.height - head.y - head.height - 4};
-  const Kit* kit = managedKit(app, s);
   WidgetId listId = wid("hub.s.list");
   u.setDefaultFocus(listId);
   int count = static_cast<int>(s.squadOrder.size());
@@ -207,7 +206,7 @@ void squadTab(App& app, State& s, Rectangle area) {
         drawTextBox(posCode(p.mainPos()), c, ts(Face::Heading, 24, hot ? theme::textOnLime : theme::cyan), HAlign::Center);
       } else if (key == "Nome") {
         float as = rr.height - 12;
-        drawPlayerAvatar(p, kit, {c.x + 6, c.y + 6, as, as});
+        drawPlayerAvatar(p, managedKitFor(app, s, p), {c.x + 6, c.y + 6, as, as});
         float nx = c.x + as + 18;
         drawTextBox(views::compactName(p, c.x + c.width - nx - 8, 24, Face::BodySemi), {nx, c.y, c.x + c.width - nx - 8, c.height},
                     ts(Face::BodySemi, 24, text), HAlign::Left);
@@ -245,7 +244,8 @@ void squadTab(App& app, State& s, Rectangle area) {
   if (count > 0) {
     int idx = s.squadOrder[static_cast<size_t>(std::clamp(s.squadList.selected, 0, count - 1))];
     const Club* club = managedClub(app, s);
-    views::playerDetail(db, s.career.squad[static_cast<size_t>(idx)], kit, {area.x + leftW + 24, area.y, area.width - leftW - 24, area.height},
+    const Player& shown = s.career.squad[static_cast<size_t>(idx)];
+    views::playerDetail(db, shown, managedKitFor(app, s, shown), {area.x + leftW + 24, area.y, area.width - leftW - 24, area.height},
                         today, club ? club->name : s.career.clubId);
   }
 }

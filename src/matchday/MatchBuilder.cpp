@@ -10,8 +10,6 @@
 
 namespace rsf::matchday {
 
-namespace {
-
 render::SceneFigure figureFor(const Player& p, const Kit& kit, bool keeper) {
   render::SceneFigure f;
   f.kit = kit;
@@ -22,6 +20,8 @@ render::SceneFigure figureFor(const Player& p, const Kit& kit, bool keeper) {
   f.seedKey = p.id;
   return f;
 }
+
+namespace {
 
 std::string pathOrEmpty(const AppPaths& paths, const std::string& stored) {
   if (stored.empty()) return {};
@@ -149,11 +149,15 @@ render::Quality resolveQuality(const Settings& s, std::string* note) { return re
 MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settings& prefs, const AppPaths& paths) {
   MatchBundle b;
   const Club* clubs[2] = {db.club(setup.home.clubId), db.club(setup.away.clubId)};
-  const TeamSelection* sel[2] = {&setup.home, &setup.away};
+  // goalkeeper kits: the ones picked before the match, the others chosen so
+  // that no keeper is confused with the outfield players or the other keeper
+  MatchSetup kits = setup;
+  refreshKeeperKits(db, kits);
+  const TeamSelection* sel[2] = {&kits.home, &kits.away};
   match::MatchConfig& cfg = b.config;
   for (int t = 0; t < 2; ++t) {
     const Club& c = *clubs[t];
-    cfg.teams[static_cast<size_t>(t)] = match::makeTeamSheet(db, c, sel[t]->kitId, sel[t]->lineup);
+    cfg.teams[static_cast<size_t>(t)] = match::makeTeamSheet(db, c, sel[t]->kitId, sel[t]->lineup, sel[t]->keeperKitId);
     const match::TeamSheet& sh = cfg.teams[static_cast<size_t>(t)];
     b.clubIds[static_cast<size_t>(t)] = c.id;
     b.names[static_cast<size_t>(t)] = c.name;
@@ -177,7 +181,7 @@ MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settin
     for (size_t k = 0; k < sh.starters.size() && k < 11; ++k)
       sc.players[static_cast<size_t>(t * 11) + k] = figureFor(sh.starters[k], k == 0 ? sh.keeperKit : sh.kit, k == 0);
   }
-  Kit refKit = render::officialsKit(cfg.teams[0].kit, cfg.teams[1].kit);
+  Kit refKit = render::officialsKit(cfg.teams[0].kit, cfg.teams[1].kit, &cfg.teams[0].keeperKit, &cfg.teams[1].keeperKit);
   for (int k = 0; k < render::kSceneOfficials; ++k) {
     render::SceneFigure& f = sc.officials[static_cast<size_t>(k)];
     f.kit = refKit;

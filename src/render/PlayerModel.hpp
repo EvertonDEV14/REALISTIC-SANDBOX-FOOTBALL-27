@@ -45,8 +45,9 @@ struct FigureStyle {
 // Builds the style of a player from kit, appearance and height.
 FigureStyle makeFigureStyle(const Kit& kit, const Appearance& look, int number, int heightCm, FigureRole role,
                             const std::string& seedKey);
-// Referee kit that contrasts with both teams.
-Kit officialsKit(const Kit& home, const Kit& away);
+// Referee kit that contrasts with both teams and, when given, with both
+// goalkeepers (Law 4: keepers must stand out from the match officials too).
+Kit officialsKit(const Kit& home, const Kit& away, const Kit* homeKeeper = nullptr, const Kit* awayKeeper = nullptr);
 void releaseFigureStyle(FigureStyle& s);
 // Face and painted hair texture (left half face, right half hair). `savesRoot`
 // resolves imported face images.

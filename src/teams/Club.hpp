@@ -74,12 +74,15 @@ struct Club {
   const Kit* kitById(const std::string& id) const;
   const Kit& homeKit() const;  // always valid (creates a fallback when missing)
   std::vector<const Kit*> outfieldKits() const;
-  const Kit* goalkeeperKit() const;
+  const Kit* goalkeeperKit() const;                 // primary goalkeeper kit
+  std::vector<const Kit*> goalkeeperKits() const;   // primary first, then the secondary ones
 };
 
 bool clubFromJson(const Json& j, Club& out, std::string* err);
 Json clubToJson(const Club& c);
-// Ensures home/away/goalkeeper kits exist (used for new clubs and old files).
+// Ensures home/away kits and two goalkeeper kits (primary and secondary)
+// exist (used for new clubs and old files). A missing secondary goalkeeper
+// kit is generated in a colour far from the club's other kits.
 void ensureDefaultKits(Club& c);
 
 }  // namespace rsf

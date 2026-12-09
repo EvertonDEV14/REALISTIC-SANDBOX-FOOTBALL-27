@@ -1,5 +1,7 @@
 #include "quickmatch/MatchSetup.hpp"
 
+#include <algorithm>
+
 namespace rsf {
 
 std::vector<std::string> clubCollections(const Database& db) {
@@ -40,6 +42,92 @@ const Kit& kitOrHome(const Club& c, const std::string& kitId) {
   return c.homeKit();
 }
 
+const Kit& keeperKitOr(const Club& c, const std::string& kitId) {
+  if (const Kit* k = c.kitById(kitId); k && k->type == KitType::Goalkeeper) return *k;
+  if (const Kit* k = c.goalkeeperKit()) return *k;
+  static const Kit fallback = [] {
+    Kit k;
+    k.id = "gk";
+    k.name = "Goleiro";
+    k.type = KitType::Goalkeeper;
+    k.primary = k.shorts = k.socks = Rgb{40, 40, 44};
+    k.secondary = k.tertiary = Rgb{255, 255, 255};
+    return k;
+  }();
+  return fallback;
+}
+
+std::string chooseKeeperKit(const Club& c, const Kit& ownKit, const Kit& opponentKit, const Kit* opponentKeeper) {
+  auto kits = c.goalkeeperKits();
+  if (kits.empty()) return {};
+  const Kit* best = kits.front();
+  float bestScore = -1.0f;
+  for (const Kit* k : kits) {
+    bool clash = keeperKitClash(*k, ownKit) || keeperKitClash(*k, opponentKit) ||
+                 (opponentKeeper && keeperKitClash(*k, *opponentKeeper));
+    if (!clash) return k->id;
+    float score = std::min(kitContrast(*k, ownKit), kitContrast(*k, opponentKit));
+    if (opponentKeeper) score = std::min(score, kitContrast(*k, *opponentKeeper));
+    if (score > bestScore) {
+      bestScore = score;
+      best = k;
+    }
+  }
+  return best->id;
+}
+
+void refreshKeeperKits(const Database& db, MatchSetup& m) {
+  const Club* h = db.club(m.home.clubId);
+  const Club* a = db.club(m.away.clubId);
+  if (!h || !a) return;
+  const Kit& hk = kitOrHome(*h, m.home.kitId);
+  const Kit& ak = kitOrHome(*a, m.away.kitId);
+  // the kits each keeper may wear: the one the player picked, else all of the club's (primary first)
+  auto options = [](const Club& c, TeamSelection& t) {
+    const Kit* k = c.kitById(t.keeperKitId);
+    if (t.keeperKitChosen && k && k->type == KitType::Goalkeeper) return std::vector<const Kit*>{k};
+    t.keeperKitChosen = false;
+    auto all = c.goalkeeperKits();
+    if (all.empty()) all.push_back(&keeperKitOr(c, ""));
+    return all;
+  };
+  auto ho = options(*h, m.home), ao = options(*a, m.away);
+  // Both keepers are chosen together: the first pair (home primary kept when
+  // possible) where neither keeper looks like the outfield players nor like
+  // the other keeper. Failing that, keepers dressed alike are accepted (Law 4
+  // lets the match go ahead when neither has another shirt) as long as each
+  // stands out from the outfield players; failing that, the most distinct pair.
+  const Kit *bestH = ho.front(), *bestA = ao.front();
+  const Kit *alikeH = nullptr, *alikeA = nullptr;
+  float bestScore = -1.0f;
+  for (const Kit* x : ho) {
+    for (const Kit* y : ao) {
+      bool outfield = keeperKitClash(*x, hk) || keeperKitClash(*x, ak) || keeperKitClash(*y, hk) || keeperKitClash(*y, ak);
+      if (!outfield && !keeperKitClash(*y, *x)) {
+        m.home.keeperKitId = x->id;
+        m.away.keeperKitId = y->id;
+        return;
+      }
+      if (!outfield && !alikeH) {
+        alikeH = x;
+        alikeA = y;
+      }
+      float score = std::min({kitContrast(*x, hk), kitContrast(*x, ak), kitContrast(*y, hk), kitContrast(*y, ak), kitContrast(*x, *y)});
+      if (score > bestScore) {
+        bestScore = score;
+        bestH = x;
+        bestA = y;
+      }
+    }
+  }
+  if (alikeH) {
+    bestH = alikeH;
+    bestA = alikeA;
+  }
+  m.home.keeperKitId = bestH->id;
+  m.away.keeperKitId = bestA->id;
+}
+
 std::string chooseAwayKit(const Club& away, const Kit& homeKit) {
   for (const Kit* k : selectableKits(away))
     if (!kitsClash(*k, homeKit)) return k->id;
@@ -52,13 +140,16 @@ void prepareMatchDefaults(const Database& db, MatchSetup& m, const Settings& pre
   if (!h || !a) return;
   if (m.preparedHome != h->id) {
     m.home.kitId = h->homeKit().id;
+    m.home.keeperKitChosen = false;
     m.home.lineup = autoLineup(db.squad(h->id), formationById("4-3-3"));
     m.stadiumId = h->stadiumId;
   }
   if (m.preparedAway != a->id || m.preparedHome != h->id) {
     m.away.kitId = chooseAwayKit(*a, kitOrHome(*h, m.home.kitId));
+    m.away.keeperKitChosen = false;
     if (m.preparedAway != a->id) m.away.lineup = autoLineup(db.squad(a->id), formationById("4-3-3"));
   }
+  refreshKeeperKits(db, m);
   if (m.preparedHome.empty() && m.preparedAway.empty()) {
     m.halfLengthMinutes = prefs.halfLengthMinutes;
     m.difficulty = prefs.difficulty;

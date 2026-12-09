@@ -49,5 +49,9 @@ Json kitToJson(const Kit& k);
 float kitContrast(const Kit& a, const Kit& b);
 // True when the two kits are too similar to be used in the same match.
 bool kitsClash(const Kit& a, const Kit& b);
+// Stricter rule for a goalkeeper kit against another kit (outfield players or
+// the other keeper): besides kitsClash, two shirts of the same strong hue
+// (emerald against dark green) count as a clash.
+bool keeperKitClash(const Kit& keeper, const Kit& other);
 
 }  // namespace rsf

@@ -56,6 +56,8 @@ render::Quality resolveQuality(const Settings& s, std::string* note);  // detect
 bool autoCapApplies(const Settings& s, const render::GpuInfo& gpu);
 
 MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settings& prefs, const AppPaths& paths);
+// 3D figure of a player wearing `kit` (goalkeepers get the keeper's gloves).
+render::SceneFigure figureFor(const Player& p, const Kit& kit, bool keeper);
 
 // The venue of a match: stadium (null = default venue for 30.000), pitch,
 // LED boards and the supporters of both clubs (the kits worn give the fans'

@@ -35,11 +35,14 @@ class KitSelectScreen : public Screen {
     // Side figures
     drawFigure(*home, hk, {70, 190, 330, 720}, theme::limeText, "MANDANTE");
     drawFigure(*away, ak, {1520, 190, 330, 720}, theme::lightBlue, "VISITANTE");
-    drawPanel(app, 0, *home, hk, ak, {440, 250, 510, 560});
-    drawPanel(app, 1, *away, ak, hk, {970, 250, 510, 560});
+    drawPanel(app, 0, *home, hk, ak, {440, 200, 510, 560});
+    drawPanel(app, 1, *away, ak, hk, {970, 200, 510, 560});
+    // goalkeeper kits (primary or secondary), chosen automatically unless the player picks one
+    drawKeeperRow(app, 0, *home, {440, 776, 510, 64});
+    drawKeeperRow(app, 1, *away, {970, 776, 510, 64});
     bool clash = kitsClash(hk, ak);
     if (clash) {
-      Rectangle warn{440, 830, 1040, 64};
+      Rectangle warn{440, 856, 1040, 64};
       draw::rounded(warn, 8, Color{90, 20, 34, 230});
       drawIcon(Icon::Warning, {warn.x + 20, warn.y + 16, 32, 32}, theme::danger);
       drawTextBox("Os uniformes estão muito parecidos. Escolha outra combinação para continuar.", {warn.x + 66, warn.y, warn.width - 86, warn.height},
@@ -49,17 +52,22 @@ class KitSelectScreen : public Screen {
     bo.style = widgets::Style::Primary;
     bo.enabled = !clash;
     bo.disabledReason = "Combinação de uniformes bloqueada: as cores estão parecidas demais.";
-    if (widgets::flatButton(wid("qm.kits.next"), {860, 920, 200, 56}, "Continuar", bo)) proceed(app);
+    if (widgets::flatButton(wid("qm.kits.next"), {860, 936, 200, 56}, "Continuar", bo)) proceed(app);
 
     widgets::hintBar({{Action::Confirm, side_ == 0 ? "Confirmar mandante" : "Confirmar visitante"},
                       {Action::Back, "Voltar"},
-                      {Action::Left, "Trocar uniforme"}});
+                      {Action::Left, "Trocar uniforme"},
+                      {Action::Option, "Uniforme do goleiro"}});
     if (!u.interactive()) return;
     Input& in = u.in();
     TeamSelection& t = side_ == 0 ? m_->home : m_->away;
     const Club& c = side_ == 0 ? *home : *away;
-    if (in.pressed(Action::Left)) cycle(c, t, -1);
-    if (in.pressed(Action::Right)) cycle(c, t, +1);
+    if (in.pressed(Action::Left)) cycle(db, c, t, -1);
+    if (in.pressed(Action::Right)) cycle(db, c, t, +1);
+    if (in.pressed(Action::Option)) {
+      in.consume(Action::Option);
+      cycleKeeper(db, c, t, +1);
+    }
     for (Action a : {Action::Left, Action::Right, Action::Up, Action::Down}) in.consume(a);
     if (in.pressed(Action::Confirm)) {
       in.consume(Action::Confirm);
@@ -85,14 +93,65 @@ class KitSelectScreen : public Screen {
   }
 
  private:
-  void cycle(const Club& c, TeamSelection& t, int d) {
+  void cycle(const Database& db, const Club& c, TeamSelection& t, int d) {
     auto kits = selectableKits(c);
     int idx = 0;
     for (size_t i = 0; i < kits.size(); ++i)
       if (kits[i]->id == t.kitId) idx = static_cast<int>(i);
     idx = (idx + d + static_cast<int>(kits.size())) % static_cast<int>(kits.size());
     t.kitId = kits[static_cast<size_t>(idx)]->id;
+    refreshKeeperKits(db, *m_);  // the automatic goalkeeper kits follow the outfield kits
     ui().cue(Cue::Navigate);
+  }
+
+  void cycleKeeper(const Database& db, const Club& c, TeamSelection& t, int d) {
+    auto kits = c.goalkeeperKits();
+    if (kits.size() < 2) return;
+    int idx = 0;
+    for (size_t i = 0; i < kits.size(); ++i)
+      if (kits[i]->id == t.keeperKitId) idx = static_cast<int>(i);
+    idx = (idx + d + static_cast<int>(kits.size())) % static_cast<int>(kits.size());
+    t.keeperKitId = kits[static_cast<size_t>(idx)]->id;
+    t.keeperKitChosen = true;
+    refreshKeeperKits(db, *m_);  // the other keeper, if automatic, avoids this one
+    ui().cue(Cue::Navigate);
+  }
+
+  void drawKeeperRow(App& app, int s, const Club& club, Rectangle r) {
+    Ui& u = ui();
+    const Database& db = app.db();
+    const Club* other = db.club(s == 0 ? m_->away.clubId : m_->home.clubId);
+    if (!other) return;
+    TeamSelection& t = s == 0 ? m_->home : m_->away;
+    const TeamSelection& o = s == 0 ? m_->away : m_->home;
+    const Kit& gk = keeperKitOr(club, t.keeperKitId);
+    auto kits = club.goalkeeperKits();
+    int n = static_cast<int>(kits.size()), idx = 0;
+    for (int i = 0; i < n; ++i)
+      if (kits[static_cast<size_t>(i)]->id == gk.id) idx = i;
+    // the keeper must stand out from both outfield kits and from the other keeper
+    bool clash = keeperKitClash(gk, kitOrHome(club, t.kitId)) || keeperKitClash(gk, kitOrHome(*other, o.kitId)) ||
+                 keeperKitClash(gk, keeperKitOr(*other, o.keeperKitId));
+    bool active = side_ == s;
+    draw::rect(r, active ? Color{36, 44, 62, 245} : Color{26, 31, 46, 240});
+    draw::outline(r, active ? 2.0f : 1.0f, clash ? theme::warning : active ? theme::lime : Color{255, 255, 255, 26});
+    drawShirt(gk, {r.x + 52, r.y + 6, 52, 52});
+    std::string head = std::string("GOLEIRO") + (clash ? "  ·  CORES PARECIDAS" : t.keeperKitChosen ? "" : "  ·  AUTOMÁTICO");
+    drawTextBox(head, {r.x + 118, r.y + 4, r.width - 176, 24}, ts(Face::Label, 18, clash ? theme::warning : theme::textMuted), HAlign::Left);
+    std::string name = (gk.name.empty() ? std::string("Goleiro") : gk.name) + "  ·  " + (idx == 0 ? "principal" : "secundário");
+    drawTextBox(name, {r.x + 118, r.y + 28, r.width - 176, 32}, ts(Face::Heading, 24, theme::text), HAlign::Left, VAlign::Middle, 16);
+    if (n > 1) {
+      drawIcon(Icon::ChevronLeft, {r.x + 10, r.y + 16, 32, 32}, theme::textSoft);
+      drawIcon(Icon::ChevronRight, {r.x + r.width - 42, r.y + 16, 32, 32}, theme::textSoft);
+    }
+    if (!u.interactive() || n < 2) return;
+    if (u.clicked(wid("qm.kits.gkprev", s), {r.x, r.y, 50, r.height})) {
+      side_ = s;
+      cycleKeeper(db, club, t, -1);
+    } else if (u.clicked(wid("qm.kits.gk", s), {r.x + 50, r.y, r.width - 50, r.height})) {
+      side_ = s;
+      cycleKeeper(db, club, t, +1);
+    }
   }
 
   void drawFigure(const Club& club, const Kit& kit, Rectangle r, Color accent, const char* label) {
@@ -164,15 +223,14 @@ class KitSelectScreen : public Screen {
     TeamSelection& t = s == 0 ? m_->home : m_->away;
     if (u.clicked(wid("qm.kits.prev", s), {r.x, r.y + 120, 200, 200})) {
       side_ = s;
-      cycle(club, t, -1);
+      cycle(app.db(), club, t, -1);
     } else if (u.clicked(wid("qm.kits.next", s), {r.x + r.width - 200, r.y + 120, 200, 200})) {
       side_ = s;
-      cycle(club, t, +1);
+      cycle(app.db(), club, t, +1);
     } else if (u.clicked(wid("qm.kits.panel", s), r) && side_ != s) {
       side_ = s;
       u.cue(Cue::Navigate);
     }
-    (void)app;
   }
 
   void proceed(App& app) {

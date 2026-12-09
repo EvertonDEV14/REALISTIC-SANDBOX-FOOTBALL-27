@@ -21,8 +21,10 @@ class LineupEditor {
     bool changed = false;
     std::string message;
   };
-  Result frame(App& app, const std::vector<Player>& squad, Lineup& lineup, const Kit& kit, const Club& club, const Date& today,
-               Rectangle area);
+  // `kit` is worn by the outfield players, `keeperKit` by the player in goal
+  // and by the goalkeepers on the bench and in the reserves.
+  Result frame(App& app, const std::vector<Player>& squad, Lineup& lineup, const Kit& kit, const Kit& keeperKit, const Club& club,
+               const Date& today, Rectangle area);
   bool picking() const { return picked_.has_value(); }
   void reset() { picked_.reset(); }
 

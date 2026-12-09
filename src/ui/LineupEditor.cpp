@@ -29,8 +29,8 @@ void LineupEditor::swap(Lineup& l, const Ref& a, const Ref& b) {
   l.reserves.erase(std::remove(l.reserves.begin(), l.reserves.end(), -1), l.reserves.end());
 }
 
-LineupEditor::Result LineupEditor::frame(App& app, const std::vector<Player>& squad, Lineup& lineup, const Kit& kit, const Club& club,
-                                         const Date& today, Rectangle area) {
+LineupEditor::Result LineupEditor::frame(App& app, const std::vector<Player>& squad, Lineup& lineup, const Kit& kit, const Kit& keeperKit,
+                                         const Club& club, const Date& today, Rectangle area) {
   Ui& u = ui();
   Result res;
   const Formation& f = formationById(lineup.formationId);
@@ -100,7 +100,8 @@ LineupEditor::Result LineupEditor::frame(App& app, const std::vector<Player>& sq
     if (idx >= 0 && idx < static_cast<int>(squad.size())) {
       const Player& p = squad[static_cast<size_t>(idx)];
       int rating = ratingInSlot(p, f.slots[static_cast<size_t>(i)].pos);
-      views::pitchToken(p, kit, c, 58, rating, rating < p.overall(), foc, pick);
+      bool inGoal = f.slots[static_cast<size_t>(i)].pos == Pos::GK;  // whoever plays in goal wears the keeper's kit
+      views::pitchToken(p, inGoal ? keeperKit : kit, c, 58, rating, rating < p.overall(), foc, pick);
       if (foc) focusedPlayer = idx;
     } else {
       draw::ring(c, 26, 29, foc ? theme::lime : Color{255, 255, 255, 90});
@@ -131,7 +132,7 @@ LineupEditor::Result LineupEditor::frame(App& app, const std::vector<Player>& sq
     int idx = list[i];
     if (idx < 0 || idx >= static_cast<int>(squad.size())) continue;
     const Player& p = squad[static_cast<size_t>(idx)];
-    views::benchCard(p, &kit, cr, p.overall(), foc, picked_ && *picked_ == ref);
+    views::benchCard(p, p.isGoalkeeper() ? &keeperKit : &kit, cr, p.overall(), foc, picked_ && *picked_ == ref);
     if (foc) focusedPlayer = idx;
   }
   if (list.empty())
@@ -160,8 +161,13 @@ LineupEditor::Result LineupEditor::frame(App& app, const std::vector<Player>& sq
   if (focusedPlayer >= 0) detail_ = focusedPlayer;
   if (detail_ < 0 || detail_ >= static_cast<int>(squad.size())) detail_ = lineup.starters[0];
   Rectangle detailR{area.x + 1026, area.y + 76, area.width - 1026, area.height - 76};
-  if (detail_ >= 0 && detail_ < static_cast<int>(squad.size()))
-    views::playerDetail(app.db(), squad[static_cast<size_t>(detail_)], &kit, detailR, today, club.name);
+  if (detail_ >= 0 && detail_ < static_cast<int>(squad.size())) {
+    // the kit he wears in this lineup: in goal or outfield as a starter, by his position otherwise
+    const Kit* worn = squad[static_cast<size_t>(detail_)].isGoalkeeper() ? &keeperKit : &kit;
+    for (int i = 0; i < 11; ++i)
+      if (lineup.starters[static_cast<size_t>(i)] == detail_) worn = f.slots[static_cast<size_t>(i)].pos == Pos::GK ? &keeperKit : &kit;
+    views::playerDetail(app.db(), squad[static_cast<size_t>(detail_)], worn, detailR, today, club.name);
+  }
   else
     widgets::panel(detailR);
   return res;

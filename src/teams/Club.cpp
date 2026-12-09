@@ -32,6 +32,13 @@ std::vector<const Kit*> Club::outfieldKits() const {
 
 const Kit* Club::goalkeeperKit() const { return kitByType(KitType::Goalkeeper); }
 
+std::vector<const Kit*> Club::goalkeeperKits() const {
+  std::vector<const Kit*> out;
+  for (const auto& k : kits)
+    if (k.type == KitType::Goalkeeper) out.push_back(&k);
+  return out;
+}
+
 namespace {
 const char* kKnown[] = {"schemaVersion", "id", "name", "fullName", "shortName", "country", "city", "region",
                         "leagueId", "colors", "crest", "crestImage", "kits", "stadiumId", "info", "media",
@@ -90,6 +97,40 @@ void ensureDefaultKits(Club& c) {
     k.tertiary = k.secondary;
     k.shorts = k.primary;
     k.socks = k.primary;
+    c.kits.push_back(k);
+  }
+  if (c.goalkeeperKits().size() < 2) {
+    // Secondary goalkeeper kit, worn when the primary one is too close to the
+    // kits on the pitch: the first usual goalkeeper colour (black and grey
+    // last: many outfield kits and the referees wear them) well apart from the
+    // club's own kits and its primary goalkeeper kit, else the farthest one.
+    static const Rgb kCandidates[] = {{0x1F, 0xAA, 0x59}, {0xF2, 0xC2, 0x00}, {0xF2, 0x6B, 0x1D}, {0x19, 0xB5, 0xC8},
+                                      {0x6A, 0x3F, 0xB5}, {0xE2, 0x4F, 0x9A}, {0x8A, 0x93, 0xA0}, {0x22, 0x22, 0x26}};
+    Rgb best = kCandidates[0];
+    float bestD = -1.0f;
+    for (Rgb cand : kCandidates) {
+      float d = colorDistance(cand, c.primary);
+      for (const Kit& k : c.kits) d = std::min({d, colorDistance(cand, k.dominant()), colorDistance(cand, k.primary)});
+      if (d >= 170.0f) {
+        best = cand;
+        break;
+      }
+      if (d > bestD) {
+        bestD = d;
+        best = cand;
+      }
+    }
+    Kit k;
+    int n = 2;
+    while (c.kitById("gk" + std::to_string(n))) ++n;
+    k.id = "gk" + std::to_string(n);
+    k.name = "Goleiro 2";
+    k.type = KitType::Goalkeeper;
+    k.primary = best;
+    k.secondary = best.isLight() ? Rgb{24, 24, 28} : Rgb{255, 255, 255};
+    k.tertiary = k.secondary;
+    k.shorts = best;
+    k.socks = best;
     c.kits.push_back(k);
   }
 }

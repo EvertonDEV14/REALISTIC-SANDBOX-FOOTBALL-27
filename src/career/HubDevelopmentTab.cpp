@@ -23,7 +23,7 @@ void growthBar(Rectangle bar, int ovr, int pot, bool onLime) {
 
 void prospectDetail(App& app, State& s, const Player& p, Rectangle r) {
   widgets::panel(r);
-  const Kit* kit = managedKit(app, s);
+  const Kit* kit = managedKitFor(app, s, p);
   float x = r.x + 32, w = r.width - 64, y = r.y + 28;
   drawPlayerAvatar(p, kit, {x, y, 140, 140});
   float tx = x + 164, tw = w - 164;
@@ -88,7 +88,6 @@ void developmentTab(App& app, State& s, Rectangle area) {
   Rectangle listR{panel.x + 12, head.y + head.height + 4, panel.width - 24, panel.y + panel.height - head.y - head.height - 20};
   WidgetId id = wid("hub.d.list");
   u.setDefaultFocus(id);
-  const Kit* kit = managedKit(app, s);
   if (s.prospects.empty()) {
     drawTextBox("Nenhum jogador de até 23 anos com data de nascimento verificada.", listR, ts(Face::Heading, 26, theme::textMuted),
                 HAlign::Center);
@@ -102,7 +101,7 @@ void developmentTab(App& app, State& s, Rectangle area) {
     drawTextBox(posCode(p.mainPos()), {row.x + 8, row.y, 70, row.height}, ts(Face::Heading, 24, hot ? theme::textOnLime : theme::cyan),
                 HAlign::Center);
     float as = row.height - 14;
-    drawPlayerAvatar(p, kit, {row.x + 90, row.y + 7, as, as});
+    drawPlayerAvatar(p, managedKitFor(app, s, p), {row.x + 90, row.y + 7, as, as});
     float nx = row.x + 90 + as + 14;
     drawTextBox(views::compactName(p, row.x + 460 - nx, 24, Face::BodySemi), {nx, row.y, row.x + 460 - nx, row.height},
                 ts(Face::BodySemi, 24, text), HAlign::Left);
