@@ -663,6 +663,20 @@ bool MatchScreen::command(std::string_view c) {
     int team = std::max(0, m.config().humanTeam);
     float x = static_cast<float>(m.attackDir(team)) * (52.5f - 0.35f);
     match::MatchAccess::startRestart(m, RestartKind::Corner, team, Vector2{x, 34.0f - 0.35f});
+  } else if (c == "free-kick" || c == "goal-kick") {
+    // The opponents restart with the player's man right next to the ball (the
+    // cases reported in Etapa 2.5): the restriction zones walk him away
+    // before the kick.
+    bool fk = c == "free-kick";
+    int team = m.config().humanTeam >= 0 ? 1 - m.config().humanTeam : 1;
+    float dir = static_cast<float>(m.attackDir(team));
+    Vector2 spot = fk ? Vector2{dir * (52.5f - 22.0f), 6.0f} : Vector2{-dir * (52.5f - 5.0f), 5.5f};
+    match::MatchAccess::startRestart(m, fk ? RestartKind::FreeKick : RestartKind::GoalKick, team, spot);
+    int me = m.controlled();
+    if (me >= 0 && m.teamOf(me) != team) {
+      m.players[me].body.pos = Vector2{spot.x - dir * 0.9f, spot.y + 0.7f};
+      m.players[me].body.vel = Vector2{0.0f, 0.0f};
+    }
   } else if (c == "goal") {
     // the striker of the player's team (CPU x CPU: the home side) scores
     int team = std::max(0, m.config().humanTeam);

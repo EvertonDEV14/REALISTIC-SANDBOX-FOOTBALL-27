@@ -259,6 +259,11 @@ class ScreenshotTour : public AppDriver {
         {"27-partida-escalacao-2", [](App&) {}, 3.2f},
         {"28-partida-inicio", [](App& a) { matchScreenCommand(a.top(), "skip-intro"); }, 3.0f},
         {"29-partida-jogo", [](App&) {}, 6.0f},
+        // opponents' restarts with the player's man next to the ball (while the
+        // teams are still in their halves): he is walked out of the 9.15 m
+        // circle / the penalty area, and the wall forms, before the kick
+        {"29a-partida-falta-adversario", [](App& a) { matchScreenCommand(a.top(), "free-kick"); }, 7.5f},
+        {"29b-partida-tiro-de-meta-adversario", [](App& a) { matchScreenCommand(a.top(), "goal-kick"); }, 2.5f},
         {"30-partida-penalti", [](App& a) { matchScreenCommand(a.top(), "penalty"); }, 7.5f},
         {"30b-partida-escanteio", [](App& a) { matchScreenCommand(a.top(), "corner"); }, 11.0f},
         // goal card under the scoreboard: GOL! and the club, then the scorer
