@@ -912,7 +912,11 @@ void Match::collectOrDeflect() {
   MatchPlayer& w = players[best];
   Vector3 pv{w.body.vel.x, 0.0f, w.body.vel.y};
   float rel = Vector3Length(Vector3Subtract(ball.vel, pv));
-  float ratio = rel / (16.0f + 16.0f * w.sk.control);
+  // The player a pass was meant for reads it and sets his body: he cushions a
+  // firm pass that an unexpected ball (an interception, a deflection) would
+  // bounce off.
+  bool expected = passPending && passTeam == w.team && passReceiver == best;
+  float ratio = rel / (16.0f + 16.0f * w.sk.control + (expected ? 4.0f : 0.0f));
   float diff = ratio * std::sqrt(ratio) + (std::min(ball.pos.y, prevBallPos.y) > 0.7f ? 0.1f : 0.0f);
   if (cfg_.humanTeam == w.team && controlled_ == best) diff *= 0.85f;
   float success = clampf(1.12f - diff, 0.12f, 0.985f);

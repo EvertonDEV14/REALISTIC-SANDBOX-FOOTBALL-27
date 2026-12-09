@@ -48,6 +48,42 @@ float groundPassSpeed(const BallEnvironment& env, float distance, float endSpeed
   return std::sqrt(std::max(0.0f, v2));
 }
 
+float groundRollTime(const BallEnvironment& env, float distance, float launch) {
+  // dv/dt = -(a + c v^2): atan(k v) = atan(k v0) - sqrt(a c) t, with k = sqrt(c / a)
+  float a = env.rollingDecel, c = env.drag * 0.35f;
+  if (distance <= 0.0f) return 0.0f;
+  if (launch <= 0.0f || a <= 0.0f || c <= 0.0f) return -1.0f;
+  float v2 = ((a + c * launch * launch) * std::exp(-2.0f * c * distance) - a) / c;
+  if (v2 <= 0.0f) return -1.0f;
+  float k = std::sqrt(c / a);
+  return (std::atan(k * launch) - std::atan(k * std::sqrt(v2))) / std::sqrt(a * c);
+}
+
+float maxStrikeSpeed(const Skills& sk) { return 22.0f + 8.0f * sk.shotPower + 2.0f * sk.strength; }
+
+float groundPassArrival(KickType type, float distance, float power, float pressure, const Skills& sk) {
+  float d = clampf(distance, 0.0f, 50.0f);
+  power = clampf(power, 0.0f, 1.0f);
+  pressure = clampf(pressure, 0.0f, 1.0f);
+  float technique = lerpf(sk.shortPass, sk.longPass, clampf((distance - 15.0f) / 25.0f, 0.0f, 1.0f));
+  float crisp = 1.6f * (clampf(technique, 0.0f, 1.0f) - 0.65f);  // good passers play crisper balls
+  if (type == KickType::Through) return 5.0f + 4.5f * power + 0.10f * d + 1.0f * pressure + 0.8f * crisp;
+  return 5.8f + 4.8f * power + 0.07f * d + 1.2f * pressure + crisp;
+}
+
+float groundPassLaunch(const BallEnvironment& env, KickType type, float distance, float power, float pressure,
+                       const Skills& sk) {
+  float speed = groundPassSpeed(env, distance, groundPassArrival(type, distance, power, pressure, sk));
+  return std::min(speed, 0.85f * maxStrikeSpeed(sk));  // a side-foot pass, not a full-blooded shot
+}
+
+float groundPassTime(const BallEnvironment& env, KickType type, float distance, float power, float pressure,
+                     const Skills& sk) {
+  float launch = groundPassLaunch(env, type, distance, power, pressure, sk);
+  float t = groundRollTime(env, distance, launch);
+  return t >= 0.0f ? t : distance / std::max(1.0f, 0.5f * launch);
+}
+
 namespace {
 
 Vector3 velocityFrom(float yaw, float elevation, float speed) {
@@ -191,8 +227,7 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
   switch (o.type) {
     case KickType::Pass:
     case KickType::Through: {
-      float endSpeed = o.type == KickType::Through ? 4.0f + 3.0f * power : 5.0f + 4.5f * power;
-      speed = std::min(27.0f, groundPassSpeed(physics.env, distance, endSpeed));
+      speed = groundPassLaunch(physics.env, o.type, distance, power, in.pressure, sk);
       elevation = startH > 0.3f ? -0.05f : 0.0f;
       break;
     }
@@ -202,11 +237,29 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
     case KickType::Cross: {
       float base = o.type == KickType::Cross ? 0.36f : (o.type == KickType::Clear ? 0.62f : 0.52f);
       if (o.type == KickType::GoalKick) base = 0.58f;
-      elevation = base + 0.10f * clampf((distance - 30.0f) / 30.0f, -1.0f, 1.0f) - 0.08f * power;
-      if (o.type == KickType::Cross) elevation = clampf(elevation, 0.22f, 0.5f);
+      // Power decides how the ball travels: soft = floated (higher, slower),
+      // firm = driven (flatter, faster), for long passes and crosses.
+      float powerLift = 0.08f * power;
+      if (o.type == KickType::Lofted) {
+        base = 0.50f;
+        powerLift = 0.20f * power;
+      } else if (o.type == KickType::Cross) {
+        powerLift = 0.14f * power;
+      }
+      elevation = base + 0.10f * clampf((distance - 30.0f) / 30.0f, -1.0f, 1.0f) - powerLift;
+      if (o.type == KickType::Cross) elevation = clampf(elevation, 0.20f, 0.5f);
       // backspin keeps lofted balls in the air a little longer
       float backRate = o.type == KickType::Clear ? 7.0f : 12.0f;
       speed = loftedSpeed(physics, distance, elevation, startH, backRate);
+      // nobody drives a ball faster than he can strike it: a weaker kicker
+      // has to float a long pass higher to get it there
+      float cap = maxStrikeSpeed(sk);
+      if (o.type == KickType::Lofted || o.type == KickType::Cross) {
+        for (int i = 0; i < 6 && speed > cap && elevation < 0.68f; ++i) {
+          elevation += 0.04f;
+          speed = loftedSpeed(physics, distance, elevation, startH, backRate);
+        }
+      }
       if (o.type == KickType::Clear) speed *= 1.0f + 0.15f * power;
       float side = 0.0f;
       if (o.type == KickType::Cross) {
@@ -320,6 +373,10 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
   float incoming = Vector3Length(in.ballVel);
   if (incoming > 4.0f) sigma *= 1.0f + clampf((incoming - 4.0f) / 25.0f, 0.0f, 0.8f) * (1.0f - 0.5f * sk.control);
   if (isShot(o.type) && o.type != KickType::Penalty) sigma *= 1.0f + std::max(0.0f, distance - 16.0f) / 22.0f;
+  // a pass struck very firmly is a little harder to place
+  bool passKick = o.type == KickType::Pass || o.type == KickType::Through || o.type == KickType::Lofted ||
+                  o.type == KickType::Cross;
+  if (passKick) sigma *= 1.0f + 0.3f * clampf((power - 0.6f) / 0.4f, 0.0f, 1.0f);
   float overPower = isShot(o.type) ? std::max(0.0f, power - 0.82f) * 3.0f : 0.0f;
   sigma *= (1.0f + overPower) / std::max(0.4f, in.skillScale);
   float yawErr = clampf(gauss(rng) * sigma, -3.0f * sigma, 3.0f * sigma);

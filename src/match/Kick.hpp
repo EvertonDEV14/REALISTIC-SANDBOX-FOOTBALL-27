@@ -34,6 +34,26 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng);
 // Initial speed of a ground pass that covers `distance` and still has
 // `endSpeed` when it arrives (rolling resistance + drag, closed form).
 float groundPassSpeed(const BallEnvironment& env, float distance, float endSpeed);
+// Time a rolling ball launched at `launch` takes to cover `distance` (closed
+// form of the same rolling model), or -1 when it stops before.
+float groundRollTime(const BallEnvironment& env, float distance, float launch);
+
+// Ground passes (to feet and through balls) follow one model, shared by the
+// kick itself, the AI and the human assistant, so a pass takes the time the
+// players expect it to take:
+// - the speed it reaches the receiver with grows with the distance (a long
+//   pass must be struck harder to keep its pace), with the power chosen, with
+//   the passer's technique and with the pressure on him; a through ball is
+//   weighted softer, for the runner to meet it;
+// - the launch speed comes from the rolling physics, limited by what the
+//   passer can strike.
+float groundPassArrival(KickType type, float distance, float power, float pressure, const Skills& sk);
+float groundPassLaunch(const BallEnvironment& env, KickType type, float distance, float power, float pressure,
+                       const Skills& sk);
+float groundPassTime(const BallEnvironment& env, KickType type, float distance, float power, float pressure,
+                     const Skills& sk);
+// Fastest ball the player can strike (m/s), from shot power and strength.
+float maxStrikeSpeed(const Skills& sk);
 
 // Speed for a lofted kick at `elevation` (radians) to land `distance` away
 // (with `backspin` rad/s of backspin, which makes the ball float further).

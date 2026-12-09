@@ -88,9 +88,35 @@ Option bestPass(Match& m, int i, float pressure) {
     nearestOpponent(m, t, rp, &space);
     // ---- ground pass to feet ----
     {
-      float speed = std::min(24.0f, 9.0f + d * 0.35f);
-      float safe = laneSafety(m, t, pos, rp, speed, false);
-      float gain = threat(m, t, rp) - myThreat;
+      // Played into the receiver's path (where he will be when the ball
+      // gets there) and judged with the pace the pass will really have (same
+      // model as the kick). A contested lane asks for a firmer pass.
+      const BallEnvironment& env = m.physics.env;
+      auto lane = [&](float power, Vector2* aim) {
+        float tt = groundPassTime(env, KickType::Pass, d, power, pressure, p.sk);
+        for (int it = 0; it < 2; ++it) {
+          *aim = clampToRect(Vector2{rp.x + r.body.vel.x * tt, rp.y + r.body.vel.y * tt}, kHalfLength - 1.5f,
+                             kHalfWidth - 1.5f);
+          tt = groundPassTime(env, KickType::Pass, dist(pos, *aim), power, pressure, p.sk);
+        }
+        return laneSafety(m, t, pos, *aim, dist(pos, *aim) / std::max(0.1f, tt), false);
+      };
+      float power = 0.45f;
+      Vector2 aim = rp;
+      float safe = lane(power, &aim);
+      if (safe < 0.85f) {
+        Vector2 firmAim = rp;
+        float firm = lane(0.9f, &firmAim);
+        if (firm > safe + 0.05f) {
+          power = 0.9f;
+          safe = firm;
+          aim = firmAim;
+        }
+      }
+      // threat() is zero far from the goal, so in the own half the ground
+      // gained also counts: without it the build-up only recycles the ball
+      // across the back line
+      float gain = threat(m, t, rp) - myThreat + 0.01f * (fwd(m, t, aim.x) - fwd(m, t, pos.x));
       float v = 0.25f + gain * 2.2f + clampf(space / 8.0f, 0.0f, 1.0f) * 0.35f - (1.0f - safe) * 1.4f;
       if (safe < 0.35f) v -= 0.6f;
       v -= d > 30.0f ? 0.3f : 0.0f;
@@ -98,7 +124,7 @@ Option bestPass(Match& m, int i, float pressure) {
       if (v > best.value) {
         best.value = v;
         best.kick = true;
-        best.order = KickOrder{KickType::Pass, rp, clampf(0.35f + d / 60.0f, 0.3f, 0.8f), j, -1.0f};
+        best.order = KickOrder{KickType::Pass, aim, power, j, -1.0f};
       }
     }
     // ---- through ball into space ahead of a runner ----
@@ -108,9 +134,8 @@ Option bestPass(Match& m, int i, float pressure) {
       Vector2 tgt{rp.x + dir * lead, rp.y + r.body.vel.y * 0.4f};
       tgt = clampToRect(tgt, kHalfLength - 3.0f, kHalfWidth - 1.5f);
       float dd = dist(pos, tgt);
-      float ballT = dd / std::max(6.0f, 10.0f + dd * 0.25f);
-      float safe = laneSafety(m, t, pos, tgt, 10.0f + dd * 0.25f, false);
-      // the runner must get there before the defenders
+      // the runner must get there before the defenders: weighted to arrive
+      // with him, or played firmer when the defenders are closer
       float myT = m.timeToReach(j, tgt);
       float theirT = 1e9f;
       for (int kk = 0; kk < kPlayersPerTeam; ++kk) {
@@ -118,6 +143,13 @@ Option bestPass(Match& m, int i, float pressure) {
         if (!m.players[q].active) continue;
         theirT = std::min(theirT, m.timeToReach(q, tgt));
       }
+      float throughPower = 0.5f;
+      float ballT = groundPassTime(m.physics.env, KickType::Through, dd, throughPower, pressure, p.sk);
+      if (ballT > myT && ballT > theirT - 0.4f) {
+        throughPower = 0.9f;
+        ballT = groundPassTime(m.physics.env, KickType::Through, dd, throughPower, pressure, p.sk);
+      }
+      float safe = laneSafety(m, t, pos, tgt, dd / std::max(0.1f, ballT), false);
       float race = theirT - std::max(myT, ballT);
       float gain = threat(m, t, tgt) - myThreat;
       float v = 0.1f + gain * 2.8f + clampf(race, -1.0f, 1.0f) * 0.6f - (1.0f - safe) * 1.6f;
@@ -126,7 +158,7 @@ Option bestPass(Match& m, int i, float pressure) {
       if (v > best.value) {
         best.value = v;
         best.kick = true;
-        best.order = KickOrder{KickType::Through, tgt, 0.5f, j, -1.0f};
+        best.order = KickOrder{KickType::Through, tgt, throughPower, j, -1.0f};
       }
     }
     // ---- lofted pass / switch of play ----

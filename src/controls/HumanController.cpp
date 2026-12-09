@@ -233,8 +233,12 @@ KickOrder HumanController::buildOrder(Match& m, Cmd which, float power) const {
       o.type = KickType::Pass;
       if (rec >= 0) {
         const MatchPlayer& r = m.players[rec];
+        // lead the receiver by the time the pass will really take
         float d = dist(bp, r.body.pos);
-        float lead = d / 16.0f;
+        float lead = groundPassTime(m.physics.env, KickType::Pass, d, power, 0.0f, p.sk);
+        lead = groundPassTime(m.physics.env, KickType::Pass,
+                              dist(bp, Vector2{r.body.pos.x + r.body.vel.x * lead, r.body.pos.y + r.body.vel.y * lead}),
+                              power, 0.0f, p.sk);
         o.target = Vector2{r.body.pos.x + r.body.vel.x * lead, r.body.pos.y + r.body.vel.y * lead};
         o.receiver = rec;
       } else {
