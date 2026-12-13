@@ -4,379 +4,17 @@
 #include <array>
 #include <cmath>
 
+#include "audio/SynthDsp.hpp"
+
 namespace rsf::sfx {
 
 namespace {
 
-constexpr float kPi = 3.14159265358979f;
-constexpr float kTau = 6.28318530717959f;
-constexpr int kBedRate = 22050;  // crowd and ambience: their energy sits below 6 kHz
-constexpr int kFxRate = 44100;   // whistle and ball contacts
-
-struct Rand {
-  uint32_t s;
-  explicit Rand(uint32_t seed) : s(seed ? seed : 0x9E3779B9u) {
-    for (int i = 0; i < 4; ++i) next();
-  }
-  uint32_t next() {
-    s ^= s << 13;
-    s ^= s >> 17;
-    s ^= s << 5;
-    return s;
-  }
-  float uni() { return static_cast<float>(next() >> 8) * (1.0f / 16777216.0f); }
-  float range(float a, float b) { return a + (b - a) * uni(); }
-  float noise() { return uni() * 2.0f - 1.0f; }
-  int pick(int n) { return static_cast<int>(next() % static_cast<uint32_t>(n)); }
-};
-
-// Audio EQ cookbook biquad, transposed direct form II.
-struct Biquad {
-  float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
-  float z1 = 0.0f, z2 = 0.0f;
-  float run(float x) {
-    float y = b0 * x + z1;
-    z1 = b1 * x - a1 * y + z2;
-    z2 = b2 * x - a2 * y;
-    return y;
-  }
-  void set(float nb0, float nb1, float nb2, float a0, float na1, float na2) {
-    b0 = nb0 / a0;
-    b1 = nb1 / a0;
-    b2 = nb2 / a0;
-    a1 = na1 / a0;
-    a2 = na2 / a0;
-  }
-  static float omega(float f, float sr) { return kTau * std::clamp(f, 10.0f, sr * 0.45f) / sr; }
-  void bandpass(float f, float q, float sr) {  // 0 dB at the centre
-    float w = omega(f, sr), al = std::sin(w) / (2.0f * q), c = std::cos(w);
-    set(al, 0.0f, -al, 1.0f + al, -2.0f * c, 1.0f - al);
-  }
-  void lowpass(float f, float q, float sr) {
-    float w = omega(f, sr), al = std::sin(w) / (2.0f * q), c = std::cos(w);
-    set((1.0f - c) * 0.5f, 1.0f - c, (1.0f - c) * 0.5f, 1.0f + al, -2.0f * c, 1.0f - al);
-  }
-  void highpass(float f, float q, float sr) {
-    float w = omega(f, sr), al = std::sin(w) / (2.0f * q), c = std::cos(w);
-    set((1.0f + c) * 0.5f, -(1.0f + c), (1.0f + c) * 0.5f, 1.0f + al, -2.0f * c, 1.0f - al);
-  }
-};
-
-struct PanGain {
-  float l = 0.7071f, r = 0.7071f;
-};
-PanGain panGain(float pan) {  // 0 left .. 1 right, equal power
-  pan = std::clamp(pan, 0.0f, 1.0f);
-  return PanGain{std::cos(pan * kPi * 0.5f), std::sin(pan * kPi * 0.5f)};
-}
-
-// Interleaved float buffer.
-struct Buf {
-  int sr = kFxRate;
-  int ch = 1;
-  std::vector<float> d;
-  Buf(int rate, int channels, float seconds)
-      : sr(rate), ch(channels), d(static_cast<size_t>(std::max(0.0f, seconds) * static_cast<float>(rate)) * static_cast<size_t>(channels), 0.0f) {}
-  size_t frames() const { return d.size() / static_cast<size_t>(ch); }
-  float rate() const { return static_cast<float>(sr); }
-  void add(size_t frame, float v, const PanGain& g) {
-    if (frame >= frames()) return;
-    if (ch == 1) {
-      d[frame] += v;
-    } else {
-      d[frame * 2] += v * g.l;
-      d[frame * 2 + 1] += v * g.r;
-    }
-  }
-  void mix(const Buf& o, float gain) {
-    size_t n = std::min(d.size(), o.d.size());
-    for (size_t i = 0; i < n; ++i) d[i] += o.d[i] * gain;
-  }
-};
-
-size_t frameAt(const Buf& b, float seconds) { return static_cast<size_t>(std::max(0.0f, seconds) * b.rate()); }
-
-float rms(const Buf& b) {
-  if (b.d.empty()) return 0.0f;
-  double s = 0.0;
-  for (float v : b.d) s += static_cast<double>(v) * v;
-  return static_cast<float>(std::sqrt(s / static_cast<double>(b.d.size())));
-}
-
-void scale(Buf& b, float k) {
-  for (float& v : b.d) v *= k;
-}
-
-void normalizeRms(Buf& b, float target) {
-  float r = rms(b);
-  if (r > 1e-7f) scale(b, target / r);
-}
-
-void normalizePeak(Buf& b, float target) {
-  float p = 0.0f;
-  for (float v : b.d) p = std::max(p, std::fabs(v));
-  if (p > 1e-7f) scale(b, target / p);
-}
-
-// Fades the last `seconds` out (cosine), so a one-shot never ends with a click.
-void fadeTail(Buf& b, float seconds) {
-  size_t n = std::min(b.frames(), frameAt(b, seconds));
-  if (n == 0) return;
-  size_t start = b.frames() - n;
-  for (size_t i = 0; i < n; ++i) {
-    float g = 0.5f + 0.5f * std::cos(kPi * static_cast<float>(i + 1) / static_cast<float>(n));
-    for (int c = 0; c < b.ch; ++c) b.d[(start + i) * static_cast<size_t>(b.ch) + static_cast<size_t>(c)] *= g;
-  }
-}
-
-// Slowly varying random value 0..1 (cosine-interpolated knots).
-struct Drift {
-  float a, b, t = 0.0f, period;
-  Rand* r;
-  Drift(Rand& rng, float periodSeconds) : a(rng.uni()), b(rng.uni()), period(periodSeconds), r(&rng) {}
-  float next(float dt) {
-    t += dt / period;
-    while (t >= 1.0f) {
-      t -= 1.0f;
-      a = b;
-      b = r->uni();
-    }
-    float k = 0.5f - 0.5f * std::cos(t * kPi);
-    return a + (b - a) * k;
-  }
-};
-
-// Schroeder reverb: four damped combs and two all-passes per channel (the
-// right channel uses longer delays for width). Approximates the reflections
-// of the stands and the roof.
-void reverb(Buf& b, float wet, float rt60 = 1.5f) {
-  if (wet <= 0.0f) return;
-  const float combMs[4] = {29.7f, 37.1f, 41.1f, 43.7f};
-  const float apMs[2] = {5.0f, 1.7f};
-  size_t n = b.frames();
-  for (int c = 0; c < b.ch; ++c) {
-    float spread = c == 0 ? 0.0f : 1.37f;
-    std::vector<float> out(n, 0.0f);
-    for (float ms : combMs) {
-      size_t delay = static_cast<size_t>((ms + spread) * 0.001f * b.rate());
-      float g = std::pow(10.0f, -3.0f * (ms + spread) * 0.001f / rt60);
-      std::vector<float> line(delay, 0.0f);
-      size_t pos = 0;
-      float damp = 0.0f;
-      for (size_t i = 0; i < n; ++i) {
-        float y = line[pos];
-        damp = y * 0.55f + damp * 0.45f;  // high frequencies die first
-        line[pos] = b.d[i * static_cast<size_t>(b.ch) + static_cast<size_t>(c)] + damp * g;
-        pos = (pos + 1) % delay;
-        out[i] += y * 0.25f;
-      }
-    }
-    for (float ms : apMs) {
-      size_t delay = static_cast<size_t>((ms + spread * 0.3f) * 0.001f * b.rate());
-      std::vector<float> line(std::max<size_t>(1, delay), 0.0f);
-      size_t pos = 0;
-      for (size_t i = 0; i < n; ++i) {
-        float buf = line[pos];
-        float x = out[i];
-        float y = -0.7f * x + buf;
-        line[pos] = x + 0.7f * y;
-        pos = (pos + 1) % line.size();
-        out[i] = y;
-      }
-    }
-    for (size_t i = 0; i < n; ++i) {
-      float& v = b.d[i * static_cast<size_t>(b.ch) + static_cast<size_t>(c)];
-      v = v * (1.0f - wet * 0.5f) + out[i] * wet;
-    }
-  }
-}
-
-// Cross-fades the frames past loopFrames into the head so the buffer loops
-// without a seam. Equal power for uncorrelated noise, linear for material
-// that repeats exactly (rhythms).
-void loopify(Buf& b, size_t loopFrames, bool equalPower) {
-  size_t total = b.frames();
-  if (loopFrames >= total) return;
-  size_t x = total - loopFrames;
-  size_t ch = static_cast<size_t>(b.ch);
-  for (size_t i = 0; i < x; ++i) {
-    float a = static_cast<float>(i) / static_cast<float>(x);
-    float gh = equalPower ? std::sqrt(a) : a;
-    float gt = equalPower ? std::sqrt(1.0f - a) : 1.0f - a;
-    for (size_t c = 0; c < ch; ++c) {
-      float& head = b.d[i * ch + c];
-      head = head * gh + b.d[(loopFrames + i) * ch + c] * gt;
-    }
-  }
-  b.d.resize(loopFrames * ch);
-}
-
-Pcm toPcm(const Buf& b, bool softClip) {
-  Pcm p;
-  p.sampleRate = b.sr;
-  p.channels = b.ch;
-  p.samples.resize(b.d.size());
-  for (size_t i = 0; i < b.d.size(); ++i) {
-    float v = softClip ? std::tanh(b.d[i]) : std::clamp(b.d[i], -1.0f, 1.0f);
-    p.samples[i] = static_cast<int16_t>(std::lround(v * 32000.0f));
-  }
-  return p;
-}
+using namespace dsp;
 
 // ---------------------------------------------------------------------------
-// Voices
+// Ball contacts, the goal frame and the whistle
 // ---------------------------------------------------------------------------
-struct Formants {
-  float f1, f2, f3;
-};
-enum Vowel { kA, kE, kI, kO, kU };
-constexpr Formants kVowels[5] = {{800, 1200, 2500}, {500, 1800, 2500}, {300, 2200, 2900}, {500, 900, 2400}, {330, 800, 2300}};
-
-// Source (saw + breath noise) through three formant filters.
-struct VoiceFx {
-  Biquad f1, f2, f3;
-  float phase = 0.0f;
-  void tune(const Formants& v, float k, float sr) {
-    f1.bandpass(v.f1 * k, std::max(2.0f, v.f1 * k / 90.0f), sr);
-    f2.bandpass(v.f2 * k, std::max(3.0f, v.f2 * k / 120.0f), sr);
-    f3.bandpass(v.f3 * k, std::max(4.0f, v.f3 * k / 160.0f), sr);
-  }
-  float tick(float f0, float noise, float breath, float sr) {
-    phase += f0 / sr;
-    if (phase >= 1.0f) phase -= 1.0f;
-    float src = (2.0f * phase - 1.0f) * (1.0f - breath) + noise * breath * 1.6f;
-    return f1.run(src) + 0.6f * f2.run(src) + 0.25f * f3.run(src);
-  }
-};
-
-struct BabbleOpts {
-  int voices = 30;
-  float f0Lo = 100.0f, f0Hi = 240.0f;
-  float sylLo = 0.10f, sylHi = 0.30f;
-  float pauseProb = 0.3f, pauseLo = 0.05f, pauseHi = 0.5f;
-  float breath = 0.35f;
-  float intonation = 0.12f;  // pitch movement over a syllable (+ falls, - rises)
-  float gainLo = 0.2f, gainHi = 1.0f;
-  std::vector<int> vowels{kA, kE, kI, kO, kU};
-};
-
-// Many people talking at once: each voice says syllables with a random
-// vowel, pitch and pause; the sum becomes the murmur of the stands.
-void babble(Buf& out, Rand& r, const BabbleOpts& o) {
-  const float sr = out.rate();
-  const float end = static_cast<float>(out.frames()) / sr;
-  for (int v = 0; v < o.voices; ++v) {
-    PanGain pg = panGain(r.uni());
-    float g = r.range(o.gainLo, o.gainHi);
-    g *= g;
-    float k = r.range(0.95f, 1.22f);
-    float base = r.range(o.f0Lo, o.f0Hi);
-    VoiceFx fx;
-    float t = r.range(0.0f, 0.6f);
-    while (t < end) {
-      if (r.uni() < o.pauseProb) t += r.range(o.pauseLo, o.pauseHi);
-      float len = r.range(o.sylLo, o.sylHi);
-      fx.tune(kVowels[o.vowels[static_cast<size_t>(r.pick(static_cast<int>(o.vowels.size())))]], k, sr);
-      float f0 = base * r.range(0.9f, 1.1f);
-      size_t n0 = frameAt(out, t), n1 = frameAt(out, t + len);
-      float inv = 1.0f / static_cast<float>(std::max<size_t>(1, n1 - n0));
-      for (size_t n = n0; n < n1 && n < out.frames(); ++n) {
-        float x = static_cast<float>(n - n0) * inv;
-        float env = std::min(1.0f, x / 0.18f) * std::min(1.0f, (1.0f - x) / 0.3f);
-        float pitch = f0 * (1.0f + o.intonation * (0.5f - x));
-        out.add(n, fx.tick(pitch, r.noise(), o.breath, sr) * env * g, pg);
-      }
-      t += len;
-    }
-  }
-}
-
-struct ShoutOpts {
-  int voices = 40;
-  float start = 0.0f, startJitter = 0.2f;
-  float len = 2.0f, lenJitter = 0.5f;
-  float f0Lo = 200.0f, f0Hi = 380.0f;
-  float glide = 1.0f, glideTime = 1.0f;  // pitch multiplier reached after glideTime
-  float vibratoHz = 5.5f, vibratoDepth = 0.02f;
-  float attack = 0.12f, release = 0.8f;
-  float breath = 0.3f;
-  float gainLo = 0.3f, gainHi = 1.0f;
-  std::vector<int> vowels{kA};
-};
-
-// Sustained voices (cheering, groaning, booing).
-void shout(Buf& out, Rand& r, const ShoutOpts& o) {
-  const float sr = out.rate();
-  for (int v = 0; v < o.voices; ++v) {
-    PanGain pg = panGain(r.uni());
-    float g = r.range(o.gainLo, o.gainHi);
-    g *= g;
-    float onset = o.start + r.range(0.0f, o.startJitter);
-    float len = std::max(0.2f, o.len + r.range(-o.lenJitter, o.lenJitter));
-    float f0 = r.range(o.f0Lo, o.f0Hi);
-    float vib = o.vibratoHz * r.range(0.85f, 1.15f), vp = r.range(0.0f, kTau);
-    VoiceFx fx;
-    fx.tune(kVowels[o.vowels[static_cast<size_t>(r.pick(static_cast<int>(o.vowels.size())))]], r.range(0.95f, 1.2f), sr);
-    size_t n0 = frameAt(out, onset), count = frameAt(out, len);
-    for (size_t i = 0; i < count && n0 + i < out.frames(); ++i) {
-      float t = static_cast<float>(i) / sr;
-      float env = std::min(1.0f, t / o.attack) * std::clamp((len - t) / o.release, 0.0f, 1.0f);
-      float glide = std::pow(o.glide, std::min(1.0f, t / o.glideTime));
-      vp += kTau * vib / sr;
-      float pitch = f0 * glide * (1.0f + o.vibratoDepth * std::sin(vp));
-      out.add(n0 + i, fx.tick(pitch, r.noise(), o.breath, sr) * env * g, pg);
-    }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Percussion and impacts
-// ---------------------------------------------------------------------------
-void clap(Buf& out, Rand& r, float at, float gain) {
-  Biquad bp;
-  bp.bandpass(r.range(900.0f, 2400.0f), 1.3f, out.rate());
-  PanGain pg = panGain(r.uni());
-  size_t n0 = frameAt(out, at), count = frameAt(out, 0.035f);
-  float second = r.range(0.002f, 0.006f);
-  for (size_t i = 0; i < count; ++i) {
-    float t = static_cast<float>(i) / out.rate();
-    float env = std::exp(-t / 0.006f) + (t > second ? 0.5f * std::exp(-(t - second) / 0.005f) : 0.0f);
-    out.add(n0 + i, bp.run(r.noise()) * env * gain * 2.5f, pg);
-  }
-}
-
-// Surdo (big bass drum of the stands).
-void surdo(Buf& out, Rand& r, float at, float gain, float pan) {
-  Biquad lp;
-  lp.lowpass(1200.0f, 0.7f, out.rate());
-  PanGain pg = panGain(pan);
-  size_t n0 = frameAt(out, at), count = frameAt(out, 0.6f);
-  float ph = 0.0f;
-  for (size_t i = 0; i < count; ++i) {
-    float t = static_cast<float>(i) / out.rate();
-    float f = 52.0f + 45.0f * std::exp(-t / 0.03f);
-    ph += kTau * f / out.rate();
-    if (ph > kTau) ph -= kTau;
-    float body = std::sin(ph) * std::exp(-t / 0.24f) * std::min(1.0f, t / 0.002f);
-    float click = lp.run(r.noise()) * std::exp(-t / 0.006f) * 0.35f;
-    out.add(n0 + i, (body + click) * gain, pg);
-  }
-}
-
-// Caixa (snare drum).
-void caixa(Buf& out, Rand& r, float at, float gain, float pan) {
-  Biquad hp, bp;
-  hp.highpass(1800.0f, 0.7f, out.rate());
-  bp.bandpass(3500.0f, 0.8f, out.rate());
-  PanGain pg = panGain(pan);
-  size_t n0 = frameAt(out, at), count = frameAt(out, 0.2f);
-  for (size_t i = 0; i < count; ++i) {
-    float t = static_cast<float>(i) / out.rate();
-    float nz = r.noise();
-    float y = (hp.run(nz) * 0.6f + bp.run(nz) * 0.5f) * std::exp(-t / 0.045f) + std::sin(kTau * 190.0f * t) * std::exp(-t / 0.03f) * 0.35f;
-    out.add(n0 + i, y * gain, pg);
-  }
-}
 
 struct Impact {
   float f0, f1, tau, amp;              // pitch-dropping thump
@@ -453,122 +91,6 @@ void whistle(Buf& out, Rand& r, float at, float len) {
 }
 
 // ---------------------------------------------------------------------------
-// Chants
-// ---------------------------------------------------------------------------
-struct Note {
-  float beat, len;
-  int semi;  // semitones above the root; -99 = rest
-};
-
-void choir(Buf& out, Rand& r, const std::vector<Note>& notes, float bpm, float rootHz, int singers, int vowel, float cycleBeats) {
-  const float sr = out.rate();
-  const float beatSec = 60.0f / bpm;
-  const float end = static_cast<float>(out.frames()) / sr;
-  for (int s = 0; s < singers; ++s) {
-    PanGain pg = panGain(r.uni());
-    float g = r.range(0.35f, 1.0f);
-    float detune = std::pow(2.0f, r.range(-25.0f, 25.0f) / 1200.0f) * (r.uni() < 0.35f ? 0.5f : 1.0f);
-    VoiceFx fx;
-    fx.tune(kVowels[vowel], r.range(0.95f, 1.2f), sr);
-    float vp = r.range(0.0f, kTau);
-    for (float cycle = 0.0f; cycle * cycleBeats * beatSec < end; cycle += 1.0f) {
-      for (const Note& n : notes) {
-        if (n.semi == -99) continue;
-        float start = (cycle * cycleBeats + n.beat) * beatSec + r.range(-0.035f, 0.035f);
-        float len = n.len * beatSec * 0.92f;
-        if (start >= end) continue;
-        float f = rootHz * std::pow(2.0f, static_cast<float>(n.semi) / 12.0f) * detune;
-        size_t n0 = frameAt(out, start), count = frameAt(out, len);
-        for (size_t i = 0; i < count && n0 + i < out.frames(); ++i) {
-          float t = static_cast<float>(i) / sr;
-          float env = std::min(1.0f, t / 0.05f) * std::clamp((len - t) / 0.08f, 0.0f, 1.0f);
-          vp += kTau * 5.0f / sr;
-          float vib = t > 0.15f ? 0.012f * std::sin(vp) : 0.0f;
-          out.add(n0 + i, fx.tick(f * (1.0f + vib), r.noise(), 0.18f, sr) * env * g, pg);
-        }
-      }
-    }
-  }
-}
-
-struct ChantSpec {
-  float bpm = 120.0f;
-  float rootHz = 196.0f;
-  int vowel = kO;
-  int singers = 24;
-  std::vector<Note> melody;
-  std::vector<std::pair<float, float>> surdoHits;  // (beat in bar, gain)
-  std::array<float, 16> caixa{};                   // 16th-note accents per bar
-  std::vector<float> clapBeats;                    // beats of the bar with mass claps
-  int clappers = 32;
-};
-
-Pcm chant(const ChantSpec& c, uint32_t seed) {
-  Rand r(seed);
-  const float beatSec = 60.0f / c.bpm;
-  const float cycle = 16.0f * beatSec;  // four bars
-  const float xfade = 0.25f;
-  Buf voices(kBedRate, 2, cycle + xfade), drums(kBedRate, 2, cycle + xfade), claps(kBedRate, 2, cycle + xfade);
-  choir(voices, r, c.melody, c.bpm, c.rootHz, c.singers, c.vowel, 16.0f);
-  for (int bar = 0; bar < 5; ++bar) {
-    float barStart = static_cast<float>(bar) * 4.0f * beatSec;
-    if (barStart > cycle + xfade) break;
-    for (auto [beat, gain] : c.surdoHits) {
-      surdo(drums, r, barStart + beat * beatSec + r.range(-0.006f, 0.006f), gain, 0.42f);
-      surdo(drums, r, barStart + beat * beatSec + r.range(0.004f, 0.012f), gain * 0.6f, 0.62f);
-    }
-    for (int k = 0; k < 16; ++k) {
-      float acc = c.caixa[static_cast<size_t>(k)];
-      if (acc <= 0.0f) continue;
-      caixa(drums, r, barStart + static_cast<float>(k) * beatSec * 0.25f + r.range(-0.004f, 0.004f), acc, 0.55f);
-    }
-    for (float beat : c.clapBeats)
-      for (int p = 0; p < c.clappers; ++p) clap(claps, r, barStart + beat * beatSec + r.range(-0.022f, 0.022f), r.range(0.3f, 1.0f));
-  }
-  normalizeRms(voices, 0.09f);
-  normalizeRms(drums, 0.075f);
-  normalizeRms(claps, 0.04f);
-  voices.mix(drums, 1.0f);
-  voices.mix(claps, 1.0f);
-  reverb(voices, 0.3f, 1.6f);
-  normalizeRms(voices, 0.15f);
-  loopify(voices, static_cast<size_t>(cycle * kBedRate), false);
-  return toPcm(voices, true);
-}
-
-ChantSpec homeChant() {
-  ChantSpec c;
-  c.bpm = 120.0f;
-  c.rootHz = 196.0f;  // G3
-  c.vowel = kO;
-  c.singers = 26;
-  // Original melody (major): call in bars 1-2, answer in bars 3-4.
-  c.melody = {{0, 1, 7},  {1, 1, 7},  {2, 1, 9},  {3, 1, 7},  {4, 2, 4},  {6, 1, 4},  {7, 1, 2},
-              {8, 1, 4},  {9, 1, 7},  {10, 2, 9}, {12, 1, 7}, {13, 1, 4}, {14, 2, 0}};
-  c.surdoHits = {{0.0f, 1.0f}, {1.5f, 0.5f}, {2.0f, 0.9f}, {3.0f, 0.45f}};
-  c.caixa = {0.9f, 0.25f, 0.25f, 0.8f, 0.25f, 0.25f, 0.8f, 0.25f, 0.9f, 0.25f, 0.25f, 0.8f, 0.25f, 0.25f, 0.8f, 0.3f};
-  c.clapBeats = {1.0f, 3.0f};
-  c.clappers = 36;
-  return c;
-}
-
-ChantSpec awayChant() {
-  ChantSpec c;
-  c.bpm = 120.0f;
-  c.rootHz = 174.6f;  // F3
-  c.vowel = kA;
-  c.singers = 20;
-  // Original melody (minor feel).
-  c.melody = {{0, 0.5f, 0}, {0.5f, 0.5f, 0}, {1, 1, 3},  {2, 1, 5},  {3, 1, 3}, {4, 2, 0},  {6, 2, -2},
-              {8, 1, 0},    {9, 1, 3},       {10, 1, 5}, {11, 1, 7}, {12, 2, 5}, {14, 2, 3}};
-  c.surdoHits = {{0.0f, 1.0f}, {0.75f, 0.45f}, {2.0f, 0.9f}, {2.5f, 0.5f}, {3.0f, 0.4f}};
-  c.caixa = {0.9f, 0.0f, 0.3f, 0.3f, 0.8f, 0.0f, 0.3f, 0.3f, 0.9f, 0.0f, 0.3f, 0.3f, 0.8f, 0.3f, 0.6f, 0.3f};
-  c.clapBeats = {0.0f, 1.0f, 2.0f, 3.0f};
-  c.clappers = 22;
-  return c;
-}
-
-// ---------------------------------------------------------------------------
 // Beds
 // ---------------------------------------------------------------------------
 void brownNoise(Buf& out, Rand& r, float cutoff, float gain, Drift* gust) {
@@ -586,10 +108,10 @@ void brownNoise(Buf& out, Rand& r, float cutoff, float gain, Drift* gust) {
 
 Pcm crowdBed(uint32_t seed) {
   Rand r(seed);
-  const float loop = 10.0f, xf = 1.0f;
+  const float loop = 16.0f, xf = 1.0f;  // long enough that no voice is heard coming back
   Buf voices(kBedRate, 2, loop + xf), rumble(kBedRate, 2, loop + xf);
   BabbleOpts o;
-  o.voices = 44;
+  o.voices = 56;
   o.f0Lo = 95.0f;
   o.f0Hi = 260.0f;
   o.sylLo = 0.09f;
@@ -609,10 +131,10 @@ Pcm crowdBed(uint32_t seed) {
 
 Pcm crowdTension(uint32_t seed) {
   Rand r(seed);
-  const float loop = 10.0f, xf = 1.0f;
+  const float loop = 12.0f, xf = 1.0f;
   Buf voices(kBedRate, 2, loop + xf), roar(kBedRate, 2, loop + xf);
   BabbleOpts o;
-  o.voices = 40;
+  o.voices = 52;
   o.f0Lo = 170.0f;
   o.f0Hi = 340.0f;
   o.sylLo = 0.35f;
@@ -679,23 +201,37 @@ const char* matchShotName(MatchShot s) {
   static const char* kNames[kMatchShotCount] = {"whistle-short", "whistle-double", "whistle-end", "kick-pass", "kick-shot",
                                                 "header",        "touch",          "bounce",      "catch",     "parry",
                                                 "post",          "net",            "boards",      "tackle",    "roar",
-                                                "groan",         "gasp",           "applause",    "jeers"};
+                                                "groan",         "gasp",           "applause",    "jeers",     "ole"};
   int i = static_cast<int>(s);
   return i >= 0 && i < kMatchShotCount ? kNames[i] : "shot";
 }
 
+int matchShotVariants(MatchShot s) {
+  switch (s) {
+    case MatchShot::Roar:
+    case MatchShot::Groan:
+    case MatchShot::Gasp:
+    case MatchShot::Applause:
+    case MatchShot::Jeers:
+    case MatchShot::Ole: return kMaxShotVariants;
+    default: return 1;
+  }
+}
+
 Pcm synthesizeLoop(MatchLoop which, uint32_t seed) {
+  FlushDenormals ftz;
   switch (which) {
     case MatchLoop::CrowdBed: return crowdBed(seed);
     case MatchLoop::CrowdTension: return crowdTension(seed + 1);
-    case MatchLoop::ChantHome: return chant(homeChant(), seed + 2);
-    case MatchLoop::ChantAway: return chant(awayChant(), seed + 3);
+    case MatchLoop::ChantHome:
+    case MatchLoop::ChantAway: return chantLoop(which, seed);
     case MatchLoop::Ambience: return ambience(seed + 4);
   }
   return {};
 }
 
 Pcm synthesizeShot(MatchShot which, uint32_t seed) {
+  FlushDenormals ftz;
   Rand r(seed * 2654435761u + static_cast<uint32_t>(which) * 97u + 1u);
   switch (which) {
     case MatchShot::WhistleShort: {
@@ -805,7 +341,7 @@ Pcm synthesizeShot(MatchShot which, uint32_t seed) {
     case MatchShot::Roar: {
       Buf b(kBedRate, 2, 4.8f), noise(kBedRate, 2, 4.8f), claps(kBedRate, 2, 4.8f);
       ShoutOpts o;
-      o.voices = 52;
+      o.voices = 64;
       o.startJitter = 0.3f;
       o.len = 3.2f;
       o.lenJitter = 0.8f;
@@ -813,11 +349,11 @@ Pcm synthesizeShot(MatchShot which, uint32_t seed) {
       o.f0Hi = 420.0f;
       o.glide = 1.15f;
       o.glideTime = 0.6f;
-      o.vibratoHz = 6.0f;
-      o.vibratoDepth = 0.03f;
+      o.wobbleHz = 6.0f;
+      o.wobbleDepth = 0.03f;
       o.attack = 0.18f;
       o.release = 1.2f;
-      o.vowels = {kA, kA, kO, kE};
+      o.vowels = {kO, kO, kA, kE};  // "gooool" and "aaah"
       shout(b, r, o);
       for (int c = 0; c < 2; ++c) {
         Biquad bp;
@@ -849,8 +385,8 @@ Pcm synthesizeShot(MatchShot which, uint32_t seed) {
       o.f0Hi = 330.0f;
       o.glide = 0.62f;
       o.glideTime = 1.6f;
-      o.vibratoHz = 4.5f;
-      o.vibratoDepth = 0.015f;
+      o.wobbleHz = 4.5f;
+      o.wobbleDepth = 0.015f;
       o.attack = 0.22f;
       o.release = 0.8f;
       o.breath = 0.35f;
@@ -871,7 +407,7 @@ Pcm synthesizeShot(MatchShot which, uint32_t seed) {
       o.f0Hi = 340.0f;
       o.glide = 1.3f;
       o.glideTime = 0.3f;
-      o.vibratoDepth = 0.0f;
+      o.wobbleDepth = 0.0f;
       o.attack = 0.05f;
       o.release = 0.45f;
       o.breath = 0.55f;
@@ -888,16 +424,22 @@ Pcm synthesizeShot(MatchShot which, uint32_t seed) {
         if (t > 3.0f) t = r.range(0.0f, 2.0f);
         clap(b, r, t, r.range(0.2f, 1.0f));
       }
+      // whoops of encouragement: short, rising, each at its own pitch
       ShoutOpts o;
-      o.voices = 10;
-      o.startJitter = 1.5f;
-      o.len = 0.5f;
-      o.lenJitter = 0.15f;
-      o.f0Lo = 260.0f;
-      o.f0Hi = 420.0f;
-      o.attack = 0.05f;
-      o.release = 0.2f;
-      o.vowels = {kE, kU};
+      o.voices = 22;
+      o.startJitter = 1.6f;
+      o.len = 0.38f;
+      o.lenJitter = 0.12f;
+      o.f0Lo = 240.0f;
+      o.f0Hi = 430.0f;
+      o.glide = 1.3f;
+      o.glideTime = 0.3f;
+      o.wobbleHz = 7.0f;
+      o.wobbleDepth = 0.035f;
+      o.attack = 0.04f;
+      o.release = 0.15f;
+      o.breath = 0.4f;
+      o.vowels = {kE, kU, kO};
       shout(cheers, r, o);
       normalizeRms(b, 0.08f);
       normalizeRms(cheers, 0.025f);
@@ -943,6 +485,43 @@ Pcm synthesizeShot(MatchShot which, uint32_t seed) {
       b.mix(boo, 1.0f);
       reverb(b, 0.3f, 1.5f);
       fadeTail(b, 0.35f);
+      normalizePeak(b, 0.9f);
+      return toPcm(b, true);
+    }
+    case MatchShot::Ole: {
+      // "o-lé!": a short "o" and a long accented "lé", the whole stand
+      // shouting with the pass (each voice at its own pitch and moment)
+      Buf b(kBedRate, 2, 1.7f);
+      ShoutOpts o;
+      o.voices = 48;
+      o.startJitter = 0.09f;
+      o.len = 0.2f;
+      o.lenJitter = 0.05f;
+      o.f0Lo = 180.0f;
+      o.f0Hi = 300.0f;
+      o.glide = 1.06f;
+      o.glideTime = 0.15f;
+      o.wobbleDepth = 0.01f;
+      o.attack = 0.03f;
+      o.release = 0.08f;
+      o.breath = 0.35f;
+      o.vowels = {kO};
+      shout(b, r, o);
+      ShoutOpts l = o;
+      l.start = 0.24f;
+      l.startJitter = 0.1f;
+      l.len = 0.55f;
+      l.lenJitter = 0.15f;
+      l.f0Lo = 210.0f;
+      l.f0Hi = 360.0f;
+      l.glide = 0.85f;
+      l.glideTime = 0.5f;
+      l.attack = 0.04f;
+      l.release = 0.25f;
+      l.vowels = {kE};
+      shout(b, r, l);
+      reverb(b, 0.4f, 1.8f);
+      fadeTail(b, 0.3f);
       normalizePeak(b, 0.9f);
       return toPcm(b, true);
     }

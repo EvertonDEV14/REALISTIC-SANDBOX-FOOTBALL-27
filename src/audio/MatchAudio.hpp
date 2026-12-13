@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "audio/CrowdDirector.hpp"
 #include "audio/MatchSynth.hpp"
 #include "match/MatchEvents.hpp"
 #include "raylib.h"
@@ -28,12 +29,14 @@ struct MatchVolumes {
   bool muted = false;
 };
 
-// Sound of a match. Layers that loop (stadium ambience, crowd murmur,
-// tension, one chant per side) are mixed from the crowd emotions; one-shots
-// (whistle, ball contacts, crowd reactions) follow the match events and are
-// panned from where they happen relative to the camera. Every sound is
-// synthesized (MatchSynth) unless the club or the stadium imported its own
-// file. Without an audio device the match is silent.
+// Sound of a match. Layers that loop (stadium ambience, crowd murmur, the
+// agitated stands, the drum section and chanting of each side) are mixed from
+// the crowd emotions; one-shots (whistle, ball contacts, crowd reactions)
+// follow the match events and are panned from where they happen relative to
+// the camera. What the crowd does (levels, songs, which reaction is heard) is
+// decided by CrowdDirector. Every sound is synthesized (MatchSynth) unless
+// the club or the stadium imported its own file. Without an audio device the
+// match is silent.
 class MatchAudio {
  public:
   MatchAudio() = default;
@@ -81,7 +84,9 @@ class MatchAudio {
   bool openStream(Stream& s, std::vector<unsigned char> bytes, bool loop);
   bool openShot(Pool& p, const std::filesystem::path& file, int voices, std::vector<std::string>* warnings, const char* what);
   void closePool(Pool& p);
-  void playPool(Pool& p, float gain, float pan, float pitch, bool crowd);
+  Sound* playPool(Pool& p, float gain, float pan, float pitch, bool crowd);
+  void startCue(const CrowdCue& cue, float sideGain, float pan);
+  void updateCues();
   bool openFile(Stream& s, const std::filesystem::path& file, bool loop, std::vector<std::string>* warnings, const char* what);
   void closeStream(Stream& s);
   void play(sfx::MatchShot which, float gain, float pan, float pitch = 1.0f);
@@ -101,13 +106,16 @@ class MatchAudio {
   Stream anthem_, goalSong_[2];
   bool anthemOn_ = false;
   int goalPlaying_ = -1;
-  std::array<Pool, sfx::kMatchShotCount> shots_;
+  std::array<std::array<Pool, sfx::kMaxShotVariants>, sfx::kMatchShotCount> shots_;
   Pool whistleFile_, goalFx_;        // imported system sounds
   std::vector<float> whistleQueue_;  // repeats of the imported whistle (seconds left)
-  // chant cycles: each side sings for a while, then rests
-  std::array<float, 2> chantTimer_{0.0f, 0.0f};
-  std::array<bool, 2> chanting_{true, false};
-  std::array<float, 2> chantLevel_{0.0f, 0.0f};
+  CrowdDirector director_;
+  struct ActiveCue {
+    uint32_t id;
+    Sound* sound;
+    float gain;  // before the fade of the director and the volume settings
+  };
+  std::vector<ActiveCue> cues_;      // crowd reactions playing
   uint32_t rng_ = 0x2545F491u;
   float synthSeconds_ = 0.0f;
   int played_ = 0;

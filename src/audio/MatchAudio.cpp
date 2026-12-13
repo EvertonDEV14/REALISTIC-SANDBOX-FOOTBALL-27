@@ -18,13 +18,14 @@ using sfx::MatchShot;
 namespace {
 
 // Bump when the synthesis changes so cached files are rebuilt.
-constexpr const char* kCacheTag = "match-audio-v1";
+constexpr const char* kCacheTag = "match-audio-v2";
+constexpr uint32_t kLoopSeed = 0x5EED0100u;
 
 // Synthesized sounds of this session (WAV images): built once (or read
 // from the disk cache) and shared by every match.
 struct SynthCache {
   std::array<std::vector<unsigned char>, sfx::kMatchLoopCount> loops;
-  std::array<std::vector<unsigned char>, sfx::kMatchShotCount> shots;
+  std::array<std::array<std::vector<unsigned char>, sfx::kMaxShotVariants>, sfx::kMatchShotCount> shots;
 };
 SynthCache& synthCache() {
   static SynthCache c;
@@ -55,21 +56,20 @@ std::vector<unsigned char> obtain(const std::filesystem::path& dir, const char* 
   return wav;
 }
 
+bool crowdShot(MatchShot s) { return static_cast<int>(s) >= static_cast<int>(MatchShot::Roar); }
+
 int poolSize(MatchShot s) {
   switch (s) {
     case MatchShot::KickPass:
     case MatchShot::Touch:
     case MatchShot::Bounce: return 4;
     case MatchShot::KickShot:
-    case MatchShot::Tackle:
-    case MatchShot::Applause:
-    case MatchShot::Jeers:
-    case MatchShot::Groan: return 2;
-    default: return 1;
+    case MatchShot::Tackle: return 2;
+    default: return crowdShot(s) ? 2 : 1;  // a take of a crowd reaction may still ring when the other side uses it
   }
 }
 
-bool crowdShot(MatchShot s) { return static_cast<int>(s) >= static_cast<int>(MatchShot::Roar); }
+MatchLoop chantOf(int side) { return side == 1 ? MatchLoop::ChantAway : MatchLoop::ChantHome; }
 
 }  // namespace
 
@@ -84,27 +84,40 @@ bool MatchAudio::init(const MatchAudioSetup& setup, std::vector<std::string>* wa
     auto& slot = c.loops[static_cast<size_t>(i)];
     if (slot.empty())
       slot = obtain(dir, sfx::matchLoopName(static_cast<MatchLoop>(i)),
-                    [i] { return sfx::synthesizeLoop(static_cast<MatchLoop>(i), 0x5EED0100u); }, &synthSeconds_);
+                    [i] { return sfx::synthesizeLoop(static_cast<MatchLoop>(i), kLoopSeed); }, &synthSeconds_);
   }
   for (int i = 0; i < sfx::kMatchShotCount; ++i) {
-    auto& slot = c.shots[static_cast<size_t>(i)];
-    if (slot.empty())
-      slot = obtain(dir, sfx::matchShotName(static_cast<MatchShot>(i)), [i] { return sfx::synthesizeShot(static_cast<MatchShot>(i), 7u); },
-                    &synthSeconds_);
+    auto which = static_cast<MatchShot>(i);
+    for (int v = 0; v < sfx::matchShotVariants(which); ++v) {
+      auto& slot = c.shots[static_cast<size_t>(i)][static_cast<size_t>(v)];
+      if (!slot.empty()) continue;
+      std::string name = sfx::matchShotName(which);
+      if (v > 0) name += "-" + std::to_string(v + 1);
+      uint32_t seed = 7u + 101u * static_cast<uint32_t>(v);  // every take of a reaction is another crowd
+      slot = obtain(dir, name.c_str(), [which, seed] { return sfx::synthesizeShot(which, seed); }, &synthSeconds_);
+    }
   }
   if (synthSeconds_ > 0.0f) log::info("Sons da partida sintetizados em %.2f s.", synthSeconds_);
 
+  std::array<float, sfx::kMatchShotCount> shotSeconds{};
+  std::array<int, sfx::kMatchShotCount> variants{};
   for (int i = 0; i < sfx::kMatchShotCount; ++i) {
-    const auto& bytes = c.shots[static_cast<size_t>(i)];
-    Wave w = LoadWaveFromMemory(".wav", bytes.data(), static_cast<int>(bytes.size()));
-    if (w.data == nullptr) continue;
-    Pool& p = shots_[static_cast<size_t>(i)];
-    p.base = LoadSoundFromWave(w);
-    UnloadWave(w);
-    if (p.base.stream.buffer == nullptr) continue;
-    p.count = std::min<int>(static_cast<int>(p.alias.size()), poolSize(static_cast<MatchShot>(i)) - 1);
-    for (int k = 0; k < p.count; ++k) p.alias[static_cast<size_t>(k)] = LoadSoundAlias(p.base);
-    p.loaded = true;
+    for (int v = 0; v < sfx::kMaxShotVariants; ++v) {
+      const auto& bytes = c.shots[static_cast<size_t>(i)][static_cast<size_t>(v)];
+      if (bytes.empty()) break;
+      Wave w = LoadWaveFromMemory(".wav", bytes.data(), static_cast<int>(bytes.size()));
+      if (w.data == nullptr) break;
+      float seconds = w.sampleRate ? static_cast<float>(w.frameCount) / static_cast<float>(w.sampleRate) : 0.0f;
+      Pool& p = shots_[static_cast<size_t>(i)][static_cast<size_t>(v)];
+      p.base = LoadSoundFromWave(w);
+      UnloadWave(w);
+      if (p.base.stream.buffer == nullptr) break;
+      p.count = std::min<int>(static_cast<int>(p.alias.size()), poolSize(static_cast<MatchShot>(i)) - 1);
+      for (int k = 0; k < p.count; ++k) p.alias[static_cast<size_t>(k)] = LoadSoundAlias(p.base);
+      p.loaded = true;
+      shotSeconds[static_cast<size_t>(i)] = std::max(shotSeconds[static_cast<size_t>(i)], seconds);
+      variants[static_cast<size_t>(i)] = v + 1;
+    }
   }
 
   auto synthLoop = [&](MatchLoop l) { openStream(loops_[static_cast<size_t>(l)], c.loops[static_cast<size_t>(l)], true); };
@@ -123,14 +136,30 @@ bool MatchAudio::init(const MatchAudioSetup& setup, std::vector<std::string>* wa
   if (!setup.homeGoal.empty()) openFile(goalSong_[0], setup.homeGoal, false, warnings, "som de gol do mandante");
   if (!setup.awayGoal.empty()) openFile(goalSong_[1], setup.awayGoal, false, warnings, "som de gol do visitante");
 
-  for (Stream& s : loops_) {
+  // A synthesized chant is a song of the drum section: the director starts
+  // it from its call and stops it in its final silence. A recording keeps
+  // looping (its level follows the director).
+  std::array<ChantTrack, 2> tracks;
+  for (int s = 0; s < 2; ++s) {
+    const Stream& st = loops_[static_cast<size_t>(chantOf(s))];
+    ChantTrack& t = tracks[static_cast<size_t>(s)];
+    t.loaded = st.loaded;
+    if (!st.loaded || st.imported) continue;
+    sfx::ChantLayout lay = sfx::chantLayout(chantOf(s), kLoopSeed);
+    float seconds = st.music.stream.sampleRate ? static_cast<float>(st.music.frameCount) / static_cast<float>(st.music.stream.sampleRate) : 0.0f;
+    t.song = lay.seconds > 0.0f && std::fabs(seconds - lay.seconds) < 0.05f;  // the stream is the song the layout describes
+    t.seconds = seconds;
+    t.gapStart = lay.gapStart;
+  }
+  for (int i = 0; i < sfx::kMatchLoopCount; ++i) {
+    Stream& s = loops_[static_cast<size_t>(i)];
     if (!s.loaded) continue;
     SetMusicVolume(s.music, 0.0f);
-    PlayMusicStream(s.music);
+    bool song = (i == static_cast<int>(MatchLoop::ChantHome) && tracks[0].song) || (i == static_cast<int>(MatchLoop::ChantAway) && tracks[1].song);
+    if (!song) PlayMusicStream(s.music);
   }
-  chantTimer_ = {22.0f, 9.0f};
-  chanting_ = {true, false};
-  chantLevel_ = {0.0f, 0.0f};
+  director_.reset(tracks, shotSeconds, variants, 0x2545F491u);
+  cues_.clear();
   ready_ = true;
   return true;
 }
@@ -218,11 +247,13 @@ void MatchAudio::closeStream(Stream& s) {
 
 void MatchAudio::shutdown() {
   if (!ready_) return;
+  cues_.clear();
   for (Stream& s : loops_) closeStream(s);
   closeStream(anthem_);
   closeStream(goalSong_[0]);
   closeStream(goalSong_[1]);
-  for (Pool& p : shots_) closePool(p);
+  for (auto& takes : shots_)
+    for (Pool& p : takes) closePool(p);
   closePool(whistleFile_);
   closePool(goalFx_);
   whistleQueue_.clear();
@@ -247,12 +278,14 @@ void MatchAudio::suspend(bool suspended) {
   if (goalPlaying_ >= 0) apply(goalSong_[goalPlaying_]);
   if (!suspended) return;
   whistleQueue_.clear();
+  cues_.clear();
   auto stop = [](Pool& p) {
     if (!p.loaded) return;
     StopSound(p.base);
     for (int k = 0; k < p.count; ++k) StopSound(p.alias[static_cast<size_t>(k)]);
   };
-  for (Pool& p : shots_) stop(p);
+  for (auto& takes : shots_)
+    for (Pool& p : takes) stop(p);
   stop(whistleFile_);
   stop(goalFx_);
 }
@@ -275,14 +308,14 @@ float MatchAudio::distanceGain(Vector3 pos) const {
 }
 
 void MatchAudio::play(MatchShot which, float gain, float pan, float pitch) {
-  playPool(shots_[static_cast<size_t>(which)], gain, pan, pitch, crowdShot(which));
+  playPool(shots_[static_cast<size_t>(which)][0], gain, pan, pitch, crowdShot(which));
 }
 
-void MatchAudio::playPool(Pool& p, float gain, float pan, float pitch, bool crowd) {
-  if (!ready_ || paused_) return;
-  if (!p.loaded) return;
+Sound* MatchAudio::playPool(Pool& p, float gain, float pan, float pitch, bool crowd) {
+  if (!ready_ || paused_) return nullptr;
+  if (!p.loaded) return nullptr;
   float g = gain * (vol_.muted ? 0.0f : vol_.master) * (crowd ? vol_.crowd : vol_.effects);
-  if (g <= 0.002f) return;
+  if (g <= 0.002f) return nullptr;
   int total = 1 + p.count;
   auto voice = [&](int k) -> Sound& { return k == 0 ? p.base : p.alias[static_cast<size_t>(k - 1)]; };
   int chosen = p.next % total;
@@ -301,6 +334,32 @@ void MatchAudio::playPool(Pool& p, float gain, float pan, float pitch, bool crow
   SetSoundPitch(s, pitch);
   PlaySound(s);
   ++played_;
+  return &s;
+}
+
+void MatchAudio::startCue(const CrowdCue& cue, float sideGain, float pan) {
+  if (cue.shot >= static_cast<MatchShot>(sfx::kMatchShotCount) || cue.variant < 0 || cue.variant >= sfx::kMaxShotVariants) return;
+  float gain = std::clamp(cue.gain, 0.0f, 1.0f) * sideGain;
+  Sound* s = playPool(shots_[static_cast<size_t>(cue.shot)][static_cast<size_t>(cue.variant)], gain, pan, cue.pitch, true);
+  if (!s) return;
+  // a voice taken over by this cue no longer belongs to an older one
+  cues_.erase(std::remove_if(cues_.begin(), cues_.end(), [s](const ActiveCue& a) { return a.sound == s; }), cues_.end());
+  cues_.push_back({cue.id, s, gain});
+}
+
+void MatchAudio::updateCues() {
+  const float master = vol_.muted ? 0.0f : vol_.master;
+  for (size_t i = 0; i < cues_.size();) {
+    ActiveCue& a = cues_[i];
+    float fade = director_.cueFade(a.id);
+    if (fade <= 0.001f || !IsSoundPlaying(*a.sound)) {
+      if (fade <= 0.001f) StopSound(*a.sound);  // faded out under a more important reaction
+      cues_.erase(cues_.begin() + static_cast<std::ptrdiff_t>(i));
+      continue;
+    }
+    SetSoundVolume(*a.sound, std::clamp(a.gain * master * vol_.crowd * fade, 0.0f, 1.0f));
+    ++i;
+  }
 }
 
 void MatchAudio::playAt(MatchShot which, float gain, Vector3 pos, float pitch) {
@@ -402,31 +461,29 @@ void MatchAudio::update(float dt, const render::CrowdMoodTracker& c, const std::
   const float homeK = std::clamp((1.0f - awayShare) * 1.1f, 0.2f, 1.0f);
   const float awayK = std::clamp(awayShare * 4.0f, 0.15f, 1.0f);
 
-  // chant cycles: sing for a while, rest, sing again; joy forces singing
+  CrowdFeel feel;
   for (int s = 0; s < 2; ++s) {
-    chantTimer_[static_cast<size_t>(s)] -= dt;
-    if (chantTimer_[static_cast<size_t>(s)] <= 0.0f) {
-      chanting_[static_cast<size_t>(s)] = !chanting_[static_cast<size_t>(s)];
-      rng_ = rng_ * 1664525u + 1013904223u;
-      float u = static_cast<float>(rng_ >> 8) / 16777216.0f;
-      chantTimer_[static_cast<size_t>(s)] = chanting_[static_cast<size_t>(s)] ? 18.0f + 22.0f * u : 8.0f + 14.0f * u;
-    }
-    bool forced = c.joy(s) > 0.3f || pres > 0.3f;
-    float want = (chanting_[static_cast<size_t>(s)] || forced) ? 1.0f : 0.0f;
-    want *= 1.0f - 0.8f * c.sadness(s);
-    chantLevel_[static_cast<size_t>(s)] += (want - chantLevel_[static_cast<size_t>(s)]) * (1.0f - std::exp(-dt / 1.5f));
+    feel.tension[static_cast<size_t>(s)] = c.tension(s);
+    feel.pulse[static_cast<size_t>(s)] = c.pulse(s);
+    feel.joy[static_cast<size_t>(s)] = c.joy(s);
+    feel.sadness[static_cast<size_t>(s)] = c.sadness(s);
   }
+  feel.presentation = pres;
+  std::array<float, 2> chantPos{};
+  for (int s = 0; s < 2; ++s) {
+    const Stream& st = loops_[static_cast<size_t>(chantOf(s))];
+    if (st.loaded && IsMusicStreamPlaying(st.music)) chantPos[static_cast<size_t>(s)] = GetMusicTimePlayed(st.music);
+  }
+  director_.update(dt, feel, chantPos);
+  const CrowdLevels& lv = director_.levels();
+
   float duck = goalPlaying_ >= 0 ? 0.35f : 1.0f;
   if (anthemOn_ && anthem_.loaded) duck = std::min(duck, 0.3f);
-  const float tension = std::max(c.tension(0), c.tension(1));
-  const float loud = c.loudness();
-
   float target[sfx::kMatchLoopCount];
-  target[static_cast<int>(MatchLoop::CrowdBed)] = crowd * (0.5f + 0.3f * loud + 0.2f * pres);
-  target[static_cast<int>(MatchLoop::CrowdTension)] = crowd * std::clamp(tension * 0.95f + pres * 0.35f, 0.0f, 1.0f) * duck;
-  target[static_cast<int>(MatchLoop::ChantHome)] =
-      crowd * homeK * std::clamp(0.3f + 0.45f * c.joy(0) + 0.2f * pres, 0.0f, 1.0f) * chantLevel_[0] * duck;
-  target[static_cast<int>(MatchLoop::ChantAway)] = crowd * awayK * std::clamp(0.35f + 0.5f * c.joy(1), 0.0f, 1.0f) * chantLevel_[1] * duck;
+  target[static_cast<int>(MatchLoop::CrowdBed)] = crowd * lv.bed;
+  target[static_cast<int>(MatchLoop::CrowdTension)] = crowd * lv.agitation * duck;
+  target[static_cast<int>(MatchLoop::ChantHome)] = crowd * homeK * lv.chant[0] * duck;
+  target[static_cast<int>(MatchLoop::ChantAway)] = crowd * awayK * lv.chant[1] * duck;
   target[static_cast<int>(MatchLoop::Ambience)] = vol_.ambience * 0.55f;
   // the beds are mixed about 3 dB above their stored level (measured: crowd
   // around -24 dBFS at the default volumes, kicks and roars still below 0 dBFS)
@@ -434,9 +491,24 @@ void MatchAudio::update(float dt, const render::CrowdMoodTracker& c, const std::
   for (int i = 0; i < sfx::kMatchLoopCount; ++i) {
     Stream& s = loops_[static_cast<size_t>(i)];
     if (!s.loaded) continue;
-    drive(s, master * target[i] * kBedGain, dt);
+    const float want = master * target[i] * kBedGain;
+    const bool chant = i == static_cast<int>(MatchLoop::ChantHome) || i == static_cast<int>(MatchLoop::ChantAway);
+    if (chant) {
+      const int side = i == static_cast<int>(MatchLoop::ChantAway) ? 1 : 0;
+      if (director_.takeChantStart(side)) {
+        // a song of the drum section starts from its call, at once
+        StopMusicStream(s.music);
+        PlayMusicStream(s.music);
+        s.level = want;
+        SetMusicVolume(s.music, std::clamp(want, 0.0f, 1.0f));
+      } else if (!director_.chantRunning(side) && IsMusicStreamPlaying(s.music) && s.level < 0.002f) {
+        StopMusicStream(s.music);  // stopped in its silence: the next song starts from its call
+      }
+    }
+    // the crowd layers come already smoothed by the director
+    drive(s, want, dt, i == static_cast<int>(MatchLoop::Ambience) ? 0.35f : 0.06f);
     if (i == static_cast<int>(MatchLoop::ChantAway)) SetMusicPan(s.music, 0.5f - 0.5f * panOf(setup_.awaySector) * 0.7f);
-    UpdateMusicStream(s.music);
+    if (IsMusicStreamPlaying(s.music)) UpdateMusicStream(s.music);
   }
   if (anthem_.loaded) {
     drive(anthem_, anthemOn_ ? vol_.music * master : 0.0f, dt, anthemOn_ ? 0.4f : 0.8f);
@@ -450,29 +522,25 @@ void MatchAudio::update(float dt, const render::CrowdMoodTracker& c, const std::
     if (!IsMusicStreamPlaying(g.music)) goalPlaying_ = -1;
   }
 
-  if (paused_) return;
-  for (size_t i = 0; i < whistleQueue_.size();) {
-    whistleQueue_[i] -= dt;
-    if (whistleQueue_[i] <= 0.0f) {
-      playPool(whistleFile_, 0.85f, 0.0f, 1.0f, false);
-      whistleQueue_.erase(whistleQueue_.begin() + static_cast<std::ptrdiff_t>(i));
-    } else {
-      ++i;
+  if (!paused_) {
+    for (size_t i = 0; i < whistleQueue_.size();) {
+      whistleQueue_[i] -= dt;
+      if (whistleQueue_[i] <= 0.0f) {
+        playPool(whistleFile_, 0.85f, 0.0f, 1.0f, false);
+        whistleQueue_.erase(whistleQueue_.begin() + static_cast<std::ptrdiff_t>(i));
+      } else {
+        ++i;
+      }
+    }
+    for (const render::CrowdReaction& r : reactions) {
+      std::optional<CrowdCue> cue = director_.react(r);
+      if (!cue) continue;
+      float side = cue->side == 1 ? awayK : homeK;
+      float pan = cue->side == 1 ? panOf(setup_.awaySector) * 0.7f : 0.0f;
+      startCue(*cue, side * fillK, pan);
     }
   }
-  for (const render::CrowdReaction& r : reactions) {
-    MatchShot shot = MatchShot::Applause;
-    switch (r.kind) {
-      case render::CrowdShout::GoalRoar: shot = MatchShot::Roar; break;
-      case render::CrowdShout::Groan: shot = MatchShot::Groan; break;
-      case render::CrowdShout::Gasp: shot = MatchShot::Gasp; break;
-      case render::CrowdShout::Applause: shot = MatchShot::Applause; break;
-      case render::CrowdShout::Whistles: shot = MatchShot::Jeers; break;
-    }
-    float side = r.side == 1 ? awayK : homeK;
-    float pan = r.side == 1 ? panOf(setup_.awaySector) * 0.7f : 0.0f;
-    play(shot, std::clamp(r.strength, 0.0f, 1.0f) * side * fillK, pan, 1.0f);
-  }
+  updateCues();
 }
 
 std::string MatchAudio::describe() const {
@@ -480,8 +548,9 @@ std::string MatchAudio::describe() const {
   int imported = 0;
   for (const Stream& s : loops_) imported += s.imported ? 1 : 0;
   imported += anthem_.imported + goalSong_[0].imported + goalSong_[1].imported + whistleFile_.loaded + goalFx_.loaded;
-  return str::fmt("Áudio: %d camadas (%d importadas), cânticos %.0f%%/%.0f%%, %d efeitos tocados", sfx::kMatchLoopCount, imported,
-                  chantLevel_[0] * 100.0f, chantLevel_[1] * 100.0f, played_);
+  const CrowdLevels& lv = director_.levels();
+  return str::fmt("Áudio: %d camadas (%d importadas), %s (%.0f%%/%.0f%%), %d efeitos tocados", sfx::kMatchLoopCount, imported,
+                  director_.describe().c_str(), lv.chant[0] * 100.0f, lv.chant[1] * 100.0f, played_);
 }
 
 }  // namespace rsf

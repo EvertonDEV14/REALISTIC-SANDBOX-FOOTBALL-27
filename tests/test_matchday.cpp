@@ -100,22 +100,28 @@ TEST_CASE("áudio da partida: ambientes em loop sem salto no ponto de emenda") {
     std::string name = sfx::matchLoopName(which);
     sfx::Pcm pcm = sfx::synthesizeLoop(which, 3u);
     REQUIRE(!pcm.samples.empty());
+    // a chant is one song of the drum section (call, grooves, break, silence)
+    bool song = which == sfx::MatchLoop::ChantHome || which == sfx::MatchLoop::ChantAway;
     CHECK_EQ(pcm.channels, 2);
     CHECK(pcm.seconds() >= 6.0f);
-    CHECK(pcm.seconds() <= 20.0f);
+    CHECK(pcm.seconds() <= (song ? 50.0f : 20.0f));
     CHECK_EQ(pcm.samples.size() % 2, static_cast<size_t>(0));
     double whole = rms(pcm.samples, 0, pcm.samples.size());
     CHECK(whole > 0.01);  // not silent
-    // the noise beds keep the same level on both sides of the seam (the chants
-    // are musical phrases: their first beat is accented on purpose)
-    bool rhythmic = which == sfx::MatchLoop::ChantHome || which == sfx::MatchLoop::ChantAway;
     size_t quarter = static_cast<size_t>(pcm.sampleRate / 4) * 2;
     double head = rms(pcm.samples, 0, quarter), tail = rms(pcm.samples, pcm.samples.size() - quarter, quarter);
-    double ratio = head / std::max(1e-6, tail);
-    double lo = rhythmic ? 0.25 : 0.5, hi = rhythmic ? 4.0 : 2.0;
-    if (ratio < lo || ratio > hi) std::printf("  nível diferente na emenda: %s (%.2f)\n", name.c_str(), ratio);
-    CHECK(ratio > lo);
-    CHECK(ratio < hi);
+    if (song) {
+      // the song ends in the silence after the break: the stream wraps (or
+      // stops) there, where nothing is playing
+      if (tail > 0.35 * whole) std::printf("  final do canto não está em silêncio: %s (%.3f de %.3f)\n", name.c_str(), tail, whole);
+      CHECK(tail < 0.35 * whole);
+    } else {
+      // the noise beds keep the same level on both sides of the seam
+      double ratio = head / std::max(1e-6, tail);
+      if (ratio < 0.5 || ratio > 2.0) std::printf("  nível diferente na emenda: %s (%.2f)\n", name.c_str(), ratio);
+      CHECK(ratio > 0.5);
+      CHECK(ratio < 2.0);
+    }
     // the jump from the last frame to the first is like any other step of the signal
     double meanStep = 0.0;
     for (size_t k = 2; k < pcm.samples.size(); k += 2) meanStep += std::abs(pcm.samples[k] - pcm.samples[k - 2]);

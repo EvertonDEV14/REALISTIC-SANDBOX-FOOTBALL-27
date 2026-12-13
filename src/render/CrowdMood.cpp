@@ -23,6 +23,12 @@ float smooth01(float a, float b, float x) {
 
 bool validSide(int t) { return t == 0 || t == 1; }
 
+bool isPass(int kickType) {
+  using match::KickType;
+  auto k = static_cast<KickType>(kickType);
+  return k == KickType::Pass || k == KickType::Through || k == KickType::Lofted;
+}
+
 }  // namespace
 
 void CrowdMoodTracker::reset() { *this = CrowdMoodTracker{}; }
@@ -37,6 +43,7 @@ void CrowdMoodTracker::onEvent(const match::MatchEvent& e, const match::Match& m
   const int t = e.team;
   switch (e.type) {
     case EventType::Goal:
+      passes_ = 0;
       if (!validSide(t)) break;
       cheer_[t] = 1.0f;
       dejected_[1 - t] = 1.0f;
@@ -44,8 +51,24 @@ void CrowdMoodTracker::onEvent(const match::MatchEvent& e, const match::Match& m
       pulse_[0] = pulse_[1] = 0.0f;
       push(CrowdShout::GoalRoar, t, 1.0f);
       break;
-    case EventType::Kick:
-      if (validSide(t) && isShot(e.extra)) pulse_[t] = std::max(pulse_[t], 0.75f);
+    case EventType::Kick: {
+      if (!validSide(t)) break;
+      if (isShot(e.extra)) pulse_[t] = std::max(pulse_[t], 0.75f);
+      if (!isPass(e.extra)) {
+        passes_ = 0;  // a shot, a clearance or a restart ends the spell of passes
+        break;
+      }
+      passes_ = passTeam_ == t ? passes_ + 1 : 1;
+      passTeam_ = t;
+      // a long spell of passes: the stand shouts "olé" with each one (sooner
+      // when the team is ahead, as fans do)
+      int lead = m.teams[t].score - m.teams[1 - t].score;
+      int needed = lead > 0 ? 5 : 8;
+      if (passes_ >= needed) push(CrowdShout::Ole, t, 0.45f + 0.06f * static_cast<float>(passes_ - needed));
+      break;
+    }
+    case EventType::Possession:
+      if (t != passTeam_) passes_ = 0;
       break;
     case EventType::NearMiss:
       if (!validSide(t)) break;
@@ -68,12 +91,14 @@ void CrowdMoodTracker::onEvent(const match::MatchEvent& e, const match::Match& m
       pulse_[1 - t] = std::max(pulse_[1 - t], 0.8f);
       break;
     case EventType::Tackle:
+      if (e.value > 0.5f) passes_ = 0;  // the ball was won
       if (validSide(t) && e.value > 0.5f && tackleCooldown_ <= 0.0f) {
         push(CrowdShout::Applause, t, 0.3f);
         tackleCooldown_ = 8.0f;
       }
       break;
     case EventType::Foul:
+      passes_ = 0;
       // fans of the fouled team whistle the offender
       if (validSide(t) && whistleCooldown_ <= 0.0f) {
         push(CrowdShout::Whistles, 1 - t, std::clamp(0.35f + e.value * 0.5f, 0.3f, 0.9f));
@@ -84,10 +109,19 @@ void CrowdMoodTracker::onEvent(const match::MatchEvent& e, const match::Match& m
       // the punished team's fans protest; a red card for the rival is celebrated
       if (!validSide(t)) break;
       push(CrowdShout::Whistles, t, e.value >= 2.0f ? 0.9f : 0.55f);
-      if (e.value >= 2.0f) push(CrowdShout::Applause, 1 - t, 0.6f);
+      if (e.value >= 2.0f) push(CrowdShout::Cheer, 1 - t, 0.6f);
       break;
     case EventType::Offside:
+      passes_ = 0;
       if (validSide(t)) push(CrowdShout::Groan, t, 0.35f);
+      break;
+    case EventType::Whistle:
+      passes_ = 0;
+      // a penalty: its team's fans roar, the others protest
+      if (validSide(t) && e.extra == static_cast<int>(match::RestartKind::Penalty)) {
+        push(CrowdShout::Cheer, t, 0.85f);
+        push(CrowdShout::Whistles, 1 - t, 0.85f);
+      }
       break;
     case EventType::HalfTime:
       push(CrowdShout::Applause, 0, 0.45f);

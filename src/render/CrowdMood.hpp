@@ -25,6 +25,8 @@ enum class CrowdShout : unsigned char {
   Gasp,      // post or crossbar
   Applause,  // save, good tackle, end of a half
   Whistles,  // fans whistling (foul or card against their team, offside call...)
+  Cheer,     // a roar of approval (penalty awarded, red card for the rival)
+  Ole,       // "olé!" on each pass of a long spell of possession
 };
 struct CrowdReaction {
   CrowdShout kind;
@@ -44,6 +46,7 @@ class CrowdMoodTracker {
   CrowdMood mood() const;
   float tension(int side) const { return tension_[side & 1]; }
   float joy(int side) const { return cheer_[side & 1]; }
+  float pulse(int side) const { return pulse_[side & 1]; }
   float sadness(int side) const { return dejected_[side & 1]; }
   float loudness() const;  // overall noise level 0..1 (ambience)
   std::vector<CrowdReaction> takeReactions();
@@ -57,6 +60,8 @@ class CrowdMoodTracker {
   float dejected_[2]{0.0f, 0.0f};
   float tackleCooldown_ = 0.0f;
   float whistleCooldown_ = 0.0f;
+  int passTeam_ = -1;  // team of the current spell of passes
+  int passes_ = 0;     // passes in that spell
   std::vector<CrowdReaction> pending_;
 };
 
