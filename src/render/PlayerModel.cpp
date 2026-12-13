@@ -6,6 +6,7 @@
 #include <type_traits>
 
 #include "core/Paths.hpp"
+#include "match/BallHold.hpp"
 #include "render/Gfx.hpp"
 
 namespace rsf::render {
@@ -336,6 +337,13 @@ float keys(float t, std::initializer_list<std::pair<float, float>> k) {
   return prev.second;
 }
 
+// How far down a falling or getting-up body is (0 upright .. 1 on the ground),
+// t = 0..1 through the action.
+float downWeight(Act act, float t) {
+  return act == Act::Fall ? keys(t, {{0.0f, 0.0f}, {0.35f, 1.0f}, {1.0f, 1.0f}})
+                          : keys(t, {{0.0f, 1.0f}, {0.5f, 0.6f}, {1.0f, 0.0f}});
+}
+
 float approach(float k, float dt) { return 1.0f - std::exp(-k * dt); }
 
 void locomotion(const Body& b, const FigureStyle& st, float time, float dt, AnimState& s, Angles& a) {
@@ -415,13 +423,37 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   }
 }
 
-// Pose of the current action written over `a`. Returns its weight (0..1).
-float actionPose(const Body& b, const AnimState& s, Angles& a) {
-  float t = b.actDur > 0.0f ? std::clamp(b.actTime / b.actDur, 0.0f, 1.0f) : 0.0f;
+// Side of a dive: +1 / -1 (towards the left / right of the body), 0 for the
+// forward smother.
+float diveSide(const Body& b) {
   Vector2 left{std::sin(b.facing), -std::cos(b.facing)};
   Vector2 fwd{std::cos(b.facing), std::sin(b.facing)};
   float lat = b.actDir.x * left.x + b.actDir.y * left.y;
   float ahead = b.actDir.x * fwd.x + b.actDir.y * fwd.y;
+  if (std::fabs(lat) < 0.25f && ahead > 0.0f) return 0.0f;
+  return lat >= 0.0f ? 1.0f : -1.0f;
+}
+
+// Lying on the side at the end of a dive (side +1 / -1, up 0..1).
+void diveLying(Angles& a, float side, float up, float roll) {
+  a.body.z = side * (1.2f + 0.25f * up) * roll;
+  a.shL = {2.9f, 0.0f, side > 0 ? 0.9f : 0.1f};
+  a.shR = {2.9f, 0.0f, side < 0 ? 0.9f : 0.1f};
+  a.elL = a.elR = 0.15f;
+  a.hipL = {0.2f, 0.0f, 0.15f};
+  a.hipR = {0.35f, 0.0f, 0.1f};
+  a.knL = 0.35f;
+  a.knR = 0.6f;
+  a.clamp = 0.0f;
+}
+
+// Pose of the current action written over `a`. Returns its weight (0..1).
+float actionPose(const Body& b, const AnimState& s, Angles& a) {
+  float t = b.actDur > 0.0f ? std::clamp(b.actTime / b.actDur, 0.0f, 1.0f) : 0.0f;
+  // throws and kicks from the hands go on past the release (follow-through)
+  float tf = b.actDur > 0.0f ? std::max(0.0f, b.actTime / b.actDur) : 0.0f;
+  Vector2 left{std::sin(b.facing), -std::cos(b.facing)};
+  float lat = b.actDir.x * left.x + b.actDir.y * left.y;
   switch (b.act) {
     case Act::Kick: {
       bool right = s.kickLeg > 0;
@@ -488,8 +520,20 @@ float actionPose(const Body& b, const AnimState& s, Angles& a) {
     }
     case Act::Fall:
     case Act::GetUp: {
-      float w = b.act == Act::Fall ? keys(t, {{0.0f, 0.0f}, {0.35f, 1.0f}, {1.0f, 1.0f}})
-                                   : keys(t, {{0.0f, 1.0f}, {0.5f, 0.6f}, {1.0f, 0.0f}});
+      float w = downWeight(b.act, t);
+      if (b.act == Act::GetUp && s.upSide != 0.0f) {
+        // Up from lying on the side where the dive left the keeper: the body
+        // rolls back up over the hips, the knees coming in under it halfway.
+        diveLying(a, s.upSide, s.upLift, 1.0f);
+        a.offset = {s.upSide * 0.2f, -0.62f, 0.0f};
+        float kneel = std::sin(PI * t);
+        a.hipL.x += 1.1f * kneel;
+        a.hipR.x += 0.8f * kneel;
+        a.knL += 1.5f * kneel;
+        a.knR += 1.1f * kneel;
+        a.spine.x = 0.35f * kneel;
+        return w;
+      }
       a.body.x = 1.42f;
       a.offset = {0.0f, -0.80f, -0.25f};
       a.clamp = 0.0f;
@@ -505,18 +549,23 @@ float actionPose(const Body& b, const AnimState& s, Angles& a) {
       return w;
     }
     case Act::ThrowIn: {
-      float swing = keys(t, {{0.0f, 0.0f}, {0.55f, 0.0f}, {0.85f, 1.0f}, {1.0f, 1.0f}});
-      a.shL = {2.95f - 1.3f * swing, 0.0f, 0.12f};
+      // Both hands carry the ball (match/BallHold: up in front of the face,
+      // behind the head, over it and released in front of the forehead); the
+      // back arches with the wind-up and comes forward with the throw. The
+      // arm angles below only show while the hands take or leave the ball.
+      a.spine.x = keys(tf, {{0.0f, 0.0f}, {0.30f, -0.12f}, {0.50f, -0.24f}, {0.62f, -0.28f}, {0.85f, 0.0f}, {1.0f, 0.22f},
+                            {1.49f, 0.30f}});
+      a.head.x = keys(tf, {{0.0f, 0.0f}, {0.62f, 0.14f}, {1.0f, -0.08f}, {1.49f, -0.05f}});
+      a.shL = {keys(tf, {{0.0f, 0.35f}, {0.50f, 2.6f}, {0.62f, 2.9f}, {1.0f, 2.1f}, {1.49f, 1.35f}}), 0.0f, 0.2f};
       a.shR = a.shL;
-      a.elL = a.elR = 1.5f - 1.2f * swing;
-      a.spine.x = -0.25f + 0.5f * swing;
-      a.hipL.x = 0.25f;
-      a.knL = 0.3f;
+      a.elL = a.elR = keys(tf, {{0.0f, 1.9f}, {0.50f, 0.8f}, {0.62f, 1.7f}, {1.0f, 0.5f}, {1.49f, 0.3f}});
+      a.hipL.x = 0.22f;
+      a.knL = 0.25f;
+      a.knR = keys(tf, {{0.0f, 0.12f}, {0.62f, 0.3f}, {1.0f, 0.15f}});
       return 1.0f;
     }
     case Act::GkDive: {
-      float side = lat >= 0.0f ? 1.0f : -1.0f;
-      if (std::fabs(lat) < 0.25f && ahead > 0.0f) side = 0.0f;  // forward smother
+      float side = diveSide(b);  // 0: forward smother
       float up = std::clamp(b.actParam, 0.0f, 1.0f);
       float arc = keys(t, {{0.0f, 0.0f}, {0.35f, 1.0f}, {0.62f, 0.85f}, {0.8f, 0.0f}, {1.0f, 0.0f}});
       float roll = keys(t, {{0.0f, 0.0f}, {0.25f, 1.0f}, {1.0f, 1.0f}});
@@ -525,18 +574,16 @@ float actionPose(const Body& b, const AnimState& s, Angles& a) {
         a.offset = {0.0f, -0.75f * roll, 0.25f * roll};
         a.shL = {2.8f, 0.0f, 0.2f};
         a.shR = a.shL;
+        a.elL = a.elR = 0.15f;
+        a.hipL = {0.2f, 0.0f, 0.15f};
+        a.hipR = {0.35f, 0.0f, 0.1f};
+        a.knL = 0.35f;
+        a.knR = 0.6f;
+        a.clamp = 0.0f;
       } else {
-        a.body.z = side * (1.2f + 0.25f * up) * roll;
+        diveLying(a, side, up, roll);
         a.offset = {side * 0.2f * roll, -0.62f * roll + (0.15f + 1.05f * up) * arc, 0.0f};
-        a.shL = {2.9f, 0.0f, side > 0 ? 0.9f : 0.1f};
-        a.shR = {2.9f, 0.0f, side < 0 ? 0.9f : 0.1f};
       }
-      a.elL = a.elR = 0.15f;
-      a.hipL = {0.2f, 0.0f, 0.15f};
-      a.hipR = {0.35f, 0.0f, 0.1f};
-      a.knL = 0.35f;
-      a.knR = 0.6f;
-      a.clamp = 0.0f;
       return 1.0f;
     }
     case Act::GkCatch: {
@@ -550,12 +597,37 @@ float actionPose(const Body& b, const AnimState& s, Angles& a) {
       return keys(t, {{0.0f, 0.0f}, {0.2f, 1.0f}, {0.85f, 1.0f}, {1.0f, 0.0f}});
     }
     case Act::GkThrow: {
-      a.shR = {keys(t, {{0.0f, 2.9f}, {0.4f, 3.0f}, {0.75f, 1.2f}, {1.0f, 0.8f}}), 0.0f, 0.2f};
-      a.elR = keys(t, {{0.0f, 1.3f}, {0.4f, 1.4f}, {0.75f, 0.1f}, {1.0f, 0.2f}});
-      a.shL = {0.6f, 0.0f, 0.4f};
-      a.spine.x = keys(t, {{0.0f, -0.2f}, {0.75f, 0.3f}, {1.0f, 0.2f}});
-      a.hipL.x = 0.4f;
-      a.knR = 0.4f;
+      // Overarm: the right hand takes the ball back behind the shoulder (the
+      // trunk turns away) and throws it over the top, the left arm points
+      // the way. The right arm follows the ball (match/BallHold).
+      a.spine.x = keys(tf, {{0.0f, 0.0f}, {0.55f, -0.15f}, {1.0f, 0.30f}, {1.49f, 0.35f}});
+      a.spine.y = keys(tf, {{0.0f, 0.0f}, {0.55f, -0.45f}, {1.0f, 0.25f}, {1.49f, 0.30f}});
+      a.pelvis.y = 0.4f * a.spine.y;
+      a.shL = {keys(tf, {{0.0f, 0.4f}, {0.3f, 1.3f}, {0.6f, 1.45f}, {1.0f, 0.9f}, {1.49f, 0.55f}}), 0.0f, 0.3f};
+      a.elL = 0.25f;
+      a.shR = {keys(tf, {{0.0f, 0.4f}, {0.55f, 1.9f}, {1.0f, 2.3f}, {1.49f, 1.0f}}), 0.0f, 0.7f};
+      a.elR = keys(tf, {{0.0f, 1.9f}, {0.55f, 1.6f}, {1.0f, 0.4f}, {1.49f, 0.3f}});
+      a.hipL.x = keys(tf, {{0.0f, 0.1f}, {0.55f, 0.35f}, {1.0f, 0.4f}});
+      a.knL = 0.25f;
+      a.knR = 0.35f;
+      return 1.0f;
+    }
+    case Act::GkVolley: {
+      // Kick from the hands: the ball is held out, let go (kVolleyDrop) and
+      // met by the right foot as it falls (actTime = actDur).
+      a.spine.x = keys(tf, {{0.0f, 0.05f}, {0.42f, 0.15f}, {0.75f, 0.10f}, {1.0f, -0.12f}, {1.4f, -0.08f}});
+      a.hipR = {keys(tf, {{0.0f, 0.0f}, {0.42f, -0.2f}, {0.72f, -0.6f}, {1.0f, 1.1f}, {1.4f, 1.45f}}), 0.0f, -0.08f};
+      a.knR = keys(tf, {{0.0f, 0.15f}, {0.42f, 0.45f}, {0.72f, 1.45f}, {1.0f, 0.25f}, {1.4f, 0.15f}});
+      a.anR = keys(tf, {{0.0f, 0.0f}, {0.72f, 0.5f}, {1.0f, 0.75f}, {1.4f, 0.4f}});
+      a.hipL = {0.18f, 0.0f, 0.04f};
+      a.knL = 0.32f;
+      a.anL = -0.12f;
+      // arms on the ball until it drops, then out to the sides for balance
+      float out = keys(tf, {{0.42f, 0.0f}, {0.7f, 1.0f}});
+      a.shL = {0.9f - 0.45f * out, 0.0f, 0.2f + 0.8f * out};
+      a.shR = {0.9f - 0.6f * out, 0.0f, 0.2f + 0.6f * out};
+      a.elL = a.elR = 1.5f - 1.0f * out;
+      a.clamp = 1.0f;
       return 1.0f;
     }
     case Act::Signal: {
@@ -582,13 +654,253 @@ float actionPose(const Body& b, const AnimState& s, Angles& a) {
     }
     default: break;
   }
-  if (b.holdingBall) {  // ball held at the chest
-    a.shL = {0.75f, 0.0f, 0.12f};
+  if (b.holdingBall) {  // ball held at the chest (the hands are put on it in computePose)
+    a.shL = {0.35f, 0.0f, 0.25f};
     a.shR = a.shL;
-    a.elL = a.elR = 1.55f;
+    a.elL = a.elR = 1.9f;
     return 1.0f;
   }
   return 0.0f;
+}
+
+// ---------------------------------------------------------------------------
+// Skeleton and the ball in the hands
+// ---------------------------------------------------------------------------
+// World matrices of the bones for a set of angles, and the vertical shift
+// that puts the soles on the ground.
+struct Skeleton {
+  std::array<Matrix, kBoneCount> W{};
+  float lift = 0.0f;
+};
+
+Vector3 boneOffset(int bone, int parent, float build) {
+  Vector3 off = Vector3Subtract(kJ[bone], kJ[parent]);
+  if (bone == kUpperArmL || bone == kUpperArmR) off.x *= build;  // broader shoulders
+  return off;
+}
+
+Matrix upperArmRot(const Angles& a, bool left) {
+  return left ? mul(mul(MatrixRotateY(a.shL.y), MatrixRotateX(-a.shL.x)), MatrixRotateZ(a.shL.z))
+              : mul(mul(MatrixRotateY(-a.shR.y), MatrixRotateX(-a.shR.x)), MatrixRotateZ(-a.shR.z));
+}
+
+void forward(const Angles& a, float build, Skeleton& sk) {
+  auto& W = sk.W;
+  Matrix body = mul(mul(MatrixRotateY(a.body.y), MatrixRotateX(a.body.x)), MatrixRotateZ(-a.body.z));
+  W[kPelvis] = mul(mul(T(Vector3Add(kJ[kPelvis], a.offset)), body), R(a.pelvis.x, a.pelvis.y, a.pelvis.z));
+  auto child = [&](int bone, int parent, const Matrix& rot) { W[bone] = mul(mul(W[parent], T(boneOffset(bone, parent, build))), rot); };
+  child(kSpine, kPelvis, R(a.spine.x, a.spine.y, a.spine.z));
+  child(kHead, kSpine, R(a.head.x, a.head.y, a.head.z));
+  child(kUpperArmL, kSpine, upperArmRot(a, true));
+  child(kForearmL, kUpperArmL, MatrixRotateX(-a.elL));
+  child(kUpperArmR, kSpine, upperArmRot(a, false));
+  child(kForearmR, kUpperArmR, MatrixRotateX(-a.elR));
+  child(kThighL, kPelvis, mul(mul(MatrixRotateY(a.hipL.y), MatrixRotateX(-a.hipL.x)), MatrixRotateZ(a.hipL.z)));
+  child(kShinL, kThighL, MatrixRotateX(a.knL));
+  child(kFootL, kShinL, MatrixRotateX(a.anL));
+  child(kThighR, kPelvis, mul(mul(MatrixRotateY(-a.hipR.y), MatrixRotateX(-a.hipR.x)), MatrixRotateZ(-a.hipR.z)));
+  child(kShinR, kThighR, MatrixRotateX(a.knR));
+  child(kFootR, kShinR, MatrixRotateX(a.anR));
+  // Feet on the ground: the lowest sole point touches y = 0.
+  sk.lift = 0.0f;
+  if (a.clamp > 0.0f) {
+    float minY = 1e9f;
+    for (int f : {kFootL, kFootR}) {
+      float x = kJ[f].x;
+      Matrix skin = mul(W[f], T(Vector3Negate(kJ[f])));
+      for (Vector3 p : {Vector3{x, 0.004f, -0.055f}, Vector3{x, 0.004f, 0.205f}}) minY = std::min(minY, Vector3Transform(p, skin).y);
+    }
+    sk.lift = -minY * a.clamp;
+  }
+}
+
+Vector3 origin(const Matrix& m) { return {m.m12, m.m13, m.m14}; }
+// Direction from a bone's frame to figure space, and back.
+Vector3 dirOut(const Matrix& m, Vector3 v) {
+  return {m.m0 * v.x + m.m4 * v.y + m.m8 * v.z, m.m1 * v.x + m.m5 * v.y + m.m9 * v.z, m.m2 * v.x + m.m6 * v.y + m.m10 * v.z};
+}
+Vector3 dirIn(const Matrix& m, Vector3 v) {
+  return {m.m0 * v.x + m.m1 * v.y + m.m2 * v.z, m.m4 * v.x + m.m5 * v.y + m.m6 * v.z, m.m8 * v.x + m.m9 * v.y + m.m10 * v.z};
+}
+
+// Arm geometry (rest skeleton): elbow below the shoulder, centre of the hand
+// below the elbow (the point the hands are put on: wrist + 6 cm).
+Vector3 elbowOffset(bool left) { return {left ? 0.015f : -0.015f, -0.275f, 0.0f}; }
+Vector3 handOffset(bool left) { return {left ? 0.005f : -0.005f, -0.33f, 0.0f}; }
+const float kArmMax = std::sqrt(0.184925f + 0.1815f);  // shoulder to hand, arm straight
+constexpr float kElbowMax = 2.6f;
+constexpr float kPalm = 0.029f;  // centre of the hand to the palm (hand mesh 0.026..0.032)
+
+// Upper arm rotation (relative to the chest) and elbow bend that put the
+// hand of one arm on `target` (figure space before the ground shift), the
+// elbow turned towards `pole` (chest frame). A point out of reach is
+// approached as close as the arm goes.
+void solveArm(const Skeleton& sk, bool left, float build, Vector3 target, Vector3 pole, Matrix& rot, float& elbow) {
+  const Matrix& chest = sk.W[kSpine];
+  Vector3 shoulder = Vector3Transform(boneOffset(left ? kUpperArmL : kUpperArmR, kSpine, build), chest);
+  Vector3 d = dirIn(chest, Vector3Subtract(target, shoulder));
+  float dl = Vector3Length(d);
+  Vector3 dn = dl > 1e-5f ? Vector3Scale(d, 1.0f / dl) : Vector3{0.0f, -1.0f, 0.0f};
+  float minL = std::sqrt(0.184925f + 0.1815f * std::cos(kElbowMax));
+  dl = std::clamp(dl, minL, kArmMax * 0.999f);
+  elbow = std::acos(std::clamp((dl * dl - 0.184925f) / 0.1815f, std::cos(kElbowMax), 1.0f));
+  Vector3 e = elbowOffset(left);
+  Vector3 h{left ? 0.02f : -0.02f, -0.275f - 0.33f * std::cos(elbow), 0.33f * std::sin(elbow)};
+  Vector3 hn = Vector3Normalize(h);
+  Vector3 en = Vector3Normalize(Vector3Subtract(e, Vector3Scale(hn, Vector3DotProduct(e, hn))));
+  Vector3 pn = Vector3Subtract(pole, Vector3Scale(dn, Vector3DotProduct(pole, dn)));
+  if (Vector3Length(pn) < 1e-4f) pn = std::fabs(dn.y) < 0.9f ? Vector3{0.0f, -1.0f, 0.0f} : Vector3{0.0f, 0.0f, 1.0f};
+  pn = Vector3Normalize(Vector3Subtract(pn, Vector3Scale(dn, Vector3DotProduct(pn, dn))));
+  // the rotation takes (h, elbow side, normal) of the arm onto (d, pole side, normal)
+  const Vector3 from[3] = {hn, en, Vector3CrossProduct(hn, en)};
+  const Vector3 to[3] = {dn, pn, Vector3CrossProduct(dn, pn)};
+  float q[3][3] = {};
+  for (int k = 0; k < 3; ++k) {
+    const float fa[3] = {from[k].x, from[k].y, from[k].z}, ta[3] = {to[k].x, to[k].y, to[k].z};
+    for (int r = 0; r < 3; ++r)
+      for (int c = 0; c < 3; ++c) q[r][c] += ta[r] * fa[c];
+  }
+  rot = MatrixIdentity();
+  rot.m0 = q[0][0], rot.m4 = q[0][1], rot.m8 = q[0][2];
+  rot.m1 = q[1][0], rot.m5 = q[1][1], rot.m9 = q[1][2];
+  rot.m2 = q[2][0], rot.m6 = q[2][1], rot.m10 = q[2][2];
+}
+
+// Elbow pole (chest frame): down and out with the ball in front of the
+// chest, forward and out above the head; out to the side for the overarm
+// throw.
+Vector3 armPole(bool left, Vector3 shoulderToTarget, bool oneHand) {
+  float side = left ? 1.0f : -1.0f;
+  if (oneHand) return {side * 1.0f, -0.3f, 0.0f};
+  float up = smooth01((shoulderToTarget.y + 0.15f) / 0.45f);
+  return lerp3(Vector3{side * 0.6f, -1.0f, -0.3f}, Vector3{side * 0.75f, 0.15f, 0.65f}, up);
+}
+
+// What the hands do with the ball this frame (figure space: x left, y up,
+// z forward, metres of the 1.80 m figure, ground at y = 0).
+struct HandsPlan {
+  bool active = false;     // the hands follow `point`
+  bool ball = false;       // the ball is at `point` (in the hands, or dropped for a kick)
+  bool oneHand = false;    // right hand only
+  bool fromDive = false;   // `point` comes from the stretched arms (dive)
+  bool fromChest = false;  // `point` stays in front of the chest (body not upright)
+  bool fromDiveBall = false;  // getting up from a dive: starts where the dive held it
+  float down = 0.0f;          // on the ground: `point` goes to the stretched hands
+  float t = 0.0f;             // 0..1 through the action
+  Vector3 point{};
+  Vector3 palm{0.0f, 1.0f, 0.0f};  // one hand: from the hand to the ball
+  float reach = 1.0f;              // 0..1 hands going down to a ball that waits low
+};
+
+Vector3 figurePoint(Vector3 local) { return {local.z, local.y, local.x}; }
+
+HandsPlan handsPlan(const Body& b, const FigureStyle& st, const AnimState& s) {
+  HandsPlan h;
+  bool released = !b.holdingBall && (b.act == Act::ThrowIn || b.act == Act::GkThrow) && b.actTime >= b.actDur;
+  if (!b.holdingBall && !released) return h;
+  if (b.holdingBall && b.act == Act::GkDive) {
+    h.active = h.ball = h.fromDive = true;
+    return h;
+  }
+  if (b.holdingBall && (b.act == Act::Fall || b.act == Act::GetUp)) {
+    // On the ground the ball is held out between the hands; it comes to the
+    // chest as the body comes up (from where the dive held it, after a dive).
+    h.t = b.actDur > 0.0f ? std::clamp(b.actTime / b.actDur, 0.0f, 1.0f) : 1.0f;
+    h.active = h.ball = h.fromChest = true;
+    h.down = downWeight(b.act, h.t);
+    // lying on the side the chest is free: the ball comes to it straight away
+    if (b.act == Act::GetUp && s.upSide != 0.0f) h.down = 1.0f - smooth01(h.t / 0.4f);
+    h.fromDiveBall = b.act == Act::GetUp && s.diveBallSet;
+    return h;
+  }
+  if (b.holdingBall && (b.act == Act::Slide || b.act == Act::Tackle || b.act == Act::Header || b.act == Act::Kick)) {
+    h.active = h.ball = h.fromChest = true;
+    return h;
+  }
+  match::hold::Point p = match::hold::path(b, st.role == FigureRole::Keeper, st.heightScale);
+  h.point = figurePoint(p.local);
+  h.ball = b.holdingBall;
+  h.active = p.inHands || released;
+  h.oneHand = p.oneHand;
+  h.reach = p.reach;
+  if (h.oneHand) {
+    // the ball sits on the palm: under it while carried back, behind it in the throw
+    float t = b.actDur > 0.0f ? b.actTime / b.actDur : 1.0f;
+    Vector3 n = t < 0.55f ? lerp3(Vector3{0.0f, 1.0f, 0.0f}, Vector3{0.55f, 0.8f, 0.0f}, smooth01((t - 0.2f) / 0.35f))
+                          : lerp3(Vector3{0.55f, 0.8f, 0.0f}, Vector3{0.85f, 0.45f, 0.0f}, smooth01((t - 0.55f) / 0.45f));
+    h.palm = Vector3Normalize(figurePoint(n));
+  }
+  return h;
+}
+
+// Where each hand goes (figure space, ground at y = 0): on the two sides of
+// the ball, a little behind and below its centre, or under/behind it for
+// the one-hand throw.
+void handTargets(const HandsPlan& plan, const Skeleton& sk, float heightScale, Vector3& left, Vector3& right) {
+  float rb = match::kBallRadius / heightScale;
+  if (plan.oneHand) {
+    right = Vector3Subtract(plan.point, Vector3Scale(plan.palm, rb + kPalm * 0.9f));
+    left = plan.point;
+    return;
+  }
+  const Matrix& chest = sk.W[kSpine];
+  Vector3 ax = Vector3Normalize(dirOut(chest, {1.0f, 0.0f, 0.0f}));
+  Vector3 ay = Vector3Normalize(dirOut(chest, {0.0f, 1.0f, 0.0f}));
+  Vector3 az = Vector3Normalize(dirOut(chest, {0.0f, 0.0f, 1.0f}));
+  Vector3 base = Vector3Subtract(plan.point, Vector3Add(Vector3Scale(ay, 0.018f), Vector3Scale(az, 0.022f)));
+  left = Vector3Add(base, Vector3Scale(ax, rb + kPalm));
+  right = Vector3Subtract(base, Vector3Scale(ax, rb + kPalm));
+}
+
+// Squat with the back bent forward (c = 1 puts the hands on a ball on the
+// ground about 0.35 m in front of the feet).
+void crouch(Angles& a, float c) {
+  a.pelvis.x += 0.6f * c;
+  a.spine.x += 0.85f * c;
+  a.head.x -= 0.55f * c;
+  a.hipL.x += 1.85f * c;
+  a.hipR.x += 1.85f * c;
+  a.hipL.z += 0.42f * c;  // knees apart: the ball comes up between them
+  a.hipR.z += 0.42f * c;
+  a.knL += 2.1f * c;
+  a.knR += 2.1f * c;
+  a.anL -= 0.6f * c;
+  a.anR -= 0.6f * c;
+}
+
+// How far the hands of the plan are beyond a comfortable reach (< 0: within).
+float reachExcess(const Angles& a, const HandsPlan& plan, float build, float heightScale) {
+  Skeleton sk;
+  forward(a, build, sk);
+  Vector3 tl, tr;
+  handTargets(plan, sk, heightScale, tl, tr);
+  float worst = -1.0f;
+  for (bool left : {true, false}) {
+    if (left && plan.oneHand) continue;
+    Vector3 sh = origin(sk.W[left ? kUpperArmL : kUpperArmR]);
+    sh.y += sk.lift;
+    worst = std::max(worst, Vector3Distance(left ? tl : tr, sh) - kArmMax * 0.93f);
+  }
+  return worst;
+}
+
+// Least crouch (0..1) that brings a low ball within reach of the hands.
+float crouchFor(const Angles& a, const HandsPlan& plan, float build, float heightScale) {
+  float e0 = reachExcess(a, plan, build, heightScale);
+  if (e0 <= 0.0f) return 0.0f;
+  Angles full = a;
+  crouch(full, 1.0f);
+  float e1 = reachExcess(full, plan, build, heightScale);
+  if (e1 >= e0) return 0.0f;  // bending would not help (ball above the shoulders)
+  if (e1 > 0.0f) return 1.0f;
+  float lo = 0.0f, hi = 1.0f;
+  for (int i = 0; i < 8; ++i) {
+    float mid = 0.5f * (lo + hi);
+    Angles x = a;
+    crouch(x, mid);
+    (reachExcess(x, plan, build, heightScale) > 0.0f ? lo : hi) = mid;
+  }
+  return hi;
 }
 
 void writeRows(Vector4* dst, const Matrix& m) {
@@ -929,6 +1241,11 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
       if (lat < -0.5f) leg = 1.0f;
       s.kickLeg = leg;
     }
+    if (b.act == Act::GetUp) {
+      // from the side the dive went to (a forward smother gets up from the front)
+      s.upSide = s.lastAct == Act::GkDive ? diveSide(b) : 0.0f;
+      s.upLift = std::clamp(b.actParam, 0.0f, 1.0f);
+    }
     s.from = s.last;
     s.fade = 1.0f;
     s.lastAct = b.act;
@@ -944,30 +1261,68 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
     a = blend(a, from, smooth01(s.fade));
     s.fade = std::max(0.0f, s.fade - dt / 0.16f);
   }
+  // The ball in the hands: a low ball bends the body until the hands reach it.
+  HandsPlan plan = handsPlan(b, st, s);
+  float bw = st.build, hs = st.heightScale;
+  if (plan.active && !plan.fromDive && !plan.fromChest) {
+    float c = crouchFor(a, plan, bw, hs);
+    if (c > 0.0f) crouch(a, c * plan.reach);
+  }
   std::memcpy(s.last.data(), &a, sizeof(Angles));
 
-  std::array<Matrix, kBoneCount> W{};
-  Matrix body = mul(mul(MatrixRotateY(a.body.y), MatrixRotateX(a.body.x)), MatrixRotateZ(-a.body.z));
-  W[kPelvis] = mul(mul(T(Vector3Add(kJ[kPelvis], a.offset)), body), R(a.pelvis.x, a.pelvis.y, a.pelvis.z));
-  auto child = [&](int bone, int parent, const Matrix& rot) {
-    Vector3 off = Vector3Subtract(kJ[bone], kJ[parent]);
-    if (bone == kUpperArmL || bone == kUpperArmR) off.x *= st.build;  // broader shoulders
-    W[bone] = mul(mul(W[parent], T(off)), rot);
+  Skeleton sk;
+  forward(a, bw, sk);
+  std::array<Matrix, kBoneCount>& W = sk.W;
+  Vector3 lift{0.0f, sk.lift, 0.0f};
+  auto handAt = [&](int fore) { return Vector3Add(Vector3Transform(handOffset(fore == kForearmL), W[fore]), lift); };
+  // just beyond the middle of the hands of the pose, the way the arms reach
+  auto handsTip = [&] {
+    Vector3 mid = Vector3Scale(Vector3Add(handAt(kForearmL), handAt(kForearmR)), 0.5f);
+    Vector3 reachDir = Vector3Normalize(Vector3Subtract(mid, Vector3Add(origin(W[kSpine]), lift)));
+    return Vector3Add(mid, Vector3Scale(reachDir, 0.04f));
   };
-  child(kSpine, kPelvis, R(a.spine.x, a.spine.y, a.spine.z));
-  child(kHead, kSpine, R(a.head.x, a.head.y, a.head.z));
-  child(kUpperArmL, kSpine, mul(mul(MatrixRotateY(a.shL.y), MatrixRotateX(-a.shL.x)), MatrixRotateZ(a.shL.z)));
-  child(kForearmL, kUpperArmL, MatrixRotateX(-a.elL));
-  child(kUpperArmR, kSpine, mul(mul(MatrixRotateY(-a.shR.y), MatrixRotateX(-a.shR.x)), MatrixRotateZ(-a.shR.z)));
-  child(kForearmR, kUpperArmR, MatrixRotateX(-a.elR));
-  child(kThighL, kPelvis, mul(mul(MatrixRotateY(a.hipL.y), MatrixRotateX(-a.hipL.x)), MatrixRotateZ(a.hipL.z)));
-  child(kShinL, kThighL, MatrixRotateX(a.knL));
-  child(kFootL, kShinL, MatrixRotateX(a.anL));
-  child(kThighR, kPelvis, mul(mul(MatrixRotateY(-a.hipR.y), MatrixRotateX(-a.hipR.x)), MatrixRotateZ(-a.hipR.z)));
-  child(kShinR, kThighR, MatrixRotateX(a.knR));
-  child(kFootR, kShinR, MatrixRotateX(a.anR));
+  if (!b.holdingBall) s.diveBallSet = false;
+  if (plan.active && plan.fromDive) {
+    // caught in a dive: between the stretched hands (reached from where it was caught)
+    plan.point = lerp3(figurePoint(b.holdFrom), handsTip(), smooth01(b.holdTime / 0.15f));
+    s.diveBall = plan.point;
+    s.diveBallSet = true;
+  } else if (plan.active && plan.fromChest) {
+    Vector3 p = Vector3Add(Vector3Transform(Vector3{0.0f, 0.13f, 0.29f}, W[kSpine]), lift);
+    if (plan.down > 0.0f) p = lerp3(p, handsTip(), plan.down);
+    if (plan.fromDiveBall) p = lerp3(s.diveBall, p, smooth01(plan.t / 0.15f));
+    p.y = std::max(p.y, (match::kBallRadius + 0.01f) / hs);  // never into the ground
+    plan.point = p;
+  }
+  // Arms on the ball: each arm solved towards its hand target and blended
+  // in or out (a few frames) when the hands take or leave the ball.
+  {
+    Vector3 tl{}, tr{};
+    if (plan.active) handTargets(plan, sk, hs, tl, tr);
+    for (int i = 0; i < 2; ++i) {
+      bool left = i == 0;
+      bool on = plan.active && !(left && plan.oneHand);
+      float want = on ? plan.reach : 0.0f;
+      float& wk = s.ikWeight[static_cast<size_t>(i)];
+      wk = first ? want : (want > wk ? std::min(want, wk + dt / 0.09f) : std::max(want, wk - dt / 0.12f));
+      if (wk <= 0.0f) continue;
+      int upper = left ? kUpperArmL : kUpperArmR, fore = left ? kForearmL : kForearmR;
+      if (on) {
+        Vector3 target = Vector3Subtract(left ? tl : tr, lift);
+        Vector3 toTarget = dirIn(W[kSpine], Vector3Subtract(target, origin(W[upper])));
+        Matrix rot;
+        float bend;
+        solveArm(sk, left, bw, target, armPole(left, toTarget, plan.oneHand), rot, bend);
+        s.ikRot[static_cast<size_t>(i)] = QuaternionFromMatrix(rot);
+        s.ikElbow[static_cast<size_t>(i)] = bend;
+      }
+      Quaternion q = QuaternionSlerp(QuaternionFromMatrix(upperArmRot(a, left)), s.ikRot[static_cast<size_t>(i)], wk);
+      float el = (left ? a.elL : a.elR) + (s.ikElbow[static_cast<size_t>(i)] - (left ? a.elL : a.elR)) * wk;
+      W[upper] = mul(mul(W[kSpine], T(boneOffset(upper, kSpine, bw))), QuaternionToMatrix(q));
+      W[fore] = mul(mul(W[upper], T(elbowOffset(left))), MatrixRotateX(-el));
+    }
+  }
 
-  float bw = st.build;
   Matrix torsoScale = MatrixScale(bw, 1.0f, 0.5f + 0.5f * bw);
   Matrix limbScale = MatrixScale(0.6f + 0.4f * bw, 1.0f, 0.6f + 0.4f * bw);
   Matrix headScale = mul(T({0, 0.17f, 0}), mul(MatrixScale(st.headScale.x, st.headScale.y, st.headScale.z), T({0, -0.17f, 0})));
@@ -977,27 +1332,18 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
     else if (i == kUpperArmL || i == kUpperArmR || i == kThighL || i == kThighR) local = limbScale;
     else if (i == kHead) local = headScale;
     out.skin[static_cast<size_t>(i)] = mul(mul(W[i], local), T(Vector3Negate(kJ[i])));
+    out.skin[static_cast<size_t>(i)].m13 += sk.lift;
   }
   for (int i = kBoneCount; i < kBoneSlots; ++i) out.skin[static_cast<size_t>(i)] = MatrixIdentity();
-  // Feet on the ground: the lowest sole point touches y = 0.
-  if (a.clamp > 0.0f) {
-    float minY = 1e9f;
-    for (int f : {kFootL, kFootR}) {
-      float x = kJ[f].x;
-      for (Vector3 p : {Vector3{x, 0.004f, -0.055f}, Vector3{x, 0.004f, 0.205f}})
-        minY = std::min(minY, Vector3Transform(p, out.skin[static_cast<size_t>(f)]).y);
-    }
-    float off = -minY * a.clamp;
-    for (int i = 0; i < kBoneCount; ++i) out.skin[static_cast<size_t>(i)].m13 += off;
-  }
   float yaw = PI * 0.5f - b.facing;
-  float hs = st.heightScale;
   out.model = mul(mul(MatrixTranslate(b.pos.x, 0.0f, b.pos.y), MatrixRotateY(yaw)), MatrixScale(hs, hs, hs));
   auto world = [&](Vector3 bindPoint, int bone) {
     return Vector3Transform(Vector3Transform(bindPoint, out.skin[static_cast<size_t>(bone)]), out.model);
   };
   out.handR = world(Vector3Add(kWristR, {0, -0.06f, 0}), kForearmR);
   out.handL = world(Vector3Add(kWristL, {0, -0.06f, 0}), kForearmL);
+  out.holdsBall = plan.ball;
+  if (plan.ball) out.ball = Vector3Transform(plan.point, out.model);
   out.head = world({0.0f, 1.66f, 0.0f}, kHead);
   out.propStyle = 0;
   if (st.role == FigureRole::Assistant) out.propStyle = 1;

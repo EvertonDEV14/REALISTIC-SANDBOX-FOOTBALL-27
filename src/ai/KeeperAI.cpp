@@ -363,7 +363,7 @@ void keeperCommand(Match& m, int i) {
   Vector2 goal{ownEnd * kHalfLength, 0.0f};
   Vector2 bp = m.ballGround();
 
-  if (b.act == Act::GkDive || b.act == Act::GetUp || b.act == Act::GkThrow) return;
+  if (b.act == Act::GkDive || b.act == Act::GetUp || b.act == Act::GkThrow || b.act == Act::GkVolley) return;
 
   // ---- Ball at his feet (e.g. a back pass): play it like an outfield player ----
   if (m.owner == i && !b.holdingBall) {

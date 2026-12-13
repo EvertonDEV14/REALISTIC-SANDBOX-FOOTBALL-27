@@ -232,6 +232,18 @@ void MatchScene::update(const SceneFrame& f, const CrowdMood& mood, float dt) {
   atmo_.updateRain(dt, lastCamPos_, time_);
 }
 
+match::BallState MatchScene::drawnBall(const SceneFrame& f) const {
+  match::BallState b = f.ball;
+  for (int i = 0; i < kScenePlayers; ++i) {
+    auto k = static_cast<size_t>(i);
+    if (drawn_[k] && f.players[k].holdingBall && poses_[k].holdsBall) {
+      b.pos = poses_[k].ball;
+      break;
+    }
+  }
+  return b;
+}
+
 void MatchScene::renderShadows(const SceneFrame& f, const Environment& env) {
   if (!shadows_.enabled()) return;
   ++frameCounter_;
@@ -254,7 +266,7 @@ void MatchScene::renderShadows(const SceneFrame& f, const Environment& env) {
       model_.drawShadow(lib_, styles_[k], poses_[k], flat);
       stats_.shadowTriangles += model_.triangles(styles_[k], poses_[k], kLodLight);
     }
-    if (f.ballVisible) ball_.drawShadow(lib_, f.ball, flat);
+    if (f.ballVisible) ball_.drawShadow(lib_, drawnBall(f), flat);
     for (const auto& n : nets_) n.drawShadow(lib_, flat);
     stadium_.drawShadowCasters(lib_, flat);
   });
@@ -319,8 +331,9 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
     for (int i = 0; i < kScenePlayers; ++i)
       if (drawn_[static_cast<size_t>(i)]) boots_.draw(lib_, bootFit_[static_cast<size_t>(i)], poses_[static_cast<size_t>(i)]);
   if (f.ballVisible) {
-    ball_.drawBlob(lib_, f.ball);
-    ball_.draw(lib_, f.ball);
+    match::BallState shown = drawnBall(f);
+    ball_.drawBlob(lib_, shown);
+    ball_.draw(lib_, shown);
   }
   for (const auto& n : nets_) n.drawFrame(lib_);
   drawDecals(f);

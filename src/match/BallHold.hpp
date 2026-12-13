@@ -1,0 +1,49 @@
+#pragma once
+// The ball in the hands: a goalkeeper catching, carrying, throwing or
+// kicking it from the hands, and a throw-in taker picking it up and throwing
+// it. The match moves the ball along this path while it is held and releases
+// it from it; the renderer puts the hands on the same point. Both sides use
+// the same function, so the ball is drawn between the hands and the physics
+// takes over exactly where it leaves them.
+//
+// Points are in the frame of a 1.80 m figure standing at the body position:
+// x forward, y up, z towards its left, in metres before scaling with the
+// player's height.
+#include "match/MatchPlayer.hpp"
+
+namespace rsf::match::hold {
+
+// Ball held in front of the chest (Body::holdFrom starts here: no gather).
+inline constexpr Vector3 kChest{0.29f, 1.15f, 0.0f};
+// An action goes on this long after the release (Match::updateActions).
+inline constexpr float kFollow = 0.22f;
+// Part of a kick from the hands at which the keeper lets the ball drop.
+inline constexpr float kVolleyDrop = 0.42f;
+
+// Scale of a figure `heightM` tall relative to the 1.80 m skeleton (the
+// renderer uses the same limits).
+float bodyScale(float heightM);
+
+struct Point {
+  Vector3 local{};       // centre of the ball
+  bool inHands = false;  // the hands are on it (false: dropped for the kick, or released)
+  bool oneHand = false;  // the right hand only (keeper's overarm throw)
+  float reach = 1.0f;    // 0..1: hands still going down to a ball that waits low
+};
+
+// Where the held ball is for the body's action and time. After a release
+// (follow-through of a throw) it is where the hands go on without the ball.
+Point path(const Body& b, bool keeper, float scale);
+// Time from the moment the ball was taken until it rests at the chest.
+float gatherTime(const Body& b, bool keeper);
+
+Vector3 toWorld(const Body& b, Vector3 local, float scale);
+Vector3 toLocal(const Body& b, Vector3 world, float scale);
+
+// World position of the ball held by `b` (scaled with b.height).
+Vector3 ballPoint(const Body& b, bool keeper);
+// World position at which the current action lets the ball go (actTime =
+// actDur): the throw's release point, or the falling ball at the kick.
+Vector3 releasePoint(const Body& b, bool keeper);
+
+}  // namespace rsf::match::hold

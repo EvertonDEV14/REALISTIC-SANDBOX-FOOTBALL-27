@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "match/Match.hpp"
+#include "match/BallHold.hpp"
 
 namespace rsf::match {
 
@@ -101,7 +102,8 @@ void Match::callFoul(int offender, int victim, float severity, bool, Vector2 whe
   v.body.actTime = 0.0f;
   v.body.actDur = 0.9f + 0.6f * severity;
   v.kickPending = false;
-  if (owner == victim) owner = -1;
+  // a keeper fouled with the ball in his hands keeps it
+  if (owner == victim && !v.body.holdingBall) owner = -1;
   stoppage_ += 6.0f;
 
   bool penalty = inPenaltyArea(where, -attackDir(offTeam));
@@ -418,6 +420,9 @@ void Match::updateRestart() {
       // stand just outside the line, facing the pitch
       p.body.pos = Vector2{restart.spot.x, restart.spot.y + sgn(restart.spot.y) * 0.25f};
       p.body.facing = restart.spot.y > 0 ? -PI / 2 : PI / 2;
+      // he picks the ball up from the line with both hands (match/BallHold)
+      p.body.holdTime = 0.0f;
+      p.body.holdFrom = hold::toLocal(p.body, at(restart.spot, kBallRadius), hold::bodyScale(p.body.height));
     }
   }
 }

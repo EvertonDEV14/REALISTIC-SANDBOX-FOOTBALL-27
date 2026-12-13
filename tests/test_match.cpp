@@ -48,15 +48,29 @@ struct Summary {
   bool finite = true;
   bool inBounds = true;
   int steps = 0;
+  int staleHolds = 0;        // steps where someone "holds" a ball that is not his
+  float maxHeldStep = 0.0f;  // largest move of a ball in the hands in one step (m)
 };
 
 Summary simulate(Match& m, int maxSteps = 60 * 60 * 14) {
   Summary s;
+  std::vector<bool> held(m.players.size(), false);
+  Vector3 prevBall = m.ball.pos;
   for (int k = 0; k < maxSteps; ++k) {
     m.step();
     ++s.steps;
     if (m.phase() == Phase::HalfTime && m.phaseTime() > 2.0f) m.continueAfterBreak();
     if (m.phase() == Phase::FullTime) break;
+    // a ball in the hands belongs to that player (or he is taking the restart
+    // with it) and moves with his hands, never in jumps
+    for (size_t i = 0; i < m.players.size(); ++i) {
+      bool holds = m.players[i].body.holdingBall;
+      bool taker = m.restart.kind != RestartKind::None && m.restart.taker == static_cast<int>(i);
+      if (holds && m.owner != static_cast<int>(i) && !taker) ++s.staleHolds;
+      if (holds && held[i]) s.maxHeldStep = std::max(s.maxHeldStep, Vector3Distance(m.ball.pos, prevBall));
+      held[i] = holds;
+    }
+    prevBall = m.ball.pos;
     const Vector3& b = m.ball.pos;
     if (!std::isfinite(b.x) || !std::isfinite(b.y) || !std::isfinite(b.z)) s.finite = false;
     if (std::fabs(b.x) > 70.0f || std::fabs(b.z) > 55.0f || b.y < 0.0f || b.y > 60.0f) s.inBounds = false;
@@ -194,12 +208,15 @@ TEST_CASE("partida: CPU x CPU completa sem erros e com estatísticas plausíveis
     int completed = st.team[0].passesCompleted + st.team[1].passesCompleted;
     int fouls = st.team[0].fouls + st.team[1].fouls;
     std::printf("    seed %llu: %d x %d | chutes %d (%d+%d no alvo) | passes %d/%d | faltas %d | escanteios %d | "
-                "laterais %d | tiros de meta %d | impedimentos %d | cartões %zu | posse %d%% | defesas %d\n",
+                "laterais %d | tiros de meta %d | impedimentos %d | cartões %zu | posse %d%% | defesas %d | "
+                "bola nas mãos: maior passo %.3f m\n",
                 static_cast<unsigned long long>(seed), s.goals[0], s.goals[1], shots, st.team[0].shotsOnTarget,
                 st.team[1].shotsOnTarget, completed, passes, fouls, st.team[0].corners + st.team[1].corners,
                 s.restarts[static_cast<int>(RestartKind::ThrowIn)], s.restarts[static_cast<int>(RestartKind::GoalKick)],
                 st.team[0].offsides + st.team[1].offsides, st.cards.size(), st.possessionPercent(0),
-                st.team[0].saves + st.team[1].saves);
+                st.team[0].saves + st.team[1].saves, s.maxHeldStep);
+    CHECK_EQ(s.staleHolds, 0);      // nobody keeps "holding" a ball that is gone
+    CHECK(s.maxHeldStep < 0.3f);    // and a held ball never jumps
     CHECK(passes > 60);
     CHECK(shots >= 3);
     CHECK(static_cast<int>(st.goals.size()) == s.goals[0] + s.goals[1]);

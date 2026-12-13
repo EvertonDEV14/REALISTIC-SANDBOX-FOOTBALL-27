@@ -19,7 +19,8 @@ enum class Act : uint8_t {
   GkDive,    // actDir = dive direction, actParam = height (0 low .. 1 high)
   GkCatch,   // standing/jumping catch
   GkHold,    // keeper holding the ball
-  GkThrow,
+  GkThrow,   // keeper throwing the ball (overarm)
+  GkVolley,  // keeper kicking the ball from the hands (dropped, kicked as it falls)
   Signal,    // referee: arm signal (actDir = direction)
   Card,      // referee showing a card (actParam 1 = yellow, 2 = red)
   Whistle,   // referee whistling
@@ -86,6 +87,11 @@ struct Body {
   float actSpeed = 0.0f;     // keeper dive: speed reached at the end of the push-off
   bool hasBall = false;      // dribbling
   bool holdingBall = false;  // hands (keeper, throw-in)
+  // Ball in the hands (see match/BallHold.hpp): time since it was taken, and
+  // where it was taken in the body frame (x forward, y up, z left, 1.80 m
+  // figure). The default is the chest (hold::kChest): nothing to gather.
+  float holdTime = 0.0f;
+  Vector3 holdFrom{0.29f, 1.15f, 0.0f};
   float height = 1.80f;      // metres (from the player data)
 };
 

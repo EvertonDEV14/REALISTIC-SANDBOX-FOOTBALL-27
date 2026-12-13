@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "match/BallHold.hpp"
+
 namespace rsf::match {
 
 const char* phaseName(Phase p) {
@@ -37,7 +39,7 @@ float windup(KickType t, float power) {
 
 bool locksMovement(Act a) {
   return a == Act::Slide || a == Act::Fall || a == Act::GetUp || a == Act::GkDive || a == Act::ThrowIn ||
-         a == Act::GkThrow;
+         a == Act::GkThrow || a == Act::GkVolley;
 }
 
 bool canStartAction(const MatchPlayer& p) {
@@ -388,8 +390,10 @@ void Match::applyCommand(int i, const PlayerCommand& c) {
     b.actParam = o.power;
     b.actTime = 0.0f;
     if (b.holdingBall && p.keeper) {
-      b.act = Act::GkThrow;
-      b.actDur = (o.type == KickType::ThrowShort || o.type == KickType::ThrowLong) ? 0.45f : 0.55f;
+      // a throw, or a kick from the hands (the ball is dropped and kicked as it falls)
+      bool thrown = o.type == KickType::ThrowShort || o.type == KickType::ThrowLong;
+      b.act = thrown ? Act::GkThrow : Act::GkVolley;
+      b.actDur = thrown ? 0.45f : 0.55f;
     } else if (o.type == KickType::ThrowShort || o.type == KickType::ThrowLong) {
       b.act = Act::ThrowIn;
       b.actDur = windup(o.type, o.power);
@@ -533,6 +537,7 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
 void Match::updateActions(int i) {
   MatchPlayer& p = players[i];
   Body& b = p.body;
+  if (b.holdingBall) b.holdTime += kDt;
   if (b.act == Act::None) {
     // a buffered first-time kick still waiting for the ball
     if (p.kickPending) {
@@ -550,6 +555,7 @@ void Match::updateActions(int i) {
     case Act::Header:
     case Act::ThrowIn:
     case Act::GkThrow:
+    case Act::GkVolley:
       if (p.kickPending && b.actTime >= b.actDur) {
         if (tryKickContact(i)) {
           p.kickPending = false;
@@ -559,8 +565,9 @@ void Match::updateActions(int i) {
           if (p.kickBuffer <= 0.0f) p.kickPending = false;
         }
       }
-      if (b.actTime >= b.actDur + 0.22f && !p.kickPending) {
-        b.act = b.holdingBall ? (p.keeper ? Act::GkHold : Act::ThrowIn) : Act::None;
+      if (b.actTime >= b.actDur + hold::kFollow && !p.kickPending) {
+        // still holding (the throw did not go): back to the hold at the chest
+        b.act = b.holdingBall && p.keeper ? Act::GkHold : Act::None;
         b.actTime = 0.0f;
       }
       break;
@@ -635,15 +642,11 @@ void Match::executeKick(int i, const KickOrder& order) {
   bool wasRestart = phase_ == Phase::Restart || phase_ == Phase::Kickoff;
   RestartKind rk = wasRestart ? restart.kind : RestartKind::None;
 
-  // Where the ball leaves from.
+  // Where the ball leaves from: the hands at the release of the throw, or
+  // the ball falling from the keeper's hands where the foot meets it. From
+  // here on the ball is free and the physics moves it again.
   if (b.holdingBall) {
-    Vector2 f = fromAngle(b.facing);
-    if (o.type == KickType::ThrowShort || o.type == KickType::ThrowLong) {
-      ball.pos = Vector3{b.pos.x + f.x * 0.25f, p.keeper ? 1.6f : 2.05f, b.pos.y + f.y * 0.25f};
-    } else {
-      // keeper kick from the hands (volley)
-      ball.pos = Vector3{b.pos.x + f.x * 0.5f, 0.6f, b.pos.y + f.y * 0.5f};
-    }
+    ball.pos = hold::releasePoint(b, p.keeper);
     b.holdingBall = false;
   }
 
@@ -748,10 +751,8 @@ void Match::updateBall() {
   if (phase_ == Phase::Restart && restart.placed) {
     int tk = restart.taker;
     if (tk >= 0 && players[tk].body.holdingBall) {
-      const Body& b = players[tk].body;
-      Vector2 f = fromAngle(b.facing);
-      float h = players[tk].keeper ? 1.25f : 2.05f;
-      ball.pos = Vector3{b.pos.x + f.x * 0.12f, h, b.pos.y + f.y * 0.12f};
+      // in the taker's hands (picked up, held, thrown): see match/BallHold
+      ball.pos = hold::ballPoint(players[tk].body, players[tk].keeper);
     } else {
       ball.pos = at(restart.spot, kBallRadius);
     }
@@ -761,12 +762,12 @@ void Match::updateBall() {
     return;
   }
 
-  // Goalkeeper holding the ball.
+  // Goalkeeper holding the ball: no free physics, the ball goes with the
+  // hands (from where it was caught to the chest, carried, thrown or dropped
+  // for a kick: match/BallHold).
   if (owner >= 0 && players[owner].body.holdingBall) {
     const Body& b = players[owner].body;
-    Vector2 f = fromAngle(b.facing);
-    Vector3 target{b.pos.x + f.x * 0.32f, 1.05f, b.pos.y + f.y * 0.32f};
-    ball.pos = Vector3Lerp(ball.pos, target, std::min(1.0f, 14.0f * kDt));
+    ball.pos = hold::ballPoint(b, players[owner].keeper);
     ball.vel = Vector3{b.vel.x, 0.0f, b.vel.y};
     ball.spin = Vector3{0, 0, 0};
     ball.onGround = false;
@@ -878,6 +879,9 @@ void Match::touch(int i) {
 void Match::collectOrDeflect() {
   if (owner >= 0) {
     MatchPlayer& p = players[owner];
+    // a ball in the hands stays there until it is thrown, kicked or dropped
+    // (the limits below are for a ball at the feet)
+    if (p.body.holdingBall) return;
     float d = dist(p.body.pos, ballGround());
     if (d > 1.9f || p.body.act == Act::Fall || p.body.act == Act::Slide || ball.pos.y > 1.2f) owner = -1;
     return;
@@ -1053,6 +1057,9 @@ void Match::keeperHands(int i) {
     owner = i;
     touch(i);
     b.holdingBall = true;
+    // the hands take the ball where it is and bring it to the chest
+    b.holdTime = 0.0f;
+    b.holdFrom = hold::toLocal(b, ball.pos, hold::bodyScale(b.height));
     if (b.act != Act::GkDive) {
       b.act = Act::GkHold;
       b.actTime = 0.0f;
@@ -1119,7 +1126,9 @@ void Match::tackleContacts(int i) {
   Vector2 foot{b.pos.x + b.actDir.x * (slide ? 0.9f : 0.62f), b.pos.y + b.actDir.y * (slide ? 0.9f : 0.62f)};
   float reach = slide ? 0.75f : 0.55f + 0.15f * p.sk.tackling;
   Vector2 bp = ballGround();
-  bool ballHit = dist(foot, bp) < reach && ball.pos.y < 0.6f;
+  // a ball held in the keeper's hands cannot be tackled away
+  bool held = owner >= 0 && players[owner].body.holdingBall;
+  bool ballHit = !held && dist(foot, bp) < reach && ball.pos.y < 0.6f;
   int victim = -1;
   float victimDist = 1e9f;
   for (int k = 0; k < kPlayersPerTeam; ++k) {
@@ -1231,7 +1240,8 @@ void Match::playerCollisions() {
         b.body.vel = Vector2{b.body.vel.x - nrm.x * vn * wb, b.body.vel.y - nrm.y * vn * wb};
       }
       // Shoulder challenge on the ball carrier.
-      if (phase_ == Phase::Play && a.team != b.team && -vn > 2.5f && (owner == i || owner == j)) {
+      if (phase_ == Phase::Play && a.team != b.team && -vn > 2.5f && (owner == i || owner == j) &&
+          !players[owner].body.holdingBall) {
         int carrier = owner;
         int other = carrier == i ? j : i;
         MatchPlayer& c = players[carrier];

@@ -66,12 +66,29 @@ struct AnimState {
   float fade = 0.0f;
   std::array<float, 40> from{};
   std::array<float, 40> last{};
+  // Hands on the ball (arms solved towards it): weight of each arm (0 left,
+  // 1 right) and its last solution, faded out when the hands let go.
+  std::array<float, 2> ikWeight{};
+  std::array<Quaternion, 2> ikRot{};
+  std::array<float, 2> ikElbow{};
+  // Ball caught in a dive: where it was in the hands (figure space), the
+  // keeper gets up with it from there.
+  bool diveBallSet = false;
+  Vector3 diveBall{};
+  // Getting up after a dive to the side (+1 / -1, 0 from the front) and how
+  // high the dive went: the body rises from where the dive left it.
+  float upSide = 0.0f;
+  float upLift = 0.0f;
 };
 
 struct Pose {
   std::array<Matrix, kBoneSlots> skin{};  // bind space -> figure space
   Matrix model{};                         // figure space -> world
   Vector3 handR{}, handL{}, head{};        // world positions
+  // Ball held by this figure (keeper, throw-in taker): the centre of the
+  // ball between the hands, or falling from them for a kick (world).
+  bool holdsBall = false;
+  Vector3 ball{};
   float propStyle = 0;                     // 1 assistant flag, 2 card
   Vector3 propColor{1, 1, 0};
 };

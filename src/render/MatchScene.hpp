@@ -122,6 +122,9 @@ class MatchScene {
                  const std::array<bool, kSectionCount>& visible);
   void drawDecals(const SceneFrame& frame) const;
   void renderShadows(const SceneFrame& frame, const Environment& env);
+  // The ball as drawn: in the hands of the player holding it (the point
+  // between his hands from the pose), otherwise where the match puts it.
+  match::BallState drawnBall(const SceneFrame& frame) const;
   // Level of detail of each figure from its height on screen.
   void chooseLods(const Camera3D& cam, int viewportHeight);
 
