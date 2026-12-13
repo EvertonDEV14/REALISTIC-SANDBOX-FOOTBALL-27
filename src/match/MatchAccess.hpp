@@ -10,6 +10,12 @@ namespace rsf::match {
 struct MatchAccess {
   static void startRestart(Match& m, RestartKind kind, int team, Vector2 spot) { m.startRestart(kind, team, spot); }
   static void endHalf(Match& m) { m.endHalf(); }
+  // The clock of the half at `seconds` (game time), `added` minutes on the board.
+  static void setClock(Match& m, float seconds, int added) {
+    m.clock_ = seconds;
+    m.addedShown_ = added;
+    m.clockRunning_ = true;
+  }
   // Goal scored by `scorer` (match index): the ball is put in the net as if
   // his shot had just crossed the line, and the rules record it as usual.
   static void scoreGoal(Match& m, int scorer) {

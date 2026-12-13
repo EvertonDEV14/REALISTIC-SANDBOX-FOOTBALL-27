@@ -324,12 +324,12 @@ void Match::step() {
   officialsUpdate(*this);
 
   if (phase_ == Phase::GoalPause && phaseTime_ > 3.2f) {
-    setupKickoff(pendingGoalEnd_ != 0 ? (attackDir(0) == pendingGoalEnd_ ? 1 : 0) : kickoffTeam_, true);
+    // a goal scored once the time was up is the last thing in the half
+    if (timeUp()) endHalf();
+    else setupKickoff(pendingGoalEnd_ != 0 ? (attackDir(0) == pendingGoalEnd_ ? 1 : 0) : kickoffTeam_, true);
   }
-  if (halfEndPending_ >= 0.0f) {
-    halfEndPending_ -= kDt;
-    if (halfEndPending_ < 0.0f) endHalf();
-  }
+  // decided once everything of this step has happened: nothing comes after the whistle
+  updateHalfEnd();
 
   int pt = possessionTeam();
   if (pt >= 0 && phase_ == Phase::Play) {
@@ -342,7 +342,9 @@ void Match::step() {
 void Match::updateClock() {
   if (!clockRunning_) return;
   if (phase_ != Phase::Play && phase_ != Phase::Restart) return;
-  clock_ += kDt * clockRate();
+  // Once the time is up the clock runs in real seconds: it shows how long the
+  // referee lets the last play go on (the end itself: updateHalfEnd).
+  clock_ += kDt * (timeUp() ? 1.0f : clockRate());
   const float halfLen = 45.0f * 60.0f;
   if (addedShown_ == 0 && clock_ >= halfLen - 30.0f) {
     int maxAdded = half_ == 1 ? 4 : 6;
@@ -351,19 +353,6 @@ void Match::updateClock() {
     e.type = EventType::Whistle;
     e.extra = 100 + addedShown_;  // added time board
     events.push_back(e);
-  }
-  if (halfEndPending_ < 0.0f && addedShown_ > 0 && clock_ >= halfLen + 60.0f * static_cast<float>(addedShown_)) {
-    // Do not end the half in the middle of an attack (up to 40 extra seconds).
-    bool danger = false;
-    if (phase_ == Phase::Play) {
-      int pt = possessionTeam();
-      if (pt >= 0) {
-        float x = ball.pos.x * static_cast<float>(attackDir(pt));
-        danger = x > 25.0f || shotInFlight;
-      }
-    }
-    if (phase_ == Phase::Restart && restart.kind == RestartKind::Penalty) danger = true;
-    if (!danger || clock_ >= halfLen + 60.0f * static_cast<float>(addedShown_) + 40.0f) halfEndPending_ = 0.0f;
   }
 }
 
@@ -720,9 +709,11 @@ void Match::executeKick(int i, const KickOrder& order) {
   if (rk == RestartKind::Penalty) {
     penaltyInProgress = true;
     penaltyKicker = i;
+    penaltyKickLive_ = true;  // until another player plays the ball (Law 14)
   }
 
   if (wasRestart) {
+    playOnAfterRestart(rk, t, restart.spot);
     phase_ = Phase::Play;
     phaseTime_ = 0.0f;
     clockRunning_ = true;
@@ -873,6 +864,9 @@ void Match::touch(int i) {
   lastTeam = t;
   lastBallTouchTime = simTime_;
   ++touchCount_;
+  // a penalty kick is completed once a player other than the defending
+  // keeper plays the ball (the kicker included)
+  if (penaltyKickLive_ && penaltyKicker >= 0 && i != keeperOf(other(teamOf(penaltyKicker)))) penaltyKickLive_ = false;
   emit(EventType::Touch, t, i, ball.speed());
 }
 

@@ -50,6 +50,10 @@ struct Summary {
   int steps = 0;
   int staleHolds = 0;        // steps where someone "holds" a ball that is not his
   float maxHeldStep = 0.0f;  // largest move of a ball in the hands in one step (m)
+  int halfEnds = 0;          // half-time and full-time whistles
+  int earlyEnds = 0;         // whistles before the time was up
+  float overtime[2] = {-1.0f, -1.0f};  // play after the time was up, each half (s)
+  int eventsAfterEnd = 0;    // anything happening after the final whistle
 };
 
 Summary simulate(Match& m, int maxSteps = 60 * 60 * 14) {
@@ -59,8 +63,27 @@ Summary simulate(Match& m, int maxSteps = 60 * 60 * 14) {
   for (int k = 0; k < maxSteps; ++k) {
     m.step();
     ++s.steps;
+    bool whistled = false;
+    for (const auto& e : m.events) {
+      s.events[static_cast<int>(e.type)]++;
+      if (e.type == EventType::Whistle && e.extra < 16) s.restarts[e.extra]++;
+      if (whistled) ++s.eventsAfterEnd;  // the end whistle is the last thing in its step too
+      if (e.type == EventType::Whistle && e.extra >= 200) whistled = true;
+      if (e.type == EventType::HalfTime || e.type == EventType::FullTime) {
+        ++s.halfEnds;
+        if (!m.timeUp()) ++s.earlyEnds;
+        s.overtime[e.type == EventType::HalfTime ? 0 : 1] = m.overtime();
+      }
+    }
     if (m.phase() == Phase::HalfTime && m.phaseTime() > 2.0f) m.continueAfterBreak();
-    if (m.phase() == Phase::FullTime) break;
+    if (m.phase() == Phase::FullTime) {
+      // nothing happens after the final whistle
+      for (int j = 0; j < 60 * 3; ++j) {
+        m.step();
+        s.eventsAfterEnd += static_cast<int>(m.events.size());
+      }
+      break;
+    }
     // a ball in the hands belongs to that player (or he is taking the restart
     // with it) and moves with his hands, never in jumps
     for (size_t i = 0; i < m.players.size(); ++i) {
@@ -76,10 +99,6 @@ Summary simulate(Match& m, int maxSteps = 60 * 60 * 14) {
     if (std::fabs(b.x) > 70.0f || std::fabs(b.z) > 55.0f || b.y < 0.0f || b.y > 60.0f) s.inBounds = false;
     for (const auto& p : m.players) {
       if (!std::isfinite(p.body.pos.x) || !std::isfinite(p.body.pos.y)) s.finite = false;
-    }
-    for (const auto& e : m.events) {
-      s.events[static_cast<int>(e.type)]++;
-      if (e.type == EventType::Whistle && e.extra < 16) s.restarts[e.extra]++;
     }
   }
   s.goals[0] = m.teams[0].score;
@@ -209,14 +228,23 @@ TEST_CASE("partida: CPU x CPU completa sem erros e com estatísticas plausíveis
     int fouls = st.team[0].fouls + st.team[1].fouls;
     std::printf("    seed %llu: %d x %d | chutes %d (%d+%d no alvo) | passes %d/%d | faltas %d | escanteios %d | "
                 "laterais %d | tiros de meta %d | impedimentos %d | cartões %zu | posse %d%% | defesas %d | "
-                "bola nas mãos: maior passo %.3f m\n",
+                "bola nas mãos: maior passo %.3f m | jogo após o tempo %.1f s / %.1f s\n",
                 static_cast<unsigned long long>(seed), s.goals[0], s.goals[1], shots, st.team[0].shotsOnTarget,
                 st.team[1].shotsOnTarget, completed, passes, fouls, st.team[0].corners + st.team[1].corners,
                 s.restarts[static_cast<int>(RestartKind::ThrowIn)], s.restarts[static_cast<int>(RestartKind::GoalKick)],
                 st.team[0].offsides + st.team[1].offsides, st.cards.size(), st.possessionPercent(0),
-                st.team[0].saves + st.team[1].saves, s.maxHeldStep);
+                st.team[0].saves + st.team[1].saves, s.maxHeldStep, s.overtime[0], s.overtime[1]);
     CHECK_EQ(s.staleHolds, 0);      // nobody keeps "holding" a ball that is gone
     CHECK(s.maxHeldStep < 0.3f);    // and a held ball never jumps
+    // the end of each half: one whistle, once the time is up, after a play
+    // the referee let finish but never an endless one, and nothing after it
+    CHECK_EQ(s.halfEnds, 2);
+    CHECK_EQ(s.earlyEnds, 0);
+    for (float ot : s.overtime) {
+      CHECK(ot >= 0.0f);
+      CHECK(ot <= halfend::kOvertimeCap + 20.0f);  // a penalty may still be completed after the cap
+    }
+    CHECK_EQ(s.eventsAfterEnd, 0);
     CHECK(passes > 60);
     CHECK(shots >= 3);
     CHECK(static_cast<int>(st.goals.size()) == s.goals[0] + s.goals[1]);

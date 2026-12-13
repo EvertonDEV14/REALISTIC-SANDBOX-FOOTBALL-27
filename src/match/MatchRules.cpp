@@ -11,6 +11,19 @@ namespace {
 float sgn(float v) { return v >= 0.0f ? 1.0f : -1.0f; }
 constexpr float kZoneTolerance = 0.15f;  // metres inside a restart zone still accepted
 constexpr float kZoneWait = 6.0f;        // longest wait for the distances (s)
+
+// A set piece worth playing before the end of the half: a corner, or a free
+// kick or a throw-in in the attacking third. A goal kick, a dropped ball or a
+// free kick or throw-in elsewhere is the moment to end it.
+bool worthPlaying(RestartKind kind, float depth) {
+  switch (kind) {
+    case RestartKind::Corner: return true;
+    case RestartKind::FreeKick:
+    case RestartKind::IndirectFreeKick:
+    case RestartKind::ThrowIn: return depth > kHalfLength / 3.0f;
+    default: return false;
+  }
+}
 }  // namespace
 
 void Match::checkGoalAndOut() {
@@ -76,11 +89,12 @@ void Match::onGoal(int end) {
   phase_ = Phase::GoalPause;
   phaseTime_ = 0.0f;
   pendingGoalEnd_ = end;
-  stoppage_ += 35.0f;
+  loseTime(35.0f, false);  // counted for the board; the clock itself stops until the kick-off
   owner = -1;
   shotInFlight = false;
   passPending = false;
   penaltyInProgress = false;
+  penaltyKickLive_ = false;
   offsideArmed = false;
   advantage = false;
   for (auto& pc : pendingCards) giveCard(pc.player, pc.kind);
@@ -104,7 +118,7 @@ void Match::callFoul(int offender, int victim, float severity, bool, Vector2 whe
   v.kickPending = false;
   // a keeper fouled with the ball in his hands keeps it
   if (owner == victim && !v.body.holdingBall) owner = -1;
-  stoppage_ += 6.0f;
+  loseTime(6.0f, false);
 
   bool penalty = inPenaltyArea(where, -attackDir(offTeam));
   // Denying an obvious goal-scoring opportunity: last defender, attacker
@@ -178,7 +192,7 @@ void Match::giveCard(int player, int kind) {
   ref.body.actTime = 0.0f;
   ref.body.actDur = 1.6f;
   ref.body.actParam = kind == 1 ? 1.0f : 2.0f;
-  stoppage_ += 20.0f;
+  loseTime(20.0f, true);
   if (kind >= 2) {
     // Sent off: leaves the pitch.
     bool wasKeeper = p.keeper;
@@ -263,6 +277,7 @@ void Match::startRestart(RestartKind kind, int team, Vector2 spot) {
   shotInFlight = false;
   offsideArmed = false;
   penaltyInProgress = false;
+  penaltyKickLive_ = false;
   penaltyDiveSet_ = false;
   advantage = false;
   for (auto& pl : players) {
@@ -273,16 +288,16 @@ void Match::startRestart(RestartKind kind, int team, Vector2 spot) {
   for (auto& pc : pendingCards) giveCard(pc.player, pc.kind);
   pendingCards.clear();
   switch (kind) {
-    case RestartKind::ThrowIn: stoppage_ += 3.0f; break;
+    case RestartKind::ThrowIn: loseTime(3.0f, false); break;
     case RestartKind::Corner:
-      stoppage_ += 7.0f;
+      loseTime(7.0f, false);
       stats.team[team].corners++;
       break;
-    case RestartKind::GoalKick: stoppage_ += 7.0f; break;
+    case RestartKind::GoalKick: loseTime(7.0f, false); break;
     case RestartKind::FreeKick:
-    case RestartKind::IndirectFreeKick: stoppage_ += 9.0f; break;
-    case RestartKind::Penalty: stoppage_ += 30.0f; break;
-    default: stoppage_ += 3.0f; break;
+    case RestartKind::IndirectFreeKick: loseTime(9.0f, false); break;
+    case RestartKind::Penalty: loseTime(30.0f, true); break;
+    default: loseTime(3.0f, false); break;
   }
   chooseTaker();
   emit(EventType::Whistle, team, -1, 0.0f, -1, static_cast<int>(kind));
@@ -445,6 +460,7 @@ void Match::setupKickoff(int team, bool resetPositions) {
   shotInFlight = false;
   offsideArmed = false;
   penaltyInProgress = false;
+  penaltyKickLive_ = false;
   pendingGoalEnd_ = 0;
   assistFrom.fill(-1);
   ball = BallState{};
@@ -519,7 +535,10 @@ void Match::continueAfterBreak() {
   clock_ = 0.0f;
   addedShown_ = 0;
   stoppage_ = 0.0f;
-  halfEndPending_ = -1.0f;
+  addedLost_ = 0.0f;
+  overtime_ = -1.0f;
+  playOnUntil_ = 0.0f;
+  extendedPenalty_ = false;
   for (auto& t : teams) t.attackDir = -t.attackDir;
   for (auto& p : players) p.energy = std::min(1.0f, p.energy + 0.18f);
   clockRunning_ = false;
@@ -527,7 +546,11 @@ void Match::continueAfterBreak() {
 }
 
 void Match::endHalf() {
-  halfEndPending_ = -1.0f;
+  if (phase_ == Phase::HalfTime || phase_ == Phase::FullTime) return;  // blown once
+  // cards held back by an advantage are shown before the whistle: nothing
+  // comes after it
+  for (auto& pc : pendingCards) giveCard(pc.player, pc.kind);
+  pendingCards.clear();
   MatchEvent e;
   e.type = half_ == 1 ? EventType::HalfTime : EventType::FullTime;
   events.push_back(e);
@@ -538,14 +561,117 @@ void Match::endHalf() {
   owner = -1;
   shotInFlight = false;
   passPending = false;
-  for (auto& pc : pendingCards) giveCard(pc.player, pc.kind);
-  pendingCards.clear();
+  penaltyKickLive_ = false;
+  advantage = false;
   for (auto& p : players) {
     p.kickPending = false;
     p.body.holdingBall = false;
     if (p.body.act == Act::GkHold) p.body.act = Act::None;
   }
   ball.vel = Vector3Scale(ball.vel, 0.3f);
+}
+
+// ---------------------------------------------------------------------------
+// End of the half (Law 7)
+//
+// A half lasts 45 minutes plus the added time on the board, which is the
+// least that is played: a card or a penalty during the added time adds the
+// time it takes (Law 7.3). When the time is up the referee does not blow in
+// the middle of a play; he ends the half at the first moment nothing is going
+// on:
+//   - an attack in the final third, or a break into it, is let finish: the
+//     whistle goes when it is over (out of play, the ball won or cleared, in
+//     the keeper's hands);
+//   - a corner, or a free kick or a throw-in in the attacking third, is taken
+//     and played out; a goal kick, a dropped ball, or a free kick or a
+//     throw-in elsewhere ends the half;
+//   - a penalty is always taken and the half ends when the kick is completed:
+//     a goal, the ball out, stopped, held, or played by anyone but the keeper,
+//     with no follow-up (Laws 7.4 and 14);
+//   - a shot on its way is followed to its outcome; a goal scored once the
+//     time is up ends the half after the celebration, without a kick-off.
+// The referee does not wait for ever (match/Match.hpp, halfend): an attack
+// gets kPlayOn seconds, the play from a set piece kSetPiecePlay, and after
+// kOvertimeCap only a shot already struck or a penalty are waited for.
+// ---------------------------------------------------------------------------
+
+bool Match::timeUp() const {
+  return addedShown_ > 0 && clock_ >= 45.0f * 60.0f + 60.0f * static_cast<float>(addedShown_) + addedLost_;
+}
+
+// Time lost to a stoppage: counted for the added time, and played on top of
+// the added time when a substantial one (a card, a penalty) happens during it.
+void Match::loseTime(float seconds, bool substantial) {
+  stoppage_ += seconds;
+  if (substantial && addedShown_ > 0 && !timeUp()) addedLost_ += seconds;
+}
+
+void Match::updateHalfEnd() {
+  // the clock stops for a goal and its kick-off (the end after a goal: step)
+  if (phase_ != Phase::Play && phase_ != Phase::Restart) return;
+  if (!timeUp()) return;
+  if (overtime_ < 0.0f) {
+    overtime_ = 0.0f;
+    playOnUntil_ = halfend::kPlayOn;
+  } else {
+    overtime_ += kDt;
+  }
+  // a penalty kick on its way, or taken now, is completed before the end
+  if (penaltyKickOpen()) extendedPenalty_ = true;
+  if (!refereeWaits()) endHalf();
+}
+
+bool Match::refereeWaits() const {
+  // Law 7.4: the half is extended until the penalty kick is completed.
+  if (phase_ == Phase::Restart && restart.kind == RestartKind::Penalty) return true;
+  // the whistle for the stoppage comes first, the end a moment later
+  if (phase_ == Phase::Restart && restart.timer < halfend::kWhistleGap) return true;
+  if (extendedPenalty_) return penaltyKickOpen();
+  // the outcome of a shot
+  if (phase_ == Phase::Play && shotInFlight && simTime_ - lastShotTime_ < halfend::kShotWait) return true;
+  if (overtime_ > halfend::kOvertimeCap) return false;
+  if (phase_ == Phase::Restart) {
+    // a set piece given while the play could still go on is taken
+    if (overtime_ - restart.timer > playOnUntil_) return false;
+    float depth = restart.spot.x * static_cast<float>(attackDir(restart.team));
+    return worthPlaying(restart.kind, depth);
+  }
+  if (phase_ != Phase::Play || overtime_ > playOnUntil_) return false;
+  if (advantage) return true;                                         // will it come?
+  if (owner >= 0 && players[owner].body.holdingBall) return false;    // in the keeper's hands
+  // a loose ball in or around a penalty area: a cross, a rebound, a scramble
+  Vector2 b = ballGround();
+  if (owner < 0 && std::fabs(b.x) > kHalfLength - kPenaltyAreaDepth - 2.0f &&
+      std::fabs(b.y) < kPenaltyAreaHalfWidth + 2.0f)
+    return true;
+  int t = possessionTeam();
+  return t >= 0 && attackOn(t);
+}
+
+// `team` is attacking: the ball in its final third, or carried or passed
+// forward at pace in the opponents' half (a break). In midfield or in its own
+// half, without a break, there is no attack to wait for.
+bool Match::attackOn(int team) const {
+  float dir = static_cast<float>(attackDir(team));
+  float depth = ball.pos.x * dir;
+  if (depth > kHalfLength / 3.0f) return true;
+  if (depth <= 0.0f) return false;
+  if (owner >= 0) return teamOf(owner) == team && players[owner].body.vel.x * dir > 4.5f;
+  return lastTeam == team && passPending && passReceiver >= 0 && ball.vel.x * dir > 6.0f;
+}
+
+// A penalty kick not yet completed (Law 14): the ball is moving and has not
+// been played by anybody but the defending keeper.
+bool Match::penaltyKickOpen() const {
+  return penaltyKickLive_ && phase_ == Phase::Play && owner < 0 && ball.speed() > 0.5f &&
+         simTime_ - lastShotTime_ < 8.0f;
+}
+
+// A set piece the referee let be taken after the time was up: its play goes
+// on for a little while.
+void Match::playOnAfterRestart(RestartKind kind, int team, Vector2 spot) {
+  if (overtime_ < 0.0f || !worthPlaying(kind, spot.x * static_cast<float>(attackDir(team)))) return;
+  playOnUntil_ = std::max(playOnUntil_, overtime_ + halfend::kSetPiecePlay);
 }
 
 void Match::updateAdvantage() {

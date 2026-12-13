@@ -48,6 +48,16 @@ enum class Phase : uint8_t {
 };
 const char* phaseName(Phase p);
 
+// How long the referee lets the last play go on once the time of a half is
+// up (real seconds; the end of the half: MatchRules.cpp).
+namespace halfend {
+inline constexpr float kPlayOn = 20.0f;        // an attack in progress
+inline constexpr float kSetPiecePlay = 10.0f;  // the play from a set piece taken after the time was up
+inline constexpr float kOvertimeCap = 60.0f;   // past this only a shot on its way and a penalty are waited for
+inline constexpr float kShotWait = 4.0f;       // the outcome of a shot
+inline constexpr float kWhistleGap = 1.0f;     // the whistle for a stoppage, then the end
+}  // namespace halfend
+
 struct RestartState {
   RestartKind kind = RestartKind::None;
   int team = -1;          // team that takes it
@@ -132,6 +142,11 @@ class Match {
   int displayMinute() const;                          // 0..45 (+added shown separately)
   int addedMinutes() const { return addedShown_; }    // announced added time (0 = not yet)
   bool inAddedTime() const { return clock_ >= 45.0f * 60.0f; }
+  // The time of the half has been played: 45 minutes, the added time on the
+  // board and the time lost during it (Law 7.3). The referee ends the half at
+  // the first moment the play allows (MatchRules.cpp).
+  bool timeUp() const;
+  float overtime() const { return overtime_; }        // seconds played since the time was up (-1: not up)
   float simTime() const { return simTime_; }
   int kickoffTeam() const { return kickoffTeam_; }
 
@@ -236,6 +251,13 @@ class Match {
   void startSecondHalf();
   void endHalf();
   void updateAdvantage();
+  void loseTime(float seconds, bool substantial);
+  // end of the half (Law 7)
+  void updateHalfEnd();
+  bool refereeWaits() const;
+  bool attackOn(int team) const;
+  bool penaltyKickOpen() const;
+  void playOnAfterRestart(RestartKind kind, int team, Vector2 spot);
 
   // set pieces (ai/SetPieceAI.cpp)
   friend void setPieceCommands(Match& m);
@@ -257,7 +279,12 @@ class Match {
   int penaltyDiveDir_ = 0;
   float penaltyDiveHeight_ = 0.3f;
   bool penaltyDiveSet_ = false;
-  float halfEndPending_ = -1.0f;
+  // End of the half (MatchRules.cpp)
+  float addedLost_ = 0.0f;       // time lost during the added time, played on top of it
+  float overtime_ = -1.0f;       // seconds since the time was up (-1: not yet)
+  float playOnUntil_ = 0.0f;     // overtime up to which the referee lets a play go on
+  bool extendedPenalty_ = false; // the half is extended for a penalty kick (Law 7.4)
+  bool penaltyKickLive_ = false; // a penalty kick not yet completed (Law 14): no other player has played the ball
   int touchCount_ = 0;
   float lastShotTime_ = -100.0f;
   int pendingGoalEnd_ = 0;
