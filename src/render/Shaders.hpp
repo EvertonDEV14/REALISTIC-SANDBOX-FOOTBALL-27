@@ -43,7 +43,7 @@ class ShaderLib {
   struct {
     LightLocs l;
     int grassA = -1, grassB = -1, pattern = -1, shadowVP = -1, shadowWeights = -1, shadowOn = -1, wet = -1, lineColor = -1,
-        wear = -1, detailOn = -1, techArea = -1;
+        wear = -1, detailOn = -1, macroOn = -1, techArea = -1;
   } pitchU;
   struct {
     LightLocs l;

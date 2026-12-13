@@ -87,6 +87,7 @@ void fillVenue(render::SceneSetup& sc, const Stadium* st, const Club& home, cons
   sc.homeColor = homeKit.primary;
   sc.awayColor = awayKit.primary;
   sc.fontFile = pathToUtf8(paths.assets() / "fonts" / "BarlowCondensed-ExtraBold.ttf");
+  sc.grassTexture = pathToUtf8(paths.assets() / "textures" / "grass_detail.jpg");
   sc.savesRoot = pathToUtf8(paths.saves);
 }
 

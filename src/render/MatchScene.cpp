@@ -102,7 +102,9 @@ bool MatchScene::init(const SceneSetup& setup, std::string* warning) {
   }
   for (int k = 0; k < kSceneOfficials; ++k) buildFigure(kScenePlayers + k, setup.officials[static_cast<size_t>(k)]);
 
-  pitch_.init(setup.pitch, profile_.grassDetail, profile_.anisotropic);
+  w.clear();
+  pitch_.init(setup.pitch, profile_.grassTexture, profile_.anisotropic, setup.grassTexture, &w);
+  note(w);
   nets_[0].init(-1, profile_.netSpacing, profile_.clothSim, setup.netColor, setup.netTension);
   nets_[1].init(1, profile_.netSpacing, profile_.clothSim, setup.netColor, setup.netTension);
   w.clear();

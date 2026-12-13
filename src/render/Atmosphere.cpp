@@ -168,14 +168,14 @@ Environment Atmosphere::environment(Vector3 viewPos, float time) const {
 }
 
 void Atmosphere::grassColors(Vector3& a, Vector3& b) const {
-  a = {0.24f, 0.47f, 0.17f};
-  b = {0.20f, 0.40f, 0.14f};
+  a = {0.372f, 0.571f, 0.208f};
+  b = {0.296f, 0.49f, 0.146f};
   if (weather_.time == TimeOfDay::Sunset) {
-    a = {0.25f, 0.45f, 0.17f};
-    b = {0.21f, 0.38f, 0.14f};
+    a = {0.33f, 0.56f, 0.2f};
+    b = {0.27f, 0.475f, 0.155f};
   } else if (weather_.time == TimeOfDay::Night) {
-    a = {0.22f, 0.47f, 0.2f};
-    b = {0.18f, 0.40f, 0.17f};
+    a = {0.391f, 0.546f, 0.216f};
+    b = {0.297f, 0.451f, 0.161f};
   }
 }
 

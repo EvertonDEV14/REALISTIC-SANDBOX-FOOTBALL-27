@@ -93,7 +93,7 @@ QualityProfile profileFor(Quality q) {
       p.figureLightBelowPx = 160.0f;
       p.flags = false;
       p.glow = false;
-      p.grassDetail = false;
+      p.grassTexture = 0;
       p.stadiumDetail = 0;
       break;
     case Quality::Low:
@@ -111,7 +111,7 @@ QualityProfile profileFor(Quality q) {
       p.figureLightBelowPx = 110.0f;
       p.flags = false;
       p.glow = true;
-      p.grassDetail = true;
+      p.grassTexture = 256;
       p.stadiumDetail = 0;
       break;
     case Quality::Medium:
@@ -121,6 +121,7 @@ QualityProfile profileFor(Quality q) {
       p.crowdDensity = 0.68f;
       p.crowdDetailed = true;
       p.netSpacing = 0.24f;
+      p.grassTexture = 512;
       p.rainDrops = 1200;
       p.stadiumDetail = 1;
       break;
@@ -129,6 +130,7 @@ QualityProfile profileFor(Quality q) {
       p.shadowMapSize = 2048;
       p.crowdDensity = 0.9f;
       p.netSpacing = 0.19f;
+      p.grassTexture = 1024;
       p.rainDrops = 2200;
       p.limbSegments = 12;
       p.figureLightBelowPx = 52.0f;
@@ -139,6 +141,7 @@ QualityProfile profileFor(Quality q) {
       p.shadowMapSize = 3072;
       p.crowdDensity = 1.0f;
       p.netSpacing = 0.15f;
+      p.grassTexture = 1024;
       p.rainDrops = 3500;
       p.limbSegments = 14;
       p.figureLightBelowPx = 38.0f;

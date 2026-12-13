@@ -536,7 +536,10 @@ class SettingsScreen : public Screen {
          }},
         {"Brilho dos refletores", [&](const render::QualityProfile& q) { return yesNo(q.glow); }},
         {"Nuvens no céu", [&](const render::QualityProfile& q) { return yesNo(q.clouds); }},
-        {"Detalhe do gramado", [&](const render::QualityProfile& q) { return yesNo(q.grassDetail); }},
+        {"Textura do gramado", [](const render::QualityProfile& q) {
+           return q.grassTexture > 0 ? str::fmt("%d px%s", q.grassTexture, q.grassTexture >= 512 ? " · 2 camadas" : "")
+                                     : std::string("Cores lisas");
+         }},
         {"Gotas de chuva", [](const render::QualityProfile& q) { return str::fmt("%d", q.rainDrops); }},
         {"Filtro anisotrópico", [&](const render::QualityProfile& q) { return yesNo(q.anisotropic); }},
         {"Segmentos dos jogadores", [](const render::QualityProfile& q) { return str::fmt("%d", q.limbSegments); }},

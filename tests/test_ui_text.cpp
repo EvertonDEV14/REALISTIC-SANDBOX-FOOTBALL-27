@@ -6,6 +6,7 @@
 #include <string>
 
 #include "TestFramework.hpp"
+#include "TestWindow.hpp"
 #include "graphics/Canvas.hpp"
 #include "graphics/Fonts.hpp"
 #include "raylib.h"
@@ -17,47 +18,23 @@ using namespace rsf;
 
 namespace {
 
-// raylib 5.5 does not stop when it cannot open a window (it crashes right
-// after), so only try when there is a display: X11 on Linux; Windows always
-// has a desktop (under Wine, run the tests with an X display).
-bool displayAvailable() {
-#if defined(_WIN32) || defined(__APPLE__)
-  return true;
-#else
-  const char* d = std::getenv("DISPLAY");
-  return d && *d;
-#endif
-}
-
-// Hidden window with the game's fonts, so the real widgets can be drawn. It is
-// opened once and shared by every interface test of the run: X servers such as
-// Xvfb reset when their last client disconnects, so opening a new window right
-// after closing one can fail. Returns false when there is no display (the test
-// is then skipped).
-enum class UiWindow { NoDisplay, Ready, FontsFailed };
-
+// The shared hidden window with the game's fonts, so the real widgets can be
+// drawn. Returns false when there is no display (the test is then skipped) or
+// the fonts cannot be loaded (a failure).
 bool openUiWindow() {
-  static const UiWindow state = [] {
-    if (!displayAvailable()) return UiWindow::NoDisplay;
-    SetConfigFlags(FLAG_WINDOW_HIDDEN);
-    InitWindow(960, 540, "rsf27-test-ui");
-    if (!IsWindowReady()) return UiWindow::NoDisplay;
+  if (!rsftest::glWindow()) return false;
+  // loaded once for the run; released at exit, before the window closes
+  static const bool fontsLoaded = [] {
     std::string err;
     if (!Fonts::init(rsftest::root() / "assets" / "fonts", &err)) {
       std::printf("    fontes: %s\n", err.c_str());
-      CloseWindow();
-      return UiWindow::FontsFailed;
+      return false;
     }
-    std::atexit([] {
-      Fonts::shutdown();
-      CloseWindow();
-    });
-    return UiWindow::Ready;
+    std::atexit([] { Fonts::shutdown(); });
+    return true;
   }();
-  if (state == UiWindow::NoDisplay) std::printf("    (sem tela disponível: teste de interface ignorado)\n");
-  bool fontsLoaded = state != UiWindow::FontsFailed;
   CHECK(fontsLoaded);
-  return state == UiWindow::Ready;
+  return fontsLoaded;
 }
 
 void endUiTest() { widgets::cancelEditing(); }

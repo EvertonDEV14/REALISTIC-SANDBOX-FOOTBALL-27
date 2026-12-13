@@ -28,7 +28,8 @@ struct QualityProfile {
   float figureLightBelowPx = 72.0f;  // people shorter than this on screen use the light mesh
   bool flags = true;           // waving flags in the crowd
   bool glow = true;            // floodlight halos
-  bool grassDetail = true;
+  int grassTexture = 512;      // side of the turf detail texture in pixels (0: flat colours only); from 512
+                               // on a second, larger layer keeps the grain visible from the broadcast camera
   int stadiumDetail = 1;       // 0 basic, 1 normal, 2 extra structure (trusses, seat backs)
 };
 

@@ -106,8 +106,9 @@ void main() {
 )";
 
 // ---------------------------------------------------------------------------
-// Pitch: mowing patterns, analytic markings (always sharp), wear, wetness and
-// the ground shadow texture (one floodlight per channel).
+// Pitch: mowing patterns with soft edges, turf detail from a CC0 photo texture
+// (texture2), analytic markings (always sharp), wear, wetness and the ground
+// shadow texture (one floodlight per channel).
 // ---------------------------------------------------------------------------
 const char* kPitchVs = R"(
 ATTR vec3 vertexPosition;
@@ -124,6 +125,7 @@ const char* kPitchFs = R"(
 VARY vec3 vPos;
 uniform sampler2D texture0;
 uniform sampler2D texture1;
+uniform sampler2D texture2;
 uniform vec3 uGrassA;
 uniform vec3 uGrassB;
 uniform float uPattern;
@@ -134,6 +136,7 @@ uniform float uWet;
 uniform vec3 uLineColor;
 uniform float uWear;
 uniform float uDetailOn;
+uniform float uMacroOn;
 uniform float uTechArea;
 LIGHT_FNS
 float segX(vec2 p, float x0, float x1, float z) { return length(vec2(max(max(x0 - p.x, p.x - x1), 0.0), p.y - z)); }
@@ -163,39 +166,79 @@ float techArea(vec2 p) {
   float dash = step(0.5, fract((q.x - q.y) * 1.4));
   return mix(10.0, d, dash);
 }
-float sqInt(float x) { return floor(x * 0.5) + max(0.0, 2.0 * fract(x * 0.5) - 1.0); }
-float band(float x) {
-  float w = max(fwidth(x), 0.0001);
-  return clamp((sqInt(x + 0.5 * w) - sqInt(x - 0.5 * w)) / w, 0.0, 1.0);
+// Mowing pattern: x counts stripes (an edge at every integer; the odd ones are
+// mown the other way). 0..1 with a soft edge (the blades of both stripes lean
+// across it) instead of a step, never sharper than a pixel so that the far
+// stripes do not shimmer.
+float mow(float x) {
+  float w = max(0.085, fwidth(x) * 2.6);
+  return smoothstep(-w, w, -sin(x * 3.14159265));
 }
 void main() {
   vec2 p = vPos.xz;
-  float par = 0.0;
-  if (uPattern < 0.5) par = band((p.x + 52.5) / 5.25);
-  else if (uPattern < 1.5) {
-    float a = band((p.x + 52.5) / 5.25);
-    float b = band((p.y + 34.0) / 5.6667);
-    par = a + b - 2.0 * a * b;
-  } else if (uPattern < 2.5) par = band(length(p) / 4.6);
-  else if (uPattern < 3.5) par = band((p.x + p.y) / 6.2);
-  vec3 grass = mix(uGrassA, uGrassB, par);
   float n1 = TEX(texture0, p * 0.29).r;
   float n2 = TEX(texture0, p * 0.041 + vec2(0.37, 0.11)).r;
-  grass *= mix(1.0, 0.87 + 0.24 * n1, uDetailOn) * (0.93 + 0.14 * n2);
+  float n3 = TEX(texture0, p * 0.11 + vec2(0.61, 0.29)).r;
+  float fp = length(fwidth(p));  // metres covered by this pixel
+  // Turf detail (CC0 photo, high-passed; 0.5 = no change): the blades at their
+  // real size in a 1.4 m tile and, for the far camera, the same texture larger
+  // and turned, so the grain stays visible without a repeating grid.
+  vec3 det = vec3(0.5);
+  if (uDetailOn > 0.5) {
+    det = TEX(texture2, p * 0.714).rgb;
+    if (uMacroOn > 0.5) {
+      vec2 q = vec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y) * 0.16 + vec2(0.37, 0.71);
+      det = mix(det, TEX(texture2, q).rgb, smoothstep(0.006, 0.03, fp));
+    }
+  }
+  float bright = (det.r - 0.5) * 0.8;  // blade brightness / local mean - 1
+  float tint = (det.g - 0.5) * 0.667;  // blade red/green ratio / local mean - 1
+  float hgt = (det.b - 0.5) * 0.526;   // blade height - local mean
+  // Stripes with a slightly irregular edge (the mower's line wanders a few
+  // centimetres; up close single blades cross it).
+  float jit = (n1 - 0.5) * 0.24 + hgt * 0.25;
+  float par = 0.0;
+  if (uPattern < 0.5) par = mow((p.x + 52.5 + jit) / 5.25);
+  else if (uPattern < 1.5) {
+    float a = mow((p.x + 52.5 + jit) / 5.25);
+    float b = mow((p.y + 34.0 + jit) / 5.6667);
+    par = a + b - 2.0 * a * b;
+  } else if (uPattern < 2.5) par = mow((length(p) + jit) / 4.6);
+  else if (uPattern < 3.5) par = mow((p.x + p.y + jit) / 6.2);
+  // The stripes come from the blades leaning one way or the other: stronger
+  // seen low across the pitch than from above, and not equal everywhere.
+  vec3 view = normalize(uViewPos - vPos);
+  float graze = clamp(1.0 - view.y, 0.0, 1.0);
+  float gain = (0.72 + 0.56 * graze) * (0.85 + 0.3 * n2);
+  vec3 grass = uPattern > 3.5 ? uGrassA : 0.5 * (uGrassA + uGrassB) + 0.5 * (uGrassA - uGrassB) * (1.0 - 2.0 * par) * gain;
+  // Patches of slightly different tone (a few metres and tens of metres).
+  grass *= (0.955 + 0.09 * n1) * (0.95 + 0.1 * n2);
+  grass.r *= 0.965 + 0.07 * n3 + tint;
+  grass *= 1.0 + bright;
   float gm = exp(-((abs(p.x) - 49.5) * (abs(p.x) - 49.5) / 16.0 + p.y * p.y / 26.0));
   float cc = exp(-dot(p, p) / 14.0) * 0.45;
   float wear = clamp((gm + cc) * uWear * (0.55 + 0.9 * n2), 0.0, 1.0);
-  grass = mix(grass, vec3(0.43, 0.40, 0.27) * (0.8 + 0.3 * n1), wear * 0.5);
+  grass = mix(grass, vec3(0.43, 0.40, 0.27) * (0.8 + 0.3 * n1) * (1.0 + bright), wear * 0.5);
+  // Markings: analytic, so always sharp; up close the paint edge follows the blades.
+  // The edge is smoothed over the pixel's footprint across the line (the
+  // gradient of the distance), not along it: seen low over the pitch a line
+  // keeps its width and brightness instead of being blurred by the
+  // foreshortening.
   float d = markings(p);
-  float fw = max(fwidth(p.x), fwidth(p.y)) * 0.75 + 0.002;
-  float lm = 1.0 - smoothstep(0.06 - fw, 0.06 + fw, d);
+  float fw = length(vec2(dFdx(d), dFdy(d))) * 0.85 + 0.002;
+  float hw = 0.06 + hgt * 0.03 * (1.0 - smoothstep(0.003, 0.012, fp));
+  float lm = 1.0 - smoothstep(hw - fw, hw + fw, d);
   float ta = techArea(p);
-  lm = max(lm, (1.0 - smoothstep(0.05 - fw, 0.05 + fw, ta)) * uTechArea);
-  vec3 base = mix(grass, uLineColor * (0.92 + 0.08 * n1), lm * 0.94);
+  float fwa = max(fwidth(p.x), fwidth(p.y)) * 0.75 + 0.002;  // dashed: no gradient across the gaps
+  lm = max(lm, (1.0 - smoothstep(0.05 - fwa, 0.05 + fwa, ta)) * uTechArea);
+  // the paint reflects far more light than the turf (exposure is set for the grass)
+  vec3 base = mix(grass, uLineColor * 1.08 * (0.97 + 0.03 * n1) * (1.0 + bright * 0.25), lm * 0.97);
   base *= mix(1.0, 0.8, uWet);
   vec3 n = vec3(0.0, 1.0, 0.0);
   vec3 c = lightDiffuse(base, n);
   c += uSunColor * (0.05 + 0.3 * uWet) * specTerm(n, vPos, 70.0 - 30.0 * uWet);
+  // low across the pitch the blades reflect a little of the sky
+  c += uSkyAmb * (0.1 * (1.0 - lm)) * pow(graze, 5.0);
   if (uShadowOn > 0.5) {
     vec4 sc = uShadowVP * vec4(vPos, 1.0);
     vec2 suv = sc.xy / sc.w * 0.5 + 0.5;
@@ -545,9 +588,13 @@ bool ShaderLib::init(std::string* warning) {
   pitchU.lineColor = gfx::uniform(pitch, "uLineColor");
   pitchU.wear = gfx::uniform(pitch, "uWear");
   pitchU.detailOn = gfx::uniform(pitch, "uDetailOn");
+  pitchU.macroOn = gfx::uniform(pitch, "uMacroOn");
   pitchU.techArea = gfx::uniform(pitch, "uTechArea");
-  // second sampler of the pitch (ground shadows) is bound through the material maps
-  if (pitch.id && pitch.id != rlGetShaderIdDefault() && pitch.locs) pitch.locs[SHADER_LOC_MAP_SPECULAR] = gfx::uniform(pitch, "texture1");
+  // second and third samplers of the pitch (ground shadows, turf detail) are bound through the material maps
+  if (pitch.id && pitch.id != rlGetShaderIdDefault() && pitch.locs) {
+    pitch.locs[SHADER_LOC_MAP_SPECULAR] = gfx::uniform(pitch, "texture1");
+    pitch.locs[SHADER_LOC_MAP_NORMAL] = gfx::uniform(pitch, "texture2");
+  }
 
   lightLocs(player, playerU.l);
   playerU.bones = gfx::uniform(player, "uBones");

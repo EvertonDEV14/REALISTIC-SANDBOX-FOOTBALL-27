@@ -1,0 +1,17 @@
+grass_detail.jpg — detalhe do gramado do RSF27
+
+Origem: material "Grass 005" do ambientCG — https://ambientcg.com/a/Grass005
+Licença: Creative Commons CC0 1.0 Universal (domínio público)
+         https://creativecommons.org/publicdomain/zero/1.0/
+         https://docs.ambientcg.com/license/
+
+Created using Grass 005 from ambientCG.com, licensed under the Creative Commons
+CC0 1.0 Universal License.
+
+Processamento (tools/textures/make_grass_detail.py): dos mapas Color e
+Displacement (1K-JPG) ficam só as variações pequenas, em três canais centrados
+em 128 (sem alteração):
+  R  brilho das folhas
+  G  tom das folhas (razão vermelho/verde)
+  B  altura das folhas
+As cores do campo, as faixas de corte e as linhas são desenhadas pelo jogo.

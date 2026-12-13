@@ -52,6 +52,7 @@ struct SceneSetup {
   BallLook ball;
   Quality quality = Quality::Medium;
   std::string fontFile;   // TTF for boards, banners and shirt numbers
+  std::string grassTexture;  // turf detail of the pitch (assets/textures/grass_detail.jpg)
   std::string savesRoot;  // resolves imported faces
   Color netColor{255, 255, 255, 255};
   match::NetTension netTension = match::NetTension::Loose;  // Configurações > Partida
@@ -112,6 +113,7 @@ class MatchScene {
                   const std::array<bool, kSectionCount>& visible);
 
   const StadiumModel& stadium() const { return stadium_; }
+  const PitchRenderer& pitch() const { return pitch_; }
   const QualityProfile& profile() const { return profile_; }
   const SceneStats& stats() const { return stats_; }
   bool floodlightsOn() const { return atmo_.floodlightsOn(); }

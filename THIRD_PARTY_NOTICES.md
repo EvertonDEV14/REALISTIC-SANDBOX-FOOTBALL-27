@@ -34,6 +34,19 @@ Copyright (c) 2013-2022 Niels Lohmann. Texto completo em
 Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow).
 Texto completo da licença em `assets/fonts/OFL-Barlow.txt`.
 
+## Textura do gramado — ambientCG "Grass 005", CC0 1.0 Universal
+
+O detalhe do gramado (`assets/textures/grass_detail.jpg`) foi gerado a partir do
+material "Grass 005" do ambientCG (https://ambientcg.com/a/Grass005), distribuído
+sob a licença Creative Commons CC0 1.0 Universal
+(https://creativecommons.org/publicdomain/zero/1.0/): uso, modificação e
+redistribuição permitidos, inclusive comercialmente, sem exigência de crédito.
+Created using Grass 005 from ambientCG.com, licensed under the Creative Commons
+CC0 1.0 Universal License. A imagem foi processada pelo RSF27 (brilho, tom e
+altura das folhas, sem as variações maiores que alguns centímetros) com
+`tools/textures/make_grass_detail.py`; as cores, as faixas de corte e as linhas
+do campo são do próprio jogo.
+
 ## Dados do universo 2026/27
 
 Os fatos dos clubes e jogadores (participantes das ligas, elencos, números,
