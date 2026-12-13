@@ -171,6 +171,7 @@ MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settin
   cfg.humanTeam = std::clamp(setup.humanSide, -1, 1);
   cfg.offside = prefs.offside;
   cfg.wetPitch = setup.weather == "rain";
+  cfg.netTension = prefs.netTension == "firm" ? match::NetTension::Firm : match::NetTension::Loose;
   cfg.seed = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
   b.competition = competitionLabel(db, setup);
 
@@ -210,6 +211,7 @@ MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settin
   b.autoQuality = prefs.quality == "auto";
   b.gpuRenderer = gpu.renderer;
   sc.quality = b.quality;
+  sc.netTension = cfg.netTension;
   b.renderScale = prefs.renderScale;
   // sounds of the clubs and the stadium
   b.sounds.homeChant = pathOrEmpty(paths, clubs[0]->audio.chant);

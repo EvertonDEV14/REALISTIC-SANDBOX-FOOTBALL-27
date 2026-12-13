@@ -22,10 +22,11 @@ Vector3 closestOnSegment(Vector3 p, Vector3 a, Vector3 b) {
 
 // Soft surface response: pushes the ball back along `n` (unit, pointing away
 // from the surface into the free side) proportionally to the penetration and
-// damps the velocity into the surface. Returns the inward speed.
-float softPush(BallState& b, Vector3 n, float penetration, float h, float k, float c, float grip) {
+// damps the velocity into the surface (both ways with `absorb`: the cords
+// that gave way hold the ball on its way back too). Returns the inward speed.
+float softPush(BallState& b, Vector3 n, float penetration, float h, float k, float c, float grip, bool absorb = false) {
   float vInto = -Vector3DotProduct(b.vel, n);  // > 0 when moving into the surface
-  float a = k * penetration + c * std::max(0.0f, vInto);
+  float a = k * penetration + c * (absorb ? vInto : std::max(0.0f, vInto));
   b.vel = Vector3Add(b.vel, Vector3Scale(n, a * h));
   // tangential grip (the net catches the ball)
   Vector3 vn = Vector3Scale(n, Vector3DotProduct(b.vel, n));
@@ -184,56 +185,73 @@ void BallPhysics::collideFrame(BallState& b, std::vector<BallContact>* contacts)
 }
 
 void BallPhysics::collideNet(BallState& b, float h, std::vector<BallContact>* contacts) const {
-  // Soft surfaces: inner pocket (after a goal) and outer netting.
-  constexpr float kInnerK = 1300.0f, kInnerC = 42.0f, kInnerGrip = 5.0f;
+  // Soft surfaces: inner pocket (after a goal) and outer netting. The pocket
+  // gives as the nets are hung (BallEnvironment::setNetTension).
+  const float kInnerK = env.netStiffness, kInnerC = env.netDamping, kInnerGrip = env.netGrip;
   constexpr float kOuterK = 1800.0f, kOuterC = 60.0f, kOuterGrip = 3.0f;
   for (int s : {1, -1}) {
     float d = s * b.pos.x - kHalfLength;  // depth behind the goal line
     if (d < -kR || d > kGoalDepthGround + 1.5f) continue;
     float az = std::fabs(b.pos.z);
     float zs = b.pos.z >= 0 ? 1.0f : -1.0f;
-    // Back panel: line from (1.4, 2.3) to (2.2, 0) in (depth, height).
-    const float ax = kGoalDepthTop, ay = kNetBackTopHeight;
-    const float nx = -0.944f, ny = -0.328f;  // inner normal (towards the mouth)
-    float backPen = (d - ax) * -nx + (b.pos.y - ay) * -ny + kR;
-    float roofY = kGoalHeight - 0.1f * clampf(d, 0.0f, kGoalDepthTop);
+    // the back panel hangs straight down: penetration past it from the inside
+    float backPen = d + kR - kGoalDepthGround;
+    float roofY = netRoofY(d, env.netRoofSag);
     if (b.inGoal == s) {
       bool hit = false;
       float into = 0.0f;
       if (backPen > 0.0f) {
-        into = std::max(into, softPush(b, Vector3{s * nx, ny, 0.0f}, backPen, h, kInnerK, kInnerC, kInnerGrip));
+        into = std::max(into, softPush(b, Vector3{-static_cast<float>(s), 0.0f, 0.0f}, backPen, h, kInnerK, kInnerC, kInnerGrip,
+                                       true));
         hit = true;
       }
       if (az + kR > kGoalHalfWidth) {
-        into = std::max(into, softPush(b, Vector3{0.0f, 0.0f, -zs}, az + kR - kGoalHalfWidth, h, kInnerK, kInnerC,
-                                       kInnerGrip));
+        into = std::max(into, softPush(b, Vector3{0.0f, 0.0f, -zs}, az + kR - kGoalHalfWidth, h, kInnerK, kInnerC, kInnerGrip,
+                                       true));
         hit = true;
       }
       if (b.pos.y + kR > roofY) {
-        into = std::max(into, softPush(b, Vector3{0.0f, -1.0f, 0.0f}, b.pos.y + kR - roofY, h, kInnerK, kInnerC,
-                                       kInnerGrip));
+        into = std::max(into, softPush(b, Vector3{0.0f, -1.0f, 0.0f}, b.pos.y + kR - roofY, h, kInnerK, kInnerC, kInnerGrip,
+                                       true));
         hit = true;
       }
       if (hit && into > 1.5f && contacts) contacts->push_back({ContactKind::Net, into, b.pos, s});
       continue;
     }
     if (d <= 0.0f) continue;
-    // Outer netting (shots into the side netting or on top of the goal).
-    float depthHere = netDepthAt(clampf(b.pos.y, 0.0f, kNetBackTopHeight));
-    bool withinDepth = d < depthHere + kR;
-    if (withinDepth && b.pos.y < kGoalHeight + kR && az > kGoalHalfWidth - 0.4f && az - kR < kGoalHalfWidth) {
+    // Outer netting (shots into the side netting, on top of the goal or
+    // into the back of the net from behind it).
+    bool withinDepth = d < kGoalDepthGround + kR;
+    if (withinDepth && b.pos.y < roofY + kR && az > kGoalHalfWidth - 0.4f && az - kR < kGoalHalfWidth) {
       float into = softPush(b, Vector3{0.0f, 0.0f, zs}, kGoalHalfWidth + kR - az, h, kOuterK, kOuterC, kOuterGrip);
       if (into > 1.5f && contacts) contacts->push_back({ContactKind::OuterNet, into, b.pos, s});
     } else if (az < kGoalHalfWidth && d < kGoalDepthTop && b.pos.y - kR < roofY && b.pos.y > roofY - 0.4f) {
       float into = softPush(b, Vector3{0.0f, 1.0f, 0.0f}, roofY + kR - b.pos.y, h, kOuterK, kOuterC, kOuterGrip);
       if (into > 1.5f && contacts) contacts->push_back({ContactKind::OuterNet, into, b.pos, s});
-    } else if (az < kGoalHalfWidth && b.pos.y < kNetBackTopHeight && backPen < 2.0f * kR && backPen > -0.4f &&
-               d > kGoalDepthTop - 0.2f) {
+    } else if (az < kGoalHalfWidth && b.pos.y < kNetBackTopHeight && backPen < 2.0f * kR && backPen > -0.4f) {
       // from behind the goal: push towards the outside of the back panel
       float pen = 2.0f * kR - backPen;
-      if (pen > 0.0f) softPush(b, Vector3{-s * nx, -ny, 0.0f}, pen, h, kOuterK, kOuterC, kOuterGrip);
+      if (pen > 0.0f) {
+        float into = softPush(b, Vector3{static_cast<float>(s), 0.0f, 0.0f}, pen, h, kOuterK, kOuterC, kOuterGrip);
+        if (into > 1.5f && contacts) contacts->push_back({ContactKind::OuterNet, into, b.pos, s});
+      }
     }
   }
+}
+
+void BallEnvironment::setNetTension(NetTension t) {
+  // A firm net stops the ball closer to where it hangs and lets it bounce a
+  // little; a loose one lets it in deeper and keeps it there.
+  if (t == NetTension::Firm) {
+    netStiffness = 1400.0f;
+    netDamping = 48.0f;
+    netGrip = 4.5f;
+  } else {
+    netStiffness = 380.0f;
+    netDamping = 30.0f;
+    netGrip = 7.0f;
+  }
+  netRoofSag = match::netRoofSag(t);
 }
 
 void BallPhysics::predict(const BallState& b, float interval, int count, Vector3* out) const {

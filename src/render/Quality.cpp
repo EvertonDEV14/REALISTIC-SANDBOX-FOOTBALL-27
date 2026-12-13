@@ -85,8 +85,7 @@ QualityProfile profileFor(Quality q) {
       p.crowdDensity = 0.22f;
       p.crowdDetailed = false;
       p.clothSim = false;
-      p.netCols = 14;
-      p.netRows = 6;
+      p.netSpacing = 0.30f;
       p.rainDrops = 250;
       p.clouds = false;
       p.anisotropic = false;
@@ -104,8 +103,7 @@ QualityProfile profileFor(Quality q) {
       p.crowdDensity = 0.42f;
       p.crowdDetailed = false;
       p.clothSim = true;
-      p.netCols = 14;
-      p.netRows = 6;
+      p.netSpacing = 0.30f;
       p.rainDrops = 600;
       p.clouds = false;
       p.anisotropic = false;
@@ -122,8 +120,7 @@ QualityProfile profileFor(Quality q) {
       p.shadowEvery = 1;
       p.crowdDensity = 0.68f;
       p.crowdDetailed = true;
-      p.netCols = 20;
-      p.netRows = 8;
+      p.netSpacing = 0.24f;
       p.rainDrops = 1200;
       p.stadiumDetail = 1;
       break;
@@ -131,8 +128,7 @@ QualityProfile profileFor(Quality q) {
       p.shadowLights = 4;
       p.shadowMapSize = 2048;
       p.crowdDensity = 0.9f;
-      p.netCols = 28;
-      p.netRows = 11;
+      p.netSpacing = 0.19f;
       p.rainDrops = 2200;
       p.limbSegments = 12;
       p.figureLightBelowPx = 52.0f;
@@ -142,8 +138,7 @@ QualityProfile profileFor(Quality q) {
       p.shadowLights = 4;
       p.shadowMapSize = 3072;
       p.crowdDensity = 1.0f;
-      p.netCols = 36;
-      p.netRows = 14;
+      p.netSpacing = 0.15f;
       p.rainDrops = 3500;
       p.limbSegments = 14;
       p.figureLightBelowPx = 38.0f;

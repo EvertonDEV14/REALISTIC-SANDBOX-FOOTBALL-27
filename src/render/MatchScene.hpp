@@ -53,7 +53,8 @@ struct SceneSetup {
   Quality quality = Quality::Medium;
   std::string fontFile;   // TTF for boards, banners and shirt numbers
   std::string savesRoot;  // resolves imported faces
-  Color netColor{240, 240, 240, 255};
+  Color netColor{255, 255, 255, 255};
+  match::NetTension netTension = match::NetTension::Loose;  // Configurações > Partida
   Rgb homeColor{30, 60, 160}, awayColor{200, 40, 40};
 };
 
@@ -98,7 +99,7 @@ class MatchScene {
 
   // Substitution: the figure of player slot i changes.
   void setPlayerFigure(int i, const SceneFigure& f);
-  // Nets react to shots (Net / OuterNet events).
+  // Nets wake up at once when the ball hits them (Net / OuterNet events).
   void onEvent(const match::MatchEvent& e);
   void update(const SceneFrame& frame, const CrowdMood& mood, float dt);
   // Draws the whole world to the screen (renderScale < 1 renders to a

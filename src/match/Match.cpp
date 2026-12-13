@@ -50,6 +50,7 @@ bool canStartAction(const MatchPlayer& p) {
 }  // namespace
 
 Match::Match(const MatchConfig& cfg) : cfg_(cfg), rng_(cfg.seed ? cfg.seed : 1) {
+  physics.env.setNetTension(cfg_.netTension);
   if (cfg_.wetPitch) {
     physics.env.rollingDecel = 0.47f;
     physics.env.restitution = 0.52f;

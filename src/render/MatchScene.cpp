@@ -103,8 +103,8 @@ bool MatchScene::init(const SceneSetup& setup, std::string* warning) {
   for (int k = 0; k < kSceneOfficials; ++k) buildFigure(kScenePlayers + k, setup.officials[static_cast<size_t>(k)]);
 
   pitch_.init(setup.pitch, profile_.grassDetail, profile_.anisotropic);
-  nets_[0].init(-1, profile_.netCols, profile_.netRows, profile_.clothSim, setup.netColor);
-  nets_[1].init(1, profile_.netCols, profile_.netRows, profile_.clothSim, setup.netColor);
+  nets_[0].init(-1, profile_.netSpacing, profile_.clothSim, setup.netColor, setup.netTension);
+  nets_[1].init(1, profile_.netSpacing, profile_.clothSim, setup.netColor, setup.netTension);
   w.clear();
   ball_.init(setup.ball, ballSegments(setup.quality), &w);
   note(w);
@@ -207,7 +207,7 @@ void MatchScene::onEvent(const match::MatchEvent& e) {
   if (!ready_) return;
   if (e.type == match::EventType::Net || e.type == match::EventType::OuterNet) {
     int end = e.extra != 0 ? e.extra : (e.pos.x >= 0.0f ? 1 : -1);
-    nets_[end > 0 ? 1 : 0].impulse(e.pos, e.type == match::EventType::OuterNet ? -e.value * 0.6f : e.value);
+    nets_[end > 0 ? 1 : 0].wake();
   }
 }
 

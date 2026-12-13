@@ -49,6 +49,7 @@ struct Settings {
   std::string timeOfDay = "night"; // day | afternoon | evening | night
   bool offside = true;
   std::string introLength = "normal";  // off | short | normal | long
+  std::string netTension = "loose";    // firm | loose: how the goal nets are hung
 
   // Graphics of the match (schema 2)
   std::string quality = "auto";  // auto | minimal | low | medium | high | ultra
@@ -82,6 +83,7 @@ const char* difficultyLabel(int d);
 const char* weatherLabel(const std::string& key);
 const char* timeOfDayLabel(const std::string& key);
 const char* introLengthLabel(const std::string& key);
+const char* netTensionLabel(const std::string& key);  // "Firme" / "Solta"
 float introSeconds(const std::string& key);  // 0 = no presentation
 
 Json settingsToJson(const Settings& s);

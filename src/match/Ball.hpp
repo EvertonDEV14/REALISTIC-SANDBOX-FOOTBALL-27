@@ -26,6 +26,14 @@ struct BallContact {
   int end = 0;     // goal end (+1/-1) for posts, bar and nets
 };
 
+// How low the roof hangs halfway back, averaged across its width (the middle
+// hangs lower than along the sides): a firm net is hung tight, a loose one
+// droops as in the reference pictures. The cloth of the renderer hangs in the
+// same shape (NetCloth::tuning).
+inline constexpr float kNetRoofSagFirm = 0.12f;
+inline constexpr float kNetRoofSagLoose = 0.30f;
+inline float netRoofSag(NetTension t) { return t == NetTension::Firm ? kNetRoofSagFirm : kNetRoofSagLoose; }
+
 // Surface and air parameters (wet pitches roll faster and bounce lower).
 struct BallEnvironment {
   float rollingDecel = 0.62f;   // m/s^2 on dry grass
@@ -34,6 +42,13 @@ struct BallEnvironment {
   float drag = 0.0125f;         // quadratic drag (1/m)
   float magnus = 0.0052f;       // spin to lateral acceleration
   float spinDecayAir = 0.35f;   // 1/s
+  // Inside of the net (spring and damper per unit mass): how far the ball
+  // goes into the pocket and how little of its speed it keeps.
+  float netStiffness = 380.0f;  // 1/s^2 (loose net, the default)
+  float netDamping = 30.0f;     // 1/s
+  float netGrip = 7.0f;         // 1/s, the cords holding the ball as it slides
+  float netRoofSag = kNetRoofSagLoose;  // m, how low the roof of the net hangs halfway back
+  void setNetTension(NetTension t);
 };
 
 // Ball integrator: gravity, quadratic drag, Magnus effect, bounces with
@@ -57,12 +72,16 @@ class BallPhysics {
   void collideNet(BallState& b, float h, std::vector<BallContact>* contacts) const;
 };
 
-// Net pocket geometry shared with the renderer (one end; mirror X for the other).
-// Depth of the net (from the goal line) at height y.
-inline float netDepthAt(float y) {
-  float t = clampf(y / 2.3f, 0.0f, 1.0f);
-  return lerpf(kGoalDepthGround, kGoalDepthTop, t);
+// Net pocket geometry shared with the renderer (one end; mirror X for the
+// other): a box net. The back panel hangs straight down kGoalDepthGround
+// behind the goal line, from a rope at the height of the top of the crossbar
+// to the ground frame; the roof runs from the crossbar to that rope and sags
+// in between; the side panels close the box from the posts to the back.
+inline constexpr float kNetBackTopHeight = kGoalHeight + kPostRadius;  // 2.50 m
+// Height of the roof at depth d behind the goal line.
+inline float netRoofY(float d, float sag) {
+  float t = clampf(d / kGoalDepthTop, 0.0f, 1.0f);
+  return kNetBackTopHeight - sag * std::sin(t * PI);
 }
-inline constexpr float kNetBackTopHeight = 2.3f;
 
 }  // namespace rsf::match

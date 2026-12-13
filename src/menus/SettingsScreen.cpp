@@ -402,11 +402,20 @@ class SettingsScreen : public Screen {
              "Cena antes do apito inicial: o estádio, a entrada dos times pelo túnel e as escalações com formação, números e "
              "jogador em destaque. Curta (10 s), normal (18 s), longa (30 s) ou desligada. Sempre pode ser pulada com Enter, "
              "Espaço ou clique.");
+    WidgetId idNet = wid("set.net");
+    if (widgets::selector(idNet, nextRow(list), "Rede do gol", netTensionLabel(s.netTension))) {
+      s.netTension = s.netTension == "firm" ? "loose" : "firm";
+      app.saveSettings();
+    }
+    describe(idNet, "Rede do gol",
+             "Como as redes estão presas. Firme: a rede cede pouco, volta rápido e quase não balança. Solta: a bola entra mais "
+             "fundo, a rede balança mais e volta devagar. Vale para a bola dentro do gol e para o movimento da rede em todas "
+             "as partidas.");
     Rectangle note = nextRow(list, 96);
     widgets::card(note, Color{30, 40, 70, 200});
     drawIcon(Icon::Info, {note.x + 20, note.y + 30, 34, 34}, theme::info);
     drawWrapped("Duração, dificuldade, clima e horário são o padrão do pré-jogo de cada Partida Rápida, onde ainda podem ser "
-                "trocados. Impedimento e apresentação valem para todas as partidas.",
+                "trocados. Impedimento, apresentação e rede do gol valem para todas as partidas.",
                 {note.x + 72, note.y + 12, note.width - 92, 76}, ts(Face::BodyMedium, 23, theme::textSoft), 1.3f);
   }
 
@@ -519,7 +528,8 @@ class SettingsScreen : public Screen {
          }},
         {"Bandeiras na torcida", [&](const render::QualityProfile& q) { return yesNo(q.flags); }},
         {"Redes do gol", [](const render::QualityProfile& q) {
-           return q.clothSim ? str::fmt("Animadas %d×%d", q.netCols, q.netRows) : std::string("Estáticas");
+           return q.clothSim ? str::fmt("Tecido 3D, nós a %d cm", static_cast<int>(std::lround(q.netSpacing * 100.0f)))
+                             : std::string("Estáticas");
          }},
         {"Estrutura do estádio", [](const render::QualityProfile& q) {
            return std::string(q.stadiumDetail == 0 ? "Básica" : q.stadiumDetail == 1 ? "Normal" : "Completa");

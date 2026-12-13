@@ -24,7 +24,8 @@
     "weather": "clear",
     "timeOfDay": "night",
     "offside": true,
-    "introLength": "normal"
+    "introLength": "normal",
+    "netTension": "loose"
   },
   "graphics": {
     "quality": "auto",

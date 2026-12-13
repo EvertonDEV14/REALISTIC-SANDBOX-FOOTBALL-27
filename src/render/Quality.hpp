@@ -20,7 +20,7 @@ struct QualityProfile {
   float crowdDensity = 1.0f;   // share of the occupied seats that get a spectator
   bool crowdDetailed = true;   // full spectator figure (arms, head) vs simple figure
   bool clothSim = true;        // animated nets (static nets otherwise)
-  int netCols = 20, netRows = 8;
+  float netSpacing = 0.24f;    // distance between the knots of the net cloth (m)
   int rainDrops = 1200;
   bool clouds = true;
   bool anisotropic = true;

@@ -22,8 +22,10 @@ inline constexpr float kHalfWidth = 34.0f;
 inline constexpr float kGoalHalfWidth = 3.66f;
 inline constexpr float kGoalHeight = 2.44f;
 inline constexpr float kPostRadius = 0.06f;
-inline constexpr float kGoalDepthTop = 1.4f;     // roof of the net
-inline constexpr float kGoalDepthGround = 2.2f;  // net pegs on the ground
+// Box net held by two stanchions behind the goal: the roof runs back from
+// the crossbar and the back panel hangs straight down to the ground frame.
+inline constexpr float kGoalDepthTop = 2.0f;     // roof of the net
+inline constexpr float kGoalDepthGround = 2.0f;  // net pegs on the ground
 inline constexpr float kPenaltyAreaDepth = 16.5f;
 inline constexpr float kPenaltyAreaHalfWidth = 20.16f;
 inline constexpr float kGoalAreaDepth = 5.5f;
@@ -46,6 +48,12 @@ inline constexpr float kPlayerRadius = 0.36f;
 
 enum class Team : uint8_t { Home = 0, Away = 1 };
 inline int other(int team) { return 1 - team; }
+
+// How the goal nets are hung (Configurações > Partida). A firm net gives
+// little and springs back quickly; a loose one swallows the ball, swings
+// more and settles slowly. The pocket that stops the ball (BallPhysics) and
+// the cloth drawn by the renderer follow the same choice.
+enum class NetTension : uint8_t { Firm = 0, Loose = 1 };
 
 // ---- Vector helpers ----
 inline Vector2 v2(float x, float z) { return Vector2{x, z}; }

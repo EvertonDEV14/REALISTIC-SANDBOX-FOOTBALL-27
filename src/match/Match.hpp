@@ -35,6 +35,7 @@ struct MatchConfig {
   int humanTeam = 0;         // team controlled with keyboard + mouse, -1 = CPU x CPU
   bool offside = true;
   bool wetPitch = false;     // rain: faster, lower bounces
+  NetTension netTension = NetTension::Loose;  // how the goal nets catch the ball
   uint64_t seed = 1;
 };
 

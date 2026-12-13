@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include "render/Gfx.hpp"
 #include "rlgl.h"
@@ -12,274 +13,236 @@ using namespace match;
 
 namespace {
 
-constexpr float kNetSide = kGoalHalfWidth + 0.02f;  // side panels just outside the inner pocket
-constexpr float kFrameZ = kGoalHalfWidth + kPostRadius;
-constexpr float kBarY = kGoalHeight + kPostRadius;
-constexpr float kTile = 0.48f;  // metres per net texture repeat
+constexpr float kFrameZ = kGoalHalfWidth + kPostRadius;  // centre of the posts
+constexpr float kBarY = kGoalHeight + kPostRadius;      // centre of the crossbar
+constexpr float kNetSide = kGoalHalfWidth + 0.02f;       // side panels (NetCloth)
+constexpr float kStanchionGap = 0.32f;                   // behind and outside the back corners of the net
+constexpr float kStanchionHeight = 3.05f;
+constexpr float kStanchionRadius = 0.035f;
+constexpr int kMeshPx = kNetTexSize / 4;                 // pixels per mesh of the texture
 
-// Diamond mesh texture (white cords on transparent background).
-Image netImage() {
-  const int S = 128;
-  Image img = GenImageColor(S, S, BLANK);
-  Color* px = static_cast<Color*>(img.data);
-  for (int y = 0; y < S; ++y)
-    for (int x = 0; x < S; ++x) {
-      float u = x + 0.5f, v = y + 0.5f;
-      float a = std::fmod(u + v, 32.0f), b = std::fmod(u - v + 256.0f, 32.0f);
-      float da = std::min(a, 32.0f - a), db = std::min(b, 32.0f - b);
-      float d = std::min(da, db) * 0.7071f;
-      float cov = std::clamp(1.6f - d, 0.0f, 1.0f);
-      // knots slightly thicker
-      float k = std::max(0.0f, 1.0f - std::hypot(da, db) * 0.35f);
-      cov = std::max(cov, k);
-      px[y * S + x] = Color{255, 255, 255, static_cast<unsigned char>(cov * 255)};
-    }
-  return img;
+// Coverage of the cords and knots at one texel, and how lit the cord is
+// there (round cords: darker at their edges, a braid along them).
+void netTexel(float x, float y, float& alpha, float& shade) {
+  const float cell = static_cast<float>(kMeshPx);
+  const float halfCord = 2.3f, knot = 3.5f;
+  float fx = std::fmod(x, cell), fy = std::fmod(y, cell);
+  float dx = std::min(fx, cell - fx), dy = std::min(fy, cell - fy);  // distance to the vertical / horizontal cord
+  float cv = std::clamp(halfCord + 0.5f - dx, 0.0f, 1.0f);
+  float ch = std::clamp(halfCord + 0.5f - dy, 0.0f, 1.0f);
+  float ck = std::clamp(knot + 0.5f - std::hypot(dx, dy), 0.0f, 1.0f);
+  alpha = std::max({cv, ch, ck});
+  if (alpha <= 0.0f) {
+    shade = 1.0f;
+    return;
+  }
+  // the nearer cord decides the look of the texel
+  bool vertical = dx < dy;
+  float across = std::min(1.0f, (vertical ? dx : dy) / halfCord);
+  float along = vertical ? y : x;
+  float braid = 0.5f + 0.5f * std::sin(along * (2.0f * PI / 5.0f) + (vertical ? 0.0f : 1.7f));
+  shade = (0.86f + 0.14f * (1.0f - across * across)) * (0.93f + 0.07f * braid);
+  if (ck > 0.0f) shade = std::max(shade, 0.9f + 0.1f * ck);
 }
 
-float kernel(float x) {
-  if (x >= 1.0f) return 0.0f;
-  float q = 1.0f - x * x;
-  return q * q;
+void addRing(gfx::MeshBuilder& b, Vector3 c, float r, float thick, Color col) {
+  b.cylinder({c.x, c.y, c.z}, {c.x, c.y + thick, c.z}, r, r, 12, col, true);
 }
 
 }  // namespace
 
-void GoalNet::buildMembrane(Membrane& m, int cols, int rows, const std::vector<Vector3>& pts, Vector3 outward) {
-  m.cols = cols;
-  m.rows = rows;
-  m.rest = pts;
-  size_t n = pts.size();
-  m.normal.assign(n, outward);
-  m.disp.assign(n, 0.0f);
-  m.vel.assign(n, 0.0f);
-  m.pinned.assign(n, 0);
-  for (int j = 0; j <= rows; ++j)
-    for (int i = 0; i <= cols; ++i)
-      if (i == 0 || j == 0 || i == cols || j == rows) m.pinned[m.index(i, j)] = 1;
-  float total = 0.0f;
-  int count = 0;
-  for (int j = 0; j <= rows; ++j)
-    for (int i = 0; i < cols; ++i) {
-      total += Vector3Distance(pts[m.index(i, j)], pts[m.index(i + 1, j)]);
-      ++count;
+Image netMeshImage() {
+  const int S = kNetTexSize;
+  Image img = GenImageColor(S, S, BLANK);
+  auto* px = static_cast<Color*>(img.data);
+  for (int y = 0; y < S; ++y)
+    for (int x = 0; x < S; ++x) {
+      float a = 0.0f, shade = 1.0f;
+      // 4 x 4 samples per texel: smooth cords at every size
+      float acc = 0.0f, lit = 0.0f;
+      for (int sy = 0; sy < 4; ++sy)
+        for (int sx = 0; sx < 4; ++sx) {
+          netTexel(static_cast<float>(x) + (static_cast<float>(sx) + 0.5f) / 4.0f,
+                   static_cast<float>(y) + (static_cast<float>(sy) + 0.5f) / 4.0f, a, shade);
+          acc += a;
+          lit += a * shade;
+        }
+      float cov = acc / 16.0f;
+      float tone = acc > 0.0f ? lit / acc : 1.0f;
+      auto v = static_cast<unsigned char>(std::lround(255.0f * std::clamp(tone, 0.0f, 1.0f)));
+      px[y * S + x] = Color{v, v, v, static_cast<unsigned char>(std::lround(255.0f * cov))};
     }
-  m.spacing = count ? total / count : 0.3f;
-  // Mesh with uv in metres along the panel
-  gfx::MeshBuilder b;
-  for (int j = 0; j <= rows; ++j)
-    for (int i = 0; i <= cols; ++i) {
-      float su = 0.0f, sv = 0.0f;
-      if (i > 0) su = Vector3Distance(pts[m.index(0, j)], pts[m.index(i, j)]);
-      if (j > 0) sv = Vector3Distance(pts[m.index(i, 0)], pts[m.index(i, j)]);
-      b.vertex(pts[m.index(i, j)], outward, {su / kTile, sv / kTile}, netColor_);
-    }
-  for (int j = 0; j < rows; ++j)
-    for (int i = 0; i < cols; ++i) {
-      auto a = static_cast<uint16_t>(m.index(i, j));
-      b.quadIdx(a, static_cast<uint16_t>(a + 1), static_cast<uint16_t>(m.index(i + 1, j + 1)),
-                static_cast<uint16_t>(m.index(i, j + 1)));
-    }
-  m.mesh = b.build(true);
+  return img;
 }
 
-void GoalNet::init(int end, int cols, int rows, bool simulate, Color netColor) {
+Image netMeshMipmapped() {
+  Image base = netMeshImage();
+  const int S = base.width;
+  int levels = 1;
+  size_t total = 0;
+  for (int s = S; s >= 1; s /= 2, ++levels) total += static_cast<size_t>(s) * static_cast<size_t>(s) * 4;
+  --levels;
+  auto* data = static_cast<unsigned char*>(MemAlloc(static_cast<unsigned int>(total)));
+  std::memcpy(data, base.data, static_cast<size_t>(S) * S * 4);
+  // plain averages (coverage and colour weighted by coverage) level by level
+  std::vector<float> cov(static_cast<size_t>(S) * S), tone(static_cast<size_t>(S) * S);
+  const auto* p0 = static_cast<const unsigned char*>(base.data);
+  for (size_t i = 0; i < cov.size(); ++i) {
+    cov[i] = p0[i * 4 + 3] / 255.0f;
+    tone[i] = p0[i * 4] / 255.0f;
+  }
+  size_t offset = static_cast<size_t>(S) * S * 4;
+  int size = S;
+  for (int level = 1; level < levels; ++level) {
+    int half = size / 2;
+    std::vector<float> c2(static_cast<size_t>(half) * half), t2(static_cast<size_t>(half) * half);
+    for (int y = 0; y < half; ++y)
+      for (int x = 0; x < half; ++x) {
+        float c = 0.0f, t = 0.0f;
+        for (int k = 0; k < 4; ++k) {
+          size_t src = static_cast<size_t>(2 * y + k / 2) * size + static_cast<size_t>(2 * x + k % 2);
+          c += cov[src];
+          t += cov[src] * tone[src];
+        }
+        size_t dst = static_cast<size_t>(y) * half + x;
+        c2[dst] = c / 4.0f;
+        t2[dst] = c > 0.0f ? t / c : 1.0f;
+        // a distant net keeps its cords: at most twice the averaged coverage
+        float boost = std::min(2.0f, 1.0f + 0.3f * static_cast<float>(level));
+        auto* out = data + offset + dst * 4;
+        auto v = static_cast<unsigned char>(std::lround(255.0f * std::clamp(t2[dst], 0.0f, 1.0f)));
+        out[0] = out[1] = out[2] = v;
+        out[3] = static_cast<unsigned char>(std::lround(255.0f * std::clamp(c2[dst] * boost, 0.0f, 1.0f)));
+      }
+    offset += static_cast<size_t>(half) * half * 4;
+    cov.swap(c2);
+    tone.swap(t2);
+    size = half;
+  }
+  UnloadImage(base);
+  Image img{};
+  img.data = data;
+  img.width = S;
+  img.height = S;
+  img.mipmaps = levels;
+  img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+  return img;
+}
+
+Vector3 GoalNet::stanchionBase(int end, int side) {
+  float s = end >= 0 ? 1.0f : -1.0f;
+  return {s * (kHalfLength + kGoalDepthGround + kStanchionGap), 0.0f, (side >= 0 ? 1.0f : -1.0f) * (kNetSide + kStanchionGap)};
+}
+
+float GoalNet::stanchionHeight() { return kStanchionHeight; }
+
+void GoalNet::init(int end, float spacing, bool simulate, Color netColor, NetTension tension) {
   shutdown();
   end_ = end >= 0 ? 1 : -1;
   simulate_ = simulate;
   netColor_ = netColor;
+  cloth_.build(end_, spacing, tension);
   const float s = static_cast<float>(end_);
   auto X = [s](float depth) { return s * (kHalfLength + depth); };
-  cols = std::clamp(cols, 6, 60);
-  rows = std::clamp(rows, 3, 24);
 
-  // ---- Membranes ----
-  {  // back: bottom (2.2, 0) -> top (1.4, 2.3)
-    std::vector<Vector3> p;
-    for (int j = 0; j <= rows; ++j)
-      for (int i = 0; i <= cols; ++i) {
-        float t = static_cast<float>(j) / rows;
-        float z = -kNetSide + 2.0f * kNetSide * i / cols;
-        p.push_back({X(lerpf(kGoalDepthGround, kGoalDepthTop, t)), lerpf(0.0f, kNetBackTopHeight, t), z});
+  // ---- Net meshes (one per cloth panel; positions follow the cloth) ----
+  for (size_t p = 0; p < meshes_.size(); ++p) {
+    const NetCloth::Panel& pan = cloth_.panels()[p];
+    gfx::MeshBuilder b;
+    for (int j = 0; j <= pan.rows; ++j)
+      for (int i = 0; i <= pan.cols; ++i) {
+        size_t v = static_cast<size_t>(j * (pan.cols + 1) + i);
+        Vector2 sp = pan.span[v];
+        b.vertex(cloth_.hung()[static_cast<size_t>(pan.knot[v])], pan.outward, {sp.x / kNetTile, sp.y / kNetTile}, netColor_);
       }
-    buildMembrane(nets_[0], cols, rows, p, Vector3Normalize({s * 0.944f, 0.328f, 0.0f}));
-  }
-  {  // roof: crossbar -> back top bar
-    int r = std::max(3, rows / 2);
-    std::vector<Vector3> p;
-    for (int j = 0; j <= r; ++j)
-      for (int i = 0; i <= cols; ++i) {
-        float t = static_cast<float>(j) / r;
-        float z = -kNetSide + 2.0f * kNetSide * i / cols;
-        p.push_back({X(lerpf(0.07f, kGoalDepthTop, t)), lerpf(kGoalHeight + 0.03f, kNetBackTopHeight, t), z});
+    for (int j = 0; j < pan.rows; ++j)
+      for (int i = 0; i < pan.cols; ++i) {
+        auto a = static_cast<uint16_t>(j * (pan.cols + 1) + i);
+        auto c = static_cast<uint16_t>((j + 1) * (pan.cols + 1) + i + 1);
+        b.quadIdx(a, static_cast<uint16_t>(a + 1), c, static_cast<uint16_t>(c - 1));
       }
-    buildMembrane(nets_[1], cols, r, p, {0.0f, 1.0f, 0.0f});
-  }
-  for (int side = 0; side < 2; ++side) {  // sides: post -> back edge
-    int c = std::max(4, static_cast<int>(cols * 0.32f));
-    std::vector<Vector3> p;
-    float z = side == 0 ? -kNetSide : kNetSide;
-    for (int j = 0; j <= rows; ++j)
-      for (int i = 0; i <= c; ++i) {
-        float h = static_cast<float>(j) / rows, u = static_cast<float>(i) / c;
-        float yFront = h * (kGoalHeight + 0.03f), yBack = h * kNetBackTopHeight;
-        float dBack = netDepthAt(yBack);
-        p.push_back({X(0.07f + u * (dBack - 0.07f)), lerpf(yFront, yBack, u), z});
-      }
-    buildMembrane(nets_[2 + side], c, rows, p, {0.0f, 0.0f, side == 0 ? -1.0f : 1.0f});
+    meshes_[p] = b.build(true);
   }
 
-  nets_[0].sag = 0.09f;   // back net hangs outwards
-  nets_[1].sag = -0.07f;  // roof sags
-  nets_[2].sag = nets_[3].sag = 0.05f;
-
-  // ---- Frame ----
+  // ---- Frame: posts and crossbar, ground frame, stanchions and cables ----
   gfx::MeshBuilder f;
-  Color white{246, 246, 246, 255}, grey{150, 152, 158, 255};
-  int seg = 12;
+  const Color white{246, 246, 246, 255}, frameGrey{222, 224, 228, 255};
+  const Color stanchion{48, 52, 58, 255}, cable{205, 208, 214, 255};
+  const int seg = 14;
   for (float zs : {-1.0f, 1.0f}) {
     f.cylinder({X(0.0f), 0.0f, zs * kFrameZ}, {X(0.0f), kBarY + kPostRadius, zs * kFrameZ}, kPostRadius, kPostRadius, seg, white,
                true);
-    // supports (box-type goal)
-    f.cylinder({X(0.05f), kGoalHeight, zs * kFrameZ}, {X(kGoalDepthTop), kNetBackTopHeight, zs * kFrameZ}, 0.022f, 0.022f, 6, grey,
+    // ground frame along the side of the net
+    f.cylinder({X(kPostRadius), 0.02f, zs * kNetSide}, {X(kGoalDepthGround), 0.02f, zs * kNetSide}, 0.02f, 0.02f, 6, frameGrey,
                false);
-    f.cylinder({X(kGoalDepthTop), kNetBackTopHeight, zs * kFrameZ}, {X(kGoalDepthGround), 0.0f, zs * kFrameZ}, 0.024f, 0.024f, 6,
-               grey, false);
-    f.cylinder({X(0.05f), 0.02f, zs * kFrameZ}, {X(kGoalDepthGround), 0.02f, zs * kFrameZ}, 0.02f, 0.02f, 6, grey, false);
+    // stanchion behind the back corner, with its base plate, and the cable
+    // that holds the corner of the net
+    Vector3 base = stanchionBase(end_, zs > 0.0f ? 1 : -1);
+    f.cylinder(base, {base.x, kStanchionHeight, base.z}, kStanchionRadius, kStanchionRadius * 0.85f, 10, stanchion, true);
+    addRing(f, base, 0.11f, 0.02f, stanchion);
+    Vector3 top{base.x, kStanchionHeight - 0.04f, base.z};
+    Vector3 corner{X(kGoalDepthGround), kNetBackTopHeight, zs * kNetSide};
+    f.cylinder(top, corner, 0.006f, 0.006f, 5, cable, false);
   }
   f.cylinder({X(0.0f), kBarY, -kFrameZ - kPostRadius}, {X(0.0f), kBarY, kFrameZ + kPostRadius}, kPostRadius, kPostRadius, seg, white,
              true);
-  f.cylinder({X(kGoalDepthTop), kNetBackTopHeight, -kFrameZ}, {X(kGoalDepthTop), kNetBackTopHeight, kFrameZ}, 0.022f, 0.022f, 6,
-             grey, false);
-  f.cylinder({X(kGoalDepthGround), 0.02f, -kFrameZ}, {X(kGoalDepthGround), 0.02f, kFrameZ}, 0.02f, 0.02f, 6, grey, false);
+  f.cylinder({X(kGoalDepthGround), 0.02f, -kNetSide}, {X(kGoalDepthGround), 0.02f, kNetSide}, 0.02f, 0.02f, 6, frameGrey, false);
   frame_ = f.build(false);
 
   // ---- Material / texture ----
-  Image img = netImage();
-  netTex_ = gfx::textureFromImage(img, true, true, true);
+  Image img = netMeshMipmapped();
+  netTex_ = LoadTextureFromImage(img);
   UnloadImage(img);
+  if (netTex_.id) {
+    SetTextureFilter(netTex_, TEXTURE_FILTER_TRILINEAR);
+    SetTextureWrap(netTex_, TEXTURE_WRAP_REPEAT);
+  }
   material_ = LoadMaterialDefault();
+  uploaded_ = cloth_.revision() - 1;
+  upload();
 }
 
 void GoalNet::shutdown() {
-  for (auto& m : nets_) {
-    gfx::unloadMesh(m.mesh);
-    m = Membrane{};
-  }
+  for (Mesh& m : meshes_) gfx::unloadMesh(m);
   gfx::unloadMesh(frame_);
   if (netTex_.id) UnloadTexture(netTex_);
   netTex_ = Texture2D{};
   if (material_.maps) MemFree(material_.maps);
   material_ = Material{};
+  cloth_ = NetCloth{};
 }
 
-void GoalNet::stepMembrane(Membrane& m, float dt, const BallState& ball, float time, float wind) {
-  const float c2 = 30.0f;     // wave speed squared (m^2/s^2): a fairly loose net
-  const float k = 26.0f;      // pull back to the rest shape
-  const float damp = 4.2f;    // damping (1/s)
-  float h2 = std::max(0.01f, m.spacing * m.spacing);
-  int W = m.cols + 1;
-  std::vector<float> acc(m.disp.size(), 0.0f);
-  for (int j = 1; j < m.rows; ++j)
-    for (int i = 1; i < m.cols; ++i) {
-      size_t id = m.index(i, j);
-      float lap = (m.disp[id - 1] + m.disp[id + 1] + m.disp[id - W] + m.disp[id + W] - 4.0f * m.disp[id]) / h2;
-      float w = 0.0f;
-      if (wind > 0.0f) {
-        const Vector3& p = m.rest[id];
-        w = wind * (std::sin(time * 1.7f + p.x * 0.9f + p.z * 1.3f) + 0.6f * std::sin(time * 3.1f + p.y * 2.0f + p.z * 0.7f));
+void GoalNet::upload() {
+  if (uploaded_ == cloth_.revision()) return;
+  uploaded_ = cloth_.revision();
+  const std::vector<Vector3>& pos = cloth_.positions();
+  for (size_t p = 0; p < meshes_.size(); ++p) {
+    Mesh& m = meshes_[p];
+    if (!m.vaoId) continue;
+    const NetCloth::Panel& pan = cloth_.panels()[p];
+    const size_t n = pan.knot.size();
+    scratchPos_.resize(n);
+    scratchNrm_.resize(n);
+    for (size_t v = 0; v < n; ++v) scratchPos_[v] = pos[static_cast<size_t>(pan.knot[v])];
+    for (int j = 0; j <= pan.rows; ++j)
+      for (int i = 0; i <= pan.cols; ++i) {
+        auto id = [&](int a, int b) { return static_cast<size_t>(b * (pan.cols + 1) + a); };
+        Vector3 du = Vector3Subtract(scratchPos_[id(std::min(i + 1, pan.cols), j)], scratchPos_[id(std::max(i - 1, 0), j)]);
+        Vector3 dv = Vector3Subtract(scratchPos_[id(i, std::min(j + 1, pan.rows))], scratchPos_[id(i, std::max(j - 1, 0))]);
+        Vector3 nn = Vector3CrossProduct(du, dv);
+        if (Vector3DotProduct(nn, pan.outward) < 0.0f) nn = Vector3Negate(nn);
+        float l = Vector3Length(nn);
+        scratchNrm_[id(i, j)] = l > 1e-6f ? Vector3Scale(nn, 1.0f / l) : pan.outward;
       }
-      acc[id] = c2 * lap - k * m.disp[id] - damp * m.vel[id] + w;
-    }
-  for (size_t id = 0; id < m.disp.size(); ++id) {
-    if (m.pinned[id]) continue;
-    m.vel[id] += acc[id] * dt;
-    m.disp[id] += m.vel[id] * dt;
+    UpdateMeshBuffer(m, 0, scratchPos_.data(), static_cast<int>(n * sizeof(Vector3)), 0);
+    UpdateMeshBuffer(m, 2, scratchNrm_.data(), static_cast<int>(n * sizeof(Vector3)), 0);
   }
-  // Ball contact: the net cannot pass through the ball.
-  Vector3 n0 = m.normal[0];
-  Vector3 p0 = m.rest[m.index(m.cols / 2, m.rows / 2)];
-  float delta = Vector3DotProduct(Vector3Subtract(ball.pos, p0), n0);  // signed distance (outside > 0)
-  const float r = kBallRadius + 0.015f;
-  if (std::fabs(delta) < r + 0.8f) {
-    Vector3 proj = Vector3Subtract(ball.pos, Vector3Scale(n0, delta));
-    float vn = Vector3DotProduct(ball.vel, n0);
-    float push = delta < 0.0f ? delta + r : delta - r;  // >0 pushed out, <0 pushed in
-    bool inside = delta < 0.0f;
-    if ((inside && push > -0.02f) || (!inside && push < 0.02f)) {
-      float reach = std::clamp(0.35f + 1.5f * std::fabs(push), 0.35f, 1.7f);
-      for (int j = 1; j < m.rows; ++j)
-        for (int i = 1; i < m.cols; ++i) {
-          size_t id = m.index(i, j);
-          float rho = Vector3Distance(m.rest[id], proj);
-          float kk = kernel(rho / reach);
-          if (kk <= 0.0f) continue;
-          float base = m.sag * std::sin(PI * i / m.cols) * std::sin(PI * j / m.rows);
-          float need = push * kk - base;
-          if (inside && m.disp[id] < need) {
-            m.disp[id] = need;
-            m.vel[id] = std::max(m.vel[id], vn * kk);
-          } else if (!inside && m.disp[id] > need) {
-            m.disp[id] = need;
-            m.vel[id] = std::min(m.vel[id], vn * kk);
-          }
-        }
-    }
-  }
-}
-
-void GoalNet::uploadMembrane(Membrane& m) const {
-  if (!m.mesh.vaoId) return;
-  std::vector<Vector3> pos(m.rest.size());
-  for (int j = 0; j <= m.rows; ++j)
-    for (int i = 0; i <= m.cols; ++i) {
-      size_t id = m.index(i, j);
-      float base = m.sag * std::sin(PI * i / m.cols) * std::sin(PI * j / m.rows);
-      pos[id] = Vector3Add(m.rest[id], Vector3Scale(m.normal[id], base + m.disp[id]));
-    }
-  std::vector<Vector3> nrm(m.rest.size());
-  for (int j = 0; j <= m.rows; ++j)
-    for (int i = 0; i <= m.cols; ++i) {
-      size_t id = m.index(i, j);
-      Vector3 du = Vector3Subtract(pos[m.index(std::min(i + 1, m.cols), j)], pos[m.index(std::max(i - 1, 0), j)]);
-      Vector3 dv = Vector3Subtract(pos[m.index(i, std::min(j + 1, m.rows))], pos[m.index(i, std::max(j - 1, 0))]);
-      Vector3 n = Vector3CrossProduct(du, dv);
-      if (Vector3DotProduct(n, m.normal[id]) < 0.0f) n = Vector3Negate(n);
-      float l = Vector3Length(n);
-      nrm[id] = l > 1e-6f ? Vector3Scale(n, 1.0f / l) : m.normal[id];
-    }
-  UpdateMeshBuffer(m.mesh, 0, pos.data(), static_cast<int>(pos.size() * sizeof(Vector3)), 0);
-  UpdateMeshBuffer(m.mesh, 2, nrm.data(), static_cast<int>(nrm.size() * sizeof(Vector3)), 0);
 }
 
 void GoalNet::update(float dt, const BallState& ball, float time, float wind) {
   if (!frame_.vaoId) return;
-  if (!simulate_) {
-    if (accum_ == 0.0f) {
-      for (auto& m : nets_) uploadMembrane(m);
-      accum_ = 1.0f;
-    }
-    return;
-  }
-  dt = std::min(dt, 0.05f);
-  bool near = std::fabs(ball.pos.x - end_ * kHalfLength) < 6.0f && std::fabs(ball.pos.z) < kGoalHalfWidth + 3.0f;
-  int steps = std::max(1, static_cast<int>(std::ceil(dt / (1.0f / 120.0f))));
-  float h = dt / steps;
-  BallState far = ball;
-  if (!near) far.pos = {0.0f, -50.0f, 0.0f};  // out of reach: skip contact tests
-  for (int s = 0; s < steps; ++s)
-    for (auto& m : nets_) stepMembrane(m, h, far, time, wind);
-  for (auto& m : nets_) uploadMembrane(m);
-}
-
-void GoalNet::impulse(Vector3 point, float speed) {
-  if (!simulate_) return;
-  for (auto& m : nets_)
-    for (size_t id = 0; id < m.disp.size(); ++id) {
-      if (m.pinned[id]) continue;
-      float kk = kernel(Vector3Distance(m.rest[id], point) / 1.2f);
-      m.vel[id] += speed * 0.12f * kk * (Vector3DotProduct(Vector3Subtract(m.rest[id], point), m.normal[id]) >= -0.3f ? 1.0f : -1.0f);
-    }
+  if (simulate_) cloth_.step(dt, ball, time, wind);
+  upload();
 }
 
 void GoalNet::drawFrame(const ShaderLib& lib) const {
@@ -294,18 +257,21 @@ void GoalNet::drawFrame(const ShaderLib& lib) const {
 }
 
 void GoalNet::drawNet(const ShaderLib& lib) const {
+  if (!frame_.vaoId) return;
   Material m = material_;
   m.shader = lib.lit;
   m.maps[MATERIAL_MAP_DIFFUSE].texture = netTex_;
   m.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
   gfx::setFloat(lib.lit, lib.litU.alphaCut, 0.02f);
   gfx::setFloat(lib.lit, lib.litU.twoSided, 1.0f);
+  gfx::setFloat(lib.lit, lib.litU.cords, 1.0f);
   rlDisableBackfaceCulling();
   rlDisableDepthMask();
-  for (const auto& n : nets_)
-    if (n.mesh.vaoId) DrawMesh(n.mesh, m, MatrixIdentity());
+  for (const Mesh& mesh : meshes_)
+    if (mesh.vaoId) DrawMesh(mesh, m, MatrixIdentity());
   rlEnableDepthMask();
   rlEnableBackfaceCulling();
+  gfx::setFloat(lib.lit, lib.litU.cords, 0.0f);
   gfx::setFloat(lib.lit, lib.litU.alphaCut, 0.5f);
   gfx::setFloat(lib.lit, lib.litU.twoSided, 0.0f);
 }
@@ -321,7 +287,7 @@ void GoalNet::drawShadow(const ShaderLib& lib, const Matrix& shadowMatrix) const
 
 size_t GoalNet::triangles() const {
   size_t t = static_cast<size_t>(frame_.triangleCount);
-  for (const auto& n : nets_) t += static_cast<size_t>(n.mesh.triangleCount);
+  for (const Mesh& m : meshes_) t += static_cast<size_t>(m.triangleCount);
   return t;
 }
 

@@ -38,7 +38,7 @@ class ShaderLib {
 
   struct {
     LightLocs l;
-    int alphaCut = -1, spec = -1, uvOffset = -1, twoSided = -1, emitBoost = -1;
+    int alphaCut = -1, spec = -1, uvOffset = -1, twoSided = -1, emitBoost = -1, cords = -1;
   } litU;
   struct {
     LightLocs l;

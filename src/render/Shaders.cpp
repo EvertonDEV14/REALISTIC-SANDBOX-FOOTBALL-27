@@ -78,6 +78,7 @@ uniform float uSpec;
 uniform vec2 uUvOffset;
 uniform float uTwoSided;
 uniform float uEmitBoost;
+uniform float uCords;
 LIGHT_FNS
 void main() {
   vec4 t = TEX(texture0, vUv + uUvOffset);
@@ -85,8 +86,20 @@ void main() {
   if (base.a < uAlphaCut) discard;
   vec3 n = normalize(vNrm);
   if (uTwoSided > 0.5 && dot(n, uViewPos - vPos) < 0.0) n = -n;
-  vec3 c = lightDiffuse(base.rgb, n);
-  if (uSpec > 0.0) c += uSunColor * uSpec * specTerm(n, vPos, 40.0);
+  vec3 c;
+  if (uCords > 0.5) {
+    // goal nets: thin round cords lying in the surface are lit from any side
+    // (a cord never stands in the shade of its own panel); a little less
+    // when the light runs along the panel, and darker near the grass
+    float nl = dot(n, -uSunDir);
+    float fibre = 1.0 - 0.36 * (1.0 - nl * nl);
+    vec3 amb = mix(uGroundAmb, uSkyAmb, 0.62);
+    float low = mix(0.84, 1.0, clamp(vPos.y / 1.6, 0.0, 1.0));
+    c = base.rgb * (amb + uSunColor * fibre * 0.8) * low;
+  } else {
+    c = lightDiffuse(base.rgb, n);
+    if (uSpec > 0.0) c += uSunColor * uSpec * specTerm(n, vPos, 40.0);
+  }
   c = mix(c, base.rgb * uEmitBoost, clamp(vEmit, 0.0, 1.0));
   FRAG = vec4(applyFog(c, vPos), base.a);
 }
@@ -519,6 +532,7 @@ bool ShaderLib::init(std::string* warning) {
   litU.uvOffset = gfx::uniform(lit, "uUvOffset");
   litU.twoSided = gfx::uniform(lit, "uTwoSided");
   litU.emitBoost = gfx::uniform(lit, "uEmitBoost");
+  litU.cords = gfx::uniform(lit, "uCords");
 
   lightLocs(pitch, pitchU.l);
   pitchU.grassA = gfx::uniform(pitch, "uGrassA");
@@ -582,6 +596,7 @@ bool ShaderLib::init(std::string* warning) {
   // Neutral defaults
   gfx::setFloat(lit, litU.alphaCut, 0.5f);
   gfx::setFloat(lit, litU.emitBoost, 1.0f);
+  gfx::setFloat(lit, litU.cords, 0.0f);
   gfx::setFloat(player, playerU.rim, 0.6f);
   ready_ = true;
   if (!ok && warning) *warning = "Alguns efeitos gráficos não são suportados pelo driver; usando modo de compatibilidade.";
