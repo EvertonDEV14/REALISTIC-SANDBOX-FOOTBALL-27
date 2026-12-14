@@ -67,6 +67,7 @@ struct Plan {
   std::array<float, 2> pitch{};    // + heel up / toes down
   std::array<bool, 2> planted{};
   std::array<float, 2> stance{};   // 0..1 through the time on the ground (planted feet)
+  std::array<float, 2> swing{};    // 0..1 through the swing (feet in the air; 1 for a foot that is down)
   // how firmly the pitch and heading of each foot are kept: 1 near the
   // ground, less in the middle of the swing, where the foot just follows
   // the shin
@@ -83,5 +84,12 @@ struct Plan {
 // Advances the gait of a body by `dt` and returns where the feet go. `scale`
 // is the figure's height scale (1 = 1.80 m).
 Plan update(State& s, const match::Body& b, float scale, float dt, const Options& opt);
+
+// The feet as an action (a kick, a tackle) leaves them: foot `planted` (0
+// left, 1 right) on the ground at `at` turned to `yaw`, as far through its
+// time on the ground as the body has gone past it; the other one in the air
+// at `ankle` (world), on its way to its next step. The gait goes on from
+// there.
+void resume(State& s, const match::Body& b, float scale, int planted, Vector2 at, float yaw, Vector3 ankle, float ankleYaw);
 
 }  // namespace rsf::render::gait

@@ -7,6 +7,7 @@
 
 #include "core/Paths.hpp"
 #include "match/BallHold.hpp"
+#include "match/MatchTypes.hpp"
 #include "render/Gfx.hpp"
 
 namespace rsf::render {
@@ -300,8 +301,20 @@ struct Angles {
   float anL = 0.0f, anR = 0.0f;
   float arL = 0.0f, arR = 0.0f;  // ankle roll (sole kept flat on the ground), + outer edge up
   float clamp = 1.0f;  // feet kept on the ground
+  // Where the legs put the feet when they are solved to them (walking,
+  // kicks): ankle (world), heading (world), pitch (+ toes down), how firmly
+  // pitch and heading are held and how high a swinging sole stays (< 0 for a
+  // planted foot), see solveLeg. `ik` 1: the legs are solved to these
+  // (blending two such poses blends the feet, not the angles, so a foot on
+  // the grass in both stays where it is); 0: the angles above are the legs.
+  struct Foot {
+    Vector3 ankle{0, 0, 0};
+    float yaw = 0.0f, pitch = 0.0f, hold = 1.0f, clear = -1.0f;
+  };
+  Foot footL, footR;
+  float ik = 0.0f;
 };
-static_assert(sizeof(Angles) <= sizeof(float) * 40, "AnimState buffers too small");
+static_assert(sizeof(Angles) <= sizeof(float) * 64, "AnimState buffers too small");
 static_assert(std::is_trivially_copyable_v<Angles>, "Angles is copied as raw floats");
 
 Angles blend(const Angles& a, const Angles& b, float t) {
@@ -326,6 +339,21 @@ Angles blend(const Angles& a, const Angles& b, float t) {
   r.arL = l(a.arL, b.arL);
   r.arR = l(a.arR, b.arR);
   r.clamp = l(a.clamp, b.clamp);
+  // the feet of the poses whose legs are solved to them
+  auto foot = [&](const Angles::Foot& x, const Angles::Foot& y) {
+    if (a.ik <= 0.0f) return y;
+    if (b.ik <= 0.0f) return x;
+    Angles::Foot f;
+    f.ankle = v(x.ankle, y.ankle);
+    f.yaw = x.yaw + std::remainder(y.yaw - x.yaw, 2.0f * PI) * t;
+    f.pitch = l(x.pitch, y.pitch);
+    f.hold = l(x.hold, y.hold);
+    f.clear = t < 0.5f ? x.clear : y.clear;
+    return f;
+  };
+  r.footL = foot(a.footL, b.footL);
+  r.footR = foot(a.footR, b.footR);
+  r.ik = l(a.ik, b.ik);
   return r;
 }
 
@@ -485,11 +513,11 @@ void solveLeg(Angles& a, bool left, Vector3 ankle, float yaw, float pitch, float
   LegSolution leg = solveLegOnce(a, left, ankle, yaw, pitch, hold, clear);
   // A planted foot the ankle cannot turn as far as asked (a leg spread far
   // to the side, whose ankle turns the sole out only so far; a heel put down
-  // with the shin already well forward) stands on what touches the grass, as
-  // a real one does: on its edge, on its heel, on its toes. It turns about
-  // that point, which stays where it is on the grass, not about the ankle,
-  // which would push the point into the ground or lift it, and slide the
-  // sole: the ankle goes over by as much.
+  // with the shin already well forward; a deep lunge) stands on what touches
+  // the grass, as a real one does: on its edge, on its heel, on its toes. It
+  // turns about that point, which stays where the plan has it on the grass,
+  // not about the ankle, which would push the point into the ground or lift
+  // it, and slide the sole: the ankle goes over by as much.
   if (hold >= 0.999f && clear < 0.0f) {
     Vector3 shift{};
     for (int k = 0; k < 3; ++k) {
@@ -497,14 +525,15 @@ void solveLeg(Angles& a, bool left, Vector3 ankle, float yaw, float pitch, float
       Matrix now = mul(mul(leg.shin, MatrixRotateX(leg.an)), MatrixRotateZ(leg.ar));
       float ground = 1e9f;
       for (Vector3 c : kSole) ground = std::min(ground, dirOut(plan, c).y);
-      // of the points that touch as planned, the one lowest as the foot is
+      // the point lowest as the foot is: on the grass, where the plan has it
       Vector3 move{};
       float lowest = 1e9f;
       for (Vector3 c : kSole) {
-        Vector3 p = dirOut(plan, c);
-        if (p.y > ground + 0.003f) continue;
         Vector3 q = dirOut(now, c);
-        if (q.y < lowest) lowest = q.y, move = Vector3Subtract(p, q);
+        if (q.y >= lowest) continue;
+        lowest = q.y;
+        Vector3 p = dirOut(plan, c);
+        move = {p.x - q.x, ground - q.y, p.z - q.z};
       }
       if (!left) move.x = -move.x;
       if (Vector3Distance(move, shift) < 1e-4f) break;
@@ -526,6 +555,28 @@ Vector3 toFigure(const Body& b, float hs, Vector3 w) {
   return {(dx * sn - dz * c) / hs, w.y / hs, (dx * c + dz * sn) / hs};
 }
 
+// Both legs solved to the feet of the pose (Angles::footL / footR).
+void solveLegs(const Body& b, float hs, Angles& a) {
+  auto figYaw = [&](float worldYaw) { return wrapPi(b.facing - worldYaw); };
+  const Angles::Foot& l = a.footL;
+  const Angles::Foot& r = a.footR;
+  solveLeg(a, true, toFigure(b, hs, l.ankle), figYaw(l.yaw), l.pitch, l.hold, l.clear);
+  solveLeg(a, false, toFigure(b, hs, r.ankle), figYaw(r.yaw), r.pitch, r.hold, r.clear);
+}
+
+// The legs `a.ik` of the way from the angles of the pose to the feet of
+// the pose, solved from its pelvis.
+void mixSolvedLegs(const Body& b, float hs, Angles& a) {
+  Angles solved = a;
+  solveLegs(b, hs, solved);
+  float k = std::clamp(a.ik, 0.0f, 1.0f);
+  a.hipL = lerp3(a.hipL, solved.hipL, k), a.hipR = lerp3(a.hipR, solved.hipR, k);
+  a.knL += (solved.knL - a.knL) * k, a.knR += (solved.knR - a.knR) * k;
+  a.anL += (solved.anL - a.anL) * k, a.anR += (solved.anR - a.anR) * k;
+  a.arL += (solved.arL - a.arL) * k, a.arR += (solved.arR - a.arR) * k;
+  a.clamp *= 1.0f - k;
+}
+
 // Walking, running, turning and standing. The feet come from the gait
 // (planted in the world while on the ground); the legs are solved to them
 // and the trunk and arms move with the stride.
@@ -544,6 +595,7 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   opt.crouch = 0.13f * keeper + (b.hasBall ? 0.02f : 0.0f);
   opt.stepScale = b.hasBall ? 0.88f : 1.0f;
   gait::Plan g = gait::update(s.gait, b, hs, dt, opt);
+  s.plan = g;
   float run = g.run;
   Vector3 fl = toFigure(b, hs, g.ankle[0]), fr = toFigure(b, hs, g.ankle[1]);
   float moving = g.stepping ? std::clamp(g.speed / 0.6f, 0.0f, 1.0f) : 0.0f;
@@ -615,10 +667,394 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
     a.shR.z += 0.12f + 0.16f * moving;
   }
   // Legs on the feet of the gait.
-  auto figYaw = [&](float worldYaw) { return wrapPi(b.facing - worldYaw); };
-  solveLeg(a, true, fl, figYaw(g.yaw[0]), g.pitch[0], g.hold[0], g.clear[0]);
-  solveLeg(a, false, fr, figYaw(g.yaw[1]), g.pitch[1], g.hold[1], g.clear[1]);
+  a.footL = {g.ankle[0], g.yaw[0], g.pitch[0], g.hold[0], g.clear[0]};
+  a.footR = {g.ankle[1], g.yaw[1], g.pitch[1], g.hold[1], g.clear[1]};
+  a.ik = 1.0f;
+  solveLegs(b, hs, a);
   a.clamp = 0.0f;
+}
+
+// ---------------------------------------------------------------------------
+// Kicks and standing tackles: one foot carries the body, put down where the
+// ball will be and kept there on the grass; the other leg swings along a
+// path of the body, solved like the legs of the gait. Once the ball is
+// struck (or the tackle is in) the gait goes on from those two feet.
+// ---------------------------------------------------------------------------
+// World point of a point of figure space of the body (the inverse of toFigure).
+Vector3 fromFigure(const Body& b, float hs, Vector3 f) {
+  float c = std::cos(b.facing), sn = std::sin(b.facing);
+  return {b.pos.x + (f.x * sn + f.z * c) * hs, f.y * hs, b.pos.y + (-f.x * c + f.z * sn) * hs};
+}
+
+// The match strikes the ball at a step and moves it on in that same step, so
+// between the step before and that one, where the renderer draws, the ball
+// is already going: the boot (the head) meets it at the step before, and
+// that is where the strike is drawn (the ball goes off the boot as it
+// moves, with no hold on the ball and no jump of the leg).
+constexpr float kStep = match::kDt;
+
+// Kick / header: actTime at which the boot (the head) meets the ball, < 0
+// before. (A body not from the match, with neither the strike nor an
+// estimate of it: the ball was there at the end of the wind-up.)
+float struckAt(const Body& b) {
+  if (b.actHit >= 0.0f) return b.actHit - kStep;
+  if (b.actEta < 0.0f && b.actTime >= b.actDur) return b.actDur;
+  return -1.0f;
+}
+
+// Kick / header before the ball is met: seconds until then, from when the
+// match expects to strike it while the ball is still coming, else the rest
+// of the wind-up.
+float strikeIn(const Body& b) {
+  return b.actEta >= 0.0f ? std::max(0.0f, b.actEta - kStep) : std::max(0.0f, b.actDur - b.actTime);
+}
+
+// Through a kick or a header: 0..1 the wind-up, timed to end the moment the
+// ball is met however long it takes to come (below 0: the ball is still too
+// far off for it to have begun), 1..2 the follow-through after it, to the
+// end of the act (hold::kFollow after the strike). Through a standing
+// tackle: 0..2 over its time, the foot in at 1.
+float swingPhase(const Body& b) {
+  if (b.act == Act::Tackle) return b.actDur > 0.0f ? std::clamp(2.0f * b.actTime / b.actDur, 0.0f, 2.0f) : 2.0f;
+  float hit = struckAt(b);
+  if (hit >= 0.0f) {
+    float follow = match::hold::kFollow + (b.actHit >= 0.0f ? kStep : 0.0f);
+    return std::clamp(1.0f + (b.actTime - hit) / follow, 1.0f, 2.0f);
+  }
+  if (b.actDur <= 0.0f) return 1.0f;
+  return std::min(1.0f, 1.0f - strikeIn(b) / b.actDur);
+}
+
+// The ball struck (the tackle in): the gait has the feet from then on.
+bool woundUp(const Body& b) {
+  if (b.act == Act::Tackle) return swingPhase(b) >= 1.0f;
+  return struckAt(b) >= 0.0f;
+}
+
+// How a kick swings the leg, by the kind of kick: a pass is put with the
+// inside of the foot (turned out, short back-swing), a shot driven with the
+// laces (toes down, the knee over the ball), a lofted ball or a cross struck
+// under the ball leaning back, the swing high (a cross carried across).
+struct KickStyle {
+  float backZ, backY;  // ankle at the top of the back-swing (figure space: behind, up)
+  float through;       // height of the ankle at the end of the swing
+  float turnOut;       // foot turned out (inside of the foot to the ball)
+  float pitch;         // foot pitch at the ball (+ toes down)
+  float lean;          // trunk over the ball (+) or leaning back (-)
+  float across;        // swing carried across the body
+  float whip = 1.0f;   // how much faster than an even swing the foot goes through the ball
+};
+
+KickStyle kickStyle(match::KickType k, float power) {
+  using match::KickType;
+  KickStyle s{};
+  switch (k) {
+    case KickType::Pass:
+    case KickType::Through: s = {-0.26f, 0.26f, 0.26f, 0.6f, -0.05f, 0.14f, 0.0f}; break;
+    case KickType::Finesse: s = {-0.36f, 0.36f, 0.48f, 0.45f, 0.15f, 0.10f, 0.12f}; break;
+    case KickType::Cross: s = {-0.44f, 0.46f, 0.85f, 0.2f, 0.55f, -0.10f, 0.30f}; break;
+    case KickType::Lofted:
+    case KickType::Clear:
+    case KickType::GoalKick:
+    case KickType::Lob: s = {-0.44f, 0.46f, 0.90f, 0.15f, 0.55f, -0.10f, 0.08f}; break;
+    case KickType::LowShot: s = {-0.42f, 0.48f, 0.55f, 0.05f, 0.85f, 0.26f, 0.0f}; break;
+    default: s = {-0.44f, 0.50f, 0.72f, 0.05f, 0.85f, 0.18f, 0.0f}; break;  // shots, penalties
+  }
+  float pw = std::clamp(power, 0.0f, 1.0f);
+  float p = 0.75f + 0.35f * pw;
+  s.backZ *= p, s.backY *= p, s.through *= p;
+  // A pass is swung at an even pace (the short wind-up the match gives it
+  // has the foot going as fast as such a ball needs); a shot, a cross or a
+  // long ball is whipped through it, the harder the faster, so that the
+  // boot goes about as fast as the ball it sends off asks.
+  switch (k) {
+    case KickType::Pass:
+    case KickType::Through: s.whip = 1.0f; break;
+    case KickType::Finesse: s.whip = 1.0f + 1.0f * pw; break;
+    case KickType::Cross:
+    case KickType::Lofted:
+    case KickType::Clear:
+    case KickType::GoalKick:
+    case KickType::Lob: s.whip = 1.0f + 0.9f * pw; break;
+    default: s.whip = 1.0f + 1.7f * pw; break;
+  }
+  return s;
+}
+
+// The phase along the swing of a kick, from the even one (swingPhase): the
+// leg is drawn back, then whipped through the ball (`whip` times as fast as
+// an even swing, the trunk with it), and after the ball it goes on about as
+// fast as it came (a little slower: the ball takes some of it), slowing to a
+// stop at the top of the follow-through.
+float whipPhase(const Body& b, float ph) {
+  if (b.act != Act::Kick || ph <= 0.0f) return ph;
+  float r = kickStyle(b.actKick, b.actParam).whip;
+  if (ph <= 1.0f) return ph - (r - 1.0f) * ph * ph * ph * (1.0f - ph);
+  float follow = match::hold::kFollow + (b.actHit >= 0.0f ? kStep : 0.0f);  // (as swingPhase has it)
+  float c = std::clamp(0.85f * r * follow / std::max(0.05f, b.actDur), 0.0f, 3.0f);
+  float u = std::min(ph - 1.0f, 1.0f), u2 = u * u, u3 = u2 * u;
+  return 1.0f + c * (u3 - 2.0f * u2 + u) + (3.0f * u2 - 2.0f * u3);
+}
+
+// The swinging leg at phase `ph`: ankle (figure space), heading (figure,
+// + left) and pitch (+ toes down).
+struct SwingPoint {
+  Vector3 at;
+  float yaw, pitch;
+  bool grounded = false;  // still on the grass (rolling onto its toes)
+};
+
+// Cubic through keys at increasing phases, the speed carried through them.
+Vector3 throughKeys(const float* knot, const Vector3* key, int n, float ph) {
+  int i = 0;
+  while (i < n - 2 && ph > knot[i + 1]) ++i;
+  float t0 = knot[i], t1 = knot[i + 1], dtk = std::max(1e-4f, t1 - t0);
+  float u = std::clamp((ph - t0) / dtk, 0.0f, 1.0f);
+  auto slope = [&](int j) {
+    int a = std::max(0, j - 1), c = std::min(n - 1, j + 1);
+    return Vector3Scale(Vector3Subtract(key[c], key[a]), 1.0f / std::max(1e-4f, knot[c] - knot[a]));
+  };
+  Vector3 m0 = Vector3Scale(slope(i), dtk), m1 = Vector3Scale(slope(i + 1), dtk);
+  float u2 = u * u, u3 = u2 * u;
+  float h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+  return Vector3Add(Vector3Add(Vector3Scale(key[i], h00), Vector3Scale(m0, h10)),
+                    Vector3Add(Vector3Scale(key[i + 1], h01), Vector3Scale(m1, h11)));
+}
+
+SwingPoint pathPoint(const Body& b, const AnimState& s, float ph) {
+  float side = s.plantFoot == 0 ? -1.0f : 1.0f;  // figure x of the swinging leg (+ left)
+  SwingPoint out{};
+  if (b.act == Act::Tackle) {
+    // stretched out low to the ball, side of the boot to it, held, then back
+    const float knot[4] = {0.0f, 0.7f, 1.3f, 2.0f};
+    const Vector3 key[4] = {s.swingFrom, {side * 0.30f, 0.10f, 0.62f}, {side * 0.30f, 0.11f, 0.60f}, {side * 0.14f, 0.16f, 0.25f}};
+    out.at = throughKeys(knot, key, 4, ph);
+    out.yaw = side * 0.45f * keys(ph, {{0.0f, 0.0f}, {0.7f, 1.0f}, {1.3f, 1.0f}, {2.0f, 0.2f}});
+    out.pitch = keys(ph, {{0.0f, 0.0f}, {0.7f, -0.2f}, {1.3f, -0.2f}, {2.0f, 0.1f}});
+    return out;
+  }
+  KickStyle k = kickStyle(b.actKick, b.actParam);
+  ph = whipPhase(b, ph);
+  // at the ball the ankle is just high enough for the toes to clear the
+  // grass with the foot pitched as the kick wants
+  float yHit = 0.012f + 0.081f * std::cos(k.pitch) + 0.205f * std::max(0.0f, std::sin(k.pitch));
+  const float knot[6] = {0.0f, 0.6f, 0.88f, 1.0f, 1.35f, 2.0f};
+  const Vector3 key[6] = {s.swingFrom,
+                          {side * 0.11f, k.backY, k.backZ},
+                          {side * 0.07f, yHit + 0.05f, -0.03f},
+                          {side * 0.04f, yHit, 0.22f},
+                          {side * (0.04f - 0.3f * k.across), k.through, 0.68f},
+                          {side * 0.10f, 0.16f, 0.45f}};
+  out.at = throughKeys(knot, key, 6, ph);
+  out.yaw = side * k.turnOut * keys(ph, {{0.0f, 0.0f}, {0.6f, 0.3f}, {1.0f, 1.0f}, {1.35f, 0.8f}, {2.0f, 0.0f}});
+  out.pitch = keys(ph, {{0.0f, 0.0f}, {0.6f, 1.0f}, {0.88f, 0.4f + 0.6f * k.pitch}, {1.0f, k.pitch}, {1.35f, 0.2f + 0.55f * k.pitch},
+                        {2.0f, 0.1f}});
+  return out;
+}
+
+// Pitch of a foot leaving the grass when it is about to lift off its toes.
+constexpr float kToeOff = 0.5f;
+
+// The swinging leg at phase `ph`. A foot that was on the grass when the
+// action began does not slide off along its path: it rolls onto the tip of
+// the boot where it stands, lifts off from there and only then joins the
+// path.
+SwingPoint swingPoint(const Body& b, const AnimState& s, float hs, float ph) {
+  SwingPoint path = pathPoint(b, s, ph);
+  if (!s.swingGrounded || ph >= 1.0f) return path;
+  auto standing = [&](float pitch) { return toFigure(b, hs, gait::rollAnkle(s.swingAt, s.swingYaw, pitch, hs)); };
+  float yaw = wrapPi(b.facing - s.swingYaw);
+  if (ph < s.liftPh) {
+    float u = smooth01((ph - s.swingPh0) / std::max(1e-3f, s.liftPh - s.swingPh0));
+    float pitch = s.swingPitch + (std::max(s.swingPitch, kToeOff) - s.swingPitch) * u;
+    return {standing(pitch), yaw, pitch, true};
+  }
+  // (up off the toes while it goes over to the path)
+  float join = b.act == Act::Tackle ? 0.7f : 0.6f;  // the path's first key
+  float w = smooth01((ph - s.liftPh) / std::max(1e-3f, join - s.liftPh));
+  float pitch0 = std::max(s.swingPitch, kToeOff);
+  Vector3 from = standing(pitch0);
+  from.y += 0.05f * std::sin(PI * w);
+  SwingPoint out;
+  out.at = lerp3(from, path.at, w);
+  out.yaw = yaw + wrapPi(path.yaw - yaw) * w;
+  out.pitch = pitch0 + (path.pitch - pitch0) * w;
+  return out;
+}
+
+// The supporting foot at phase `ph` (world ankle) and its pitch: a step to
+// where it goes down (heel first), then still on the grass.
+Vector3 plantAnkle(const AnimState& s, float hs, float ph, float& pitch) {
+  float u = std::clamp(ph / std::max(0.05f, s.plantPhase), 0.0f, 1.0f);
+  pitch = -0.12f * smooth01(u) * (1.0f - smooth01((ph - s.plantPhase) / 0.25f));
+  Vector3 down = gait::rollAnkle(s.plantAt, s.plantYaw, pitch, hs);
+  if (u >= 1.0f) return down;
+  // up off the grass first, across, then down onto the spot
+  Vector3 a = lerp3(s.plantFrom, down, smooth01((u - 0.12f) / 0.76f));
+  a.y = s.plantFrom.y + (down.y - s.plantFrom.y) * smooth01(u);
+  float dist = std::hypot(down.x - s.plantFrom.x, down.z - s.plantFrom.z);
+  a.y += (0.02f * hs + 0.12f * dist) * std::sin(PI * u);
+  return a;
+}
+
+// Where the supporting foot goes down: beside where the ball will be when
+// it is struck (the body there by then; a tackle does not stop the body, the
+// foot goes down where the body will be halfway through it). Aimed again
+// every frame until the foot is down, as the body slows or turns.
+void aimPlant(const Body& b, const FigureStyle& st, AnimState& s) {
+  float hs = st.heightScale;
+  bool kick = b.act == Act::Kick;
+  Vector2 fwd{std::cos(b.facing), std::sin(b.facing)};
+  if (kick && std::hypot(b.actDir.x, b.actDir.y) > 0.1f) {
+    float l = std::hypot(b.actDir.x, b.actDir.y);
+    fwd = {b.actDir.x / l, b.actDir.y / l};
+  }
+  Vector2 left{fwd.y, -fwd.x};
+  float side = s.plantFoot == 0 ? 1.0f : -1.0f;
+  float v = std::hypot(b.vel.x, b.vel.y);
+  Vector2 vel = v > 4.5f ? Vector2{b.vel.x * 4.5f / v, b.vel.y * 4.5f / v} : b.vel;
+  float lead = kick ? strikeIn(b) : 0.5f * b.actDur;
+  Vector2 body{b.pos.x + vel.x * lead, b.pos.y + vel.y * lead};
+  float out = (kick ? 0.21f : 0.17f) * hs, behind = 0.04f * hs;
+  s.plantAt = {body.x + left.x * side * out - fwd.x * behind, body.y + left.y * side * out - fwd.y * behind};
+  s.plantYaw = std::atan2(fwd.y, fwd.x) - side * 0.12f;
+}
+
+// The feet when a kick or a standing tackle begins: which foot carries the
+// body and where it goes down, and where the other foot starts from.
+void startPlant(const Body& b, const FigureStyle& st, AnimState& s) {
+  float hs = st.heightScale;
+  bool kick = b.act == Act::Kick;
+  if (kick) {
+    s.plantFoot = s.kickLeg > 0.0f ? 0 : 1;
+  } else {
+    Vector2 bl{std::sin(b.facing), -std::cos(b.facing)};
+    float lat = b.actDir.x * bl.x + b.actDir.y * bl.y;
+    bool rightIn = std::fabs(lat) > 0.3f ? lat < 0.0f : st.rightFooted;  // the leg that goes in
+    s.plantFoot = rightIn ? 0 : 1;
+  }
+  float side = s.plantFoot == 0 ? 1.0f : -1.0f;
+  aimPlant(b, st, s);
+  float v = std::hypot(b.vel.x, b.vel.y);
+  float lead = kick ? strikeIn(b) : 0.5f * b.actDur;
+  int other = 1 - s.plantFoot;
+  s.swingGrounded = false;
+  if (s.gait.init) {
+    const gait::Foot& sf = s.gait.feet[static_cast<size_t>(other)];
+    s.plantFrom = s.gait.feet[static_cast<size_t>(s.plantFoot)].ankleNow;
+    s.swingFrom = toFigure(b, hs, sf.ankleNow);
+    if (sf.planted) {
+      s.swingGrounded = true;
+      s.swingAt = sf.at;
+      s.swingYaw = sf.yaw;
+      s.swingPitch = sf.pitchNow;
+      // (on the toes for 0.05 s; 0.1 s going into a tackle)
+      s.swingPh0 = std::max(0.0f, swingPhase(b));
+      s.liftPh = std::min(s.swingPh0 + 0.05f * (kick ? 1.0f : 2.0f) / std::max(0.05f, b.actDur), 0.45f);
+    }
+  } else {
+    s.plantFrom = gait::rollAnkle(s.plantAt, s.plantYaw, 0.0f, hs);
+    s.swingFrom = {-side * 0.10f, 0.081f, 0.0f};
+  }
+  // down once the body is near enough for the leg to reach it
+  float travel = std::min(v, 4.5f) * lead / hs;
+  s.plantPhase = kick ? std::clamp(1.0f - 0.3f / std::max(0.01f, travel), 0.45f, 0.8f) : 0.35f;
+  s.handedOver = false;
+}
+
+// Once the ball is struck (the tackle in) the gait carries on from the
+// feet: the supporting one where it is, the other in the air.
+void handOver(const Body& b, const FigureStyle& st, AnimState& s, float ph) {
+  float hs = st.heightScale;
+  SwingPoint sw = swingPoint(b, s, hs, ph);
+  gait::resume(s.gait, b, hs, s.plantFoot, s.plantAt, s.plantYaw, fromFigure(b, hs, sw.at), b.facing - sw.yaw);
+  s.handedOver = true;
+}
+
+// The legs of a kick or a standing tackle (figure angles of `a`).
+void plantAndSwing(const Body& b, const FigureStyle& st, const AnimState& s, float ph, Angles& a) {
+  float hs = st.heightScale;
+  auto figYaw = [&](float worldYaw) { return wrapPi(b.facing - worldYaw); };
+  int pf = s.plantFoot, of = 1 - pf;
+  SwingPoint sw = swingPoint(b, s, hs, ph);
+  float hold = 1.0f, clear = sw.grounded ? -1.0f : 0.004f;
+  Vector3 plantW;
+  float plantPitch = 0.0f, plantYaw = s.plantYaw, plantHold = 1.0f, plantClear = -1.0f;
+  if (s.handedOver) {
+    // the gait has the feet: the supporting one stays where it went down
+    // (until the body has gone on from it), the other comes down onto its
+    // next step, out of the follow-through and onto the gait's own swing
+    // by the time that comes near the ground (else it would come down off
+    // the spot the gait puts it on, and be pulled over the grass to it)
+    const gait::Plan& g = s.plan;
+    plantW = g.ankle[static_cast<size_t>(pf)];
+    plantPitch = g.pitch[static_cast<size_t>(pf)];
+    plantYaw = g.yaw[static_cast<size_t>(pf)];
+    plantHold = g.hold[static_cast<size_t>(pf)];
+    plantClear = g.clear[static_cast<size_t>(pf)];
+    float m = std::max(smooth01((ph - 1.15f) / 0.85f), smooth01((g.swing[static_cast<size_t>(of)] - 0.3f) / 0.5f));
+    sw.at = lerp3(sw.at, toFigure(b, hs, g.ankle[static_cast<size_t>(of)]), m);
+    sw.yaw += wrapPi(figYaw(g.yaw[static_cast<size_t>(of)]) - sw.yaw) * m;
+    sw.pitch += (g.pitch[static_cast<size_t>(of)] - sw.pitch) * m;
+    hold += (g.hold[static_cast<size_t>(of)] - hold) * m;
+    if (m > 0.5f) clear = g.clear[static_cast<size_t>(of)];
+  } else {
+    plantW = plantAnkle(s, hs, ph, plantPitch);
+  }
+  // the body comes down onto the foot it puts down: the pelvis low enough
+  // for that leg to reach it
+  Vector3 pfig = toFigure(b, hs, plantW);
+  float dxz = std::hypot(pfig.x - (pf == 0 ? 0.095f : -0.095f), pfig.z);
+  const float reach = 0.82f;
+  float top = dxz < reach ? pfig.y + std::sqrt(reach * reach - dxz * dxz) - 0.94f : -0.25f;
+  a.offset.y = std::max(-0.25f, std::min(a.offset.y, top));
+  Angles::Foot plant{plantW, plantYaw, plantPitch, plantHold, plantClear};
+  Angles::Foot swing{fromFigure(b, hs, sw.at), b.facing - sw.yaw, sw.pitch, hold, clear};
+  a.footL = pf == 0 ? plant : swing;
+  a.footR = pf == 0 ? swing : plant;
+  a.ik = 1.0f;
+  solveLegs(b, hs, a);
+  a.clamp = 0.0f;
+}
+
+// A kick: back-swing, through the ball the moment it is struck, follow-
+// through; the arm on the other side out for balance, the trunk over the
+// ball (or back for a lofted ball). Returns its weight.
+float kickPose(const Body& b, const FigureStyle& st, const AnimState& s, Angles& a) {
+  const float even = swingPhase(b);
+  const float ph = whipPhase(b, even);  // (the trunk and the arms go with the leg)
+  KickStyle k = kickStyle(b.actKick, b.actParam);
+  bool rightKicks = s.plantFoot == 0;
+  float kickSide = rightKicks ? -1.0f : 1.0f;  // figure x of the kicking leg
+  a.offset = {0.0f, keys(ph, {{0.0f, -0.02f}, {0.6f, -0.03f}, {1.0f, -0.07f}, {1.5f, -0.05f}, {2.0f, -0.035f}}), 0.0f};
+  a.body.z = -kickSide * 0.08f * keys(ph, {{0.0f, 0.0f}, {0.6f, 1.0f}, {1.0f, 1.0f}, {2.0f, 0.3f}});
+  a.spine.x = keys(ph, {{0.0f, 0.06f}, {0.6f, -0.02f + 0.5f * k.lean}, {1.0f, k.lean}, {1.4f, k.lean + 0.06f}, {2.0f, 0.08f}});
+  a.spine.y = (rightKicks ? 1.0f : -1.0f) * keys(ph, {{0.0f, 0.0f}, {0.6f, 0.25f}, {1.0f, 0.0f}, {1.4f, -0.2f}, {2.0f, -0.05f}});
+  a.head.x = -0.5f * a.spine.x + 0.15f;  // eyes on the ball
+  Vector3 far{keys(ph, {{0.0f, 0.2f}, {0.6f, 0.45f}, {1.0f, 0.25f}, {1.5f, -0.1f}, {2.0f, 0.1f}}), 0.0f,
+              keys(ph, {{0.0f, 0.3f}, {0.6f, 1.15f}, {1.0f, 1.25f}, {1.5f, 0.95f}, {2.0f, 0.45f}})};
+  Vector3 near{keys(ph, {{0.0f, 0.0f}, {0.6f, -0.45f}, {1.0f, -0.1f}, {1.5f, 0.35f}, {2.0f, 0.1f}}), 0.0f,
+               keys(ph, {{0.0f, 0.2f}, {0.6f, 0.45f}, {1.0f, 0.4f}, {2.0f, 0.25f}})};
+  (rightKicks ? a.shL : a.shR) = far;
+  (rightKicks ? a.shR : a.shL) = near;
+  a.elL = a.elR = 0.5f;
+  plantAndSwing(b, st, s, even, a);  // (the swing path takes the whip itself)
+  return smooth01(even / 0.15f);
+}
+
+// A standing tackle: a lunge on the supporting leg, the other foot stretched
+// out low to the ball, side of the boot to it, and back.
+float tacklePose(const Body& b, const FigureStyle& st, const AnimState& s, Angles& a) {
+  float ph = swingPhase(b);
+  float in = keys(ph, {{0.0f, 0.0f}, {0.7f, 1.0f}, {1.3f, 1.0f}, {2.0f, 0.2f}});
+  a.offset = {0.0f, -0.03f - 0.11f * in, 0.0f};
+  a.spine.x = 0.1f + 0.3f * in;
+  a.head.x = -0.2f * in;
+  a.shL = {0.3f, 0.0f, 0.35f + 0.4f * in};
+  a.shR = a.shL;
+  a.elL = a.elR = 0.5f;
+  plantAndSwing(b, st, s, ph, a);
+  return smooth01(ph / 0.2f);
 }
 
 // Side of a dive: +1 / -1 (towards the left / right of the body), 0 for the
@@ -646,57 +1082,52 @@ void diveLying(Angles& a, float side, float up, float roll) {
 }
 
 // Pose of the current action written over `a`. Returns its weight (0..1).
-float actionPose(const Body& b, const AnimState& s, Angles& a) {
+float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angles& a) {
+  a.ik = 0.0f;  // the legs as the action's angles say (the kicks solve theirs)
   float t = b.actDur > 0.0f ? std::clamp(b.actTime / b.actDur, 0.0f, 1.0f) : 0.0f;
   // throws and kicks from the hands go on past the release (follow-through)
   float tf = b.actDur > 0.0f ? std::max(0.0f, b.actTime / b.actDur) : 0.0f;
   Vector2 left{std::sin(b.facing), -std::cos(b.facing)};
   float lat = b.actDir.x * left.x + b.actDir.y * left.y;
   switch (b.act) {
-    case Act::Kick: {
-      bool right = s.kickLeg > 0;
-      float thigh = keys(t, {{0.0f, 0.0f}, {0.45f, -0.6f}, {0.62f, 0.95f}, {0.8f, 1.15f}, {1.0f, 0.3f}});
-      float knee = keys(t, {{0.0f, 0.2f}, {0.45f, 1.35f}, {0.6f, 0.15f}, {0.8f, 0.35f}, {1.0f, 0.2f}});
-      float ankle = keys(t, {{0.0f, 0.0f}, {0.45f, 0.5f}, {0.6f, 0.6f}, {1.0f, 0.1f}});
-      (right ? a.hipR : a.hipL) = {thigh, 0.0f, 0.05f};
-      (right ? a.knR : a.knL) = knee;
-      (right ? a.anR : a.anL) = ankle;
-      (right ? a.hipL : a.hipR) = {0.12f, 0.0f, 0.04f};
-      (right ? a.knL : a.knR) = 0.32f;
-      (right ? a.anL : a.anR) = -0.2f;
-      (right ? a.shL : a.shR) = {0.35f, 0.0f, 0.95f};
-      (right ? a.shR : a.shL) = {-0.35f, 0.0f, 0.45f};
-      a.elL = a.elR = 0.45f;
-      a.spine.x = keys(t, {{0.0f, 0.1f}, {0.45f, -0.05f}, {0.62f, 0.12f}, {1.0f, 0.08f}});
-      a.spine.y = (right ? 1.0f : -1.0f) * keys(t, {{0.0f, 0.0f}, {0.45f, 0.25f}, {0.62f, -0.2f}, {1.0f, 0.0f}});
-      a.clamp = 1.0f;
-      return keys(t, {{0.0f, 0.0f}, {0.12f, 1.0f}, {0.85f, 1.0f}, {1.0f, 0.0f}});
-    }
+    case Act::Kick: return kickPose(b, st, s, a);
     case Act::Header: {
-      a.offset.y = std::sin(PI * t) * 0.42f;
+      // A short crouch, up so as to be highest when the head meets the ball
+      // (as high as the ball needs), the back arched and snapped forward
+      // through it, arms up and out for the balance (and the room) in the
+      // air, down again in the follow-through.
+      float ph = swingPhase(b);
+      float jump = 0.06f + 0.40f * std::clamp(b.actParam, 0.0f, 1.0f);
+      float r = (1.0f - ph) / 0.75f, f = ph - 1.0f;
+      float up = ph < 0.25f ? 0.0f : ph <= 1.0f ? jump * (1.0f - r * r) : jump * (1.0f - f * f);
+      float crouch = ph < 0.25f ? std::sin(PI * ph / 0.25f) : 0.0f;
+      float air = std::clamp(up / 0.25f, 0.0f, 1.0f);  // (a little hop hardly tucks the legs)
+      a.offset = {0.0f, up - 0.07f * crouch, 0.0f};
       a.clamp = 0.0f;
-      a.knL = a.knR = 0.65f;
-      a.hipL.x = a.hipR.x = 0.35f;
-      a.anL = a.anR = 0.4f;
-      a.shL = {0.6f, 0.0f, 0.55f};
-      a.shR = {0.6f, 0.0f, 0.55f};
+      // in the air the legs tuck up; on the grass (the crouch, the landing)
+      // they stand on the feet of the gait, which stay where they are
+      a.hipL.x = a.hipR.x = 0.5f;
+      a.hipL.z = a.hipR.z = 0.06f;
+      a.knL = a.knR = 0.85f;
+      a.anL = a.anR = 0.45f;
+      a.arL = a.arR = 0.0f;
+      // (the feet of the gait go up with the body: they leave the grass
+      // without scraping it)
+      a.footL.ankle.y += up * st.heightScale;
+      a.footR.ankle.y += up * st.heightScale;
+      a.ik = 1.0f - smooth01(air);
+      a.shL = {0.8f + 0.5f * air, 0.0f, 0.55f + 0.2f * air};
+      a.shR = a.shL;
       a.elL = a.elR = 0.9f;
-      a.spine.x = keys(t, {{0.0f, 0.0f}, {0.4f, -0.35f}, {0.6f, 0.5f}, {1.0f, 0.1f}});
-      a.head.x = keys(t, {{0.0f, 0.0f}, {0.4f, -0.3f}, {0.6f, 0.4f}, {1.0f, 0.0f}});
-      return keys(t, {{0.0f, 0.0f}, {0.1f, 1.0f}, {0.9f, 1.0f}, {1.0f, 0.0f}});
+      // (the back arched while going up, then snapped forward, the head with
+      // it, still going through the ball when it meets it and stopping in
+      // the follow-through: fast, not instant)
+      a.spine.x = keys(ph, {{0.0f, 0.1f}, {0.25f, 0.16f}, {0.65f, -0.22f}, {1.25f, 0.32f}, {2.0f, 0.06f}});
+      a.head.x = keys(ph, {{0.0f, 0.0f}, {0.65f, -0.25f}, {1.25f, 0.3f}, {2.0f, 0.0f}});
+      if (a.ik > 0.0f) mixSolvedLegs(b, st.heightScale, a);
+      return smooth01(ph / 0.12f);
     }
-    case Act::Tackle: {
-      bool right = lat < 0.0f;
-      (right ? a.hipR : a.hipL) = {0.95f, 0.0f, 0.35f};
-      (right ? a.knR : a.knL) = 0.15f;
-      (right ? a.hipL : a.hipR) = {-0.15f, 0.0f, 0.0f};
-      (right ? a.knL : a.knR) = 0.8f;
-      a.spine.x = 0.38f;
-      a.shL = {0.3f, 0.0f, 0.7f};
-      a.shR = {0.3f, 0.0f, 0.7f};
-      a.elL = a.elR = 0.5f;
-      return keys(t, {{0.0f, 0.0f}, {0.2f, 1.0f}, {0.8f, 1.0f}, {1.0f, 0.0f}});
-    }
+    case Act::Tackle: return tacklePose(b, st, s, a);
     case Act::Slide: {
       // Leaning back, leading leg along the ground, the other tucked under.
       a.body.x = -1.0f;
@@ -1416,14 +1847,18 @@ void PlayerModel::shutdown() {
 }
 
 void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, float dt, AnimState& s, Pose& out) {
+  // A kick or a header whose ball is still too far off for the wind-up to
+  // have begun: the player runs on until it does.
+  Act shown = b.act;
+  if ((b.act == Act::Kick || b.act == Act::Header) && swingPhase(b) <= 0.0f) shown = Act::None;
   bool first = !s.init;
   if (first) {
     s.init = true;
     s.idlePhase = gfx::hash01(st.seed) * 10.0f;
-    s.lastAct = b.act;
+    s.lastAct = shown;
   }
-  if (b.act != s.lastAct) {
-    if (b.act == Act::Kick) {
+  if (shown != s.lastAct) {
+    if (shown == Act::Kick) {
       Vector2 left{std::sin(b.facing), -std::cos(b.facing)};
       float lat = b.actDir.x * left.x + b.actDir.y * left.y;
       float leg = st.rightFooted ? 1.0f : -1.0f;
@@ -1431,26 +1866,50 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
       if (lat < -0.5f) leg = 1.0f;
       s.kickLeg = leg;
     }
-    if (b.act == Act::GetUp) {
+    if (shown == Act::Kick || shown == Act::Tackle) startPlant(b, st, s);
+    if (shown == Act::GetUp) {
       // from the side the dive went to (a forward smother gets up from the front)
       s.upSide = s.lastAct == Act::GkDive ? diveSide(b) : 0.0f;
       s.upLift = std::clamp(b.actParam, 0.0f, 1.0f);
     }
     s.from = s.last;
     s.fade = 1.0f;
-    s.lastAct = b.act;
+    // (kicks, tackles and headers start from the feet of the gait; a kick or
+    // tackle that handed the feet back leaves them to the gait, and so does
+    // a header, whose feet are the gait's all through it)
+    bool fromGait = shown == Act::Kick || shown == Act::Tackle || shown == Act::Header;
+    bool toGait = ((s.lastAct == Act::Kick || s.lastAct == Act::Tackle) && s.handedOver) || s.lastAct == Act::Header;
+    s.fadeFeet = !(fromGait || toGait);
+    s.lastAct = shown;
   }
+  // (aimed again as the body slows or turns, until the foot is about to
+  // come down: from then on where it lands stays put)
+  if (shown == Act::Kick && !s.handedOver && !woundUp(b) && swingPhase(b) < 0.75f * s.plantPhase) aimPlant(b, st, s);
+  if ((shown == Act::Kick || shown == Act::Tackle) && !s.handedOver && woundUp(b)) handOver(b, st, s, swingPhase(b));
+  const float hs0 = st.heightScale;
   Angles loco;
   locomotion(b, st, time, dt, s, loco);
   Angles act = loco;
-  float w = actionPose(b, s, act);
+  float w = shown == b.act ? actionPose(b, st, s, act) : 0.0f;
   Angles a = blend(loco, act, std::clamp(w, 0.0f, 1.0f));
+  bool faded = false;
   if (s.fade > 0.0f && !first) {
     Angles from;
     std::memcpy(static_cast<void*>(&from), s.from.data(), sizeof(Angles));
+    if (!s.fadeFeet && a.ik > 0.0f) {
+      // the feet go on from where they are: only the body and arms fade
+      from.footL = a.footL, from.footR = a.footR;
+      from.ik = a.ik;
+    }
     a = blend(a, from, smooth01(s.fade));
     s.fade = std::max(0.0f, s.fade - dt / 0.16f);
+    faded = true;
   }
+  // Between two poses the legs go to the blended feet from the blended
+  // pelvis (blending the angles of two legs with their feet in the same
+  // place would move the foot) — the last frame of a fade too.
+  bool between = (w > 0.0f && w < 1.0f) || faded;
+  if (between && a.ik > 0.0f) mixSolvedLegs(b, hs0, a);
   // The ball in the hands: a low ball bends the body until the hands reach it.
   HandsPlan plan = handsPlan(b, st, s);
   float bw = st.build, hs = st.heightScale;

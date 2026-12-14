@@ -63,13 +63,36 @@ struct AnimState {
   float lean = 0.0f;
   float bank = 0.0f;
   // Walking and running: feet planted in the world while on the ground (the
-  // legs are solved to them), see render/Gait.hpp.
+  // legs are solved to them), see render/Gait.hpp; the plan of this frame.
   gait::State gait;
+  gait::Plan plan;
+  // A kick or a standing tackle: the supporting foot (0 left, 1 right) goes
+  // down at `plantAt` (ground point, world) turned to `plantYaw` and stays
+  // there; the other leg swings along a path of the body from where it was.
+  // Once the ball is struck the gait goes on from those feet.
+  int plantFoot = 0;
+  Vector2 plantAt{};
+  float plantYaw = 0.0f;
+  float plantPhase = 0.5f;  // when it is down (through the wind-up, 0..1)
+  Vector3 plantFrom{};      // the supporting ankle when the action began (world)
+  Vector3 swingFrom{};      // the other ankle then (figure space)
+  // that other foot was on the grass then: it rolls onto the tip of the
+  // boot where it stands (`swingAt`, `swingYaw`, from pitch `swingPitch`)
+  // and leaves the grass from there at phase `liftPh`
+  bool swingGrounded = false;
+  Vector2 swingAt{};
+  float swingYaw = 0.0f, swingPitch = 0.0f;
+  float swingPh0 = 0.0f, liftPh = 0.0f;
+  bool handedOver = false;
+  // the cross-fade from the last pose takes the feet along too (not when the
+  // new action starts from the feet of the gait, nor when the one that ended
+  // had handed them back to it)
+  bool fadeFeet = true;
   // Cross-fade between actions: the last output pose is frozen when the
   // action changes and faded out over a few frames.
   float fade = 0.0f;
-  std::array<float, 40> from{};
-  std::array<float, 40> last{};
+  std::array<float, 64> from{};
+  std::array<float, 64> last{};
   // Hands on the ball (arms solved towards it): weight of each arm (0 left,
   // 1 right) and its last solution, faded out when the hands let go.
   std::array<float, 2> ikWeight{};

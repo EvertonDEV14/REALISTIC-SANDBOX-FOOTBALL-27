@@ -172,6 +172,7 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
       out.pitch[static_cast<size_t>(i)] = 0.0f;
       out.planted[static_cast<size_t>(i)] = true;
       out.stance[static_cast<size_t>(i)] = 0.5f;
+      out.swing[static_cast<size_t>(i)] = 1.0f;
       out.hold[static_cast<size_t>(i)] = 1.0f;
       out.clear[static_cast<size_t>(i)] = -1.0f;
     }
@@ -277,11 +278,13 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
       f.pitchNow = stancePitch(u, run, back, along);
       f.ankleNow = rollAnkle(f.at, f.yaw, f.pitchNow, hs);
       out.stance[k] = u;
+      out.swing[k] = 1.0f;
       out.hold[k] = 1.0f;
       out.clear[k] = -1.0f;
       bound = std::min(bound, reachTop(i, f.ankleNow, 0.0f));
     } else {
       float sigma = std::clamp((psi - f.liftPhase) / std::max(0.03f, 1.0f - f.liftPhase), 0.0f, 1.0f);
+      out.swing[k] = sigma;
       float tRem = (1.0f - psi) / rate;
       float swingT = std::max(0.05f, (1.0f - f.liftPhase) / rate);
       float landYaw = neutralYaw(i);
@@ -374,6 +377,45 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
   out.speed = vf;
   out.stepping = true;
   return out;
+}
+
+void resume(State& s, const match::Body& b, float scale, int planted, Vector2 at, float yaw, Vector3 ankle, float ankleYaw) {
+  const float hs = std::max(0.5f, scale);
+  const float v = std::hypot(b.vel.x, b.vel.y);
+  const float vf = v / hs;
+  const float d = duty(vf);
+  int other = 1 - planted;
+  // how far through its time on the ground the planted foot is, from how far
+  // the body has gone past it (a foot lands `ahead` of the body and is left
+  // behind as the body goes on)
+  float psiP = 0.45f * d;
+  if (vf > 0.3f) {
+    float rate = std::max(0.85f, vf / (2.0f * stepLength(vf)));
+    float stanceLen = 2.0f * (vf / (2.0f * rate)) * d;
+    float ahead = lerpf(0.5f, 0.36f, runAmount(vf)) * stanceLen;
+    float past = ((b.pos.x - at.x) * b.vel.x + (b.pos.y - at.y) * b.vel.y) / v / hs;
+    psiP = d * std::clamp((past + ahead) / std::max(0.05f, stanceLen), 0.05f, 0.95f);
+  }
+  float psiO = psiP + 0.5f;  // past its time on the ground (duty < 0.9): in the air
+  s.phase = std::floor(s.phase) + (planted == 0 ? psiP : psiP + 0.5f);
+  s.init = true;
+  s.stepping = true;
+  Foot& p = s.feet[static_cast<size_t>(planted)];
+  p = Foot{};
+  p.planted = true;
+  p.at = at;
+  p.yaw = yaw;
+  p.ankleNow = rollAnkle(at, yaw, 0.0f, hs);
+  Foot& o = s.feet[static_cast<size_t>(other)];
+  o = Foot{};
+  o.planted = false;
+  o.liftAnkle = ankle;
+  o.ankleNow = ankle;
+  o.liftYaw = ankleYaw;
+  o.yaw = ankleYaw;
+  o.liftPhase = std::min(psiO, 0.97f);
+  s.lastPos = b.pos;
+  s.lastFacing = b.facing;
 }
 
 }  // namespace rsf::render::gait
