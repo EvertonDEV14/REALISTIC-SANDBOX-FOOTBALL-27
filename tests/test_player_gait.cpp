@@ -1,0 +1,291 @@
+// Walking and running of the 3D footballer: feet that stay where they are put
+// on the grass, legs that reach them, a stride that goes with the speed of
+// the body. Everything here runs on the CPU (PlayerModel::computePose), no
+// window needed.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "TestFramework.hpp"
+#include "match/MatchPlayer.hpp"
+#include "raymath.h"
+#include "render/Gait.hpp"
+#include "render/PlayerModel.hpp"
+
+using namespace rsf;
+using namespace rsf::render;
+
+namespace {
+
+constexpr float kDt = 1.0f / 60.0f;
+
+// Sole of a boot in bind space: heel and tip of the toes, and the ankle.
+Vector3 solePoint(const Pose& p, int foot, float z) {
+  float x = foot == 0 ? 0.10f : -0.10f;
+  return Vector3Transform(Vector3Transform({x, 0.004f, z}, p.skin[foot == 0 ? kFootL : kFootR]), p.model);
+}
+Vector3 heelOf(const Pose& p, int foot) { return solePoint(p, foot, -0.055f); }
+Vector3 toeOf(const Pose& p, int foot) { return solePoint(p, foot, 0.205f); }
+Vector3 ankleOf(const Pose& p, int foot) {
+  float x = foot == 0 ? 0.10f : -0.10f;
+  return Vector3Transform(Vector3Transform({x, 0.085f, 0.0f}, p.skin[foot == 0 ? kFootL : kFootR]), p.model);
+}
+
+struct Run {
+  // feet on the ground (as the gait says): how far the point of the sole that
+  // touches moved from one frame to the next (m/s)
+  std::vector<float> plantedSlip;
+  float worstContactHeight = 0;  // highest point of contact of a planted foot above the grass (IK not reaching)
+  float lowestSole = 1;          // lowest any heel or toe went (below 0: into the grass)
+  float worstIk = 0;             // ankle drawn against the ankle of the gait (any foot)
+  float worstPlantedIk = 0;      // the same for feet on the ground
+  int touchdowns = 0;
+  float footprintTravel = 0;     // how far the footprints advanced along the path
+  float bodyTravel = 0;          // how far the body went meanwhile
+  float minFootGap = 10;         // left ankle minus right ankle along the body's left (side steps)
+  int steppingFrames = 0;
+};
+
+using Path = std::function<void(float t, match::Body& b)>;
+
+// Runs a body along `path` for `seconds` (the first second is not measured,
+// the stride settles in).
+Run simulate(const Path& path, float seconds, float heightScale = 1.0f, FigureRole role = FigureRole::Outfield) {
+  FigureStyle st;
+  st.seed = 7;
+  st.heightScale = heightScale;
+  st.role = role;
+  match::Body b;
+  b.height = 1.8f * heightScale;
+  AnimState s;
+  Pose pose;
+  Run r;
+  bool wasPlanted[2] = {false, false};
+  Vector2 at[2]{};
+  Vector3 lastHeel[2]{}, lastToe[2]{};
+  Vector2 firstPrint{}, lastPrint{}, firstBody{};
+  bool printStarted = false;
+  int n = static_cast<int>(seconds / kDt);
+  for (int f = 0; f < n; ++f) {
+    float t = f * kDt;
+    path(t, b);
+    PlayerModel::computePose(b, st, t, kDt, s, pose);
+    bool measure = t >= 1.0f;
+    if (measure && s.gait.stepping) ++r.steppingFrames;
+    for (int k = 0; k < 2; ++k) {
+      const gait::Foot& ft = s.gait.feet[static_cast<size_t>(k)];
+      Vector3 he = heelOf(pose, k), to = toeOf(pose, k);
+      float ik = Vector3Distance(ankleOf(pose, k), ft.ankleNow);
+      if (measure) {
+        r.lowestSole = std::min({r.lowestSole, he.y, to.y});
+        r.worstIk = std::max(r.worstIk, ik);
+      }
+      bool same = ft.planted && wasPlanted[k] && at[k].x == ft.at.x && at[k].y == ft.at.y;
+      if (measure && ft.planted) {
+        r.worstPlantedIk = std::max(r.worstPlantedIk, ik);
+        r.worstContactHeight = std::max(r.worstContactHeight, std::min(he.y, to.y));
+      }
+      if (measure && same) {
+        // the point that carries the foot: the toes once the heel is up,
+        // the heel while the toes are still up, else either (both down)
+        bool toePivot = to.y <= he.y;
+        Vector3 now = toePivot ? to : he, before = toePivot ? lastToe[k] : lastHeel[k];
+        r.plantedSlip.push_back(std::hypot(now.x - before.x, now.z - before.z) / kDt);
+      }
+      if (ft.planted && !wasPlanted[k] && measure) {
+        ++r.touchdowns;
+        if (!printStarted) {
+          printStarted = true;
+          firstPrint = ft.at;
+          firstBody = b.pos;
+        }
+        lastPrint = ft.at;
+        r.footprintTravel = std::hypot(lastPrint.x - firstPrint.x, lastPrint.y - firstPrint.y);
+        r.bodyTravel = std::hypot(b.pos.x - firstBody.x, b.pos.y - firstBody.y);
+      }
+      wasPlanted[k] = ft.planted;
+      at[k] = ft.at;
+      lastHeel[k] = he;
+      lastToe[k] = to;
+    }
+    if (measure) {
+      Vector2 left{std::sin(b.facing), -std::cos(b.facing)};
+      Vector3 l = ankleOf(pose, 0), rr = ankleOf(pose, 1);
+      r.minFootGap = std::min(r.minFootGap, (l.x - rr.x) * left.x + (l.z - rr.z) * left.y);
+    }
+  }
+  return r;
+}
+
+float mean(const std::vector<float>& v) {
+  if (v.empty()) return 0;
+  double s = 0;
+  for (float x : v) s += x;
+  return static_cast<float>(s / v.size());
+}
+float maxOf(const std::vector<float>& v) { return v.empty() ? 0.0f : *std::max_element(v.begin(), v.end()); }
+
+// Straight on at `v` m/s along `heading`.
+Path straight(float v, float heading = 0.3f) {
+  return [v, heading](float, match::Body& b) {
+    b.facing = heading;
+    b.turn = 0;
+    b.vel = {v * std::cos(heading), v * std::sin(heading)};
+    b.pos = {b.pos.x + b.vel.x * kDt, b.pos.y + b.vel.y * kDt};
+  };
+}
+
+}  // namespace
+
+TEST_CASE("animação: os pés apoiados não deslizam pelo gramado (andando, correndo, em curva, acelerando)") {
+  struct Case {
+    std::string name;
+    Path path;
+  };
+  std::vector<Case> cases;
+  for (float v : {1.0f, 1.5f, 2.5f, 3.5f, 5.0f, 6.5f, 8.0f}) {
+    char label[32];
+    std::snprintf(label, sizeof label, "reta %.1f m/s", v);
+    cases.push_back({label, straight(v)});
+  }
+  cases.push_back({"curva 5 m/s a 1 rad/s", [](float t, match::Body& b) {
+                     float h = 0.3f + 1.0f * t;
+                     b.turn = 1.0f;
+                     b.facing = h;
+                     b.vel = {5.0f * std::cos(h), 5.0f * std::sin(h)};
+                     b.pos = {b.pos.x + b.vel.x * kDt, b.pos.y + b.vel.y * kDt};
+                   }});
+  cases.push_back({"arrancada e freada 0-7 m/s", [](float t, match::Body& b) {
+                     float u = std::fmod(t, 3.0f);
+                     float v = u < 1.5f ? std::min(7.0f, u * 4.0f) : std::max(0.0f, 7.0f - (u - 1.5f) * 8.0f);
+                     b.facing = 0.3f;
+                     b.vel = {v * std::cos(0.3f), v * std::sin(0.3f)};
+                     b.pos = {b.pos.x + b.vel.x * kDt, b.pos.y + b.vel.y * kDt};
+                   }});
+  for (const Case& c : cases) {
+    for (float hs : {0.92f, 1.0f, 1.1f}) {
+      Run r = simulate(c.path, 7.0f, hs);
+      float m = mean(r.plantedSlip), mx = maxOf(r.plantedSlip);
+      if (hs == 1.0f)
+        std::printf("    %-28s pé apoiado: média %.3f m/s, máx %.3f m/s em %zu quadros; contato no máx a %.4f m do chão\n",
+                    c.name.c_str(), m, mx, r.plantedSlip.size(), r.worstContactHeight);
+      CHECK(r.plantedSlip.size() > 100);
+      // the old animation slid 0.8 m/s walking and 7 m/s running
+      CHECK(m < 0.03f);
+      CHECK(mx < 0.2f);  // less than 3.5 mm in any frame
+      // a planted foot really is on the grass (the leg reaches it)
+      CHECK(r.worstContactHeight < 0.006f);
+      CHECK(r.worstPlantedIk < 0.006f);
+    }
+  }
+}
+
+TEST_CASE("animação: a velocidade da passada acompanha a do corpo (pegadas, cadência)") {
+  // Footprints advance with the body: with feet that do not slide, the
+  // visual speed of the stride is the speed of the player.
+  float lastCadence = 0;
+  for (float v : {1.3f, 2.5f, 3.5f, 5.0f, 6.5f, 8.0f}) {
+    Run r = simulate(straight(v, -1.1f), 7.0f);
+    float steps = r.touchdowns / 6.0f;
+    float ratio = r.bodyTravel > 0 ? r.footprintTravel / r.bodyTravel : 0;
+    std::printf("    %.1f m/s: %.2f passos/s, passo médio %.2f m, pegadas/corpo %.3f\n", v, steps, v / std::max(0.1f, steps), ratio);
+    CHECK(std::fabs(ratio - 1.0f) < 0.03f);
+    // published cadences: ~1.8 steps/s walking, ~2.7-3.4 running, up to ~4.5 sprinting
+    CHECK(steps > lastCadence);
+    CHECK(steps > 1.5f);
+    CHECK(steps < 4.8f);
+    lastCadence = steps;
+  }
+}
+
+TEST_CASE("animação: pernas chegam aos pés e a chuteira não entra no gramado") {
+  std::vector<Path> paths;
+  for (float v : {1.0f, 2.0f, 3.0f, 5.0f, 8.0f, 9.5f}) paths.push_back(straight(v));
+  // backwards and to the side, as defenders and keepers do
+  paths.push_back([](float, match::Body& b) {
+    b.facing = 0.0f;
+    b.vel = {-2.0f, 0.0f};
+    b.pos = {b.pos.x + b.vel.x * kDt, b.pos.y};
+  });
+  for (float v : {1.0f, 2.5f})
+    paths.push_back([v](float, match::Body& b) {
+      b.facing = PI * 0.5f;
+      b.vel = {v, 0.0f};
+      b.pos = {b.pos.x + b.vel.x * kDt, b.pos.y};
+    });
+  // turning on the spot, and zigzags
+  paths.push_back([](float t, match::Body& b) {
+    float h = 2.5f * t;
+    b.turn = 2.5f;
+    b.facing = h;
+    b.vel = {0, 0};
+  });
+  paths.push_back([](float t, match::Body& b) {
+    float h = 0.3f + 1.2f * std::sin(2.0f * t);
+    b.turn = (h - b.facing) / kDt;
+    b.facing = h;
+    b.vel = {4.5f * std::cos(h), 4.5f * std::sin(h)};
+    b.pos = {b.pos.x + b.vel.x * kDt, b.pos.y + b.vel.y * kDt};
+  });
+  float worstIk = 0, lowest = 1;
+  for (const Path& p : paths) {
+    Run r = simulate(p, 5.0f);
+    worstIk = std::max(worstIk, r.worstIk);
+    lowest = std::min(lowest, r.lowestSole);
+    // before: a leg folded at the hip in the middle of a sprint missed its
+    // foot by 54 cm
+    CHECK(r.worstIk < 0.03f);
+    CHECK(r.lowestSole > -0.005f);
+  }
+  std::printf("    tornozelo desenhado x pé planejado: pior %.4f m; sola mais baixa %.4f m\n", worstIk, lowest);
+}
+
+TEST_CASE("animação: passos laterais não cruzam as pernas; parado não dá passos; teletransporte recomeça em pé") {
+  for (float v : {0.8f, 1.5f, 2.5f}) {
+    for (FigureRole role : {FigureRole::Outfield, FigureRole::Keeper}) {
+      Run r = simulate(
+          [v](float, match::Body& b) {
+            b.facing = PI * 0.5f;
+            b.vel = {v, 0.0f};  // towards the body's left
+            b.pos = {b.pos.x + b.vel.x * kDt, b.pos.y};
+          },
+          5.0f, 1.0f, role);
+      std::printf("    de lado a %.1f m/s (%s): menor distância entre os tornozelos %.3f m; pé apoiado: média %.3f m/s, máx %.3f m/s\n",
+                  v, role == FigureRole::Keeper ? "goleiro" : "jogador", r.minFootGap, mean(r.plantedSlip), maxOf(r.plantedSlip));
+      CHECK(r.minFootGap > 0.06f);
+      CHECK(mean(r.plantedSlip) < 0.03f);
+      CHECK(maxOf(r.plantedSlip) < 0.2f);
+    }
+  }
+  // the editors turn a figure standing on a stand: no steps, nothing slides
+  Run turntable = simulate(
+      [](float t, match::Body& b) {
+        b.facing = 0.4f * t;
+        b.turn = 0.0f;
+        b.vel = {0, 0};
+      },
+      4.0f);
+  CHECK_EQ(turntable.steppingFrames, 0);
+  // the body jumps across the pitch (a restart): the feet are under it at once
+  FigureStyle st;
+  st.seed = 3;
+  match::Body b;
+  AnimState s;
+  Pose pose;
+  for (int f = 0; f < 120; ++f) {
+    b.vel = {5.0f, 0.0f};
+    b.pos = {b.pos.x + 5.0f * kDt, 0.0f};
+    PlayerModel::computePose(b, st, f * kDt, kDt, s, pose);
+  }
+  b.pos = {b.pos.x + 30.0f, 20.0f};
+  b.vel = {0, 0};
+  PlayerModel::computePose(b, st, 2.0f, kDt, s, pose);
+  for (int k = 0; k < 2; ++k) {
+    Vector3 a = ankleOf(pose, k);
+    CHECK(std::hypot(a.x - b.pos.x, a.z - b.pos.y) < 0.3f);
+    CHECK(std::min(heelOf(pose, k).y, toeOf(pose, k).y) < 0.01f);
+  }
+}

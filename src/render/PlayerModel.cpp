@@ -115,6 +115,14 @@ Vector3 lerp3(Vector3 a, Vector3 b, float t) { return {a.x + (b.x - a.x) * t, a.
 Matrix mul(const Matrix& a, const Matrix& b) { return MatrixMultiply(b, a); }
 Matrix T(Vector3 v) { return MatrixTranslate(v.x, v.y, v.z); }
 Matrix R(float x, float y, float z) { return mul(mul(MatrixRotateY(y), MatrixRotateX(x)), MatrixRotateZ(z)); }
+Vector3 origin(const Matrix& m) { return {m.m12, m.m13, m.m14}; }
+// Direction from a bone's frame to figure space, and back.
+Vector3 dirOut(const Matrix& m, Vector3 v) {
+  return {m.m0 * v.x + m.m4 * v.y + m.m8 * v.z, m.m1 * v.x + m.m5 * v.y + m.m9 * v.z, m.m2 * v.x + m.m6 * v.y + m.m10 * v.z};
+}
+Vector3 dirIn(const Matrix& m, Vector3 v) {
+  return {m.m0 * v.x + m.m1 * v.y + m.m2 * v.z, m.m4 * v.x + m.m5 * v.y + m.m6 * v.z, m.m8 * v.x + m.m9 * v.y + m.m10 * v.z};
+}
 
 // Detail of one mesh level. The light level (distant figures and ground
 // shadows) keeps every piece and variant, so a figure looks the same at any
@@ -290,6 +298,7 @@ struct Angles {
   Vector3 hipL{0, 0, 0}, hipR{0, 0, 0};  // x flexion (forward), y twist, z abduction
   float knL = 0.05f, knR = 0.05f;
   float anL = 0.0f, anR = 0.0f;
+  float arL = 0.0f, arR = 0.0f;  // ankle roll (sole kept flat on the ground), + outer edge up
   float clamp = 1.0f;  // feet kept on the ground
 };
 static_assert(sizeof(Angles) <= sizeof(float) * 40, "AnimState buffers too small");
@@ -314,6 +323,8 @@ Angles blend(const Angles& a, const Angles& b, float t) {
   r.knR = l(a.knR, b.knR);
   r.anL = l(a.anL, b.anL);
   r.anR = l(a.anR, b.anR);
+  r.arL = l(a.arL, b.arL);
+  r.arR = l(a.arR, b.arR);
   r.clamp = l(a.clamp, b.clamp);
   return r;
 }
@@ -346,81 +357,268 @@ float downWeight(Act act, float t) {
 
 float approach(float k, float dt) { return 1.0f - std::exp(-k * dt); }
 
+// Pelvis frame of a pose (figure space, before the ground shift).
+Matrix pelvisMatrix(const Angles& a) {
+  Matrix body = mul(mul(MatrixRotateY(a.body.y), MatrixRotateX(a.body.x)), MatrixRotateZ(-a.body.z));
+  return mul(mul(T(Vector3Add(kJ[kPelvis], a.offset)), body), R(a.pelvis.x, a.pelvis.y, a.pelvis.z));
+}
+
+float wrapPi(float x) { return std::remainder(x, 2.0f * PI); }
+
+// Leg of the pose that puts the ankle on `ankle` (figure space, before the
+// ground shift), the foot turned by `yaw` (figure space, + towards the
+// left side) and pitched by `pitch` (+ toes down), for the pelvis of `a`.
+// `hold` (0..1) is how firmly the pitch and heading are kept: 1 for a foot
+// on or near the ground, 0 for one in the middle of its swing, which hangs
+// from the shin. A foot in the air keeps its sole `clear` above the ground
+// (figure metres; < 0 for none) by turning at the ankle, toes up or heel up.
+// The knee points the way the foot does; a point out of reach is
+// approached with the leg stretched towards it. The right leg is solved as
+// the mirror image of the left one.
+constexpr float kBootEdge = 0.045f;  // centre of the sole to its edge (boot mesh 0.047 wide each side)
+
+struct LegSolution {
+  float hx = 0.0f, ty = 0.0f, hz = 0.0f, kn = 0.0f, an = 0.0f, ar = 0.0f;
+  float wantAn = 0.0f;  // ankle angle of the pitch asked for (an is it within the ankle's range)
+  Matrix shin{};        // the shin (figure space; mirrored for the right leg)
+};
+
+LegSolution solveLegOnce(const Angles& a, bool left, Vector3 ankle, float yaw, float pitch, float hold, float clear) {
+  Matrix P = pelvisMatrix(a);
+  int thigh = left ? kThighL : kThighR;
+  Vector3 hip = Vector3Transform(Vector3Subtract(kJ[thigh], kJ[kPelvis]), P);
+  Vector3 d0 = dirIn(P, Vector3Subtract(ankle, hip));
+  Vector3 ahead = dirOut(P, {0.0f, 0.0f, 1.0f});
+  float rel = wrapPi(yaw - std::atan2(ahead.x, ahead.z));
+  // the right leg is worked out as the mirror image of a left one
+  Matrix mp = P;
+  float want = yaw;
+  if (!left) {
+    d0.x = -d0.x;
+    rel = -rel;
+    want = -yaw;
+    mp.m4 = -mp.m4, mp.m8 = -mp.m8, mp.m1 = -mp.m1, mp.m2 = -mp.m2;
+  }
+  // knee from the hip-ankle distance (thigh 0.005,-0.42,0 and shin 0,-0.435,0)
+  float d2 = Vector3LengthSqr(d0);
+  float kn = std::acos(std::clamp((d2 - 0.36565f) / 0.3654f, std::cos(2.5f), std::cos(0.02f)));
+  float ax = 0.005f, ay = -0.42f - 0.435f * std::cos(kn), az = -0.435f * std::sin(kn);
+  float len = std::sqrt(ax * ax + ay * ay + az * az), dl = std::sqrt(d2);
+  float r = std::hypot(ax, ay);
+  // The twist about the pelvis' vertical is the last rotation of the hip;
+  // the abduction (first) and a leaning pelvis turn the foot a little as the
+  // leg swings, so for a foot near the ground the twist is corrected until
+  // the foot points the way asked (seen from above). With the knee bent the
+  // abduction can only carry the ankle r to the side, which limits the
+  // twist: past it there is no hip angle that puts the ankle there.
+  float rho = std::hypot(d0.x, d0.z), phi = std::atan2(d0.z, d0.x);
+  auto possible = [&](float t) {
+    float q = 0.97f * r * (dl > 1e-4f ? dl / len : 1.0f);  // r at the scale of d0
+    if (rho <= q) return t;
+    float lim = std::acos(q / rho);  // t + phi must stay within [lim, pi - lim] (mod pi)
+    float u = t + phi;
+    float uu = u - PI * std::floor(u / PI);
+    return t + (std::clamp(uu, lim, PI - lim) - uu);
+  };
+  float ty = possible(std::clamp(rel, -0.6f, 0.6f));
+  float hx = 0.0f, hz = 0.0f, an = 0.0f, ar = 0.0f;
+  LegSolution out;
+  for (int it = 0;; ++it) {
+    float c = std::cos(-ty), sn = std::sin(-ty);
+    Vector3 d{d0.x * c + d0.z * sn, d0.y, -d0.x * sn + d0.z * c};
+    if (dl > 1e-4f) d = Vector3Scale(d, len / dl);
+    // abduction (about the forward axis, first) and flexion (about the side axis)
+    hz = wrapPi(-std::acos(std::clamp(d.x / r, -1.0f, 1.0f)) - std::atan2(ay, ax));
+    float by = ax * std::sin(hz) + ay * std::cos(hz);
+    hx = wrapPi(std::atan2(az, by) - std::atan2(d.z, d.y));
+    // ankle: the foot pitched as asked, whatever the angle of the shin
+    Matrix legRot = mul(mul(MatrixRotateY(ty), MatrixRotateX(-hx)), MatrixRotateZ(hz));
+    Matrix shin = mul(mul(mp, legRot), MatrixRotateX(kn));
+    Vector3 u = dirOut(shin, {0.0f, 1.0f, 0.0f}), w = dirOut(shin, {0.0f, 0.0f, 1.0f});
+    float rr = std::max(1e-3f, std::hypot(u.y, w.y));
+    out.wantAn = std::atan2(w.y, u.y) + std::asin(std::clamp(std::sin(pitch) / rr, -1.0f, 1.0f));
+    out.shin = shin;
+    float held = std::clamp(out.wantAn, -0.7f, 1.2f);
+    // (a foot in the air hangs a little pointed from the shin)
+    an = 0.2f + (held - 0.2f) * hold;
+    if (clear >= 0.0f) {
+      // height of the tip of the boot and of the heel for an ankle angle
+      auto sole = [&](float ang, float z) {
+        float py = -0.081f, c = std::cos(ang), sn2 = std::sin(ang);
+        return ankle.y + u.y * (py * c - z * sn2) + w.y * (py * sn2 + z * c);
+      };
+      for (int k = 0; k < 16 && sole(an, 0.205f) < clear && an > -0.7f; ++k) an = std::max(-0.7f, an - 0.06f);
+      for (int k = 0; k < 16 && sole(an, -0.055f) < clear && an < 1.2f; ++k) an = std::min(1.2f, an + 0.06f);
+    }
+    // roll of the foot about its length: the sole level from side to side
+    Matrix pitched = mul(shin, MatrixRotateX(an));
+    Vector3 fx = dirOut(pitched, {1.0f, 0.0f, 0.0f}), fy = dirOut(pitched, {0.0f, 1.0f, 0.0f});
+    ar = hold * std::clamp(std::atan2(-fx.y, fy.y), -0.5f, 0.5f);
+    // heading of the foot seen from above (only for a foot that is held and
+    // lies flat enough for its heading to mean something)
+    Vector3 foot = dirOut(pitched, {0.0f, 0.0f, 1.0f});
+    // (the last pass keeps its twist: the angles found belong to it)
+    if (it == 3 || hold < 0.5f || std::hypot(foot.x, foot.z) < 0.7f) break;
+    float err = wrapPi(want - std::atan2(foot.x, foot.z));
+    if (std::fabs(err) < 0.002f) break;
+    float next = possible(std::clamp(ty + err, -0.6f, 0.6f));
+    if (next == ty) break;
+    ty = next;
+  }
+  out.hx = hx, out.ty = ty, out.hz = hz, out.kn = kn, out.an = an, out.ar = ar;
+  return out;
+}
+
+// Points of the sole from the ankle (bind space of the left foot): the
+// corners of the heel and of the toe box and the tip of the toes.
+constexpr Vector3 kSole[] = {{kBootEdge, -0.081f, -0.055f}, {-kBootEdge, -0.081f, -0.055f}, {kBootEdge, -0.081f, 0.17f},
+                             {-kBootEdge, -0.081f, 0.17f}, {0.0f, -0.081f, 0.205f}};
+
+// The foot pitched by the ankle angle `an` from the shin and rolled level.
+Matrix levelFoot(const Matrix& shin, float an) {
+  Matrix pitched = mul(shin, MatrixRotateX(an));
+  Vector3 fx = dirOut(pitched, {1.0f, 0.0f, 0.0f}), fy = dirOut(pitched, {0.0f, 1.0f, 0.0f});
+  return mul(pitched, MatrixRotateZ(std::atan2(-fx.y, fy.y)));
+}
+
+void solveLeg(Angles& a, bool left, Vector3 ankle, float yaw, float pitch, float hold = 1.0f, float clear = -1.0f) {
+  LegSolution leg = solveLegOnce(a, left, ankle, yaw, pitch, hold, clear);
+  // A planted foot the ankle cannot turn as far as asked (a leg spread far
+  // to the side, whose ankle turns the sole out only so far; a heel put down
+  // with the shin already well forward) stands on what touches the grass, as
+  // a real one does: on its edge, on its heel, on its toes. It turns about
+  // that point, which stays where it is on the grass, not about the ankle,
+  // which would push the point into the ground or lift it, and slide the
+  // sole: the ankle goes over by as much.
+  if (hold >= 0.999f && clear < 0.0f) {
+    Vector3 shift{};
+    for (int k = 0; k < 3; ++k) {
+      Matrix plan = levelFoot(leg.shin, leg.wantAn);
+      Matrix now = mul(mul(leg.shin, MatrixRotateX(leg.an)), MatrixRotateZ(leg.ar));
+      float ground = 1e9f;
+      for (Vector3 c : kSole) ground = std::min(ground, dirOut(plan, c).y);
+      // of the points that touch as planned, the one lowest as the foot is
+      Vector3 move{};
+      float lowest = 1e9f;
+      for (Vector3 c : kSole) {
+        Vector3 p = dirOut(plan, c);
+        if (p.y > ground + 0.003f) continue;
+        Vector3 q = dirOut(now, c);
+        if (q.y < lowest) lowest = q.y, move = Vector3Subtract(p, q);
+      }
+      if (!left) move.x = -move.x;
+      if (Vector3Distance(move, shift) < 1e-4f) break;
+      shift = move;
+      leg = solveLegOnce(a, left, Vector3Add(ankle, shift), yaw, pitch, hold, clear);
+    }
+  }
+  (left ? a.hipL : a.hipR) = {leg.hx, leg.ty, leg.hz};
+  (left ? a.knL : a.knR) = leg.kn;
+  (left ? a.anL : a.anR) = leg.an;
+  (left ? a.arL : a.arR) = leg.ar;
+}
+
+// World point -> figure space of the body (x left, y up, z forward, metres
+// of the 1.80 m figure).
+Vector3 toFigure(const Body& b, float hs, Vector3 w) {
+  float dx = w.x - b.pos.x, dz = w.z - b.pos.y;
+  float c = std::cos(b.facing), sn = std::sin(b.facing);
+  return {(dx * sn - dz * c) / hs, w.y / hs, (dx * c + dz * sn) / hs};
+}
+
+// Walking, running, turning and standing. The feet come from the gait
+// (planted in the world while on the ground); the legs are solved to them
+// and the trunk and arms move with the stride.
 void locomotion(const Body& b, const FigureStyle& st, float time, float dt, AnimState& s, Angles& a) {
   Vector2 fwd{std::cos(b.facing), std::sin(b.facing)};
-  Vector2 left{std::sin(b.facing), -std::cos(b.facing)};
-  float speed = std::sqrt(b.vel.x * b.vel.x + b.vel.y * b.vel.y);
-  float vf = b.vel.x * fwd.x + b.vel.y * fwd.y;
-  float vl = b.vel.x * left.x + b.vel.y * left.y;
-  float ph = b.stride * 2.0f * PI;
-  float amp = std::clamp(0.17f * speed, 0.0f, 0.42f) + std::clamp((speed - 3.0f) * 0.085f, 0.0f, 0.45f);
-  float kAmp = std::clamp(0.2f + 0.14f * speed, 0.0f, 1.35f);
-  float moving = std::clamp(speed / 0.6f, 0.0f, 1.0f);
-  float idle = 1.0f - moving;
-  float cf = speed > 0.05f ? vf / speed : 1.0f;
-  float cl = speed > 0.05f ? vl / speed : 0.0f;
-  float side = std::fabs(cl);
-  float dirSign = cf < -0.2f ? -1.0f : 1.0f;
-  float swL = amp * std::sin(ph), swR = amp * std::sin(ph + PI);
-  float fore = std::max(std::fabs(cf), 0.25f);
-  a.hipL.x = swL * fore * dirSign;
-  a.hipR.x = swR * fore * dirSign;
-  a.hipL.z = (cl > 0 ? 1.0f : -1.0f) * side * amp * 0.6f * (0.5f + 0.5f * std::sin(ph)) + 0.03f;
-  a.hipR.z = (cl < 0 ? 1.0f : -1.0f) * side * amp * 0.6f * (0.5f + 0.5f * std::sin(ph + PI)) + 0.03f;
-  a.knL = 0.08f + kAmp * (0.5f + 0.5f * std::cos(ph + 0.3f)) * moving;
-  a.knR = 0.08f + kAmp * (0.5f + 0.5f * std::cos(ph + PI + 0.3f)) * moving;
-  // Ankles keep the sole roughly parallel to the ground, push off at the end of the stance.
-  a.anL = std::clamp(0.8f * (a.hipL.x - a.knL) + 0.5f * amp * std::max(0.0f, -std::sin(ph + 0.6f)), -0.32f, 0.85f);
-  a.anR = std::clamp(0.8f * (a.hipR.x - a.knR) + 0.5f * amp * std::max(0.0f, -std::sin(ph + PI + 0.6f)), -0.32f, 0.85f);
-  // Arms counter-swing
-  float armAmp = 0.85f * std::max(std::fabs(cf), 0.3f);
-  a.shL.x = -swL * armAmp * dirSign + 0.05f;
-  a.shR.x = -swR * armAmp * dirSign + 0.05f;
-  a.shL.z = a.shR.z = 0.10f + 0.06f * std::clamp(speed / 8.0f, 0.0f, 1.0f);
-  a.elL = a.elR = 0.22f + 1.05f * std::clamp(speed / 6.5f, 0.0f, 1.0f);
-  // Torso
+  float speed = std::hypot(b.vel.x, b.vel.y);
+  float cf = speed > 0.05f ? (b.vel.x * fwd.x + b.vel.y * fwd.y) / speed : 1.0f;
+  float hs = st.heightScale;
+  // keeper ready stance when standing still or shuffling sideways (running
+  // forwards or backwards he straightens up)
+  float keeper = 0.0f;
+  if (st.role == FigureRole::Keeper && !b.holdingBall)
+    keeper = 0.85f * (1.0f - std::clamp(speed * std::fabs(cf) / 2.5f, 0.0f, 1.0f)) * (1.0f - std::clamp((speed - 3.0f) / 1.5f, 0.0f, 1.0f));
+  gait::Options opt;
+  opt.width = 0.07f * keeper;
+  opt.crouch = 0.13f * keeper + (b.hasBall ? 0.02f : 0.0f);
+  opt.stepScale = b.hasBall ? 0.88f : 1.0f;
+  gait::Plan g = gait::update(s.gait, b, hs, dt, opt);
+  float run = g.run;
+  Vector3 fl = toFigure(b, hs, g.ankle[0]), fr = toFigure(b, hs, g.ankle[1]);
+  float moving = g.stepping ? std::clamp(g.speed / 0.6f, 0.0f, 1.0f) : 0.0f;
+  // + the left leg ahead of the right one: from the phase of the stride when
+  // stepping (the left foot lands at whole strides, the right one half a
+  // stride later; a running leg folds up behind, so the feet alone would
+  // not say it), from where the feet stand otherwise
+  float feet = std::clamp((fl.z - fr.z) / (1.1f * std::max(0.25f, gait::stepLength(g.speed))), -1.0f, 1.0f);
+  // (as much as the body goes forwards or backwards: stepping sideways the
+  // hips and arms hardly turn)
+  float swing = moving * cf * std::cos(2.0f * PI * s.gait.phase) + (1.0f - moving) * feet;
+  // + the left foot carries the body alone, - the right one
+  float carry = 0.0f;
+  if (g.planted[0] && !g.planted[1]) carry = std::sin(PI * g.stance[0]);
+  if (g.planted[1] && !g.planted[0]) carry = -std::sin(PI * g.stance[1]);
+
+  // Pelvis: height from the gait, over the supporting foot when walking,
+  // turning with the legs (less when running).
+  a.offset.y = g.pelvis;
+  a.offset.x = 0.022f * carry * (1.0f - run);
+  a.pelvis.y = -0.14f * swing * (1.0f - 0.4f * run);
+  a.pelvis.z = -0.035f * carry * (1.0f - run);
+  // Trunk: leaning with speed and acceleration, the shoulders turning against
+  // the hips, the head looking ahead.
   float lean = 0.03f + 0.024f * speed * std::max(cf, 0.0f) + 0.18f * b.lean;
   s.lean += (lean - s.lean) * approach(10.0f, dt);
   a.spine.x = s.lean;
-  a.spine.y = -0.14f * std::sin(ph) * amp;
-  a.pelvis.y = 0.10f * std::sin(ph) * amp;
+  a.spine.y = 0.26f * swing * (0.6f + 0.4f * run);
   a.head.x = -0.45f * s.lean;
+  a.head.y = -0.6f * (a.spine.y + a.pelvis.y);
   float bank = std::clamp(-b.turn * speed * 0.018f, -0.3f, 0.3f);
   s.bank += (bank - s.bank) * approach(8.0f, dt);
   a.body.z = s.bank;
-  // Idle: breathing and weight shift
+  // Arms swing against the legs, bent more and swung harder when running,
+  // held a little away from the body for balance.
+  float armAmp = std::min(1.0f, 0.3f + 0.42f * run + 0.05f * speed) * moving;
+  a.shL.x = 0.05f + 0.08f * run - armAmp * swing;
+  a.shR.x = 0.05f + 0.08f * run + armAmp * swing;
+  a.shL.z = a.shR.z = 0.10f + 0.05f * run + 0.06f * std::clamp(speed / 8.0f, 0.0f, 1.0f);
+  a.elL = 0.22f + 1.15f * run + 0.35f * run * std::max(0.0f, -swing);
+  a.elR = 0.22f + 1.15f * run + 0.35f * run * std::max(0.0f, swing);
+  // Standing: breathing and the weight going from one foot to the other.
+  float idle = 1.0f - moving;
   if (idle > 0.0f) {
     float br = std::sin(time * 1.7f + s.idlePhase);
     a.spine.x += 0.02f * br * idle;
     a.shL.z += 0.03f * br * idle;
     a.shR.z += 0.03f * br * idle;
-    a.knL += 0.06f * idle;
-    a.knR += 0.04f * idle;
-    a.pelvis.z = 0.03f * std::sin(time * 0.6f + s.idlePhase * 1.7f) * idle;
+    float shift = std::sin(time * 0.6f + s.idlePhase * 1.7f) * idle;
+    a.pelvis.z += 0.03f * shift;
+    a.offset.x += 0.012f * shift;
   }
-  // Keeper ready stance when standing still
-  if (st.role == FigureRole::Keeper && !b.holdingBall && speed < 2.5f) {
-    float k = (1.0f - speed / 2.5f) * 0.85f;
-    a.knL += 0.45f * k;
-    a.knR += 0.45f * k;
-    a.hipL.x += 0.32f * k;
-    a.hipR.x += 0.32f * k;
-    a.anL += 0.1f * k;
-    a.anR += 0.1f * k;
-    a.spine.x += 0.22f * k;
-    a.shL.z += 0.42f * k;
-    a.shR.z += 0.42f * k;
-    a.shL.x += 0.3f * k;
-    a.shR.x += 0.3f * k;
-    a.elL += 0.5f * k;
-    a.elR += 0.5f * k;
-    a.hipL.z += 0.08f * k;
-    a.hipR.z += 0.08f * k;
+  // Keeper ready stance: hips flexed, leaning in, hands out (the gait lowers
+  // the pelvis and widens the feet).
+  if (keeper > 0.0f) {
+    a.pelvis.x += 0.25f * keeper;
+    a.spine.x += 0.12f * keeper;
+    a.head.x -= 0.3f * keeper;
+    a.shL.z += 0.42f * keeper;
+    a.shR.z += 0.42f * keeper;
+    a.shL.x += 0.3f * keeper;
+    a.shR.x += 0.3f * keeper;
+    a.elL += 0.5f * keeper;
+    a.elR += 0.5f * keeper;
   }
   if (b.hasBall) {
-    a.shL.z += 0.12f;
-    a.shR.z += 0.12f;
+    // arms out to keep the balance on the ball
+    a.shL.z += 0.12f + 0.16f * moving;
+    a.shR.z += 0.12f + 0.16f * moving;
   }
+  // Legs on the feet of the gait.
+  auto figYaw = [&](float worldYaw) { return wrapPi(b.facing - worldYaw); };
+  solveLeg(a, true, fl, figYaw(g.yaw[0]), g.pitch[0], g.hold[0], g.clear[0]);
+  solveLeg(a, false, fr, figYaw(g.yaw[1]), g.pitch[1], g.hold[1], g.clear[1]);
+  a.clamp = 0.0f;
 }
 
 // Side of a dive: +1 / -1 (towards the left / right of the body), 0 for the
@@ -686,8 +884,7 @@ Matrix upperArmRot(const Angles& a, bool left) {
 
 void forward(const Angles& a, float build, Skeleton& sk) {
   auto& W = sk.W;
-  Matrix body = mul(mul(MatrixRotateY(a.body.y), MatrixRotateX(a.body.x)), MatrixRotateZ(-a.body.z));
-  W[kPelvis] = mul(mul(T(Vector3Add(kJ[kPelvis], a.offset)), body), R(a.pelvis.x, a.pelvis.y, a.pelvis.z));
+  W[kPelvis] = pelvisMatrix(a);
   auto child = [&](int bone, int parent, const Matrix& rot) { W[bone] = mul(mul(W[parent], T(boneOffset(bone, parent, build))), rot); };
   child(kSpine, kPelvis, R(a.spine.x, a.spine.y, a.spine.z));
   child(kHead, kSpine, R(a.head.x, a.head.y, a.head.z));
@@ -697,10 +894,10 @@ void forward(const Angles& a, float build, Skeleton& sk) {
   child(kForearmR, kUpperArmR, MatrixRotateX(-a.elR));
   child(kThighL, kPelvis, mul(mul(MatrixRotateY(a.hipL.y), MatrixRotateX(-a.hipL.x)), MatrixRotateZ(a.hipL.z)));
   child(kShinL, kThighL, MatrixRotateX(a.knL));
-  child(kFootL, kShinL, MatrixRotateX(a.anL));
+  child(kFootL, kShinL, mul(MatrixRotateX(a.anL), MatrixRotateZ(a.arL)));
   child(kThighR, kPelvis, mul(mul(MatrixRotateY(-a.hipR.y), MatrixRotateX(-a.hipR.x)), MatrixRotateZ(-a.hipR.z)));
   child(kShinR, kThighR, MatrixRotateX(a.knR));
-  child(kFootR, kShinR, MatrixRotateX(a.anR));
+  child(kFootR, kShinR, mul(MatrixRotateX(a.anR), MatrixRotateZ(-a.arR)));
   // Feet on the ground: the lowest sole point touches y = 0.
   sk.lift = 0.0f;
   if (a.clamp > 0.0f) {
@@ -714,14 +911,6 @@ void forward(const Angles& a, float build, Skeleton& sk) {
   }
 }
 
-Vector3 origin(const Matrix& m) { return {m.m12, m.m13, m.m14}; }
-// Direction from a bone's frame to figure space, and back.
-Vector3 dirOut(const Matrix& m, Vector3 v) {
-  return {m.m0 * v.x + m.m4 * v.y + m.m8 * v.z, m.m1 * v.x + m.m5 * v.y + m.m9 * v.z, m.m2 * v.x + m.m6 * v.y + m.m10 * v.z};
-}
-Vector3 dirIn(const Matrix& m, Vector3 v) {
-  return {m.m0 * v.x + m.m1 * v.y + m.m2 * v.z, m.m4 * v.x + m.m5 * v.y + m.m6 * v.z, m.m8 * v.x + m.m9 * v.y + m.m10 * v.z};
-}
 
 // Arm geometry (rest skeleton): elbow below the shoulder, centre of the hand
 // below the elbow (the point the hands are put on: wrist + 6 cm).
@@ -855,6 +1044,7 @@ void handTargets(const HandsPlan& plan, const Skeleton& sk, float heightScale, V
 // Squat with the back bent forward (c = 1 puts the hands on a ball on the
 // ground about 0.35 m in front of the feet).
 void crouch(Angles& a, float c) {
+  a.clamp = std::max(a.clamp, std::min(1.0f, c * 10.0f));  // the soles stay on the ground
   a.pelvis.x += 0.6f * c;
   a.spine.x += 0.85f * c;
   a.head.x -= 0.55f * c;

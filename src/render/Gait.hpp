@@ -1,0 +1,87 @@
+#pragma once
+#include <array>
+
+#include "raylib.h"
+
+namespace rsf::match {
+struct Body;
+}
+
+namespace rsf::render::gait {
+
+// Walking and running of a 1.80 m footballer. The numbers are typical values
+// of gait studies (step length and cadence against speed, the share of the
+// stride a foot spends on the ground, the rise of the swinging foot).
+// Speeds in m/s and lengths in metres of the 1.80 m figure; a taller or
+// shorter player moves like the 1.80 m one at speed / heightScale.
+float stepLength(float speed);   // one step: from one foot landing to the other foot landing
+float duty(float speed);         // share of a stride a foot is on the ground (walking > 0.5, running < 0.5)
+float runAmount(float speed);    // 0 walking .. 1 running (style of the legs, arms and trunk)
+float swingHeight(float speed);  // highest rise of the ankle while the foot swings forward
+
+// Ankle above the ground point of a foot (`at`, where the ankle is when the
+// foot lies flat) rolled by `pitch` (+ heel up, turning on the tip of the
+// boot; - toes up, turning on the heel), heading `yaw` (as Body::facing).
+// Metres of the world for a figure scaled by `scale`.
+Vector3 rollAnkle(Vector2 at, float yaw, float pitch, float scale);
+
+// One foot. `at` and `yaw` stay fixed in the world while it is on the ground,
+// so it cannot slide; in the air it goes from where it left the ground to
+// where it will land, predicted from the body's motion every frame.
+struct Foot {
+  bool planted = true;
+  Vector2 at{0.0f, 0.0f};      // ground point (world XZ)
+  float yaw = 0.0f;            // heading of the foot (world)
+  Vector3 liftAnkle{};         // ankle when it left the ground (world)
+  float liftYaw = 0.0f;
+  float liftPitch = 0.0f;
+  float liftPhase = 0.0f;      // its phase in the stride when it left
+  Vector3 ankleNow{};          // ankle this frame (world)
+  float pitchNow = 0.0f;
+  // the landing spot, fixed once the foot is over it and only comes down
+  bool landFixed = false;
+  Vector2 landAt{0.0f, 0.0f};
+};
+
+struct State {
+  bool init = false;
+  bool stepping = false;       // walking/running/turning (else standing: the feet follow the body)
+  float phase = 0.0f;          // strides; the left foot lands at whole numbers, the right one half a stride later
+  std::array<Foot, 2> feet{};  // 0 left, 1 right
+  Vector2 lastPos{0.0f, 0.0f};
+  float lastFacing = 0.0f;
+  float pelvis = 0.0f;         // height of the pelvis against the upright stance (figure metres)
+};
+
+// What changes the stance of a figure (from its role and what it does).
+struct Options {
+  float width = 0.0f;       // feet further apart (figure metres), e.g. the keeper's ready stance
+  float crouch = 0.0f;      // pelvis lower (figure metres)
+  float stepScale = 1.0f;   // shorter steps (dribbling)
+};
+
+// The legs this frame.
+struct Plan {
+  std::array<Vector3, 2> ankle{};  // world
+  std::array<float, 2> yaw{};      // world heading of each foot
+  std::array<float, 2> pitch{};    // + heel up / toes down
+  std::array<bool, 2> planted{};
+  std::array<float, 2> stance{};   // 0..1 through the time on the ground (planted feet)
+  // how firmly the pitch and heading of each foot are kept: 1 near the
+  // ground, less in the middle of the swing, where the foot just follows
+  // the shin
+  std::array<float, 2> hold{};
+  // lowest the sole of a swinging foot may come to the ground (figure
+  // metres; < 0 for a planted foot)
+  std::array<float, 2> clear{};
+  float pelvis = 0.0f;             // pelvis height against the upright stance (figure metres)
+  float run = 0.0f;                // 0 walking .. 1 running
+  float speed = 0.0f;              // figure speed (m/s of the 1.80 m figure)
+  bool stepping = false;
+};
+
+// Advances the gait of a body by `dt` and returns where the feet go. `scale`
+// is the figure's height scale (1 = 1.80 m).
+Plan update(State& s, const match::Body& b, float scale, float dt, const Options& opt);
+
+}  // namespace rsf::render::gait

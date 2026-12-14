@@ -5,6 +5,7 @@
 #include "match/MatchPlayer.hpp"
 #include "players/Appearance.hpp"
 #include "raylib.h"
+#include "render/Gait.hpp"
 #include "render/Gfx.hpp"
 #include "render/Shaders.hpp"
 #include "teams/Kit.hpp"
@@ -61,6 +62,9 @@ struct AnimState {
   float idlePhase = 0.0f;
   float lean = 0.0f;
   float bank = 0.0f;
+  // Walking and running: feet planted in the world while on the ground (the
+  // legs are solved to them), see render/Gait.hpp.
+  gait::State gait;
   // Cross-fade between actions: the last output pose is frozen when the
   // action changes and faded out over a few frames.
   float fade = 0.0f;
