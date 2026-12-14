@@ -340,6 +340,42 @@ TEST_CASE("chute: o motor prevê quando a bola será tocada (de primeira, conduz
   }
 }
 
+// A ball brought under control on the chest (or the thigh) is the player's
+// while it comes down to his feet: it does not go loose and get taken again
+// every other step (the ball shaking in the air, a touch sound every other
+// step, anyone else able to play it in between).
+TEST_CASE("partida: bola dominada no peito fica com o jogador enquanto desce, com um só toque") {
+  int controlled = 0;
+  for (uint64_t seed : {3ull, 5ull, 8ull, 13ull}) {
+    Match m = loneKicker(seed);
+    int i = m.controlled();
+    m.owner = -1;
+    m.ball.pos = {1.5f, 1.5f, 0.0f};
+    m.ball.vel = {-3.0f, 1.0f, 0.0f};
+    m.ball.spin = {0.0f, 0.0f, 0.0f};
+    int got = -1, lost = 0, touches = 0;
+    float highest = 0.0f;
+    for (int k = 0; k < 60; ++k) {
+      m.setHumanCommand(PlayerCommand{});
+      m.step();
+      for (const auto& e : m.events)
+        if (e.type == EventType::Touch && e.player == i) ++touches;
+      if (got < 0 && m.owner == i) {
+        got = k;
+        highest = m.ball.pos.y;
+      }
+      if (got >= 0 && m.owner != i) ++lost;
+    }
+    if (got < 0) continue;  // (a heavy touch or a deflection: not this case)
+    if (highest <= 1.2f) continue;  // (taken lower down)
+    ++controlled;
+    CHECK(lost == 0);
+    CHECK(touches == 1);
+    CHECK(m.ball.pos.y < 0.2f);  // down at the feet by then
+  }
+  CHECK(controlled >= 2);
+}
+
 TEST_CASE("partida: CPU x CPU completa sem erros e com estatísticas plausíveis") {
   int totalGoals = 0, totalShots = 0, totalPasses = 0, totalCompleted = 0, totalFouls = 0, totalCorners = 0;
   int matches = 0;

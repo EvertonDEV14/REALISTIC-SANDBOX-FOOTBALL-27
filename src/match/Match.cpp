@@ -42,6 +42,9 @@ bool locksMovement(Act a) {
          a == Act::GkThrow || a == Act::GkVolley;
 }
 
+// Highest a ball can be brought under control (on the chest).
+float controlHeight(const MatchPlayer& p) { return std::max(1.6f, 0.95f * p.body.height); }
+
 bool canStartAction(const MatchPlayer& p) {
   return p.active && p.recover <= 0.0f &&
          (p.body.act == Act::None || p.body.act == Act::GkHold || p.body.act == Act::GkCatch);
@@ -932,7 +935,10 @@ void Match::collectOrDeflect() {
     // (the limits below are for a ball at the feet)
     if (p.body.holdingBall) return;
     float d = dist(p.body.pos, ballGround());
-    if (d > 1.9f || p.body.act == Act::Fall || p.body.act == Act::Slide || ball.pos.y > 1.2f) owner = -1;
+    // (a ball taken on the chest or the thigh stays his while it comes down
+    // to his feet: as high as it can be taken below; the dribble does not
+    // let it go up)
+    if (d > 1.9f || p.body.act == Act::Fall || p.body.act == Act::Slide || ball.pos.y > controlHeight(p)) owner = -1;
     return;
   }
   // Loose ball: who can play it?
@@ -952,7 +958,7 @@ void Match::collectOrDeflect() {
     Vector2 off{ball.pos.x - p.body.pos.x, ball.pos.z - p.body.pos.y};
     if (len(rv) > 5.0f && dot(rv, off) > 0.0f && len(off) > 0.25f) continue;
     float maxH = 0.95f;
-    if (relSpeed < 19.0f) maxH = std::max(1.6f, 0.95f * p.body.height);  // chest / thigh control
+    if (relSpeed < 19.0f) maxH = controlHeight(p);  // chest / thigh control
     if (std::min(ball.pos.y, prevBallPos.y) > maxH) continue;
     float reach = 0.55f + 0.22f * p.sk.agility + 0.12f * p.sk.control;
     Vector2 fp = footPoint(i);
