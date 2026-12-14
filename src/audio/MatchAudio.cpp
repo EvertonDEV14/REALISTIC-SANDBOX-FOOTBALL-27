@@ -387,35 +387,60 @@ void MatchAudio::setAnthem(bool playing) {
   anthemOn_ = playing;
 }
 
+BallSound ballSound(const match::MatchEvent& e) {
+  using match::EventType;
+  using match::KickType;
+  using match::TouchKind;
+  switch (e.type) {
+    case EventType::Kick: {
+      auto k = static_cast<KickType>(e.extra);
+      float speed = e.value;
+      if (k == KickType::ThrowShort || k == KickType::ThrowLong) return {};  // thrown: no foot on the ball
+      if (k == KickType::Header) return {MatchShot::Header, std::clamp(0.35f + speed / 40.0f, 0.3f, 0.9f)};
+      if (match::isShot(k) || k == KickType::Clear || k == KickType::GoalKick || k == KickType::Penalty)
+        return {MatchShot::KickShot, std::clamp(0.45f + speed / 45.0f, 0.4f, 1.0f)};
+      return {MatchShot::KickPass, std::clamp(0.3f + speed / 50.0f, 0.25f, 0.8f)};
+    }
+    case EventType::Touch:
+      switch (static_cast<TouchKind>(e.extra)) {
+        case TouchKind::Control:
+        case TouchKind::Deflect:
+        case TouchKind::Tackle: return {MatchShot::Touch, 0.32f};
+        // the keeper's hands on a ball that was not a shot (a cross, a loose ball)
+        case TouchKind::Catch: return {MatchShot::Catch, std::clamp(0.3f + e.value / 35.0f, 0.3f, 0.8f)};
+        case TouchKind::Parry: return {MatchShot::Parry, std::clamp(0.3f + e.value / 35.0f, 0.3f, 0.8f)};
+        // Kick, Save and Block make the sound of these contacts
+        case TouchKind::Strike:
+        case TouchKind::Save:
+        case TouchKind::Block: return {};
+      }
+      return {};
+    case EventType::Bounce:
+      if (e.value > 1.5f) return {MatchShot::Bounce, std::clamp(e.value / 12.0f, 0.08f, 0.5f)};
+      return {};
+    case EventType::Post:
+    case EventType::Crossbar: return {MatchShot::Post, 1.0f};
+    case EventType::Net: return {MatchShot::Net, std::clamp(e.value / 22.0f, 0.4f, 1.0f)};
+    case EventType::OuterNet: return {MatchShot::Net, 0.4f};
+    case EventType::Boards: return {MatchShot::Boards, std::clamp(e.value / 20.0f, 0.3f, 0.9f)};
+    case EventType::Save: return {e.extra == 0 ? MatchShot::Catch : MatchShot::Parry, 0.9f};
+    case EventType::Block: return {MatchShot::Tackle, 0.6f};
+    case EventType::Tackle: return {MatchShot::Tackle, e.value > 0.5f ? 0.55f : 0.4f};
+    default: return {};
+  }
+}
+
 void MatchAudio::onEvent(const match::MatchEvent& e) {
   if (!ready_) return;
   rng_ = rng_ * 1664525u + 1013904223u;
   float jitter = 0.94f + 0.12f * static_cast<float>(rng_ >> 8) / 16777216.0f;
   using match::EventType;
-  using match::KickType;
+  BallSound ball = ballSound(e);
+  if (ball.gain > 0.0f) {
+    playAt(ball.shot, ball.gain, e.pos, jitter);
+    return;
+  }
   switch (e.type) {
-    case EventType::Kick: {
-      auto k = static_cast<KickType>(e.extra);
-      float speed = e.value;
-      if (k == KickType::ThrowShort || k == KickType::ThrowLong) break;
-      if (k == KickType::Header) playAt(MatchShot::Header, std::clamp(0.35f + speed / 40.0f, 0.3f, 0.9f), e.pos, jitter);
-      else if (match::isShot(k) || k == KickType::Clear || k == KickType::GoalKick || k == KickType::Penalty)
-        playAt(MatchShot::KickShot, std::clamp(0.45f + speed / 45.0f, 0.4f, 1.0f), e.pos, jitter);
-      else playAt(MatchShot::KickPass, std::clamp(0.3f + speed / 50.0f, 0.25f, 0.8f), e.pos, jitter);
-      break;
-    }
-    case EventType::Touch: playAt(MatchShot::Touch, 0.32f, e.pos, jitter); break;
-    case EventType::Bounce:
-      if (e.value > 1.5f) playAt(MatchShot::Bounce, std::clamp(e.value / 12.0f, 0.08f, 0.5f), e.pos, jitter);
-      break;
-    case EventType::Post:
-    case EventType::Crossbar: playAt(MatchShot::Post, 1.0f, e.pos, jitter); break;
-    case EventType::Net: playAt(MatchShot::Net, std::clamp(e.value / 22.0f, 0.4f, 1.0f), e.pos, jitter); break;
-    case EventType::OuterNet: playAt(MatchShot::Net, 0.4f, e.pos, jitter); break;
-    case EventType::Boards: playAt(MatchShot::Boards, std::clamp(e.value / 20.0f, 0.3f, 0.9f), e.pos, jitter); break;
-    case EventType::Save: playAt(e.extra == 0 ? MatchShot::Catch : MatchShot::Parry, 0.9f, e.pos, jitter); break;
-    case EventType::Block: playAt(MatchShot::Tackle, 0.6f, e.pos, jitter); break;
-    case EventType::Tackle: playAt(MatchShot::Tackle, e.value > 0.5f ? 0.55f : 0.4f, e.pos, jitter); break;
     case EventType::Foul: playAt(MatchShot::Tackle, 0.8f, e.pos, jitter * 0.95f); break;
     case EventType::Whistle: {
       if (e.extra == 200) whistle(MatchShot::WhistleDouble);

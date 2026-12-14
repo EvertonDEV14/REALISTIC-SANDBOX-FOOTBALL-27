@@ -731,7 +731,7 @@ void Match::executeKick(int i, const KickOrder& order) {
   // corners or goal kicks).
   bool offsideExempt = rk == RestartKind::ThrowIn || rk == RestartKind::Corner || rk == RestartKind::GoalKick;
   checkOffsideOnTouch(i);
-  touch(i);
+  touch(i, TouchKind::Strike);
   if (!offsideExempt && cfg_.offside) armOffside(i);
   else offsideArmed = false;
 
@@ -891,7 +891,7 @@ void Match::giveBall(int i, bool cleanControl) {
   checkOffsideOnTouch(i);
   if (phase_ != Phase::Play) return;  // offside stopped play
   owner = i;
-  touch(i);
+  touch(i, TouchKind::Control);
   if (passPending) {
     if (passTeam == p.team) stats.team[p.team].passesCompleted++;
     passPending = false;
@@ -911,7 +911,7 @@ void Match::giveBall(int i, bool cleanControl) {
   if (prevTeam >= 0 && prevTeam != p.team) emit(EventType::Possession, p.team, i);
 }
 
-void Match::touch(int i) {
+void Match::touch(int i, TouchKind how) {
   int t = teamOf(i);
   if (lastTouch >= 0 && lastTouch != i) {
     if (teamOf(lastTouch) == t && lastKicker == lastTouch) assistFrom[i] = lastTouch;
@@ -925,7 +925,11 @@ void Match::touch(int i) {
   // a penalty kick is completed once a player other than the defending
   // keeper plays the ball (the kicker included)
   if (penaltyKickLive_ && penaltyKicker >= 0 && i != keeperOf(other(teamOf(penaltyKicker)))) penaltyKickLive_ = false;
-  emit(EventType::Touch, t, i, ball.speed());
+  // One Touch event a player and a step: the first touch says how (a
+  // tackle that keeps the ball also brings it under control).
+  for (const MatchEvent& e : events)
+    if (e.type == EventType::Touch && e.player == i) return;
+  emit(EventType::Touch, t, i, ball.speed(), -1, static_cast<int>(how));
 }
 
 void Match::collectOrDeflect() {
@@ -1009,7 +1013,7 @@ void Match::collectOrDeflect() {
     // deflection off the shin / body
     checkOffsideOnTouch(best);
     if (phase_ != Phase::Play) return;
-    touch(best);
+    touch(best, TouchKind::Deflect);
     Vector2 away = norm(Vector2{ball.pos.x - w.body.pos.x, ball.pos.z - w.body.pos.y});
     if (len(away) < 0.1f) away = fromAngle(w.body.facing);
     float s = rel * (0.25f + 0.25f * static_cast<float>(rng_.uniform()));
@@ -1057,7 +1061,7 @@ void Match::bodyBlocks() {
     bool block = shotInFlight && shotTeam != p.team;
     checkOffsideOnTouch(i);
     if (phase_ != Phase::Play) return;
-    touch(i);
+    touch(i, block ? TouchKind::Block : TouchKind::Deflect);
     p.touchCooldown = 0.25f;
     if (block) {
       emit(EventType::Block, p.team, i, bs);
@@ -1110,7 +1114,7 @@ void Match::keeperHands(int i) {
   if (phase_ != Phase::Play) return;
   if (chance(rng_, catchChance)) {
     owner = i;
-    touch(i);
+    touch(i, shot ? TouchKind::Save : TouchKind::Catch);
     b.holdingBall = true;
     // the hands take the ball where it is and bring it to the chest
     b.holdTime = 0.0f;
@@ -1126,11 +1130,11 @@ void Match::keeperHands(int i) {
     passReceiver = -1;
     if (shot) {
       stats.team[p.team].saves++;
-      emit(EventType::Save, p.team, i, sp, 1);
+      emit(EventType::Save, p.team, i, sp, -1, 0);  // caught
     }
     shotInFlight = false;
   } else {
-    touch(i);
+    touch(i, shot ? TouchKind::Save : TouchKind::Parry);
     p.touchCooldown = 0.4f;
     int ownEnd = -attackDir(p.team);
     float end = static_cast<float>(ownEnd);
@@ -1165,7 +1169,7 @@ void Match::keeperHands(int i) {
     passPending = false;
     if (shot) {
       stats.team[p.team].saves++;
-      emit(EventType::Save, p.team, i, sp, 0);
+      emit(EventType::Save, p.team, i, sp, -1, 1);  // parried
     }
     shotInFlight = false;
   }
@@ -1216,7 +1220,7 @@ void Match::tackleContacts(int i) {
       return;
     }
     if (owner >= 0 && owner != i) owner = -1;
-    touch(i);
+    touch(i, TouchKind::Tackle);
     stats.team[p.team].tacklesWon++;
     if (keep) {
       giveBall(i, true);

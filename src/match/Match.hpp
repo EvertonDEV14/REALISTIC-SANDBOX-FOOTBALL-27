@@ -233,7 +233,7 @@ class Match {
   void tackleContacts(int i);
   void playerCollisions();
   void giveBall(int i, bool cleanControl);
-  void touch(int i);
+  void touch(int i, TouchKind how);
   void keeperHands(int i);
   void autoSwitch();
   void emit(EventType t, int team = -1, int player = -1, float value = 0.0f, int other = -1, int extra = 0);

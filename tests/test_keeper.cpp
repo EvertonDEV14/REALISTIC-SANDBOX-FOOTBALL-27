@@ -373,3 +373,76 @@ TEST_CASE("goleiro: deslocamentos e mergulhos físicos, sem teletransporte") {
   CHECK(dive::cover(5.0f, 0.2f, 0.3f) < dive::cover(5.0f, 0.4f, 0.3f));
   CHECK(dive::cover(5.0f, 0.4f, 0.3f) < 3.0f);  // nobody reaches 3 m in 0.4 s
 }
+
+TEST_CASE("goleiro: a defesa diz se ele agarrou ou espalmou, e o toque das mãos diz como foi") {
+  // shots of every kind at him: the save says what the hands did
+  int caught = 0, parried = 0, saveTouches = 0;
+  for (uint64_t seed = 81; seed < 121; ++seed) {
+    KeeperLab lab(seed);
+    if (!lab.ready()) continue;
+    float side = seed % 2 ? 1.0f : -1.0f;
+    lab.hold(lab.at(12.0f + 2.0f * static_cast<float>(seed % 4), 5.0f * side), 1.5f);
+    float tz = side * (kGoalHalfWidth - 1.2f - 0.8f * static_cast<float>((seed / 2) % 3));
+    PlayerCommand c;
+    c.kick = true;
+    c.order = KickOrder{KickType::Shot, Vector2{lab.goal.x, tz}, 0.45f + 0.1f * static_cast<float>(seed % 6), -1,
+                        (seed / 3) % 2 ? 0.6f : 0.15f};
+    bool kicked = false, done = false;
+    for (int k = 0; k < 60 * 4 && !done; ++k) {
+      lab.step(kicked ? PlayerCommand{} : c);
+      for (const MatchEvent& e : lab.m.events) {
+        if (e.type == EventType::Kick && e.player == lab.att) kicked = true;
+        if (e.type == EventType::Goal || e.type == EventType::Out) done = true;
+        if (e.type != EventType::Save) continue;
+        done = true;
+        CHECK(e.player == lab.gk);
+        CHECK((e.extra == 0) == lab.m.players[lab.gk].body.holdingBall);  // 0 caught, 1 parried
+        (e.extra == 0 ? caught : parried)++;
+        for (const MatchEvent& f : lab.m.events)
+          if (f.type == EventType::Touch && f.player == lab.gk && f.extra == static_cast<int>(TouchKind::Save))
+            ++saveTouches;
+      }
+    }
+  }
+  std::printf("    finalizações defendidas: %d agarradas, %d espalmadas\n", caught, parried);
+  CHECK(caught > 0);
+  CHECK(parried > 0);
+  CHECK(saveTouches == caught + parried);
+
+  // a high ball played to him that is not a shot (he takes the ones on the
+  // ground with his feet): his hands catch it or push it away, no save
+  int lofted = 0, caughtHigh = 0, pushed = 0, saves = 0;
+  for (uint64_t seed = 81; seed < 91; ++seed) {
+    KeeperLab lab(seed);
+    if (!lab.ready()) continue;
+    lab.hold(lab.at(16.0f, 0.0f), 1.5f);
+    PlayerCommand c;
+    c.kick = true;
+    c.order = KickOrder{KickType::Lofted, lab.keeperPos(), 0.4f, -1, -1.0f};
+    bool kicked = false, done = false;
+    for (int k = 0; k < 60 * 5 && !done; ++k) {
+      lab.step(kicked ? PlayerCommand{} : c);
+      for (const MatchEvent& e : lab.m.events) {
+        if (e.type == EventType::Kick && e.player == lab.att) kicked = true, ++lofted;
+        if (e.type == EventType::Save) ++saves;
+        if (e.type != EventType::Touch || e.player != lab.gk) continue;
+        done = true;
+        bool holds = lab.m.players[lab.gk].body.holdingBall;
+        CHECK(e.extra != static_cast<int>(TouchKind::Save));
+        if (e.extra == static_cast<int>(TouchKind::Catch)) {
+          CHECK(holds);
+          ++caughtHigh;
+        } else if (e.extra == static_cast<int>(TouchKind::Parry)) {
+          CHECK(!holds);
+          ++pushed;
+        }
+      }
+    }
+  }
+  std::printf("    bola alta até ele: %d passes, %d agarradas e %d espalmadas sem defesa contada\n", lofted, caughtHigh,
+              pushed);
+  CHECK(lofted >= 8);
+  CHECK(caughtHigh + pushed >= lofted * 7 / 10);
+  CHECK(caughtHigh >= 5);
+  CHECK(saves == 0);
+}

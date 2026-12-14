@@ -29,6 +29,16 @@ struct MatchVolumes {
   bool muted = false;
 };
 
+// The sound the ball makes for a match event: a contact (kick, touch, save,
+// block, tackle) or the ball against the ground, the woodwork, the net or
+// the boards. A contact makes one sound: a Touch is silent when the event of
+// the same contact (Kick, Save, Block) carries it, and a throw makes none.
+struct BallSound {
+  sfx::MatchShot shot = sfx::MatchShot::Touch;
+  float gain = 0.0f;  // 0 = silent
+};
+BallSound ballSound(const match::MatchEvent& e);
+
 // Sound of a match. Layers that loop (stadium ambience, crowd murmur, the
 // agitated stands, the drum section and chanting of each side) are mixed from
 // the crowd emotions; one-shots (whistle, ball contacts, crowd reactions)

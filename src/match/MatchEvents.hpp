@@ -10,9 +10,23 @@ namespace rsf::match {
 enum class RestartKind : uint8_t { None, Kickoff, ThrowIn, Corner, GoalKick, FreeKick, IndirectFreeKick, Penalty, DropBall };
 const char* restartLabel(RestartKind k);  // "Lateral", "Escanteio"...
 
+// How a player touched the ball (the Touch event's extra). The kinds marked
+// (+) come with an event of their own in the same step, which says more
+// about the contact: Kick, Save or Block.
+enum class TouchKind : uint8_t {
+  Control,  // brought under control: foot, thigh or chest
+  Deflect,  // ran off the shin or the body
+  Tackle,   // won with a tackle
+  Catch,    // caught by the keeper (not a shot)
+  Parry,    // pushed away by the keeper (not a shot)
+  Strike,   // (+) kicked, headed or thrown: the Kick event
+  Save,     // (+) a shot caught or parried: the Save event
+  Block,    // (+) a shot blocked by an outfield player: the Block event
+};
+
 enum class EventType : uint8_t {
   Kick,          // value = speed, extra = KickType
-  Touch,         // first touch / control
+  Touch,         // a player touched the ball (one a player and a step): value = ball speed, extra = TouchKind
   Bounce,        // value = impact speed
   Post,
   Crossbar,
