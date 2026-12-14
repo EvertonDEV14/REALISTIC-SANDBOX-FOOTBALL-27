@@ -226,6 +226,7 @@ class Match {
   void updateBall();
   void ballInteractions();
   bool tryKickContact(int i);
+  float strikeEta(int i) const;
   void executeKick(int i, const KickOrder& o);
   void collectOrDeflect();
   void bodyBlocks();

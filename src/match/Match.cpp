@@ -379,6 +379,8 @@ void Match::applyCommand(int i, const PlayerCommand& c) {
     b.actDir = norm(Vector2{o.target.x - b.pos.x, o.target.y - b.pos.y});
     b.actParam = o.power;
     b.actTime = 0.0f;
+    b.actKick = o.type;
+    b.actHit = -1.0f;
     if (b.holdingBall && p.keeper) {
       // a throw, or a kick from the hands (the ball is dropped and kicked as it falls)
       bool thrown = o.type == KickType::ThrowShort || o.type == KickType::ThrowLong;
@@ -550,12 +552,19 @@ void Match::updateActions(int i) {
         if (tryKickContact(i)) {
           p.kickPending = false;
           p.kickReleased = true;
+          b.actHit = b.actTime;
         } else {
           p.kickBuffer -= kDt;
-          if (p.kickBuffer <= 0.0f) p.kickPending = false;
+          if (p.kickBuffer <= 0.0f) {
+            p.kickPending = false;
+            b.actHit = b.actTime;  // the swing goes through without the ball
+          }
         }
       }
-      if (b.actTime >= b.actDur + hold::kFollow && !p.kickPending) {
+      b.actEta = p.kickPending ? strikeEta(i) : -1.0f;
+      // the follow-through: as long after the ball was struck however long
+      // it took to come
+      if (!p.kickPending && b.actTime >= (b.actHit >= 0.0f ? b.actHit : b.actDur) + hold::kFollow) {
         // still holding (the throw did not go): back to the hold at the chest
         b.act = b.holdingBall && p.keeper ? Act::GkHold : Act::None;
         b.actTime = 0.0f;
@@ -622,6 +631,51 @@ bool Match::tryKickContact(int i) {
   if (!ok) return false;
   executeKick(i, o);
   return true;
+}
+
+// When a kick or a header waiting for the ball is expected to strike it,
+// counted in steps the way updateActions counts them (the act clock, the
+// touch cooldown and the buffer go on exactly as they will): the first step
+// with the wind-up over at which the ball (on its own path, players left
+// out; the body going on as it goes) is within the reach tryKickContact asks
+// for, at the latest the step the buffer runs out (the swing then goes
+// through without the ball). A ball in the hands is struck as soon as the
+// wind-up is over, and so is one at the feet (the dribble keeps it within
+// reach; one just brought under control a little too far off is pulled in
+// within a step or two, so the estimate can be a step early); one someone
+// else has is not struck. Worked out again every step, so a ball that
+// changes its path changes it too.
+float Match::strikeEta(int i) const {
+  const MatchPlayer& p = players[i];
+  const Body& b = p.body;
+  bool restartPhase = phase_ == Phase::Restart || phase_ == Phase::Kickoff;
+  bool blocked = (owner >= 0 && owner != i) || (restartPhase && (restart.taker != i || !restart.ready));
+  bool sure = !blocked && (b.holdingBall || owner == i);
+  bool header = p.pendingKick.type == KickType::Header;
+  float top = b.height + 0.25f + 0.7f * p.sk.jumping;
+  constexpr int kMax = 64;  // (a wind-up and the buffer fit in a second)
+  Vector3 path[kMax];
+  bool free = !blocked && !sure;
+  if (free) physics.predict(ball, kDt, kMax, path);
+  float at = b.actTime, cooldown = p.touchCooldown, buffer = p.kickBuffer;
+  for (int m = 1; m <= kMax; ++m) {
+    if (cooldown > 0.0f) cooldown -= kDt;
+    at += kDt;
+    if (at < b.actDur) continue;
+    float t = static_cast<float>(m) * kDt;
+    bool reach = sure;
+    if (free && cooldown <= 0.0f) {
+      // (by the check of that step both have moved m times more)
+      const Vector3& q = path[m - 1];
+      Vector2 body{b.pos.x + b.vel.x * t, b.pos.y + b.vel.y * t};
+      float d = dist(body, ground(q));
+      reach = header ? (d < 0.85f && q.y > 1.0f && q.y < top) : (d < 1.05f && q.y < 1.15f);
+    }
+    if (reach) return t;
+    buffer -= kDt;
+    if (buffer <= 0.0f) return t;
+  }
+  return static_cast<float>(kMax) * kDt;
 }
 
 void Match::executeKick(int i, const KickOrder& order) {

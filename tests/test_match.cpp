@@ -205,6 +205,141 @@ TEST_CASE("chute: finalização cruza a linha do gol na altura pedida") {
   CHECK(inside >= 34);  // a top finisher hits the target almost always
 }
 
+namespace {
+
+// A match in play with the human team's controlled player alone at the
+// centre spot (the others far away), facing +x.
+Match loneKicker(uint64_t seed) {
+  MatchConfig cfg = makeConfig("bra-flamengo", "bra-palmeiras", seed);
+  cfg.humanTeam = 0;
+  Match m(cfg);
+  for (int k = 0; k < 60 * 12 && m.phase() != Phase::Play; ++k) {
+    PlayerCommand c;
+    if (m.phase() == Phase::Kickoff && m.restart.taker == m.controlled()) {
+      c.kick = true;
+      c.order = KickOrder{KickType::Pass, Vector2{0.0f, 5.0f}, 0.3f, -1, -1.0f};
+    }
+    m.setHumanCommand(c);
+    m.step();
+  }
+  for (int k = 0; k < 30; ++k) {
+    m.setHumanCommand(PlayerCommand{});
+    m.step();
+  }
+  int i = m.controlled();
+  Body& b = m.players[static_cast<size_t>(i)].body;
+  b.pos = {0.0f, 0.0f};
+  b.vel = {0.0f, 0.0f};
+  b.facing = 0.0f;
+  b.act = Act::None;
+  for (size_t j = 0; j < m.players.size(); ++j)
+    if (static_cast<int>(j) != i) m.players[j].body.pos = {(j % 2 ? -1.0f : 1.0f) * 40.0f, -30.0f + 2.5f * static_cast<float>(j)};
+  return m;
+}
+
+struct StrikeForecast {
+  bool struck = false;
+  float waited = 0.0f;     // after the wind-up (s)
+  float worstNear = 0.0f;  // worst error of the forecasts made in the last 0.15 s
+  float lastStep = 1.0f;   // error of the one made the step before the strike
+};
+
+// Presses the kick at once and follows the forecasts of the strike
+// (Body::actEta) until the ball is struck (or the buffer runs out).
+StrikeForecast followKick(Match& m, KickType type, Vector2 move, bool sprint) {
+  int i = m.controlled();
+  const Body& b = m.players[static_cast<size_t>(i)].body;
+  std::vector<std::pair<float, float>> made;  // (act time, forecast act time of the strike)
+  StrikeForecast r;
+  for (int k = 0; k < 120; ++k) {
+    PlayerCommand c;
+    c.move = move;
+    c.sprint = sprint;
+    if (k == 0) {
+      c.kick = true;
+      c.order = KickOrder{type, Vector2{b.pos.x + 20.0f, b.pos.y + 8.0f}, 0.6f, -1, -1.0f};
+    }
+    m.setHumanCommand(c);
+    m.step();
+    if (b.act != Act::Kick) break;
+    if (b.actHit >= 0.0f) {
+      r.struck = true;
+      r.waited = b.actHit - b.actDur;
+      for (const auto& q : made) {
+        float e = std::fabs(q.second - b.actHit);
+        if (b.actHit - q.first <= 0.15f + 1e-4f) r.worstNear = std::max(r.worstNear, e);
+      }
+      if (!made.empty()) r.lastStep = std::fabs(made.back().second - b.actHit);
+      break;
+    }
+    if (b.actEta >= 0.0f) made.push_back({b.actTime, b.actTime + b.actEta});
+  }
+  return r;
+}
+
+}  // namespace
+
+// The renderer times the swing of the leg with the match's forecast of the
+// strike (Body::actEta): it must hold for a ball rolling in (a first-time
+// kick), a ball at the feet and a ball that never comes.
+TEST_CASE("chute: o motor prevê quando a bola será tocada (de primeira, conduzindo, bola que não chega)") {
+  int cases = 0, waitedCases = 0;
+  for (float speed : {6.0f, 10.0f, 15.0f})
+    for (float run : {0.0f, 1.0f})
+      for (float distance : {6.0f, 10.0f}) {
+        Match m = loneKicker(7);
+        m.owner = -1;
+        m.ball.pos = {distance, kBallRadius, 0.0f};
+        m.ball.vel = {-speed, 0.0f, 0.0f};
+        m.ball.spin = {0.0f, 0.0f, 0.0f};
+        StrikeForecast f = followKick(m, KickType::Pass, Vector2{run, 0.0f}, false);
+        CHECK(f.struck);
+        if (f.waited > 0.05f) ++waitedCases;
+        ++cases;
+        // a step out at most once the ball is near (the body is taken to go on
+        // as it goes), none the step before
+        CHECK(f.worstNear <= kDt + 1e-4f);
+        CHECK(f.lastStep < 1e-4f);
+      }
+  CHECK(waitedCases >= cases / 2);  // (most of them do wait for the ball)
+
+  // at the feet: struck as soon as the wind-up is over, as forecast
+  for (bool sprint : {false, true})
+    for (KickType type : {KickType::Pass, KickType::Shot}) {
+      Match m = loneKicker(9);
+      int i = m.controlled();
+      m.ball.pos = {0.5f, kBallRadius, 0.0f};
+      m.ball.vel = {0.0f, 0.0f, 0.0f};
+      m.owner = i;
+      for (int k = 0; k < 120; ++k) {
+        PlayerCommand c;
+        c.move = {1.0f, 0.0f};
+        c.sprint = sprint;
+        m.setHumanCommand(c);
+        m.step();
+      }
+      REQUIRE(m.owner == i);
+      StrikeForecast f = followKick(m, type, Vector2{1.0f, 0.0f}, sprint);
+      CHECK(f.struck);
+      CHECK(f.waited < kDt);
+      CHECK(f.worstNear < 1e-4f);
+    }
+
+  // a ball that does not come: the swing goes through when the buffer runs
+  // out, exactly when forecast
+  {
+    Match m = loneKicker(11);
+    m.owner = -1;
+    m.ball.pos = {12.0f, kBallRadius, 6.0f};
+    m.ball.vel = {0.0f, 0.0f, 0.0f};
+    StrikeForecast f = followKick(m, KickType::Pass, Vector2{0.0f, 0.0f}, false);
+    CHECK(f.struck);
+    CHECK(f.waited > 0.4f);
+    CHECK(f.worstNear < 1e-4f);
+    CHECK(f.lastStep < 1e-4f);
+  }
+}
+
 TEST_CASE("partida: CPU x CPU completa sem erros e com estatísticas plausíveis") {
   int totalGoals = 0, totalShots = 0, totalPasses = 0, totalCompleted = 0, totalFouls = 0, totalCorners = 0;
   int matches = 0;

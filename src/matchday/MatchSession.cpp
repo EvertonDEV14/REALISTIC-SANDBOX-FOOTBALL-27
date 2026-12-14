@@ -20,6 +20,7 @@ Body lerpBody(const Body& a, const Body& b, float t) {
   o.lean = lerpf(a.lean, b.lean, t);
   o.turn = lerpf(a.turn, b.turn, t);
   if (a.act == b.act) o.actTime = lerpf(a.actTime, b.actTime, t);
+  if (a.act == b.act && a.actEta >= 0.0f && b.actEta >= 0.0f) o.actEta = lerpf(a.actEta, b.actEta, t);
   if (a.holdingBall && b.holdingBall) o.holdTime = lerpf(a.holdTime, b.holdTime, t);
   return o;
 }

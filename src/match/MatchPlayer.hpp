@@ -85,6 +85,15 @@ struct Body {
   Vector2 actDir{1.0f, 0.0f};
   float actParam = 0.0f;
   float actSpeed = 0.0f;     // keeper dive: speed reached at the end of the push-off
+  KickType actKick = KickType::Pass;  // Kick / Header: what kind (how the leg swings)
+  // Kick / Header: actTime when the ball was struck (or when the swing went
+  // through without it, the ball never coming); < 0 before. The leg swings
+  // through the ball at that moment, however long the ball took to come.
+  float actHit = -1.0f;
+  // Kick / Header still waiting for the ball: seconds until it is expected
+  // to be struck (Match::strikeEta); < 0 when not waiting. The renderer
+  // times the swing with it, so that the foot (the head) meets the ball.
+  float actEta = -1.0f;
   bool hasBall = false;      // dribbling
   bool holdingBall = false;  // hands (keeper, throw-in)
   // Ball in the hands (see match/BallHold.hpp): time since it was taken, and
