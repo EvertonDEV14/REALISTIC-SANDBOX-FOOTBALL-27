@@ -93,6 +93,9 @@ struct AnimState {
   float fade = 0.0f;
   std::array<float, 64> from{};
   std::array<float, 64> last{};
+  // the last pose had its legs by their angles on the ground (lying,
+  // sliding, diving, getting up), and so does the one faded from
+  bool lastGround = false, fadeGround = false;
   // Hands on the ball (arms solved towards it): weight of each arm (0 left,
   // 1 right) and its last solution, faded out when the hands let go.
   std::array<float, 2> ikWeight{};
@@ -102,10 +105,18 @@ struct AnimState {
   // keeper gets up with it from there.
   bool diveBallSet = false;
   Vector3 diveBall{};
-  // Getting up after a dive to the side (+1 / -1, 0 from the front) and how
-  // high the dive went: the body rises from where the dive left it.
+  // Getting up after a dive to the side (+1 / -1, 0 from the front): the
+  // body rises from where the dive left it, lying on that side.
   float upSide = 0.0f;
-  float upLift = 0.0f;
+  // the ankles (world) as a dive began: the feet push off from there
+  std::array<Vector3, 2> diveFeet{};
+  bool diveFeetSet = false;
+  // A slide tackle: where the body comes to rest (world, from how the match
+  // slows it down); the player gets up onto his feet there. `upSlide` while
+  // he gets up from one.
+  Vector2 slideRest{};
+  float slideRun = 0.0f;  // how far it had to go when the slide began (m)
+  bool upSlide = false;
 };
 
 struct Pose {
@@ -118,6 +129,11 @@ struct Pose {
   Vector3 ball{};
   float propStyle = 0;                     // 1 assistant flag, 2 card
   Vector3 propColor{1, 1, 0};
+  // How far the whole figure had to be lifted (figure metres) so that no
+  // part of it is in the ground: 0 for a pose that keeps itself on it. A
+  // part landing on the grass first (the knees of a fall) is lifted a
+  // little; much more is a pose going through the ground.
+  float groundLift = 0;
 };
 
 // Levels of detail of the footballer: full, and light for figures that are

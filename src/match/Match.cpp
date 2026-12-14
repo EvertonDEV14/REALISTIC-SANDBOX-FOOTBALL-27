@@ -406,7 +406,7 @@ void Match::applyCommand(int i, const PlayerCommand& c) {
   if (c.slide && canStartAction(p) && !p.keeper && owner != i) {
     b.act = Act::Slide;
     b.actTime = 0.0f;
-    b.actDur = 1.15f;
+    b.actDur = slide::kDuration;
     p.kickReleased = false;
     Vector2 dir = len(c.move) > 0.1f ? norm(c.move) : fromAngle(b.facing);
     b.actDir = dir;
@@ -444,7 +444,7 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
   bool locked = locksMovement(b.act);
 
   if (b.act == Act::Slide) {
-    float k = std::max(0.0f, 1.0f - 2.1f * kDt);
+    float k = std::max(0.0f, 1.0f - slide::kDrag * kDt);
     b.vel = Vector2{b.vel.x * k, b.vel.y * k};
   } else if (b.act == Act::GkDive) {
     if (b.actTime < dive::kPushOff) {
@@ -463,7 +463,7 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
       b.vel = Vector2{b.vel.x * k, b.vel.y * k};
     }
   } else if (locked) {
-    float k = std::max(0.0f, 1.0f - 9.0f * kDt);
+    float k = std::max(0.0f, 1.0f - kLockedDrag * kDt);
     b.vel = Vector2{b.vel.x * k, b.vel.y * k};
   } else {
     Vector2 mv = c.move;
@@ -582,7 +582,7 @@ void Match::updateActions(int i) {
       if (b.actTime >= b.actDur) {
         b.act = Act::GetUp;
         b.actTime = 0.0f;
-        b.actDur = 0.55f;
+        b.actDur = slide::kGetUp;
       }
       break;
     case Act::Fall:
@@ -1086,9 +1086,7 @@ void Match::keeperHands(int i) {
   Vector3 hands;
   float reach;
   if (b.act == Act::GkDive) {
-    float ext = dive::kArm * clampf(b.actTime / dive::kArmTime, 0.0f, 1.0f);
-    float hgt = 0.25f + b.actParam * 1.9f;
-    hands = Vector3{b.pos.x + b.actDir.x * ext, hgt, b.pos.y + b.actDir.y * ext};
+    hands = dive::hands(b);
     reach = dive::handReach(p.sk);
   } else {
     float jump = b.act == Act::GkCatch ? 0.35f + 0.4f * p.sk.jumping : 0.0f;

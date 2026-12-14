@@ -1,0 +1,288 @@
+// The procedural footballer on the ground: sliding, falling, diving and
+// getting up. No part of the body goes into the grass; a slide is done
+// sitting on the grass (not floating over it) and the player gets up from it
+// onto feet that stay where they are put down, without going back down. The
+// poses keep themselves out of the grass (the ground constraint of the
+// renderer has little to lift: a pose going through the ground, lifted out
+// of it, would hop), and a diving keeper's hands are where the match reaches
+// the ball with them.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+#include "TestFramework.hpp"
+#include "match/MatchPlayer.hpp"
+#include "raymath.h"
+#include "render/PlayerModel.hpp"
+
+using namespace rsf;
+using namespace rsf::render;
+using match::Act;
+
+namespace {
+
+constexpr float kDt = 1.0f / 60.0f;
+
+// The vertices of the figure (bind space) and their bones, without the
+// props (flags, cards) that are not the body.
+struct BodyPoints {
+  std::vector<Vector3> pos;
+  std::vector<int> bone;
+  BodyPoints() {
+    PlayerMeshBuilders mb;
+    buildPlayerMeshes(mb, 12, false);
+    const std::vector<float>& p = mb.base.positions();
+    for (size_t v = 0; v < mb.base.vertexCount(); ++v) {
+      int slot = static_cast<int>(std::lround(mb.base.vertexUv2(v).y));
+      if (slot == kSlotProp || slot == kSlotPropCloth || slot == kSlotSpare) continue;
+      pos.push_back({p[v * 3], p[v * 3 + 1], p[v * 3 + 2]});
+      bone.push_back(static_cast<int>(std::lround(mb.base.vertexUv2(v).x)));
+    }
+  }
+  // lowest point of the body, and of one bone
+  float lowest(const Pose& pose, int onlyBone = -1) const {
+    float low = 1e9f;
+    for (size_t i = 0; i < pos.size(); ++i) {
+      if (onlyBone >= 0 && bone[i] != onlyBone) continue;
+      low = std::min(low, Vector3Transform(Vector3Transform(pos[i], pose.skin[static_cast<size_t>(bone[i])]), pose.model).y);
+    }
+    return low;
+  }
+};
+
+const BodyPoints& bodyPoints() {
+  static const BodyPoints points;
+  return points;
+}
+
+Vector3 solePoint(const Pose& p, int foot, float z) {
+  float x = foot == 0 ? 0.10f : -0.10f;
+  return Vector3Transform(Vector3Transform({x, 0.004f, z}, p.skin[foot == 0 ? kFootL : kFootR]), p.model);
+}
+
+// The body through an action on the ground and getting up, moved the way
+// Match moves it (Match::movePlayer, Match::updateActions).
+struct GroundRun {
+  float lowest = 1.0f;          // lowest point of the body (below 0: in the grass)
+  float pelvisOver = 0.0f;      // sliding: highest the pelvis is over the grass
+  float backStep = 0.0f;        // sliding and getting up: most the pelvis goes back in a frame (m)
+  float slipMean = 0.0f, slipMax = 0.0f;  // getting up and after: soles on the grass (m/s)
+  int groundFrames = 0;
+  float headDrop = 0.0f;        // getting up: most the head goes down again (m)
+  float maxLift = 0.0f;         // most the ground constraint lifted the figure (m)
+  float handsFar = 0.0f;        // diving: farthest the drawn hands are from the match's (m)
+  int handsFrames = 0;
+};
+
+GroundRun runGround(Act act, float speed, float side, float param = 0.0f) {
+  FigureStyle st;
+  st.seed = 5;
+  match::Body b;
+  b.height = 1.8f;
+  AnimState s;
+  Pose pose;
+  GroundRun r;
+  const BodyPoints& pts = bodyPoints();
+  const float t0 = 1.0f;
+  bool started = false, up = false;
+  float lastPelvis = 0.0f, headBest = -1.0f, afterUp = -1.0f;
+  Vector3 lastHe[2]{{0, 1, 0}, {0, 1, 0}}, lastTo[2]{{0, 1, 0}, {0, 1, 0}};
+  double slipSum = 0;
+  for (int f = 0; f < 300; ++f) {
+    float t = f * kDt;
+    if (!started && t >= t0) {
+      started = true;
+      b.act = act;
+      b.actTime = 0.0f;
+      if (act == Act::Slide) {
+        b.actDur = match::slide::kDuration;
+        // (the side the leading leg is on)
+        b.actDir = Vector2Normalize({1.0f, -0.01f * side});
+        b.vel = {speed, 0.0f};
+      } else if (act == Act::Fall) {
+        b.actDur = 0.9f;
+        b.actDir = {1.0f, 0.0f};
+      } else {
+        b.actDur = match::dive::kDuration;
+        b.actDir = side != 0.0f ? Vector2{0.0f, -side} : Vector2{1.0f, 0.0f};  // (0: forward, at a ball in front)
+        b.actParam = param;
+        b.actSpeed = speed;
+      }
+    }
+    if (!started) b.vel = {act == Act::GkDive ? 0.0f : 5.0f, 0.0f};
+    // movePlayer
+    if (b.act == Act::Slide) {
+      b.vel = Vector2Scale(b.vel, 1.0f - match::slide::kDrag * kDt);
+    } else if (b.act == Act::GkDive) {
+      if (b.actTime < match::dive::kPushOff) {
+        Vector2 target = Vector2Scale(b.actDir, b.actSpeed), dv = Vector2Subtract(target, b.vel);
+        float maxDv = std::max(20.0f, b.actSpeed / match::dive::kPushOff) * kDt;
+        if (Vector2Length(dv) > maxDv) dv = Vector2Scale(Vector2Normalize(dv), maxDv);
+        b.vel = Vector2Add(b.vel, dv);
+      } else {
+        float k = b.actTime < match::dive::kPushOff + match::dive::kFlight ? 1.0f - 1.2f * kDt : 1.0f - 6.0f * kDt;
+        b.vel = Vector2Scale(b.vel, k);
+      }
+    } else if (started) {
+      b.vel = Vector2Scale(b.vel, 1.0f - match::kLockedDrag * kDt);
+    }
+    b.pos = Vector2Add(b.pos, Vector2Scale(b.vel, kDt));
+    // updateActions
+    if (b.act != Act::None) {
+      b.actTime += kDt;
+      if (b.actTime >= b.actDur) {
+        if (b.act == Act::GetUp) {
+          b.act = Act::None;
+          afterUp = t;
+        } else {
+          float getUp = b.act == Act::Slide ? match::slide::kGetUp : b.act == Act::Fall ? 0.6f : 0.5f;
+          b.act = Act::GetUp;
+          b.actTime = 0.0f;
+          b.actDur = getUp;
+          up = true;
+        }
+      }
+    }
+    PlayerModel::computePose(b, st, t, kDt, s, pose);
+    if (!started) continue;
+    r.lowest = std::min(r.lowest, pts.lowest(pose));
+    r.maxLift = std::max(r.maxLift, pose.groundLift);
+    // in the air (from when the body has left the push-off until it starts
+    // to come down) the hands are where the match has them
+    if (b.act == Act::GkDive && b.actTime >= 0.17f && b.actTime <= 0.42f) {
+      Vector3 drawn = Vector3Scale(Vector3Add(pose.handL, pose.handR), 0.5f);
+      r.handsFar = std::max(r.handsFar, Vector3Distance(drawn, match::dive::hands(b)));
+      ++r.handsFrames;
+    }
+    Vector3 pelvis = Vector3Transform(Vector3Transform({0.0f, 0.97f, 0.0f}, pose.skin[kPelvis]), pose.model);
+    if (act == Act::Slide) {
+      if (b.act == Act::Slide && b.actTime >= 0.25f && b.actTime <= 0.6f)
+        r.pelvisOver = std::max(r.pelvisOver, pts.lowest(pose, kPelvis) - pts.lowest(pose));
+      if (b.act == Act::Slide || b.act == Act::GetUp) r.backStep = std::min(r.backStep, pelvis.x - lastPelvis);
+    }
+    lastPelvis = pelvis.x;
+    if (up) {
+      if (b.act == Act::GetUp) {
+        headBest = std::max(headBest, pose.head.y);
+        r.headDrop = std::max(r.headDrop, headBest - pose.head.y);
+      }
+      bool window = b.act == Act::GetUp || (afterUp >= 0.0f && t <= afterUp + 0.5f);
+      for (int k = 0; k < 2; ++k) {
+        Vector3 he = solePoint(pose, k, -0.055f), to = solePoint(pose, k, 0.205f);
+        float sl = -1.0f;
+        if (he.y < 0.004f && lastHe[k].y < 0.004f) sl = std::hypot(he.x - lastHe[k].x, he.z - lastHe[k].z) / kDt;
+        if (to.y < 0.004f && lastTo[k].y < 0.004f) sl = std::max(sl, std::hypot(to.x - lastTo[k].x, to.z - lastTo[k].z) / kDt);
+        if (window && sl >= 0.0f) {
+          slipSum += sl;
+          ++r.groundFrames;
+          r.slipMax = std::max(r.slipMax, sl);
+        }
+        lastHe[k] = he;
+        lastTo[k] = to;
+      }
+    }
+  }
+  if (r.groundFrames > 0) r.slipMean = static_cast<float>(slipSum / r.groundFrames);
+  return r;
+}
+
+}  // namespace
+
+TEST_CASE("animação: carrinho — sentado no gramado, nada entra nele, e levanta sobre os pés sem deslizar nem voltar ao chão") {
+  for (float speed : {6.5f, 10.0f}) {
+    for (float side : {1.0f, -1.0f}) {
+      GroundRun r = runGround(Act::Slide, speed, side);
+      std::printf("    a %.1f m/s, perna %s à frente: corpo mais baixo %+.4f m (correção de chão até %.3f m); pelve sobre o gramado %.3f m; "
+                  "pelve recua %.4f m/quadro; pés ao levantar: média %.3f m/s, máx %.3f m/s (%d quadros); cabeça desce %.3f m\n",
+                  speed, side > 0 ? "esquerda" : "direita", r.lowest, r.maxLift, r.pelvisOver, -r.backStep, r.slipMean, r.slipMax,
+                  r.groundFrames, r.headDrop);
+      CHECK(r.lowest > -0.006f);
+      CHECK(r.maxLift < 0.03f);
+      CHECK(r.pelvisOver < 0.03f);     // sitting on the grass, not over it
+      CHECK(r.backStep > -0.002f);     // the body never slides back
+      CHECK(r.groundFrames > 40);
+      CHECK(r.slipMean < 0.05f);
+      CHECK(r.slipMax < 0.5f);         // less than 8 mm in any frame
+      CHECK(r.headDrop < 0.03f);       // up, not down onto the grass and up again
+    }
+  }
+}
+
+TEST_CASE("animação: queda e mergulhos — nenhuma parte do corpo entra no gramado, até o jogador levantar") {
+  // Falling forward from a run the knees come down onto the grass first: the
+  // body is held up on them (a little) until it is down.
+  GroundRun fall = runGround(Act::Fall, 0.0f, 1.0f);
+  std::printf("    queda correndo: corpo mais baixo %+.4f m, correção de chão até %.3f m\n", fall.lowest, fall.maxLift);
+  CHECK(fall.lowest > -0.006f);
+  CHECK(fall.maxLift < 0.10f);
+  match::Skills sk{};
+  sk.gkDiving = 0.8f;
+  sk.agility = 0.7f;
+  const float speed = match::dive::topSpeed(sk);
+  for (float up : {0.0f, 0.45f, 1.0f}) {
+    for (float side : {1.0f, -1.0f}) {
+      GroundRun r = runGround(Act::GkDive, speed, side, up);
+      std::printf("    mergulho altura %.2f para a %s: corpo mais baixo %+.4f m, correção de chão até %.3f m; "
+                  "mãos no ar a até %.3f m das do jogo (%d quadros)\n",
+                  up, side > 0 ? "esquerda" : "direita", r.lowest, r.maxLift, r.handsFar, r.handsFrames);
+      CHECK(r.lowest > -0.006f);
+      CHECK(r.maxLift < 0.01f);  // the dive keeps itself out of the grass: pushing off, flying, landing, getting up
+      CHECK(r.handsFrames > 10);
+      CHECK(r.handsFar < 0.08f);
+    }
+  }
+  // forward, at a ball in front: down onto the knees, then face down
+  GroundRun smother = runGround(Act::GkDive, speed, 0.0f, 0.0f);
+  std::printf("    mergulho à frente: corpo mais baixo %+.4f m, correção de chão até %.3f m; mãos no ar a até %.3f m das do jogo (%d quadros)\n",
+              smother.lowest, smother.maxLift, smother.handsFar, smother.handsFrames);
+  CHECK(smother.lowest > -0.006f);
+  CHECK(smother.maxLift < 0.10f);
+  CHECK(smother.handsFrames > 10);
+  CHECK(smother.handsFar < 0.15f);
+}
+
+TEST_CASE("animação: lateral e reposição com as mãos — os pés ficam no gramado onde estão, sem afundar") {
+  const BodyPoints& pts = bodyPoints();
+  for (Act act : {Act::ThrowIn, Act::GkThrow}) {
+    FigureStyle st;
+    st.seed = 3;
+    st.role = act == Act::GkThrow ? FigureRole::Keeper : FigureRole::Outfield;
+    match::Body b;
+    b.height = 1.8f;
+    AnimState s;
+    Pose pose;
+    Vector3 start[2][2]{};
+    float moved = 0.0f, lowest = 1.0f, maxLift = 0.0f;
+    for (int f = 0; f < 150; ++f) {
+      float t = f * kDt;
+      if (f == 60) {
+        b.act = act;
+        b.actTime = 0.0f;
+        b.actDur = 0.6f;
+      } else if (b.act != Act::None) {
+        b.actTime += kDt;
+        if (b.actTime >= 1.4f) b.act = Act::None;  // (on past the release: the follow-through)
+      }
+      PlayerModel::computePose(b, st, t, kDt, s, pose);
+      if (f < 59) continue;
+      for (int k = 0; k < 2; ++k) {
+        Vector3 he = solePoint(pose, k, -0.055f), to = solePoint(pose, k, 0.205f);
+        if (f == 59) {
+          start[k][0] = he, start[k][1] = to;
+          continue;
+        }
+        moved = std::max({moved, std::hypot(he.x - start[k][0].x, he.z - start[k][0].z), std::hypot(to.x - start[k][1].x, to.z - start[k][1].z)});
+      }
+      if (f > 59) {
+        lowest = std::min(lowest, pts.lowest(pose));
+        maxLift = std::max(maxLift, pose.groundLift);
+      }
+    }
+    std::printf("    %s: pés andam %.4f m; corpo mais baixo %+.4f m; correção de chão até %.4f m\n", act == Act::ThrowIn ? "lateral" : "reposição",
+                moved, lowest, maxLift);
+    CHECK(moved < 0.01f);
+    CHECK(lowest > -0.006f);
+    CHECK(maxLift < 0.005f);
+  }
+}

@@ -134,7 +134,28 @@ float handReach(const Skills& sk);
 float bodyTravel(float speed, float t);
 // Sideways distance the hands reach `t` s into a dive from a standstill.
 float cover(float speed, float t, float handReach);
+// Where the stretched hands are (world; y up) `b.actTime` s into the dive
+// `b` is doing: towards the dive from the body centre, as high as the dive
+// goes (`b.actParam` 0 low .. 1 high).
+Vector3 hands(const Body& b);
 }  // namespace dive
+
+// Speed a player loses per second while an action holds him where he is
+// (getting up, a throw-in and the other actions that lock the movement).
+inline constexpr float kLockedDrag = 9.0f;
+
+// Slide tackle: the player goes down and slides on, his speed dying away
+// (the tackle reaches for the ball meanwhile), then gets up where the body
+// comes to rest, the movement still locked.
+namespace slide {
+inline constexpr float kDuration = 1.15f;  // s on the ground
+inline constexpr float kDrag = 2.1f;       // 1/s: speed lost while sliding
+inline constexpr float kGetUp = 0.55f;     // s getting up
+// How much further the body goes until it is up from the slide, from the
+// speed `speed` (m/s) at `t` s on the ground (kDuration + the time getting
+// up once getting up).
+float restDistance(float speed, float t);
+}  // namespace slide
 
 struct MatchPlayer {
   // identity

@@ -69,6 +69,26 @@ float cover(float speed, float t, float reach) {
   return bodyTravel(speed, t) + kArm * clampf(t / kArmTime, 0.0f, 1.0f) + reach;
 }
 
+Vector3 hands(const Body& b) {
+  float ext = kArm * clampf(b.actTime / kArmTime, 0.0f, 1.0f);
+  return Vector3{b.pos.x + b.actDir.x * ext, 0.25f + b.actParam * 1.9f, b.pos.y + b.actDir.y * ext};
+}
+
 }  // namespace dive
+
+namespace slide {
+
+float restDistance(float speed, float t) {
+  // As Match moves the body: each step the speed is scaled down first, then
+  // the body goes on by it; the steps left sliding, then the ones getting up.
+  auto steps = [](float s) { return s > 1e-4f ? static_cast<int>(std::ceil(s / kDt - 1e-3f)) : 0; };
+  int n1 = steps(kDuration - t);
+  int n2 = steps(std::min(kGetUp, kDuration + kGetUp - t));
+  auto run = [](float q, int n) { return q * (1.0f - std::pow(q, static_cast<float>(n))) / (1.0f - q); };
+  float q1 = 1.0f - kDrag * kDt, q2 = 1.0f - kLockedDrag * kDt;
+  return speed * kDt * (run(q1, n1) + std::pow(q1, static_cast<float>(n1)) * run(q2, n2));
+}
+
+}  // namespace slide
 
 }  // namespace rsf::match

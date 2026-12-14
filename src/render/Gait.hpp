@@ -92,4 +92,16 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
 // there.
 void resume(State& s, const match::Body& b, float scale, int planted, Vector2 at, float yaw, Vector3 ankle, float ankleYaw);
 
+// Where the feet of a figure standing still at `pos` facing `facing` are:
+// ground points and headings (world; 0 left, 1 right).
+struct Stance {
+  std::array<Vector2, 2> at{};
+  std::array<float, 2> yaw{};
+};
+Stance stance(Vector2 pos, float facing, float scale);
+
+// The figure stands on both feet where `feet` has them (up from the ground,
+// say): the gait goes on from there.
+void stand(State& s, const match::Body& b, float scale, const Stance& feet);
+
 }  // namespace rsf::render::gait

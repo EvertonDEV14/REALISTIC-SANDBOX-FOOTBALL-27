@@ -41,6 +41,7 @@ constexpr float kAnkleH = 0.081f, kHeel = 0.055f, kToe = 0.205f;
 constexpr float kHipX = 0.095f, kHipY = 0.94f;
 constexpr float kLegReach = 0.838f;
 constexpr float kToeOut = 0.07f;
+constexpr float kStandHalfW = 0.105f;  // feet apart standing (half the width, from the centre line)
 // a foot leaves the ground going forward at this share of the body's speed
 // (walking .. running; it rises steeply, so the toes do not scrape), is over
 // its spot a moment before it lands and comes straight down onto it
@@ -109,7 +110,7 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
   const float v = std::hypot(b.vel.x, b.vel.y);
   const float vf = v / hs;  // the same gait as a 1.80 m player at this speed
   const float run = runAmount(vf);
-  const float halfW = lerpf(0.105f, 0.075f, run) + opt.width;
+  const float halfW = lerpf(kStandHalfW, 0.075f, run) + opt.width;
   auto side = [](int i) { return i == 0 ? 1.0f : -1.0f; };  // left foot on +left
   auto neutral = [&](int i) { return add(b.pos, scl(left, side(i) * halfW * hs)); };
   auto neutralYaw = [&](int i) { return b.facing - side(i) * kToeOut; };
@@ -414,6 +415,34 @@ void resume(State& s, const match::Body& b, float scale, int planted, Vector2 at
   o.liftYaw = ankleYaw;
   o.yaw = ankleYaw;
   o.liftPhase = std::min(psiO, 0.97f);
+  s.lastPos = b.pos;
+  s.lastFacing = b.facing;
+}
+
+Stance stance(Vector2 pos, float facing, float scale) {
+  const float hs = std::max(0.5f, scale);
+  const Vector2 left{std::sin(facing), -std::cos(facing)};
+  Stance out;
+  for (int i = 0; i < 2; ++i) {
+    float side = i == 0 ? 1.0f : -1.0f;  // left foot on +left
+    out.at[static_cast<size_t>(i)] = add(pos, scl(left, side * kStandHalfW * hs));
+    out.yaw[static_cast<size_t>(i)] = facing - side * kToeOut;
+  }
+  return out;
+}
+
+void stand(State& s, const match::Body& b, float scale, const Stance& feet) {
+  const float hs = std::max(0.5f, scale);
+  s.init = true;
+  s.stepping = false;
+  for (size_t i = 0; i < 2; ++i) {
+    Foot& f = s.feet[i];
+    f = Foot{};
+    f.planted = true;
+    f.at = feet.at[i];
+    f.yaw = feet.yaw[i];
+    f.ankleNow = rollAnkle(f.at, f.yaw, 0.0f, hs);
+  }
   s.lastPos = b.pos;
   s.lastFacing = b.facing;
 }
