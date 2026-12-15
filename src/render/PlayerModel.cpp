@@ -237,7 +237,9 @@ Vector3 headSurface(float lat, float lon) {
   x += radial.x * out, y += radial.y * out, z += radial.z * out;
   // the back of the skull, and the back of the lower head going into the neck
   z -= 0.008f * back * back * bump(lat, 0.18f, 0.45f);
-  z += 0.03f * backS * sstep(-0.35f, -1.3f, lat) * std::sqrt(cl);
+  // (cos(lat) is a hair below 0 at the poles in float: no square root of it
+  // there, the crown and the point under the chin would not be numbers)
+  z += 0.03f * backS * sstep(-0.35f, -1.3f, lat) * std::sqrt(std::max(cl, 0.0f));
   // a slightly flatter crown
   y -= 0.007f * std::pow(std::max(0.0f, sl), 6.0f);
   return {kHeadC.x + x, kHeadC.y + y, kHeadC.z + z};

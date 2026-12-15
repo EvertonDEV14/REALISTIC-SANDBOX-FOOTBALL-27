@@ -86,6 +86,8 @@ class MeshBuilder {
   Mesh build(bool dynamic = false) const;
 
   const std::vector<float>& positions() const { return pos_; }
+  const std::vector<float>& normals() const { return nrm_; }
+  const std::vector<uint16_t>& indices() const { return idx_; }
 
  private:
   std::vector<float> pos_, nrm_, uv_, uv2_;

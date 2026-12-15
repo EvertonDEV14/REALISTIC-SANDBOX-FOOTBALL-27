@@ -34,7 +34,82 @@ std::set<std::pair<int, int>> partsOf(const gfx::MeshBuilder& b) {
   return out;
 }
 
+// Vertices whose position or normal is not a finite number (a GPU draws no
+// triangle that uses one: a hole in the figure).
+size_t badVertices(const gfx::MeshBuilder& b) {
+  size_t bad = 0;
+  const std::vector<float>& p = b.positions();
+  const std::vector<float>& n = b.normals();
+  for (size_t v = 0; v < b.vertexCount(); ++v) {
+    bool ok = true;
+    for (size_t k = 0; k < 3; ++k) ok = ok && std::isfinite(p[v * 3 + k]) && std::isfinite(n[v * 3 + k]);
+    float len = ok ? std::sqrt(n[v * 3] * n[v * 3] + n[v * 3 + 1] * n[v * 3 + 1] + n[v * 3 + 2] * n[v * 3 + 2]) : 0.0f;
+    if (!ok || std::fabs(len - 1.0f) > 1e-3f) ++bad;
+  }
+  return bad;
+}
+
+// Height where a vertical line through (x, z) meets the highest triangle of
+// `b` (`hit` false when it meets none).
+float topAt(const gfx::MeshBuilder& b, float x, float z, bool& hit) {
+  const std::vector<float>& p = b.positions();
+  const std::vector<uint16_t>& idx = b.indices();
+  float best = -1e9f;
+  hit = false;
+  for (size_t t = 0; t + 2 < idx.size(); t += 3) {
+    const float* a = &p[idx[t] * 3u];
+    const float* c1 = &p[idx[t + 1] * 3u];
+    const float* c2 = &p[idx[t + 2] * 3u];
+    float d = (c1[0] - a[0]) * (c2[2] - a[2]) - (c2[0] - a[0]) * (c1[2] - a[2]);
+    if (!(std::fabs(d) > 1e-12f)) continue;  // edge-on (or not a number)
+    float u = ((x - a[0]) * (c2[2] - a[2]) - (c2[0] - a[0]) * (z - a[2])) / d;
+    float v = ((c1[0] - a[0]) * (z - a[2]) - (x - a[0]) * (c1[2] - a[2])) / d;
+    if (!(u >= 0.0f && v >= 0.0f && u + v <= 1.0f)) continue;
+    float y = a[1] + u * (c1[1] - a[1]) + v * (c2[1] - a[1]);
+    if (y > best) best = y, hit = true;
+  }
+  return best;
+}
+
 }  // namespace
+
+TEST_CASE("render: malha do jogador sem vértices inválidos e cabeça fechada no topo") {
+  for (int seg : {6, 10, 12, 14}) {
+    for (bool lightLevel : {false, true}) {
+      PlayerMeshBuilders m;
+      buildPlayerMeshes(m, seg, lightLevel);
+      CHECK_EQ(badVertices(m.base), size_t{0});
+      for (const auto& h : m.hair) CHECK_EQ(badVertices(h), size_t{0});
+      for (const auto& b : m.beard) CHECK_EQ(badVertices(b), size_t{0});
+      for (const auto& p : m.prop) CHECK_EQ(badVertices(p), size_t{0});
+      // the crown, seen from above: the head and every hair cap over it are
+      // closed (a camera above the pitch sees the top of the heads)
+      float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+      const std::vector<float>& p = m.base.positions();
+      for (size_t v = 0; v < m.base.vertexCount(); ++v)
+        if (std::lround(m.base.vertexUv2(v).y) == kSlotFace && std::isfinite(p[v * 3]) && std::isfinite(p[v * 3 + 2])) {
+          x0 = std::min(x0, p[v * 3]), x1 = std::max(x1, p[v * 3]);
+          z0 = std::min(z0, p[v * 3 + 2]), z1 = std::max(z1, p[v * 3 + 2]);
+        }
+      REQUIRE(x1 > x0);
+      float cx = 0.5f * (x0 + x1), cz = 0.5f * (z0 + z1);
+      for (float dx : {-0.006f, 0.0f, 0.004f})
+        for (float dz : {-0.005f, 0.0f, 0.007f}) {
+          bool headHit = false;
+          float head = topAt(m.base, cx + dx, cz + dz, headHit);
+          CHECK(headHit);
+          if (!headHit) continue;
+          CHECK(head > 1.74f);  // the top of the skull, not the neck under a hole
+          for (int s = 1; s < kHairStyleCount; ++s) {
+            bool hairHit = false;
+            float hair = topAt(m.hair[static_cast<size_t>(s)], cx + dx, cz + dz, hairHit);
+            CHECK(hairHit);
+            if (hairHit) CHECK(hair > head + 0.001f);
+          }
+        }
+    }
+  }
+}
 
 TEST_CASE("render: malha do jogador separada por variante, em dois níveis de detalhe") {
   for (int seg : {6, 8, 10, 12, 14}) {
