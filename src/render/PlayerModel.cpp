@@ -3020,6 +3020,8 @@ void PlayerModel::draw(const ShaderLib& lib, const FigureStyle& st, const Pose& 
   gfx::setVec3(sh, lib.playerU.numberColor, st.numberColor);
   gfx::setFloat(sh, lib.playerU.kitTex, st.kitTexture.id ? 1.0f : 0.0f);
   gfx::setFloat(sh, lib.playerU.headTex, st.headTexture.id ? 1.0f : 0.0f);
+  // (hands and forearms are skin, but a keeper's are gloves and sleeves)
+  gfx::setFloat(sh, lib.playerU.limbSkin, st.role == FigureRole::Keeper ? 0.0f : 1.0f);
   gfx::setFloat(sh, lib.playerU.shadowPass, 0.0f);
   gfx::setVec4(sh, lib.playerU.tint, tint);
   material_.shader = sh;

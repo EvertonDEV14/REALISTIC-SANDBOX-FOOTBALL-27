@@ -329,6 +329,7 @@ uniform float uHeadTex;
 uniform float uShadowPass;
 uniform float uRim;
 uniform vec4 uTint;
+uniform float uLimbSkin;
 LIGHT_FNS
 float kitMask(vec2 uv) {
   float u = uv.x;
@@ -381,11 +382,36 @@ void main() {
   } else if (slot > 5.5 && slot < 6.5 && uHeadTex > 0.5) {
     vec4 t = TEX(texture2, vec2(0.5 + fract(vUv.x) * 0.5, 1.0 - vUv.y));
     base = mix(base, t.rgb, t.a);
+  } else if (slot > 6.5 && slot < 7.5 && abs(vUv.x - 0.5) < 0.18) {
+    base *= 0.42;  // the sole plate of the boot (u = 0.5 under the foot)
   }
   vec3 n = normalize(vNrm);
-  vec3 c = lightDiffuse(base, n);
-  if (slot > 6.5 && slot < 7.5) c += uSunColor * 0.35 * specTerm(n, vPos, 30.0);
   vec3 v = normalize(uViewPos - vPos);
+  float ndl = dot(n, -uSunDir);
+  float lam = max(ndl, 0.0);
+  bool limb = (slot > 7.5 && slot < 8.5) || (slot > 9.5 && slot < 10.5);  // hands, forearms
+  vec3 c;
+  if ((slot > 3.5 && slot < 5.5) || (limb && uLimbSkin > 0.5)) {
+    // skin: the sun reaches a little past the terminator, reddened there by
+    // the skin it goes through; a soft sheen
+    float wrap = clamp((ndl + 0.3) / 1.3, 0.0, 1.0);
+    vec3 amb = mix(uGroundAmb, uSkyAmb, n.y * 0.5 + 0.5);
+    c = base * (amb + uSunColor * (lam + (wrap - lam) * vec3(1.0, 0.5, 0.35)));
+    c += uSunColor * specTerm(n, vPos, 16.0) * 0.05 * lam;
+  } else {
+    c = lightDiffuse(base, n);
+    if ((slot > 5.5 && slot < 6.5) || (slot > 8.5 && slot < 9.5)) {
+      // hair, beard: a broad highlight in the colour of the hair
+      c += uSunColor * mix(base, vec3(1.0), 0.35) * specTerm(n, vPos, 14.0) * 0.3 * lam;
+    } else if (slot > 6.5 && slot < 7.5) {
+      c += uSunColor * 0.35 * specTerm(n, vPos, 30.0);
+    } else if (slot < 3.5 || limb || (slot > 11.5 && slot < 12.5)) {
+      // cloth (kit, keeper gloves and sleeves, flag): a sheen where it turns
+      // away in the sun, a weak broad highlight of the synthetic fibres
+      float sheen = pow(1.0 - max(dot(n, v), 0.0), 3.0) * lam;
+      c += uSunColor * (mix(base, vec3(1.0), 0.4) * sheen * 0.3 + vec3(specTerm(n, vPos, 10.0) * 0.04 * lam));
+    }
+  }
   float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * uRim;
   c += uSunColor * rim * 0.35;
   c = mix(c, uTint.rgb, uTint.a);
@@ -621,6 +647,7 @@ bool ShaderLib::init(std::string* warning) {
   playerU.rim = gfx::uniform(player, "uRim");
   playerU.tint = gfx::uniform(player, "uTint");
   playerU.prop = gfx::uniform(player, "uProp");
+  playerU.limbSkin = gfx::uniform(player, "uLimbSkin");
   if (player.id && player.id != rlGetShaderIdDefault() && player.locs) {
     player.locs[SHADER_LOC_MAP_SPECULAR] = gfx::uniform(player, "texture1");
     player.locs[SHADER_LOC_MAP_NORMAL] = gfx::uniform(player, "texture2");
