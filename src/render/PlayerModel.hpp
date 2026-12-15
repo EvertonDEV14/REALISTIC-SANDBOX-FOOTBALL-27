@@ -154,6 +154,18 @@ struct PlayerMeshBuilders {
 // Builds the meshes of one level on the CPU (no GPU needed).
 void buildPlayerMeshes(PlayerMeshBuilders& out, int limbSegments, bool light);
 
+// How a vertex of those meshes follows the skeleton: its bone and, at the
+// joints, a second bone pulling it by `w2` (0..1), so that the limbs bend
+// smoothly (linear blend of the two bones, as the player shader does).
+struct VertexSkin {
+  int bone = 0, bone2 = 0;
+  float w2 = 0.0f;
+};
+VertexSkin vertexSkin(const gfx::MeshBuilder& b, size_t vertex);
+// A bind-space point of the figure skinned by `s` in `pose` (figure space,
+// before pose.model).
+Vector3 skinPoint(const Pose& pose, Vector3 bindPoint, const VertexSkin& s);
+
 // Height in pixels of something `heightM` tall seen at `distance` metres.
 float projectedHeightPx(const Camera3D& cam, float heightM, float distance, int viewportHeight);
 // Level for a figure `heightPx` tall: light below `lightBelowPx`, with a

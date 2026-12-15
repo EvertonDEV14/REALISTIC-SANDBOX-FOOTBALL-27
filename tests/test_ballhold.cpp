@@ -75,11 +75,12 @@ FigureStyle figure(float heightM, float build, bool keeper) {
   return st;
 }
 
-// The footballer's mesh at rest: position, bone and material slot of every
-// vertex (the figure is skinned rigidly, one bone per vertex).
+// The footballer's mesh at rest: position, skinning (one or two bones) and
+// material slot of every vertex.
 struct RestMesh {
   std::vector<Vector3> pos;
-  std::vector<int> bone, slot;
+  std::vector<render::VertexSkin> skin;
+  std::vector<int> slot;
 };
 
 const RestMesh& restMesh() {
@@ -91,7 +92,7 @@ const RestMesh& restMesh() {
     for (size_t v = 0; v < b.base.vertexCount(); ++v) {
       Vector2 t = b.base.vertexUv2(v);
       m.pos.push_back(Vector3{p[v * 3], p[v * 3 + 1], p[v * 3 + 2]});
-      m.bone.push_back(static_cast<int>(std::lround(t.x)));
+      m.skin.push_back(render::vertexSkin(b.base, v));
       m.slot.push_back(static_cast<int>(std::lround(t.y)));
     }
   }
@@ -113,7 +114,7 @@ Grip grip(const Pose& pose, Vector3 ball) {
   for (size_t v = 0; v < rm.pos.size(); ++v) {
     if (rm.slot[v] == render::kSlotGloves) continue;  // the hands themselves
     if (rm.slot[v] == render::kSlotProp || rm.slot[v] == render::kSlotPropCloth || rm.slot[v] == render::kSlotSpare) continue;
-    Vector3 w = Vector3Transform(Vector3Transform(rm.pos[v], pose.skin[static_cast<size_t>(rm.bone[v])]), pose.model);
+    Vector3 w = Vector3Transform(render::skinPoint(pose, rm.pos[v], rm.skin[v]), pose.model);
     g.bodyDepth = std::max(g.bodyDepth, kBallRadius - Vector3Distance(w, ball));
   }
   // the centre inside the trunk (shirt and shorts rings) or the head, in the

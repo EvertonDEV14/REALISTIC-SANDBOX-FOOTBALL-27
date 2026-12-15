@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <numeric>
+#include <map>
 #include <type_traits>
 
 #include "core/Paths.hpp"
@@ -37,81 +37,33 @@ const Vector3 kJ[kBoneCount] = {
     {-0.10f, 0.085f, 0.0f},   // foot R
 };
 const Vector3 kWristL{0.21f, 0.885f, 0.0f}, kWristR{-0.21f, 0.885f, 0.0f};
+// The head: an ellipsoid sculpted into a skull and a face (headSurface).
 const Vector3 kHeadC{0.0f, 1.66f, 0.012f};
-const Vector3 kHeadR{0.093f, 0.118f, 0.104f};
+const Vector3 kHeadR{0.086f, 0.118f, 0.103f};
 
 Color tag(int group = 0, int style = 0) { return Color{static_cast<unsigned char>(group), static_cast<unsigned char>(style), 0, 255}; }
+// A vertex at a joint follows two bones: its own (uv2.x) and `bone2`, which
+// pulls it by `w2` (0..1), so the limbs bend smoothly instead of turning as
+// rigid pieces. Kept in the vertex colour: b = bone2, a = 255 - 255 * w2
+// (a = 255, the default, is one bone); see the player shader and skinOf.
+Color tag2(int bone2, float w2, int group = 0, int style = 0) {
+  Color c = tag(group, style);
+  c.b = static_cast<unsigned char>(bone2);
+  c.a = static_cast<unsigned char>(255 - std::lround(std::clamp(w2, 0.0f, 1.0f) * 255.0f));
+  return c;
+}
 Vector2 bs(int bone, int slot) { return {static_cast<float>(bone), static_cast<float>(slot)}; }
 uint16_t u16(size_t v) { return static_cast<uint16_t>(v); }
 
-// Point of an ellipsoid (lon 0 = +Z front, growing towards +X; lat -pi/2..pi/2).
-Vector3 ellipsoidPoint(Vector3 c, Vector3 r, float lat, float lon, Vector3* normal) {
-  Vector3 u{std::sin(lon) * std::cos(lat), std::sin(lat), std::cos(lon) * std::cos(lat)};
-  if (normal) *normal = Vector3Normalize({u.x / r.x, u.y / r.y, u.z / r.z});
-  return {c.x + u.x * r.x, c.y + u.y * r.y, c.z + u.z * r.z};
-}
-
-// Ellipsoid patch. uv.x = (lon + pi) / 2pi (0.5 = front), uv.y = (lat + pi/2) / pi.
-// `latLow(lon)` may raise the lower border per longitude (hairlines).
-template <typename LatLow>
-void patchFn(gfx::MeshBuilder& b, Vector3 c, Vector3 r, LatLow latLow, float lat1, float lon0, float lon1, int rings, int segs,
-             Color col, Vector2 uv2) {
-  size_t base = b.vertexCount();
-  for (int j = 0; j <= rings; ++j)
-    for (int i = 0; i <= segs; ++i) {
-      float lon = lon0 + (lon1 - lon0) * i / segs;
-      float l0 = latLow(lon);
-      float lat = l0 + (lat1 - l0) * j / rings;
-      Vector3 n;
-      Vector3 p = ellipsoidPoint(c, r, lat, lon, &n);
-      b.vertex(p, n, {(lon + PI) / (2 * PI), (lat + PI / 2) / PI}, col, uv2);
-    }
-  int stride = segs + 1;
-  for (int j = 0; j < rings; ++j)
-    for (int i = 0; i < segs; ++i) {
-      size_t a = base + static_cast<size_t>(j * stride + i);
-      b.quadIdx(u16(a), u16(a + 1), u16(a + stride + 1), u16(a + stride));
-    }
-}
-
-void patch(gfx::MeshBuilder& b, Vector3 c, Vector3 r, float lat0, float lat1, float lon0, float lon1, int rings, int segs, Color col,
-           Vector2 uv2) {
-  patchFn(b, c, r, [lat0](float) { return lat0; }, lat1, lon0, lon1, rings, segs, col, uv2);
-}
-
-void sphere(gfx::MeshBuilder& b, Vector3 c, Vector3 r, int rings, int segs, Color col, Vector2 uv2) {
-  patch(b, c, r, -PI / 2, PI / 2, -PI, PI, rings, segs, col, uv2);
-}
-
-// Vertical tube with elliptical rings (torso, shorts). Rings: {y, rx, rz}.
-// uv.x = 0 at the front (+Z) and 0.5 at the back, uv.y from v0 (bottom) to v1.
-void tube(gfx::MeshBuilder& b, const std::vector<Vector3>& rings, int segs, Color col, Vector2 uv2, float v0, float v1) {
-  size_t base = b.vertexCount();
-  float y0 = rings.front().x, y1 = rings.back().x;
-  for (size_t j = 0; j < rings.size(); ++j) {
-    const Vector3& rg = rings[j];
-    const Vector3& lo = rings[j > 0 ? j - 1 : j];
-    const Vector3& hi = rings[j + 1 < rings.size() ? j + 1 : j];
-    float dy = std::max(0.001f, hi.x - lo.x);
-    float slope = -(hi.y - lo.y) / dy;  // radius shrinking upwards -> normal tilts up
-    for (int i = 0; i <= segs; ++i) {
-      float s = static_cast<float>(i) / segs;
-      float lon = s * 2.0f * PI;
-      Vector3 p{std::sin(lon) * rg.y, rg.x, std::cos(lon) * rg.z};
-      Vector3 n = Vector3Normalize({std::sin(lon) / rg.y, slope / rg.y, std::cos(lon) / rg.z});
-      float v = v0 + (v1 - v0) * (rg.x - y0) / (y1 - y0);
-      b.vertex(p, n, {s, v}, col, uv2);
-    }
-  }
-  int stride = segs + 1;
-  for (size_t j = 0; j + 1 < rings.size(); ++j)
-    for (int i = 0; i < segs; ++i) {
-      size_t a = base + j * static_cast<size_t>(stride) + static_cast<size_t>(i);
-      b.quadIdx(u16(a), u16(a + 1), u16(a + stride + 1), u16(a + stride));
-    }
-}
-
 Vector3 lerp3(Vector3 a, Vector3 b, float t) { return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t}; }
+float sstep(float e0, float e1, float x) {
+  float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
+  return t * t * (3.0f - 2.0f * t);
+}
+float bump(float x, float c, float w) {
+  float d = (x - c) / w;
+  return std::exp(-d * d);
+}
 
 // Column-vector product a*b (b applied first).
 Matrix mul(const Matrix& a, const Matrix& b) { return MatrixMultiply(b, a); }
@@ -137,30 +89,249 @@ struct Detail {
   int fixed(int n) const { return light ? std::max(4, (n * 2 + 2) / 3) : n; }
 };
 
-// Hair cap that follows the head (grown by `grow`) with a hairline that is
-// higher on the forehead (latFront) than on the nape (latBack).
-void scalp(gfx::MeshBuilder& b, int style, float grow, float latFront, float latBack, float topBoost, int segs, int rings) {
-  Vector3 r{kHeadR.x + grow, kHeadR.y + grow + topBoost, kHeadR.z + grow};
-  Vector3 c{kHeadC.x, kHeadC.y - topBoost * 0.35f, kHeadC.z};
+// ---------------------------------------------------------------------------
+// Lofted pieces: the body is built from closed cross-sections ("rings")
+// joined into smooth surfaces, the way a modeller lofts a limb, with the
+// normals taken from the surface itself.
+// ---------------------------------------------------------------------------
+struct Ring {
+  Vector3 c{};                  // centre (bind space)
+  float side = 0.05f;           // half width towards the piece's side direction
+  float sideIn = -1.0f;         // half width the other way (< 0: the same as side)
+  float front = 0.05f;          // half depth of the front half
+  float back = 0.05f;           // half depth of the back half
+  float n = 2.0f, nBack = 2.0f; // roundness of the front / back half: 2 an ellipse, more squarer
+  float nIn = 0.0f;             // roundness of the half on the sideIn side (0: as n / nBack)
+  int bone = 0, bone2 = 0;      // skinning (see tag2)
+  float w2 = 0.0f;
+  float w2Back = -1.0f;         // bone2's pull at the back if >= 0 (w2 then at the front, blended round)
+  float v = 0.0f;               // texture v
+  bool light = true;            // kept in the light level
+};
+
+// Ring of a limb between bones a and b: `w` = how much b moves it (0..1);
+// the bone that moves it most is its own.
+Ring limbRing(Vector3 c, float side, float front, float back, int a, int b, float w, bool light = true) {
+  Ring r;
+  r.c = c;
+  r.side = side;
+  r.front = front;
+  r.back = back;
+  if (w > 0.5f) r.bone = b, r.bone2 = a, r.w2 = 1.0f - w;
+  else r.bone = a, r.bone2 = b, r.w2 = w;
+  r.light = light;
+  return r;
+}
+
+float signedPow(float x, float e) { return x < 0.0f ? -std::pow(-x, e) : std::pow(x, e); }
+
+// Surface through `rings` (in order along the piece), each a closed
+// cross-section of `segs` points spanned by `sideDir` and `frontDir`: u = 0
+// at the front, growing towards the side. A ring of zero size closes an
+// end. Faces point outwards whatever the order of the rings.
+void loft(gfx::MeshBuilder& b, const Detail& d, std::vector<Ring> rings, Vector3 sideDir, Vector3 frontDir, int segs, int slot,
+          int group = 0, int style = 0) {
+  if (d.light && rings.size() > 2) {
+    std::vector<Ring> kept;
+    for (size_t j = 0; j < rings.size(); ++j)
+      if (rings[j].light || j == 0 || j + 1 == rings.size()) kept.push_back(rings[j]);
+    rings.swap(kept);
+  }
+  const int nr = static_cast<int>(rings.size());
+  const int stride = segs + 1;
+  std::vector<Vector3> P(static_cast<size_t>(nr * stride));
+  auto at = [&](int j, int i) -> Vector3& { return P[static_cast<size_t>(j * stride + i)]; };
+  for (int j = 0; j < nr; ++j) {
+    const Ring& r = rings[static_cast<size_t>(j)];
+    for (int i = 0; i <= segs; ++i) {
+      float th = 2.0f * PI * static_cast<float>(i % segs) / segs;
+      float cs = std::cos(th), sn = std::sin(th);
+      bool fr = cs >= 0.0f, in = sn < 0.0f;
+      float e = 2.0f / (in && r.nIn > 0.0f ? r.nIn : fr ? r.n : r.nBack);
+      float f = (fr ? r.front : r.back) * signedPow(cs, e);
+      float s = (in && r.sideIn >= 0.0f ? r.sideIn : r.side) * signedPow(sn, e);
+      at(j, i) = Vector3Add(r.c, Vector3Add(Vector3Scale(sideDir, s), Vector3Scale(frontDir, f)));
+    }
+  }
+  // which way round is outwards (from a ring in the middle)
+  float turn = 0.0f;
+  {
+    int j = nr / 2;
+    for (int i = 0; i < segs; ++i) {
+      Vector3 pu = Vector3Subtract(at(j, (i + 1) % segs), at(j, (i + segs - 1) % segs));
+      Vector3 pv = Vector3Subtract(at(std::min(j + 1, nr - 1), i), at(std::max(j - 1, 0), i));
+      turn += Vector3DotProduct(Vector3CrossProduct(pu, pv), Vector3Subtract(at(j, i), rings[static_cast<size_t>(j)].c));
+    }
+  }
+  const float sgn = turn < 0.0f ? -1.0f : 1.0f;
+  size_t base = b.vertexCount();
+  for (int j = 0; j < nr; ++j) {
+    const Ring& r = rings[static_cast<size_t>(j)];
+    for (int i = 0; i <= segs; ++i) {
+      int ii = i % segs;
+      Vector3 pu = Vector3Subtract(at(j, (ii + 1) % segs), at(j, (ii + segs - 1) % segs));
+      Vector3 pv = Vector3Subtract(at(std::min(j + 1, nr - 1), ii), at(std::max(j - 1, 0), ii));
+      Vector3 n = Vector3Scale(Vector3CrossProduct(pu, pv), sgn);
+      if (Vector3Length(pu) < 1e-5f) {  // a closed end: along the piece, outwards
+        const Ring& o = rings[static_cast<size_t>(j == 0 ? 1 : j - 1)];
+        n = Vector3Subtract(r.c, o.c);
+      }
+      n = Vector3Normalize(n);
+      int b1 = r.bone, b2 = r.bone2;
+      float w = r.w2;
+      if (r.w2Back >= 0.0f) {
+        w += (r.w2Back - r.w2) * (0.5f - 0.5f * std::cos(2.0f * PI * static_cast<float>(ii) / segs));
+        if (w > 0.5f) std::swap(b1, b2), w = 1.0f - w;  // its own bone: the one that moves it most
+      }
+      b.vertex(at(j, i), n, {static_cast<float>(i) / segs, r.v}, tag2(b2, w, group, style), bs(b1, slot));
+    }
+  }
+  for (int j = 0; j + 1 < nr; ++j)
+    for (int i = 0; i < segs; ++i) {
+      size_t a = base + static_cast<size_t>(j * stride + i);
+      if (sgn > 0.0f) b.quadIdx(u16(a), u16(a + 1), u16(a + stride + 1), u16(a + stride));
+      else b.quadIdx(u16(a), u16(a + stride), u16(a + stride + 1), u16(a + 1));
+    }
+}
+
+// Ellipsoid on one bone (filling a joint, a bun...), uv v fixed at `v`.
+void blob(gfx::MeshBuilder& b, Vector3 c, Vector3 r, int rings, int segs, Color col, Vector2 uv2, float v) {
+  size_t first = b.vertexCount();
+  b.ellipsoid(c, r, rings, segs, col, uv2);
+  b.setUv(first, {0.0f, v});
+}
+
+// ---------------------------------------------------------------------------
+// The head
+// ---------------------------------------------------------------------------
+// A point of the head (bind space) by latitude and longitude (lon 0 = the
+// face, growing towards +X; lat -pi/2..pi/2): an ellipsoid sculpted into a
+// skull and a face, with the features where the painted face has them
+// (buildHeadImage: eyes on the equator, brows at lat 0.17, the mouth at lat
+// -0.49): a jaw narrowing to the chin, the chin, cheekbones, the brow over
+// the hollows of the eyes, the back of the skull, the neck under it.
+Vector3 headSurface(float lat, float lon) {
+  float cl = std::cos(lat), sl = std::sin(lat);
+  float front = std::max(0.0f, std::cos(lon)), back = std::max(0.0f, -std::cos(lon));
+  // (eased where they reach 0, at the sides, so that nothing creases there)
+  float frontS = front * front * (3.0f - 2.0f * front), backS = back * back * (3.0f - 2.0f * back);
+  float x = kHeadR.x * std::sin(lon) * cl, y = kHeadR.y * sl, z = kHeadR.z * std::cos(lon) * cl;
+  // a broad, flat face rather than an egg's point: wider between the front
+  // and the sides, at the height of the face
+  float face = sstep(-1.25f, -0.45f, lat) * (1.0f - sstep(0.45f, 1.1f, lat));
+  float diag = 2.0f * std::sin(lon) * front;  // sin(2 lon) on the face side, 0 behind
+  x *= 1.0f + 0.11f * face * diag * diag;
+  z *= 1.0f - 0.05f * face * std::pow(front, 6.0f);
+  // the jaw: the lower face narrows to the chin
+  float jaw = sstep(-0.3f, -1.25f, lat);
+  x *= 1.0f - 0.20f * jaw * (0.4f + 0.6f * frontS);
+  // the chin, forward and a little square
+  z += 0.011f * std::pow(front, 4.0f) * bump(lat, -1.08f, 0.22f);
+  y -= 0.005f * std::pow(front, 4.0f) * bump(lat, -1.2f, 0.2f);
+  // brow ridge over the eyes, the hollows of the eyes, cheekbones
+  z += 0.006f * std::pow(front, 3.0f) * bump(lat, 0.2f, 0.11f);
+  float eyes = bump(lat, 0.02f, 0.11f) * (bump(lon, 0.4f, 0.17f) + bump(lon, -0.4f, 0.17f));
+  float cheeks = bump(lat, -0.2f, 0.17f) * (bump(lon, 0.95f, 0.3f) + bump(lon, -0.95f, 0.3f));
+  Vector3 radial = Vector3Normalize({x, y, z});
+  float out = 0.004f * cheeks - 0.007f * eyes;
+  x += radial.x * out, y += radial.y * out, z += radial.z * out;
+  // the back of the skull, and the back of the lower head going into the neck
+  z -= 0.008f * back * back * bump(lat, 0.18f, 0.45f);
+  z += 0.03f * backS * sstep(-0.35f, -1.3f, lat) * std::sqrt(cl);
+  // a slightly flatter crown
+  y -= 0.007f * std::pow(std::max(0.0f, sl), 6.0f);
+  return {kHeadC.x + x, kHeadC.y + y, kHeadC.z + z};
+}
+
+// Outward normal of the head at (lat, lon).
+Vector3 headNormal(float lat, float lon) {
+  const float e = 0.006f;
+  Vector3 du = Vector3Subtract(headSurface(lat, lon + e), headSurface(lat, lon - e));
+  Vector3 dv = Vector3Subtract(headSurface(lat + e, lon), headSurface(lat - e, lon));
+  Vector3 n = Vector3CrossProduct(du, dv);
+  if (Vector3Length(n) < 1e-9f) n = Vector3Subtract(headSurface(lat, lon), kHeadC);  // the poles
+  return Vector3Normalize(n);
+}
+
+// Patch of a surface `grow(lat, lon)` out from the head (the head itself,
+// hair, beards): lat from latLow(lon) to latHigh(lon), lon from lon0 to lon1
+// (the edges follow the rows and columns, so they are clean lines), normals
+// from the grown surface. uv as on an ellipsoid (u = (lon + pi) / 2pi, v =
+// (lat + pi/2) / pi), so the painted face and hair keep their place.
+template <typename LatLow, typename LatHigh, typename Grow>
+void headPatch(gfx::MeshBuilder& b, LatLow latLow, LatHigh latHigh, float lon0, float lon1, int rings, int segs, Grow grow, Color col,
+               Vector2 uv2) {
+  auto F = [&](float lat, float lon) { return Vector3Add(headSurface(lat, lon), Vector3Scale(headNormal(lat, lon), grow(lat, lon))); };
+  size_t base = b.vertexCount();
+  const float e = 0.004f;
+  for (int j = 0; j <= rings; ++j)
+    for (int i = 0; i <= segs; ++i) {
+      float lon = lon0 + (lon1 - lon0) * i / segs;
+      float l0 = latLow(lon), l1 = latHigh(lon);
+      float lat = l0 + (l1 - l0) * j / rings;
+      Vector3 p = F(lat, lon);
+      Vector3 n = Vector3CrossProduct(Vector3Subtract(F(lat, lon + e), F(lat, lon - e)), Vector3Subtract(F(lat + e, lon), F(lat - e, lon)));
+      if (Vector3Length(n) < 1e-9f || lat > PI / 2 - 0.01f) n = headNormal(lat, lon);
+      b.vertex(p, Vector3Normalize(n), {(lon + PI) / (2 * PI), (lat + PI / 2) / PI}, col, uv2);
+    }
+  int stride = segs + 1;
+  for (int j = 0; j < rings; ++j)
+    for (int i = 0; i < segs; ++i) {
+      size_t a = base + static_cast<size_t>(j * stride + i);
+      b.quadIdx(u16(a), u16(a + 1), u16(a + stride + 1), u16(a + stride));
+    }
+}
+
+// Hair cap over the head from a hairline higher on the forehead (latFront)
+// than on the nape (latBack): `grow` thick, thinning out over `band` (rad)
+// to `edgeMin` of that at the hairline (no helmet edge), `topBoost` more on
+// the crown; `wave` (0..1) curls.
+void scalp(gfx::MeshBuilder& b, int style, float grow, float latFront, float latBack, float topBoost, int segs, int rings,
+           float wave = 0.0f, float band = 0.32f, float edgeMin = 0.4f) {
   auto low = [latFront, latBack](float lon) {
     float f = 0.5f + 0.5f * std::cos(lon);  // 1 at the front, 0 at the back
     return latBack + (latFront - latBack) * f;
   };
-  patchFn(b, c, r, low, PI / 2, -PI, PI, rings, segs, tag(1, style), bs(kHead, kSlotHair));
+  auto g = [&](float lat, float lon) {
+    float edge = sstep(low(lon) - 0.02f, low(lon) + band, lat);
+    float curls = wave > 0.0f ? wave * edge * (0.5f + 0.5f * std::sin(lat * 15.0f + 1.7f * std::sin(lon * 4.0f)) * std::sin(lon * 12.0f + lat * 4.0f))
+                              : 0.0f;
+    return std::max(0.0022f, (grow + curls * 0.012f) * (edgeMin + (1.0f - edgeMin) * edge)) +
+           topBoost * std::pow(std::max(0.0f, std::sin(lat)), 2.0f);
+  };
+  headPatch(b, low, [](float) { return PI / 2; }, -PI, PI, rings, segs, g, tag(1, style), bs(kHead, kSlotHair));
 }
 
-// Beard pieces leave the lips free: chin (below the mouth), cheeks and moustache.
-void beardPieces(gfx::MeshBuilder& b, const Detail& d, int style, float grow, bool chin, float chinWidth, bool cheeks, bool moustache,
-                 float chinDrop) {
-  Vector3 r{kHeadR.x + grow, kHeadR.y + grow, kHeadR.z + grow};
-  Color col = tag(2, style);
-  Vector2 uv = bs(kHead, kSlotBeard);
-  if (chin) patch(b, kHeadC, {r.x, r.y + chinDrop, r.z}, -1.42f, -0.575f, -chinWidth, chinWidth, d.rings(4), d.fixed(8), col, uv);
-  if (cheeks) {
-    patch(b, kHeadC, r, -1.30f, -0.20f, 0.30f, 1.52f, d.rings(5), d.fixed(6), col, uv);
-    patch(b, kHeadC, r, -1.30f, -0.20f, -1.52f, -0.30f, d.rings(5), d.fixed(6), col, uv);
+// The line under which a beard grows on the cheeks: from the sideburns
+// (by the middle of the ears) down to the corners of the mouth; `a` = |lon|.
+float cheekLine(float a) { return -0.40f + 0.30f * sstep(0.42f, 1.42f, a); }
+
+// A piece of beard over the head between lat lo(lon)..hi(lon) and lon -w..w
+// (its edges follow the rows and columns: clean lines along the skin),
+// `grow` thick and thinning to 1.5 mm at the edges, `chinDrop` more under
+// the chin.
+template <typename Lo, typename Hi>
+void beardPatch(gfx::MeshBuilder& b, const Detail& d, int style, float grow, float chinDrop, float w, Lo lo, Hi hi, int rings, int segs) {
+  auto g = [&](float lat, float lon) {
+    float edge = sstep(hi(lon), hi(lon) - 0.1f, lat) * sstep(lo(lon), lo(lon) + 0.1f, lat) * sstep(w, w - 0.12f, std::fabs(lon));
+    return 0.0015f + (grow - 0.0015f) * edge + chinDrop * edge * sstep(-0.95f, -1.35f, lat);
+  };
+  headPatch(b, lo, hi, -w, w, d.rings(rings), d.fixed(segs), g, tag(2, style), bs(kHead, kSlotBeard));
+}
+
+// A beard style: the jaw and cheeks up to the cheek line (or the chin only),
+// leaving the lips clear, and the moustache over the upper lip.
+void beard(gfx::MeshBuilder& b, const Detail& d, int style, float grow, float chinDrop, bool cheeks, bool chin, bool moustache) {
+  if (cheeks || chin) {
+    auto lo = [](float) { return -1.45f; };
+    auto hi = [cheeks](float lon) {
+      float a = std::fabs(lon);
+      return cheeks ? -0.59f + (cheekLine(a) + 0.59f) * sstep(0.40f, 0.58f, a) : -0.59f;
+    };
+    beardPatch(b, d, style, grow, chinDrop, cheeks ? 1.5f : 0.36f, lo, hi, 10, cheeks ? 28 : 10);
   }
-  if (moustache) patch(b, kHeadC, r, -0.462f, -0.36f, -0.44f, 0.44f, d.rings(2), d.fixed(8), col, uv);
+  if (moustache)
+    beardPatch(b, d, style, grow * 0.9f, 0.0f, 0.46f, [](float) { return -0.47f; }, [](float) { return -0.335f; }, 3, 10);
 }
 
 void buildMesh(gfx::MeshBuilder& b, int seg, bool light) {
@@ -168,107 +339,391 @@ void buildMesh(gfx::MeshBuilder& b, int seg, bool light) {
   d.light = light;
   d.ls = light ? 6 : std::max(6, seg);
   const int ls = d.ls;
-  // ---- Torso (shirt) ----
-  tube(b,
-       {{0.93f, 0.150f, 0.104f},
-        {1.05f, 0.157f, 0.107f},
-        {1.20f, 0.178f, 0.117f},
-        {1.33f, 0.190f, 0.121f},
-        {1.42f, 0.196f, 0.112f},
-        {1.475f, 0.135f, 0.088f},
-        {1.505f, 0.066f, 0.060f}},
-       ls + d.extra(6), tag(), bs(kSpine, kSlotShirt), 0.0f, 1.0f);
-  // ---- Shorts ----
-  tube(b, {{0.80f, 0.172f, 0.120f}, {0.92f, 0.168f, 0.117f}, {1.0f, 0.163f, 0.113f}}, ls + d.extra(4), tag(), bs(kPelvis, kSlotShorts), 0.0f,
-       1.0f);
-  // ---- Neck and head ----
-  b.cylinder({0, 1.455f, -0.004f}, {0, 1.575f, 0.008f}, 0.056f, 0.052f, ls, tag(), false, bs(kHead, kSlotSkin));
-  sphere(b, kHeadC, kHeadR, d.rings(12), ls + d.extra(8), tag(), bs(kHead, kSlotFace));
-  if (!light) {  // nose and ears: a pixel or two at a distance
-    sphere(b, {0.0f, 1.646f, 0.110f}, {0.017f, 0.027f, 0.021f}, 4, 6, tag(), bs(kHead, kSlotSkin));
-    for (int s = -1; s <= 1; s += 2) sphere(b, {s * 0.092f, 1.655f, 0.0f}, {0.015f, 0.03f, 0.022f}, 4, 6, tag(), bs(kHead, kSlotSkin));
-  }
-  // ---- Hair styles (group 1, style = HairStyle) ----
-  const int hs = ls + d.extra(6), hr = d.rings(7);
-  scalp(b, 1, 0.0045f, 0.62f, -0.30f, 0.0f, hs, hr);   // buzz
-  scalp(b, 2, 0.011f, 0.56f, -0.36f, 0.006f, hs, hr);  // short
-  scalp(b, 3, 0.019f, 0.44f, -0.62f, 0.010f, hs, hr);  // medium
-  scalp(b, 4, 0.019f, 0.46f, -0.70f, 0.008f, hs, hr);  // long: cap + fall on the back
+  const Vector3 X{1, 0, 0}, Y{0, 1, 0}, Z{0, 0, 1};
+
+  // ---- Torso (shirt), tucked into the shorts: a chest, shoulder blades and
+  // the slope of the shoulders up to a ribbed neckline. v: 0 at the waist,
+  // 1 at the neckline (the top 6% is the collar, see the player shader).
   {
-    size_t first = b.vertexCount();
-    patch(b, {0, 0, 0}, {0.104f, 0.17f, 0.05f}, -PI / 2, PI / 2, -PI, PI, d.rings(6), ls + d.extra(2), tag(1, 4), bs(kHead, kSlotHair));
-    b.transform(first, mul(T({0.0f, 1.565f, -0.068f}), MatrixRotateX(0.12f)));
+    struct S {
+      float y, rx, f, bk, cz, n;
+      bool light;
+    };
+    const S t[] = {
+        {0.93f, 0.146f, 0.097f, 0.098f, 0.000f, 2.2f, true},   {1.00f, 0.150f, 0.099f, 0.100f, 0.000f, 2.25f, false},
+        {1.09f, 0.158f, 0.106f, 0.106f, 0.003f, 2.3f, true},   {1.19f, 0.166f, 0.113f, 0.109f, 0.005f, 2.35f, false},
+        {1.28f, 0.172f, 0.120f, 0.112f, 0.006f, 2.45f, true},  {1.35f, 0.176f, 0.118f, 0.117f, 0.003f, 2.6f, false},
+        {1.41f, 0.182f, 0.106f, 0.118f, -0.004f, 2.8f, true},  {1.445f, 0.184f, 0.094f, 0.104f, -0.008f, 2.7f, false},
+        {1.472f, 0.158f, 0.080f, 0.088f, -0.009f, 2.4f, true}, {1.492f, 0.112f, 0.068f, 0.072f, -0.007f, 2.1f, false},
+        {1.501f, 0.074f, 0.062f, 0.064f, -0.005f, 2.0f, true},
+    };
+    std::vector<Ring> rings;
+    for (const S& s : t) {
+      Ring r;
+      r.c = {0.0f, s.y, s.cz};
+      r.side = s.rx;
+      r.front = s.f;
+      r.back = s.bk;
+      r.n = r.nBack = s.n;
+      r.bone = kSpine;
+      r.bone2 = kPelvis;
+      r.w2 = 0.45f * sstep(1.06f, 0.93f, s.y);  // the waist follows the hips a little
+      r.v = s.y <= 1.445f ? (s.y - 0.93f) / 0.575f * 1.04f : 0.92f + 0.02f * (s.y - 1.445f) / 0.047f;
+      r.light = s.light;
+      rings.push_back(r);
+    }
+    // the collar: a rib round the neck and its inside going down into the shirt
+    Ring c1 = rings.back();
+    c1.c.y = 1.509f, c1.side = 0.066f, c1.front = 0.057f, c1.back = 0.059f, c1.v = 0.99f;
+    Ring c2 = c1;
+    c2.c.y = 1.497f, c2.side = 0.059f, c2.front = 0.051f, c2.back = 0.053f;
+    rings.back().v = 0.95f;
+    rings.push_back(c1);
+    rings.push_back(c2);
+    loft(b, d, rings, X, Z, ls + d.extra(8), kSlotShirt);
   }
-  {  // afro: large rounded volume above the forehead
-    Vector3 c{0.0f, 1.692f, -0.012f}, r{0.142f, 0.132f, 0.136f};
-    auto low = [](float lon) { return -0.38f + 0.86f * (0.5f + 0.5f * std::cos(lon)); };
-    patchFn(b, c, r, low, PI / 2, -PI, PI, d.rings(8), ls + d.extra(8), tag(1, 5), bs(kHead, kSlotHair));
+  // ---- Shorts: the crotch between their two halves (see the legs), seen
+  // only where the legs part ----
+  {
+    const float t[][4] = {{0.95f, 0.10f, 0.09f, 0.10f}, {0.90f, 0.085f, 0.075f, 0.085f}, {0.87f, 0.06f, 0.05f, 0.06f},
+                          {0.845f, 0.035f, 0.03f, 0.035f}, {0.835f, 0.0f, 0.0f, 0.0f}};
+    std::vector<Ring> rings;
+    for (const auto& s : t) {
+      Ring r;
+      r.c = {0.0f, s[0], 0.0f};
+      r.side = s[1], r.front = s[2], r.back = s[3];
+      r.bone = kPelvis;
+      rings.push_back(r);
+    }
+    loft(b, d, rings, X, Z, ls, kSlotShorts);
   }
-  {  // curly: cap + curls
-    scalp(b, 6, 0.020f, 0.50f, -0.45f, 0.008f, hs, hr);
-    for (int k = 0; k < 16; ++k) {
-      float lon = -PI + 2 * PI * gfx::hash01(static_cast<uint32_t>(k * 3 + 1));
-      float lat = -0.15f + 1.45f * gfx::hash01(static_cast<uint32_t>(k * 7 + 5));
-      float hairline = -0.45f + 0.95f * (0.5f + 0.5f * std::cos(lon));
-      if (lat < hairline + 0.05f) lat = hairline + 0.12f;
-      Vector3 p = ellipsoidPoint(kHeadC, {kHeadR.x + 0.022f, kHeadR.y + 0.022f, kHeadR.z + 0.022f}, lat, lon, nullptr);
-      sphere(b, p, {0.03f, 0.028f, 0.03f}, d.rings(3), d.fixed(5), tag(1, 6), bs(kHead, kSlotHair));
+  // ---- Neck: from inside the collar up under the jaw, turning with the
+  // head above and with the shoulders below ----
+  {
+    std::vector<Ring> rings;
+    const float t[][4] = {{1.44f, 0.060f, 0.052f, 0.060f}, {1.49f, 0.055f, 0.050f, 0.055f}, {1.54f, 0.051f, 0.051f, 0.050f},
+                          {1.59f, 0.050f, 0.052f, 0.050f}, {1.625f, 0.046f, 0.046f, 0.046f}};
+    for (const auto& s : t) {
+      Ring r = limbRing({0.0f, s[0], s[0] > 1.6f ? 0.004f : 0.0f}, s[1], s[2], s[3], kSpine, kHead, sstep(1.45f, 1.6f, s[0]));
+      rings.push_back(r);
+    }
+    loft(b, d, rings, X, Z, ls, kSlotSkin);
+  }
+  // ---- Head, nose and ears ----
+  headPatch(b, [](float) { return -PI / 2; }, [](float) { return PI / 2; }, -PI, PI, d.rings(16), ls + d.extra(12),
+            [](float, float) { return 0.0f; }, tag(), bs(kHead, kSlotFace));
+  if (!light) {  // a pixel or two at a distance
+    // nose: from the bridge between the eyes down to the tip and the wings
+    std::vector<Ring> rings;
+    const float t[][5] = {{1.674f, 0.0068f, 0.0030f, 0.006f, -0.006f}, {1.657f, 0.0078f, 0.0075f, 0.006f, -0.003f},
+                          {1.641f, 0.0090f, 0.0122f, 0.006f, 0.000f},  {1.629f, 0.0117f, 0.0148f, 0.006f, 0.001f},
+                          {1.620f, 0.0130f, 0.0118f, 0.006f, -0.001f}, {1.615f, 0.0076f, 0.0056f, 0.006f, -0.004f},
+                          {1.613f, 0.0010f, 0.0010f, 0.001f, -0.005f}};
+    for (const auto& s : t) {
+      float lat = std::asin(std::clamp((s[0] - kHeadC.y) / kHeadR.y, -1.0f, 1.0f));
+      Vector3 face = headSurface(lat, 0.0f);
+      Ring r;
+      r.c = {0.0f, s[0], face.z + s[4]};
+      r.side = s[1], r.front = s[2], r.back = s[3];
+      r.bone = kHead;
+      rings.push_back(r);
+    }
+    loft(b, d, rings, X, Z, 8, kSlotSkin);
+    // ears: a shell leaning back, its rim out from the head
+    for (int s = -1; s <= 1; s += 2) {
+      size_t first = b.vertexCount();
+      b.ellipsoid({0, 0, 0}, {0.010f, 0.030f, 0.0175f}, 5, 8, tag(), bs(kHead, kSlotSkin));
+      Vector3 at = headSurface(-0.08f, s * PI / 2);
+      b.transform(first, mul(T({at.x + s * 0.004f, at.y, at.z - 0.006f}), mul(MatrixRotateX(-0.22f), MatrixRotateY(-s * 0.25f))));
     }
   }
-  {  // mohawk: shaved sides + crest
-    scalp(b, 7, 0.0035f, 0.62f, -0.30f, 0.0f, hs, hr);
-    size_t first = b.vertexCount();
-    b.box(Vector3{0, 0, 0}, Vector3{0.017f, 0.032f, 0.095f}, tag(1, 7), bs(kHead, kSlotHair));
-    b.transform(first, mul(T({0.0f, 1.772f, -0.005f}), MatrixRotateX(-0.25f)));
+  // ---- Hair styles (group 1, style = HairStyle) ----
+  const int hs = ls + d.extra(10), hr = d.rings(9);
+  scalp(b, 1, 0.004f, 0.62f, -0.32f, 0.0f, hs, hr);    // buzz
+  scalp(b, 2, 0.011f, 0.55f, -0.38f, 0.007f, hs, hr);  // short
+  scalp(b, 3, 0.019f, 0.45f, -0.62f, 0.010f, hs, hr);  // medium
+  scalp(b, 4, 0.019f, 0.47f, -0.74f, 0.008f, hs, hr);  // long: cap + hair down the back
+  {
+    // hair falling from round the back of the head, from where it is widest,
+    // onto the upper back: an outside and an inside face, thinner and shorter
+    // towards its edges behind the ears; the lower part follows the back
+    const int cs = d.fixed(16), cr = d.rings(7);
+    const float lonA = 1.3f, latTop = 0.15f;
+    auto curtain = [&](float t, float a, float in) {
+      float lon = PI + lonA * a, edge = 1.0f - a * a;
+      Vector3 top = Vector3Add(headSurface(latTop, lon), Vector3Scale(headNormal(latTop, lon), 0.021f));  // on the cap
+      Vector3 out{std::sin(lon), 0.0f, std::cos(lon)};
+      float len = 0.13f + 0.12f * edge;
+      float o = 0.032f * t * t * (0.4f + 0.6f * edge) - in * 0.011f * (1.0f - 0.5f * t) * (0.3f + 0.7f * edge);
+      return Vector3Add(Vector3Add(top, Vector3Scale(out, o)), Vector3{0.0f, -len * t, 0.0f});
+    };
+    for (int face = 0; face < 2; ++face) {
+      size_t base = b.vertexCount();
+      float in = static_cast<float>(face);
+      for (int j = 0; j <= cr; ++j)
+        for (int i = 0; i <= cs; ++i) {
+          float t = static_cast<float>(j) / cr, a = -1.0f + 2.0f * i / cs, lon = PI + lonA * a;
+          const float e = 0.01f;
+          Vector3 n = Vector3CrossProduct(Vector3Subtract(curtain(t, a + e, in), curtain(t, a - e, in)),
+                                          Vector3Subtract(curtain(t + e, a, in), curtain(t - e, a, in)));
+          if (Vector3DotProduct(n, Vector3{std::sin(lon), 0.0f, std::cos(lon)}) < 0.0f) n = Vector3Negate(n);  // away from the head
+          if (face == 1) n = Vector3Negate(n);
+          b.vertex(curtain(t, a, in), Vector3Normalize(n), {(lon + PI) / (2 * PI), 0.3f * (1.0f - t)},
+                   tag2(kSpine, 0.6f * sstep(0.3f, 1.0f, t), 1, 4), bs(kHead, kSlotHair));
+        }
+      int stride = cs + 1;
+      for (int j = 0; j < cr; ++j)
+        for (int i = 0; i < cs; ++i) {
+          size_t a = base + static_cast<size_t>(j * stride + i);
+          if (face == 0) b.quadIdx(u16(a), u16(a + stride), u16(a + stride + 1), u16(a + 1));
+          else b.quadIdx(u16(a), u16(a + 1), u16(a + stride + 1), u16(a + stride));
+        }
+    }
   }
-  {  // ponytail
-    scalp(b, 8, 0.015f, 0.50f, -0.40f, 0.004f, hs, hr);
-    b.cylinder({0.0f, 1.71f, -0.1f}, {0.0f, 1.50f, -0.165f}, 0.034f, 0.016f, ls, tag(1, 8), true, bs(kHead, kSlotHair));
+  scalp(b, 5, 0.05f, 0.40f, -0.66f, 0.014f, ls + d.extra(14), d.rings(11), 0.0f, 0.9f, 0.12f);  // afro: a round volume
+  scalp(b, 6, 0.022f, 0.48f, -0.50f, 0.008f, light ? hs : ls + 24, light ? hr : 14, light ? 0.0f : 1.0f);  // curly
+  {  // mohawk: shaved sides and a crest from the forehead to the nape
+    scalp(b, 7, 0.0035f, 0.62f, -0.32f, 0.0f, hs, hr);
+    const int cn = d.fixed(16), cw = d.fixed(6);
+    size_t base = b.vertexCount();
+    auto crest = [&](float t, float s) {
+      // along the middle of the head from the forehead (t 0) to the nape (t 1)
+      float lat = 0.75f + (PI - 0.75f + 0.35f) * t;  // over the top and down the back
+      float lt = lat > PI / 2 ? PI - lat : lat;
+      float lon = lat > PI / 2 ? PI : 0.0f;
+      Vector3 p = headSurface(lt, lon), n = headNormal(lt, lon);
+      float h = 0.038f * std::sin(PI * std::clamp(t * 1.1f, 0.0f, 1.0f)) + 0.006f;
+      float w = 0.017f;
+      float a = s * PI;  // -pi..pi round the crest
+      return Vector3Add(Vector3Add(p, Vector3Scale(n, h * std::max(0.0f, std::cos(a * 0.5f)))), Vector3{w * std::sin(a * 0.5f), 0.0f, 0.0f});
+    };
+    for (int j = 0; j <= cn; ++j)
+      for (int i = 0; i <= cw; ++i) {
+        float t = static_cast<float>(j) / cn, s = -1.0f + 2.0f * i / cw;
+        Vector3 p = crest(t, s);
+        Vector3 n = Vector3CrossProduct(Vector3Subtract(crest(t, s + 0.02f), crest(t, s - 0.02f)),
+                                        Vector3Subtract(crest(t + 0.01f, s), crest(t - 0.01f, s)));
+        b.vertex(p, Vector3Normalize(n), {0.5f, 0.9f}, tag(1, 7), bs(kHead, kSlotHair));
+      }
+    int stride = cw + 1;
+    for (int j = 0; j < cn; ++j)
+      for (int i = 0; i < cw; ++i) {
+        size_t a = base + static_cast<size_t>(j * stride + i);
+        b.quadIdx(u16(a), u16(a + 1), u16(a + stride + 1), u16(a + stride));
+      }
+  }
+  {  // ponytail: a tapering tail from the crown down the back, and its band
+    scalp(b, 8, 0.014f, 0.50f, -0.42f, 0.004f, hs, hr);
+    std::vector<Ring> rings;
+    const float t[][4] = {{1.725f, -0.098f, 0.022f, 0.0f}, {1.70f, -0.118f, 0.026f, 0.0f}, {1.64f, -0.138f, 0.024f, 0.0f},
+                          {1.58f, -0.150f, 0.020f, 0.0f},  {1.52f, -0.158f, 0.014f, 0.0f}, {1.49f, -0.160f, 0.002f, 0.0f}};
+    for (const auto& s : t) {
+      Ring r;
+      r.c = {0.0f, s[0], s[1]};
+      r.side = s[2], r.front = s[2] * 0.85f, r.back = s[2] * 0.85f;
+      r.bone = kHead;
+      r.v = 0.3f;
+      rings.push_back(r);
+    }
+    loft(b, d, rings, X, Z, d.fixed(8), kSlotHair, 1, 8);
   }
   {  // bun
-    scalp(b, 9, 0.012f, 0.50f, -0.40f, 0.004f, hs, hr);
-    sphere(b, {0.0f, 1.77f, -0.072f}, {0.05f, 0.045f, 0.05f}, d.rings(5), d.fixed(8), tag(1, 9), bs(kHead, kSlotHair));
+    scalp(b, 9, 0.012f, 0.50f, -0.42f, 0.004f, hs, hr);
+    blob(b, {0.0f, 1.772f, -0.07f}, {0.048f, 0.042f, 0.048f}, d.rings(6), d.fixed(10), tag(1, 9), bs(kHead, kSlotHair), 0.9f);
   }
   // ---- Beards (group 2, style = BeardStyle) ----
-  beardPieces(b, d, 1, 0.0022f, true, 0.62f, true, true, 0.0f);    // stubble
-  beardPieces(b, d, 2, 0.008f, true, 0.34f, false, true, 0.006f);  // goatee
-  beardPieces(b, d, 3, 0.007f, true, 0.62f, true, true, 0.004f);   // short
-  beardPieces(b, d, 4, 0.016f, true, 0.66f, true, true, 0.022f);   // full
-  beardPieces(b, d, 5, 0.008f, false, 0.0f, false, true, 0.0f);    // moustache
-  // ---- Arms ----
+  beard(b, d, 1, 0.0022f, 0.0f, true, true, true);    // stubble
+  beard(b, d, 2, 0.008f, 0.006f, false, true, true);  // goatee
+  beard(b, d, 3, 0.007f, 0.004f, true, true, true);   // short
+  beard(b, d, 4, 0.015f, 0.02f, true, true, true);    // full
+  beard(b, d, 5, 0.008f, 0.0f, false, false, true);   // moustache
+
+  // ---- Arms: a sleeve over the shoulder, the arm bending smoothly at the
+  // elbow, hands with a thumb and the fingers together ----
   for (int side = 0; side < 2; ++side) {
     float sx = side == 0 ? 1.0f : -1.0f;
     int upper = side == 0 ? kUpperArmL : kUpperArmR;
     int fore = side == 0 ? kForearmL : kForearmR;
     Vector3 sh = kJ[upper], el = kJ[fore];
     Vector3 wr = side == 0 ? kWristL : kWristR;
-    sphere(b, sh, {0.064f, 0.064f, 0.062f}, d.rings(5), ls, tag(), bs(upper, kSlotSleeve));
-    Vector3 mid = lerp3(sh, el, 0.62f);
-    b.cylinder(sh, mid, 0.058f, 0.050f, ls, tag(), false, bs(upper, kSlotSleeve));
-    // below the sleeve: skin for outfield players, sleeve for keepers (forearm slot)
-    b.cylinder(Vector3Add(mid, {0, 0.01f, 0}), el, 0.045f, 0.040f, ls, tag(), false, bs(upper, kSlotForearm));
-    sphere(b, el, {0.041f, 0.041f, 0.041f}, d.rings(4), ls, tag(), bs(fore, kSlotForearm));
-    b.cylinder(el, wr, 0.040f, 0.031f, ls, tag(), false, bs(fore, kSlotForearm));
-    sphere(b, {wr.x + sx * 0.004f, wr.y - 0.065f, wr.z + 0.008f}, {0.032f, 0.072f, 0.026f}, d.rings(5), ls, tag(), bs(fore, kSlotGloves));
+    Vector3 out{sx, 0.0f, 0.0f};
+    auto along = [&](float t) { return t <= 1.0f ? lerp3(sh, el, t) : lerp3(el, wr, t - 1.0f); };  // 0 shoulder, 1 elbow, 2 wrist
+    // sleeve: a rounded cap over the shoulder, held by the shoulders at the
+    // top and turning with the arm below, down to the hem
+    {
+      std::vector<Ring> rings;
+      // (y, centre, out, in towards the neck, front and back, shoulders' hold):
+      // the top inside the shoulder, the deltoid rounding out of its side
+      const float cap[][6] = {{1.448f, 0.174f, 0.010f, 0.010f, 0.010f, 0.75f}, {1.440f, 0.180f, 0.028f, 0.036f, 0.026f, 0.6f},
+                              {1.426f, 0.185f, 0.044f, 0.056f, 0.040f, 0.42f}, {1.408f, 0.189f, 0.053f, 0.066f, 0.050f, 0.25f}};
+      for (const auto& c : cap) {
+        Ring r = limbRing({sx * c[1], c[0], -0.002f}, c[2], c[4], c[4] * 0.98f, upper, kSpine, c[5]);
+        r.sideIn = c[3];
+        r.v = 0.1f * (1.448f - c[0]) / 0.06f;
+        rings.push_back(r);
+      }
+      const float t[][4] = {{0.15f, 0.057f, 0.056f, 0.056f}, {0.32f, 0.055f, 0.054f, 0.053f}, {0.48f, 0.053f, 0.052f, 0.051f},
+                            {0.56f, 0.0525f, 0.0515f, 0.0505f}, {0.55f, 0.047f, 0.047f, 0.046f}};
+      for (const auto& c : t) {
+        Ring r = limbRing(along(c[0]), c[1], c[2], c[3], upper, kSpine, 0.0f);
+        r.v = std::min(1.0f, 0.1f + 0.9f * c[0] / 0.56f);
+        rings.push_back(r);
+      }
+      loft(b, d, rings, out, Z, ls, kSlotSleeve);
+    }
+    // the arm: biceps, the elbow, the forearm flattening to the wrist
+    // (skin, or the keeper's long sleeve)
+    {
+      std::vector<Ring> rings;
+      const float t[][5] = {{0.42f, 0.050f, 0.050f, 0.050f, 1},  {0.62f, 0.047f, 0.052f, 0.048f, 0}, {0.80f, 0.044f, 0.047f, 0.045f, 1},
+                            {0.92f, 0.041f, 0.042f, 0.043f, 0},  {1.0f, 0.040f, 0.040f, 0.044f, 1},  {1.1f, 0.042f, 0.041f, 0.042f, 0},
+                            {1.3f, 0.039f, 0.043f, 0.040f, 1},   {1.55f, 0.033f, 0.037f, 0.034f, 0}, {1.8f, 0.026f, 0.032f, 0.029f, 1},
+                            {2.0f, 0.022f, 0.028f, 0.026f, 1}};
+      for (const auto& s : t) rings.push_back(limbRing(along(s[0]), s[1], s[2], s[3], upper, fore, sstep(0.88f, 1.12f, s[0]), s[4] > 0.5f));
+      loft(b, d, rings, out, Z, ls, kSlotForearm);
+      if (!light) blob(b, el, {0.036f, 0.036f, 0.036f}, 4, 8, tag(), bs(fore, kSlotForearm), 0.5f);  // keeps the elbow round when bent
+    }
+    // hand: the palm towards the thigh, the thumb in front, the fingers
+    // together and a little bent (skin, or the keeper's gloves)
+    {
+      std::vector<Ring> rings;
+      const float t[][6] = {{0.893f, 0.019f, 0.025f, 0.023f, 0.000f, 0.001f}, {0.868f, 0.0185f, 0.034f, 0.030f, 0.000f, 0.004f},
+                            {0.840f, 0.0175f, 0.039f, 0.035f, -0.001f, 0.006f}, {0.810f, 0.0160f, 0.040f, 0.036f, -0.002f, 0.006f},
+                            {0.787f, 0.0135f, 0.037f, 0.034f, -0.005f, 0.006f}, {0.764f, 0.0120f, 0.033f, 0.031f, -0.010f, 0.007f},
+                            {0.745f, 0.0105f, 0.028f, 0.027f, -0.016f, 0.008f}, {0.734f, 0.0075f, 0.019f, 0.018f, -0.020f, 0.008f},
+                            {0.729f, 0.0010f, 0.003f, 0.003f, -0.022f, 0.008f}};
+      for (const auto& s : t) {
+        Ring r;
+        r.c = {wr.x + sx * s[4], s[0], wr.z + s[5]};
+        r.side = s[1], r.front = s[2], r.back = s[3], r.n = r.nBack = 2.6f;
+        r.bone = fore;
+        r.light = rings.size() % 2 == 0;
+        rings.push_back(r);
+      }
+      loft(b, d, rings, out, Z, light ? 6 : std::max(8, ls - 2), kSlotGloves);
+      if (!light) {  // (a pixel at a distance)
+        std::vector<Ring> thumb;
+        const float th[][4] = {{0.868f, 0.012f, 0.000f, 0.020f}, {0.846f, 0.0115f, -0.004f, 0.031f}, {0.824f, 0.0105f, -0.007f, 0.040f},
+                               {0.806f, 0.0095f, -0.009f, 0.046f}, {0.797f, 0.0060f, -0.010f, 0.049f}, {0.793f, 0.0010f, -0.010f, 0.050f}};
+        for (const auto& s : th) {
+          Ring r;
+          r.c = {wr.x + sx * s[2], s[0], wr.z + s[3]};
+          r.side = s[1], r.front = s[1], r.back = s[1];
+          r.bone = fore;
+          thumb.push_back(r);
+        }
+        loft(b, d, thumb, out, Z, 6, kSlotGloves);
+      }
+    }
   }
-  // ---- Legs ----
+  // ---- Legs: thighs under the shorts, the knee bending smoothly, socks over
+  // the shins and calves, boots with a heel, an instep and a toe ----
   for (int side = 0; side < 2; ++side) {
+    float sx = side == 0 ? 1.0f : -1.0f;
     int thigh = side == 0 ? kThighL : kThighR;
     int shin = side == 0 ? kShinL : kShinR;
     int foot = side == 0 ? kFootL : kFootR;
     Vector3 hip = kJ[thigh], knee = kJ[shin], ankle = kJ[foot];
-    Vector3 top = Vector3Add(hip, {0, 0.02f, 0});
-    Vector3 sh = lerp3(top, knee, 0.44f);
-    b.cylinder(top, sh, 0.094f, 0.086f, ls + d.extra(2), tag(), false, bs(thigh, kSlotShorts));
-    b.cylinder(Vector3Add(sh, {0, 0.012f, 0}), knee, 0.074f, 0.054f, ls, tag(), false, bs(thigh, kSlotSkin));
-    sphere(b, knee, {0.055f, 0.058f, 0.058f}, d.rings(4), ls, tag(), bs(shin, kSlotSkin));
-    Vector3 sock = lerp3(knee, ankle, 0.10f);
-    b.cylinder(knee, sock, 0.055f, 0.054f, ls, tag(), false, bs(shin, kSlotSkin));
-    b.cylinder(sock, Vector3Add(ankle, {0, 0.01f, 0}), 0.053f, 0.035f, ls, tag(), false, bs(shin, kSlotSocks));
-    sphere(b, {ankle.x, 0.105f, 0.0f}, {0.04f, 0.05f, 0.045f}, d.rings(4), ls, tag(), bs(foot, kSlotSocks));
-    b.box(Vector3{ankle.x, 0.042f, 0.058f}, Vector3{0.047f, 0.042f, 0.115f}, tag(), bs(foot, kSlotBoots));
-    patch(b, {ankle.x, 0.038f, 0.168f}, {0.047f, 0.038f, 0.05f}, -PI / 2, PI / 2, -PI / 2, PI / 2, d.rings(4), d.fixed(6), tag(),
-          bs(foot, kSlotBoots));
+    Vector3 out{sx, 0.0f, 0.0f};
+    auto legAt = [&](float y, float dz) {  // on the line hip - knee - ankle at height y
+      Vector3 p = y >= knee.y ? lerp3(knee, hip, (y - knee.y) / (hip.y - knee.y)) : lerp3(ankle, knee, (y - ankle.y) / (knee.y - ankle.y));
+      p.z += dz;
+      return p;
+    };
+    // the leg: thigh, knee, the top of the calf into the sock
+    {
+      std::vector<Ring> rings;
+      const float t[][6] = {{0.84f, 0.086f, 0.087f, 0.088f, 0.000f, 1},  {0.80f, 0.085f, 0.087f, 0.085f, 0.002f, 0},
+                            {0.76f, 0.084f, 0.086f, 0.082f, 0.004f, 1},
+                            {0.68f, 0.077f, 0.080f, 0.075f, 0.005f, 0},  {0.61f, 0.068f, 0.071f, 0.065f, 0.004f, 1},
+                            {0.565f, 0.060f, 0.063f, 0.058f, 0.003f, 0}, {0.52f, 0.056f, 0.059f, 0.054f, 0.002f, 1},
+                            {0.485f, 0.053f, 0.055f, 0.056f, 0.000f, 0}, {0.45f, 0.052f, 0.053f, 0.058f, -0.003f, 1}};
+      for (const auto& s : t) {
+        Ring r = limbRing(legAt(s[0], s[4]), s[1], s[2], s[3], thigh, shin, sstep(0.57f, 0.47f, s[0]), s[5] > 0.5f);
+        if (s[0] > 0.78f) {
+          // under the shorts the hips hold it as much as they hold the shorts
+          // there, so that it stays inside them as the thigh moves
+          float k = sstep(0.80f, 0.84f, s[0]);
+          r.bone = kPelvis, r.bone2 = thigh, r.w2 = 1.0f - 0.19f * k, r.w2Back = 0.7f - 0.43f * k;
+        }
+        rings.push_back(r);
+      }
+      loft(b, d, rings, out, Z, ls, kSlotSkin);
+      if (!light) blob(b, {knee.x, knee.y, knee.z + 0.004f}, {0.048f, 0.049f, 0.05f}, 4, 8, tag(), bs(shin, kSlotSkin), 0.5f);
+    }
+    // shorts: a half from the elastic waistband over the shirt (round the
+    // side from the middle of the front to the middle of the back, a little
+    // into the other half so that the two meet without a seam) down to a hem
+    // with some room round the thigh; the halves part at the crotch into the
+    // legs, which turn them more and more towards the hem
+    {
+      // (w, wb: the thigh's pull at the front and at the back: the groin
+      // goes with the thigh, the seat with the hips down to under the buttock)
+      struct S {
+        float y, cx, side, sideIn, f, bk, n, nIn, w, wb;
+        bool light;
+      };
+      const S t[] = {{1.017f, 0.0765f, 0.0765f, 0.0965f, 0.103f, 0.106f, 2.3f, 8.0f, 0.0f, 0.0f, true},  // inside the waistband
+                     {1.022f, 0.0805f, 0.0805f, 0.1005f, 0.110f, 0.114f, 2.3f, 8.0f, 0.0f, 0.0f, true},
+                     {0.99f, 0.083f, 0.083f, 0.103f, 0.112f, 0.114f, 2.3f, 8.0f, 0.0f, 0.0f, false},
+                     {0.93f, 0.088f, 0.088f, 0.108f, 0.114f, 0.119f, 2.4f, 8.0f, 0.15f, 0.05f, true},
+                     {0.89f, 0.089f, 0.089f, 0.105f, 0.110f, 0.118f, 2.4f, 6.0f, 0.4f, 0.1f, false},
+                     {0.86f, 0.090f, 0.089f, 0.097f, 0.100f, 0.116f, 2.3f, 3.0f, 0.65f, 0.15f, true},
+                     {0.835f, 0.095f, 0.095f, 0.093f, 0.098f, 0.114f, 2.2f, 2.2f, 0.85f, 0.3f, false},
+                     {0.80f, 0.102f, 0.097f, 0.093f, 0.098f, 0.104f, 2.1f, 2.0f, 1.0f, 0.7f, true},
+                     {0.765f, 0.103f, 0.098f, 0.096f, 0.098f, 0.100f, 2.0f, 2.0f, 1.0f, 1.0f, true},
+                     {0.772f, 0.103f, 0.090f, 0.089f, 0.090f, 0.091f, 2.0f, 2.0f, 1.0f, 1.0f, true}};  // inside the hem
+      std::vector<Ring> rings;
+      for (const S& s : t) {
+        Ring r;
+        r.c = {sx * s.cx, s.y, 0.0f};
+        r.side = s.side, r.front = s.f, r.back = s.bk;
+        r.light = s.light;
+        r.bone = kPelvis, r.bone2 = thigh, r.w2 = s.w, r.w2Back = s.wb;
+        if (s.y > 0.95f) r.bone2 = kSpine, r.w2 = 0.3f * sstep(0.96f, 1.02f, s.y), r.w2Back = -1.0f;
+        r.sideIn = s.sideIn;
+        r.n = r.nBack = s.n;
+        r.nIn = s.nIn;
+        rings.push_back(r);
+      }
+      loft(b, d, rings, out, Z, std::max(8, ls + d.extra(4)), kSlotShorts);
+    }
+    // sock: a folded top below the knee, over the shin guard and the calf
+    // down into the boot
+    {
+      std::vector<Ring> rings;
+      const float t[][6] = {{0.483f, 0.052f, 0.054f, 0.055f, 0.000f, 0}, {0.478f, 0.057f, 0.060f, 0.061f, 0.000f, 1},
+                            {0.465f, 0.058f, 0.061f, 0.063f, -0.001f, 0}, {0.42f, 0.058f, 0.063f, 0.067f, -0.004f, 1},
+                            {0.37f, 0.056f, 0.061f, 0.066f, -0.006f, 0},  {0.31f, 0.051f, 0.056f, 0.058f, -0.005f, 1},
+                            {0.24f, 0.040f, 0.046f, 0.044f, -0.003f, 0},  {0.17f, 0.033f, 0.040f, 0.036f, -0.002f, 1},
+                            {0.12f, 0.031f, 0.037f, 0.034f, 0.000f, 0},   {0.088f, 0.032f, 0.040f, 0.036f, 0.000f, 1}};
+      for (const auto& s : t) rings.push_back(limbRing(legAt(s[0], s[4]), s[1], s[2], s[3], shin, foot, 0.45f * sstep(0.16f, 0.09f, s[0]), s[5] > 0.5f));
+      loft(b, d, rings, out, Z, ls, kSlotSocks);
+    }
+    // boot: a flat sole, the heel counter up round the ankle, the instep
+    // sloping down to a rounded toe that points a little inwards (the big toe)
+    {
+      std::vector<Ring> rings;
+      const float t[][5] = {{-0.064f, 0.012f, 0.070f, 0.012f, 0.000f}, {-0.058f, 0.030f, 0.092f, 0.002f, 0.000f},
+                            {-0.045f, 0.038f, 0.104f, 0.000f, 0.000f}, {-0.020f, 0.041f, 0.108f, 0.000f, 0.000f},
+                            {0.010f, 0.042f, 0.100f, 0.000f, 0.000f},  {0.045f, 0.044f, 0.086f, 0.000f, 0.001f},
+                            {0.085f, 0.046f, 0.070f, 0.000f, 0.002f},  {0.125f, 0.047f, 0.056f, 0.000f, 0.003f},
+                            {0.160f, 0.044f, 0.048f, 0.000f, 0.005f},  {0.190f, 0.037f, 0.041f, 0.000f, 0.007f},
+                            {0.208f, 0.026f, 0.034f, 0.002f, 0.009f},  {0.218f, 0.010f, 0.026f, 0.006f, 0.010f},
+                            {0.2205f, 0.001f, 0.020f, 0.012f, 0.010f}};
+      for (const auto& s : t) {
+        Ring r;
+        float top = s[2], bot = s[3];
+        r.c = {ankle.x - sx * s[4], (top + bot) * 0.5f, s[0]};
+        r.side = s[1];
+        r.front = r.back = (top - bot) * 0.5f;
+        r.n = 2.4f, r.nBack = 7.0f;  // rounded upper, flat sole
+        r.bone = foot;
+        r.light = rings.size() % 2 == 0;
+        rings.push_back(r);
+      }
+      loft(b, d, rings, out, Y, ls, kSlotBoots);
+    }
   }
   // ---- Props (group 3): assistant flag (1), card (2) ----
   {
@@ -1087,15 +1542,21 @@ Vector3 ankleOf(const Angles& a, bool left, float& pitch) {
 // forward() puts at y = 0 are this far above the bottom of the boot).
 constexpr float kSoleSink = 0.004f;
 
-// Points of the drawn body that can touch the ground: for each bone, the
-// vertices of the figure furthest out in 98 directions (bind space). Posed,
-// the lowest of them is the lowest point of the figure to within a
-// millimetre or two (the parts are rounded; with only the 26 directions of
-// the cube, the round of a shoulder lying on the grass went 7 mm deeper than
-// its points).
+// Points of the drawn body that can touch the ground. The vertices held by
+// one bone move with it as one piece: posed, the lowest of them is one of
+// those furthest out in some direction. Those pulled by two bones move with
+// the two by their weight, and the same way for the same weight: grouped by
+// their bones and their weight (to 1/16), the lowest of a group is again one
+// of the furthest out of the group in some direction. So the points are, for
+// each group, the vertices furthest out in 1000 directions spread evenly
+// over the sphere (bind space); posed, the lowest of them is the lowest
+// point of the figure to within a few tenths of a millimetre. (98 directions
+// of a lattice, for the vertices grouped only by their first bone, missed
+// the front of the flat sole of a boot pointed a little down and the
+// vertices a bent joint pulls down by 2 to 3 mm.)
 struct BodyHull {
   std::vector<Vector3> pts;
-  std::vector<int> bone;
+  std::vector<VertexSkin> skin;
 };
 
 const BodyHull& bodyHull() {
@@ -1104,33 +1565,43 @@ const BodyHull& bodyHull() {
     PlayerMeshBuilders mb;
     buildPlayerMeshes(mb, 12, false);
     const std::vector<float>& p = mb.base.positions();
+    constexpr int kDirs = 1000;
     std::vector<Vector3> dirs;
-    for (int x = -2; x <= 2; ++x)
-      for (int y = -2; y <= 2; ++y)
-        for (int z = -2; z <= 2; ++z)
-          if (std::gcd(std::gcd(std::abs(x), std::abs(y)), std::abs(z)) == 1)  // (each direction once)
-            dirs.push_back(Vector3Normalize(Vector3{(float)x, (float)y, (float)z}));
-    std::vector<float> best(static_cast<size_t>(kBoneCount) * dirs.size(), -1e9f);
-    std::vector<int> pick(best.size(), -1);
-    for (size_t v = 0; v < mb.base.vertexCount(); ++v) {
-      Vector2 tag = mb.base.vertexUv2(v);
-      int bone = static_cast<int>(std::lround(tag.x)), slot = static_cast<int>(std::lround(tag.y));
-      if (bone < 0 || bone >= kBoneCount || slot == kSlotProp || slot == kSlotPropCloth || slot == kSlotSpare) continue;
-      Vector3 q{p[v * 3], p[v * 3 + 1], p[v * 3 + 2]};
-      for (size_t d = 0; d < dirs.size(); ++d) {
-        size_t k = static_cast<size_t>(bone) * dirs.size() + d;
-        float s = Vector3DotProduct(q, dirs[d]);
-        if (s > best[k]) best[k] = s, pick[k] = static_cast<int>(v);
-      }
+    dirs.reserve(kDirs);
+    const float golden = PI * (3.0f - std::sqrt(5.0f));  // (Fibonacci sphere)
+    for (int i = 0; i < kDirs; ++i) {
+      float y = 1.0f - 2.0f * (static_cast<float>(i) + 0.5f) / kDirs, r = std::sqrt(std::max(0.0f, 1.0f - y * y));
+      dirs.push_back({r * std::cos(golden * static_cast<float>(i)), y, r * std::sin(golden * static_cast<float>(i))});
     }
-    for (size_t k = 0; k < pick.size(); ++k) {
-      if (pick[k] < 0) continue;
-      bool seen = false;  // (one vertex can be the furthest in several directions)
-      for (size_t j = k - k % dirs.size(); j < k; ++j) seen = seen || pick[j] == pick[k];
-      if (seen) continue;
-      size_t v = static_cast<size_t>(pick[k]);
-      h.pts.push_back(Vector3{p[v * 3], p[v * 3 + 1], p[v * 3 + 2]});
-      h.bone.push_back(static_cast<int>(k / dirs.size()));
+    // group: the bone holding the vertex most, the other one, the weight of
+    // that one in 16ths (0: held by one bone)
+    std::map<int, std::vector<size_t>> groups;
+    for (size_t v = 0; v < mb.base.vertexCount(); ++v) {
+      int slot = static_cast<int>(std::lround(mb.base.vertexUv2(v).y));
+      if (slot == kSlotProp || slot == kSlotPropCloth || slot == kSlotSpare) continue;
+      VertexSkin s = vertexSkin(mb.base, v);
+      int b1 = s.bone, b2 = s.bone2;
+      float w = s.w2;
+      if (w > 0.5f) std::swap(b1, b2), w = 1.0f - w;
+      int q = static_cast<int>(std::lround(w * 16.0f));
+      if (q == 0) b2 = 0;
+      if (b1 < 0 || b1 >= kBoneCount || b2 < 0 || b2 >= kBoneCount) continue;
+      groups[(b1 * kBoneCount + b2) * 16 + q].push_back(v);
+    }
+    std::vector<char> taken(mb.base.vertexCount(), 0);  // (one vertex can be the furthest in several directions)
+    for (const auto& group : groups) {
+      for (const Vector3& d : dirs) {
+        float best = -1e9f;
+        size_t pick = group.second.front();
+        for (size_t v : group.second) {
+          float s = p[v * 3] * d.x + p[v * 3 + 1] * d.y + p[v * 3 + 2] * d.z;
+          if (s > best) best = s, pick = v;
+        }
+        if (taken[pick]) continue;
+        taken[pick] = 1;
+        h.pts.push_back(Vector3{p[pick * 3], p[pick * 3 + 1], p[pick * 3 + 2]});
+        h.skin.push_back(vertexSkin(mb.base, pick));
+      }
     }
     return h;
   }();
@@ -1144,7 +1615,7 @@ const std::vector<Vector3>& footHull() {
     std::vector<Vector3> v;
     const BodyHull& h = bodyHull();
     for (size_t k = 0; k < h.pts.size(); ++k)
-      if (h.bone[k] == kFootL) v.push_back(Vector3Subtract(h.pts[k], kJ[kFootL]));
+      if (h.skin[k].bone == kFootL && h.skin[k].w2 <= 0.0f) v.push_back(Vector3Subtract(h.pts[k], kJ[kFootL]));
     return v;
   }();
   return pts;
@@ -2221,6 +2692,21 @@ void buildPlayerMeshes(PlayerMeshBuilders& out, int limbSegments, bool light) {
   split(out.prop, 3);
 }
 
+VertexSkin vertexSkin(const gfx::MeshBuilder& b, size_t v) {
+  VertexSkin s;
+  Color c = b.vertexColor(v);
+  s.bone = static_cast<int>(std::lround(b.vertexUv2(v).x));
+  s.bone2 = c.b;
+  s.w2 = static_cast<float>(255 - c.a) / 255.0f;
+  return s;
+}
+
+Vector3 skinPoint(const Pose& pose, Vector3 p, const VertexSkin& s) {
+  Vector3 a = Vector3Transform(p, pose.skin[static_cast<size_t>(std::clamp(s.bone, 0, kBoneSlots - 1))]);
+  if (s.w2 <= 0.0f) return a;
+  return lerp3(a, Vector3Transform(p, pose.skin[static_cast<size_t>(std::clamp(s.bone2, 0, kBoneSlots - 1))]), s.w2);
+}
+
 float projectedHeightPx(const Camera3D& cam, float heightM, float distance, int viewportHeight) {
   if (viewportHeight <= 0) return 0.0f;
   if (cam.projection == CAMERA_ORTHOGRAPHIC) return cam.fovy > 0.0f ? heightM / cam.fovy * viewportHeight : 0.0f;
@@ -2253,6 +2739,9 @@ bool PlayerModel::init(int limbSegments, const std::string& fontFile) {
     for (size_t i = 0; i < set.beard.size(); ++i) set.beard[i] = parts.beard[i].build(false);
     for (size_t i = 0; i < set.prop.size(); ++i) set.prop[i] = parts.prop[i].build(false);
   }
+  // (the points that keep a figure out of the grass: made now, not at the
+  // first fall of a match)
+  bodyHull();
   material_ = LoadMaterialDefault();
   Image w = GenImageColor(4, 4, WHITE);
   white_ = LoadTextureFromImage(w);
@@ -2480,8 +2969,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   if (a.clamp < 1.0f) {
     const BodyHull& hull = bodyHull();
     float low = 0.0f;
-    for (size_t k = 0; k < hull.pts.size(); ++k)
-      low = std::min(low, Vector3Transform(hull.pts[k], out.skin[static_cast<size_t>(hull.bone[k])]).y);
+    for (size_t k = 0; k < hull.pts.size(); ++k) low = std::min(low, skinPoint(out, hull.pts[k], hull.skin[k]).y);
     float up = std::max(0.0f, -low - kSoleSink);
     if (up > 0.0f) {
       for (int i = 0; i < kBoneCount; ++i) out.skin[static_cast<size_t>(i)].m13 += up;

@@ -252,10 +252,12 @@ void main() {
 )";
 
 // ---------------------------------------------------------------------------
-// Player: one shared mesh with rigid bones (uv2.x = bone, uv2.y = material
-// slot), hair/beard variants selected per player (color.r = group, color.g =
-// style), procedural kit patterns, back number from a digit atlas and an
-// optional head texture (face + painted hair).
+// Player: one shared mesh skinned to the bones (uv2.x = bone, uv2.y =
+// material slot; at the joints color.b = a second bone that pulls the vertex
+// by 1 - color.a, so the limbs bend smoothly), hair/beard variants selected
+// per player (color.r = group, color.g = style), procedural kit patterns,
+// back number from a digit atlas and an optional head texture (face +
+// painted hair).
 // ---------------------------------------------------------------------------
 const char* kPlayerVs = R"(
 ATTR vec3 vertexPosition;
@@ -288,6 +290,13 @@ void main() {
   vec4 r0 = uBones[b];
   vec4 r1 = uBones[b + 1];
   vec4 r2 = uBones[b + 2];
+  float w2 = 1.0 - vertexColor.a;
+  if (w2 > 0.001) {
+    int b2 = int(vertexColor.b * 255.0 + 0.5) * 3;
+    r0 = mix(r0, uBones[b2], w2);
+    r1 = mix(r1, uBones[b2 + 1], w2);
+    r2 = mix(r2, uBones[b2 + 2], w2);
+  }
   vec4 p = vec4(vertexPosition, 1.0);
   vec3 lp = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
   vec3 ln = vec3(dot(r0.xyz, vertexNormal), dot(r1.xyz, vertexNormal), dot(r2.xyz, vertexNormal));

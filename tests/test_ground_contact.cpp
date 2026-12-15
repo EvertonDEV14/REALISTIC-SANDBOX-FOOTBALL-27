@@ -24,11 +24,12 @@ namespace {
 
 constexpr float kDt = 1.0f / 60.0f;
 
-// The vertices of the figure (bind space) and their bones, without the
+// The vertices of the figure (bind space) and their skinning, without the
 // props (flags, cards) that are not the body.
 struct BodyPoints {
   std::vector<Vector3> pos;
-  std::vector<int> bone;
+  std::vector<VertexSkin> skin;
+  std::vector<bool> seat;  // the seat of the shorts: their back below the hips
   BodyPoints() {
     PlayerMeshBuilders mb;
     buildPlayerMeshes(mb, 12, false);
@@ -37,15 +38,17 @@ struct BodyPoints {
       int slot = static_cast<int>(std::lround(mb.base.vertexUv2(v).y));
       if (slot == kSlotProp || slot == kSlotPropCloth || slot == kSlotSpare) continue;
       pos.push_back({p[v * 3], p[v * 3 + 1], p[v * 3 + 2]});
-      bone.push_back(static_cast<int>(std::lround(mb.base.vertexUv2(v).x)));
+      skin.push_back(vertexSkin(mb.base, v));
+      seat.push_back(slot == kSlotShorts && pos.back().y < 0.95f && pos.back().z < -0.03f);
     }
   }
-  // lowest point of the body, and of one bone
-  float lowest(const Pose& pose, int onlyBone = -1) const {
+  // lowest point of the body, or of the seat of the shorts (held by the
+  // hips and the thighs)
+  float lowest(const Pose& pose, bool seatOnly = false) const {
     float low = 1e9f;
     for (size_t i = 0; i < pos.size(); ++i) {
-      if (onlyBone >= 0 && bone[i] != onlyBone) continue;
-      low = std::min(low, Vector3Transform(Vector3Transform(pos[i], pose.skin[static_cast<size_t>(bone[i])]), pose.model).y);
+      if (seatOnly && !seat[i]) continue;
+      low = std::min(low, Vector3Transform(skinPoint(pose, pos[i], skin[i]), pose.model).y);
     }
     return low;
   }
@@ -65,7 +68,7 @@ Vector3 solePoint(const Pose& p, int foot, float z) {
 // Match moves it (Match::movePlayer, Match::updateActions).
 struct GroundRun {
   float lowest = 1.0f;          // lowest point of the body (below 0: in the grass)
-  float pelvisOver = 0.0f;      // sliding: highest the pelvis is over the grass
+  float pelvisOver = 0.0f;      // sliding: highest the seat (of the shorts) is over the grass
   float backStep = 0.0f;        // sliding and getting up: most the pelvis goes back in a frame (m)
   float slipMean = 0.0f, slipMax = 0.0f;  // getting up and after: soles on the grass (m/s)
   int groundFrames = 0;
@@ -158,7 +161,7 @@ GroundRun runGround(Act act, float speed, float side, float param = 0.0f) {
     Vector3 pelvis = Vector3Transform(Vector3Transform({0.0f, 0.97f, 0.0f}, pose.skin[kPelvis]), pose.model);
     if (act == Act::Slide) {
       if (b.act == Act::Slide && b.actTime >= 0.25f && b.actTime <= 0.6f)
-        r.pelvisOver = std::max(r.pelvisOver, pts.lowest(pose, kPelvis) - pts.lowest(pose));
+        r.pelvisOver = std::max(r.pelvisOver, pts.lowest(pose, true) - pts.lowest(pose));
       if (b.act == Act::Slide || b.act == Act::GetUp) r.backStep = std::min(r.backStep, pelvis.x - lastPelvis);
     }
     lastPelvis = pelvis.x;
