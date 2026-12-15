@@ -284,6 +284,7 @@ struct PenaltyRun {
   bool shotAtOut = false;                  // still on the penalty camera when the ball left the pitch
   bool stuckBefore = false;                // the condition of the old stuck camera held: penaltyInProgress in open play
   float maxMoveAfterAim = 0.0f, maxTurnAfterAim = 0.0f;
+  int goals = 0;  // goals the kicking team scored during the run
 };
 
 PenaltyRun runPenalty(uint64_t seed, int team, Vector3 aim, float speed, float seconds, bool keeperStays = false) {
@@ -293,6 +294,7 @@ PenaltyRun runPenalty(uint64_t seed, int team, Vector3 aim, float speed, float s
   REQUIRE(m.phase() == Phase::Play);
   float end = static_cast<float>(m.attackDir(team));
   Vector2 spot{end * 41.5f, 0.0f};
+  const int scoreBefore = m.teams[static_cast<size_t>(team)].score;
   match::MatchAccess::startRestart(m, RestartKind::Penalty, team, spot);
   if (keeperStays) m.setPenaltyDive(0, 0.4f);
   r.seq.push_back(lab.director.shot());
@@ -348,6 +350,7 @@ PenaltyRun runPenalty(uint64_t seed, int team, Vector3 aim, float speed, float s
     }
     if (after > seconds) break;
   }
+  r.goals = m.teams[static_cast<size_t>(team)].score - scoreBefore;
   return r;
 }
 
@@ -401,4 +404,34 @@ TEST_CASE("câmera de pênalti: defesa do goleiro devolve a câmera de jogo com 
   CHECK(r.stuckBefore);
   CHECK(r.maxMoveAfterAim < 1.2f);
   CHECK(r.maxTurnAfterAim < 2.5f);
+}
+
+TEST_CASE("câmera de pênalti: pênalti convertido — bola acompanhada até a rede, resultado e volta ao jogo sem corte") {
+  for (int team = 0; team < 2; ++team) {
+    // low and inside the post (2.5 m from the centre), the keeper waits in
+    // the middle of the goal
+    PenaltyRun r = runPenalty(71 + static_cast<uint64_t>(team), team, Vector3{53.0f, 0.6f, 2.5f}, 22.0f, 9.0f, true);
+    REQUIRE(r.kicked);
+    CHECK_EQ(r.goals, 1);
+    // preparation (main camera) -> taker at the ball -> the kick and the
+    // ball -> the result -> back to the main camera
+    REQUIRE(r.seq.size() >= 5);
+    CHECK(r.seq[0] == CameraShot::Play);
+    CHECK(r.seq[1] == CameraShot::PenaltyAim);
+    CHECK(r.seq[2] == CameraShot::PenaltyFlight);
+    CHECK(r.seq[3] == CameraShot::PenaltyResult);
+    CHECK(r.seq.back() == CameraShot::Play);
+    // in the net quickly, still on the penalty camera, the ball on screen
+    CHECK(r.outTime > 0.0f);
+    CHECK(r.outTime < 1.5f);
+    CHECK(r.shotAtOut);
+    CHECK(r.flightFrames > 10);
+    CHECK_EQ(r.flightOff, 0);
+    CHECK(r.resultFrames > 10);
+    CHECK_EQ(r.resultOff, 0);
+    CHECK(r.playTime > r.outTime);
+    // after the cut to the taker, never another cut
+    CHECK(r.maxMoveAfterAim < 1.2f);
+    CHECK(r.maxTurnAfterAim < 2.5f);
+  }
 }

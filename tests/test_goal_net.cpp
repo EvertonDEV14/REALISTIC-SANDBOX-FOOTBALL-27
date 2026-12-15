@@ -46,6 +46,7 @@ struct ShotTrace {
   bool asleep = false;      // asleep again at the end
   float residual = 1.0f;    // farthest knot from its place at the end (m)
   bool ballStayed = true;   // the ball never came back out of the goal
+  bool wentIn = false;      // the ball went into the goal
 };
 
 ShotTrace shoot(NetTension tension, float speed, Vector3 aim, float spacing = 0.24f) {
@@ -108,6 +109,7 @@ ShotTrace shoot(NetTension tension, float speed, Vector3 aim, float spacing = 0.
   }
   r.asleep = cloth.settled();
   r.residual = cloth.maxOffset();
+  r.wentIn = wasIn;
   return r;
 }
 
@@ -332,6 +334,27 @@ TEST_CASE("rede do gol: a deformação segue a força e a direção da bola") {
   const ShotTrace low = shoot(NetTension::Loose, 22.0f, {54.6f, 0.3f, 0.8f});
   const ShotTrace high = shoot(NetTension::Loose, 22.0f, {54.6f, 1.9f, 0.8f});
   CHECK(low.centroidY < high.centroidY);
+}
+
+TEST_CASE("rede do gol: bola nos quatro cantos — a rede segura a bola, cede no canto e volta à forma") {
+  for (NetTension t : {NetTension::Firm, NetTension::Loose}) {
+    float topY = 0.0f, bottomY = 0.0f;
+    for (float y : {0.3f, 2.1f})
+      for (float z : {-3.2f, 3.2f}) {
+        const ShotTrace c = shoot(t, 24.0f, {54.6f, y, z});
+        CHECK(c.wentIn);
+        CHECK(c.ballStayed);
+        CHECK(c.minGap > kBallRadius - 0.005f);  // the ball never goes through the cloth
+        CHECK(c.peakMax > 0.1f);
+        // the net gives on the side the ball went to
+        CHECK(c.centroidZ * z > 0.0f);
+        CHECK(std::fabs(c.centroidZ) > 1.5f);
+        (y > 1.0f ? topY : bottomY) += c.centroidY * 0.5f;
+        CHECK(c.asleep);
+        CHECK(c.residual < 0.01f);
+      }
+    CHECK(topY > bottomY + 0.3f);
+  }
 }
 
 TEST_CASE("rede do gol: o bolsão da física segura a bola conforme a tensão escolhida") {
