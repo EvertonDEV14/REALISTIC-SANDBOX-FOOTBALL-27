@@ -46,6 +46,11 @@ CONTROLES DA PARTIDA (padrão; troque em Configurações > Controles)
 - Escanteio: a câmera mostra o cobrador, a bola e a área e acompanha o
   cruzamento. Pênalti: a câmera fica atrás do cobrador, acompanha a bola até
   o lance terminar (gol, defesa ou bola fora) e volta suavemente ao jogo.
+- Fim do tempo: esgotados os acréscimos, o árbitro só apita quando a jogada
+  termina (ataque em andamento, escanteio, pênalti e faltas ou laterais no
+  ataque são concluídos; com a bola no meio-campo o apito é imediato).
+- Configurações > Partida > Rede do gol: firme (cede menos e volta rápido)
+  ou solta (a bola entra mais fundo e a rede balança mais).
 - F3: diagnóstico de desempenho (FPS, tempo de quadro, triângulos, níveis de
   detalhe, torcida e sombras).
 
@@ -62,13 +67,18 @@ Configurações, carreiras, clubes editados e arquivos importados ficam na pasta
 "saves", ao lado do executável. Se essa pasta não puder ser gravada, o jogo usa
 %APPDATA%\RealisticSandboxFootball27. Para levar seu progresso para outro PC, copie a pasta "saves".
 
-ETAPA ATUAL (Etapa 2 — sistema de partidas)
+ETAPA ATUAL (Etapa 2.5 — refinamento do sistema de partidas)
 Disponível: Partida Rápida com a partida jogável em 3D (bola com física,
 controles, IA, regras, árbitro, cartões, estádio, torcida, apresentação, HUD,
 intervalo e resumo), Personalização (clubes, elencos, jogadores, rostos,
 cabelo, estádios, bolas, chuteiras, sons e arquivos importados, usados
 automaticamente nas partidas) e Configurações de vídeo, gráficos, áudio,
 controles, partida, câmera e HUD.
+A Etapa 2.5 refinou gramado, passes, bola nas mãos do goleiro e no lateral,
+animações (sem pés deslizando), modelos dos jogadores e da torcida, goleiros,
+reinícios, câmeras de escanteio e pênalti, apresentação dos gols, rede do
+gol, áudio da torcida e o fim dos acréscimos (relatório completo:
+docs/RELATORIO-ETAPA2.5.md no repositório).
 O Modo Carreira tem a base (criar, continuar, elenco, calendário,
 classificação, mensagens e finanças estimadas), mas ainda não avança o
 calendário nem joga as partidas da temporada: para jogar, use a Partida Rápida.

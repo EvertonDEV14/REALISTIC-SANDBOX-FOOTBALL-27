@@ -5,13 +5,17 @@ Simulador de futebol em estilo *sandbox*, feito em **C++20** com **raylib**,
 2026**, a **Premier League 2026/27** e **La Liga 2026/27**, com 60 clubes e cerca
 de 1.700 jogadores reais. Todas as avaliações são estimativas próprias do jogo.
 
-> Status: **Etapa 2 — Sistema de partidas**. Prontos: partida jogável em 3D
-> pela Partida Rápida (física da bola, controles, IA, regras, árbitro,
-> estádios, torcida, apresentação e resumo), editores de clubes, estádios,
-> jogadores, rostos, cabelo, bolas, chuteiras e sons, e o que é editado vale
-> automaticamente nas partidas. O Modo Carreira tem a base (criação, elenco,
-> calendário, finanças estimadas), mas ainda não avança o calendário nem joga
-> as partidas da temporada.
+> Status: **Etapa 2.5 — Refinamento das partidas** (sobre a Etapa 2 — Sistema
+> de partidas). Prontos: partida jogável em 3D pela Partida Rápida (física da
+> bola, controles, IA, regras, árbitro, estádios, torcida, apresentação e
+> resumo), editores de clubes, estádios, jogadores, rostos, cabelo, bolas,
+> chuteiras e sons, e o que é editado vale automaticamente nas partidas. A
+> Etapa 2.5 refinou gramado, passes, bola nas mãos, animações, modelos dos
+> jogadores e da torcida, goleiros, reinícios, câmeras, HUD, rede do gol,
+> áudio da torcida e o fim dos acréscimos — veja
+> [`docs/RELATORIO-ETAPA2.5.md`](docs/RELATORIO-ETAPA2.5.md). O Modo Carreira
+> tem a base (criação, elenco, calendário, finanças estimadas), mas ainda não
+> avança o calendário nem joga as partidas da temporada.
 
 ## Baixar e jogar (Windows)
 
@@ -82,6 +86,16 @@ No escanteio a câmera mostra o cobrador, a bola e a área enquanto a cobrança
 quando ele chega à bola, acompanha a bola depois do chute até o lance
 terminar (gol, defesa ou bola fora, inclusive além da linha de fundo) e
 volta à câmera de jogo com um movimento suave, sem cortes.
+
+Ao fim de cada tempo, com os acréscimos esgotados, o árbitro só apita quando
+a jogada termina: um ataque perigoso segue até acabar; escanteio, pênalti e
+faltas ou laterais no ataque são cobrados e concluídos; com a bola no
+meio-campo o apito é imediato.
+
+Em **Configurações → Partida**, "Rede do gol" escolhe a rede **firme** (cede
+menos e volta rápido) ou **solta** (a bola entra mais fundo e a rede balança
+mais). Em **Configurações → Gráficos**, a textura do gramado acompanha o nível
+de qualidade.
 
 O controle (gamepad) navega pelos menus, mas não é necessário: a partida é
 jogada com teclado e mouse.
@@ -185,12 +199,13 @@ src/
   equipment/      bolas e chuteiras
   leagues/ teams/ players/ storage/ core/   modelo de dados e persistência
 data/             universo 2026/27 (ligas, clubes, jogadores, estádios, regras)
-assets/           fontes (Barlow, OFL), ícone
+assets/           fontes (Barlow, OFL), ícone, textura do gramado (CC0)
 config/           configurações padrão
 saves/            dados do jogador (criada pelo jogo, fora do Git)
 tests/            testes unitários (rsf_tests)
 tools/            pipeline de dados (Python) e empacotamento
-docs/             plano da Etapa 2, IA facial, leia-me do pacote Windows
+docs/             plano e relatório da Etapa 2, relatório da Etapa 2.5, IA facial,
+                  leia-me do pacote Windows
 ```
 
 ## Dados e avaliações
