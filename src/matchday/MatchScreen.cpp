@@ -493,8 +493,10 @@ void MatchScreen::drawDiagnostics(App& app) {
                GetScreenWidth(), GetScreenHeight()),
       str::fmt("Triângulos %zu  |  nas sombras %zu  |  pessoas em campo: %d detalhadas, %d leves (abaixo de %.0f px)", st.triangles,
                st.shadowTriangles, st.figuresFull, st.figuresLight, qp.figureLightBelowPx),
-      str::fmt("Torcedores %zu (%s)  |  bandeiras %zu", st.spectators,
-               st.instancedCrowd ? "instanciados, 2 níveis de detalhe" : "malha única, sem instâncias", st.flags),
+      st.instancedCrowd
+          ? str::fmt("Torcedores %zu instanciados: %zu perto, %zu médios, %zu longe (desenhados)  |  bandeiras %zu", st.spectators,
+                     st.spectatorsByLevel[0], st.spectatorsByLevel[1], st.spectatorsByLevel[2], st.flags)
+          : str::fmt("Torcedores %zu (malha única, sem instâncias)  |  bandeiras %zu", st.spectators, st.flags),
       str::fmt("Sombras: %d luz(es), mapa %d, a cada %d quadro(s)  |  rede %s", st.shadowLights, qp.shadowMapSize, qp.shadowEvery,
                qp.clothSim ? "dinâmica" : "estática"),
       audio_.describe(),

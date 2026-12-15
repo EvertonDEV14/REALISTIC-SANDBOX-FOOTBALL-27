@@ -120,6 +120,8 @@ QualityProfile profileFor(Quality q) {
       p.shadowEvery = 1;
       p.crowdDensity = 0.68f;
       p.crowdDetailed = true;
+      p.crowdNearPx = 110.0f;
+      p.crowdMiddlePx = 30.0f;
       p.netSpacing = 0.24f;
       p.grassTexture = 512;
       p.rainDrops = 1200;
@@ -140,6 +142,8 @@ QualityProfile profileFor(Quality q) {
       p.shadowLights = 4;
       p.shadowMapSize = 3072;
       p.crowdDensity = 1.0f;
+      p.crowdNearPx = 64.0f;
+      p.crowdMiddlePx = 18.0f;
       p.netSpacing = 0.15f;
       p.grassTexture = 1024;
       p.rainDrops = 3500;

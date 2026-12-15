@@ -19,6 +19,8 @@ struct QualityProfile {
   int shadowEvery = 1;         // frames between shadow texture updates
   float crowdDensity = 1.0f;   // share of the occupied seats that get a spectator
   bool crowdDetailed = true;   // full spectator figure (arms, head) vs simple figure
+  float crowdNearPx = 80.0f;   // spectators at least this tall on screen get a face and hands (detailed crowd)
+  float crowdMiddlePx = 24.0f; // ... at least this tall, rounded limbs; smaller ones are boxes
   bool clothSim = true;        // animated nets (static nets otherwise)
   float netSpacing = 0.24f;    // distance between the knots of the net cloth (m)
   int rainDrops = 1200;

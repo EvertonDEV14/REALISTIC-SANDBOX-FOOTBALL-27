@@ -51,6 +51,7 @@ class MeshBuilder {
   size_t indexCount() const { return idx_.size(); }
   size_t triangleCount() const { return idx_.size() / 3; }
   Color vertexColor(size_t v) const { return {col_[v * 4], col_[v * 4 + 1], col_[v * 4 + 2], col_[v * 4 + 3]}; }
+  Vector2 vertexUv(size_t v) const { return {uv_[v * 2], uv_[v * 2 + 1]}; }
   Vector2 vertexUv2(size_t v) const { return {uv2_[v * 2], uv2_[v * 2 + 1]}; }
   bool empty() const { return idx_.empty(); }
   bool fits(size_t extraVertices) const { return vertexCount() + extraVertices <= kMaxVertices; }

@@ -116,6 +116,8 @@ bool MatchScene::init(const SceneSetup& setup, std::string* warning) {
   CrowdSetup cs = setup.crowd;
   cs.density *= profile_.crowdDensity;
   cs.detailed = cs.detailed && profile_.crowdDetailed;
+  cs.nearPx = profile_.crowdNearPx;
+  cs.middlePx = profile_.crowdMiddlePx;
   cs.flags = cs.flags && profile_.flags;
   w.clear();
   crowd_.init(stadium_, cs, font_, lib_, &w);
@@ -324,7 +326,12 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
   atmo_.drawSky(lib_, cam, time_);
   pitch_.draw(lib_, shadows_.enabled() ? &shadows_ : nullptr, f.wear);
   stadium_.drawOpaque(lib_, visible, atmo_.floodlightsOn(), f.tunnelGateOpen);
-  crowd_.draw(lib_, mood, visible);
+  CrowdView cv;
+  cv.cam = cam;
+  cv.width = viewW_;
+  cv.height = viewH_;
+  cv.ball = f.ball.pos;
+  crowd_.draw(lib_, mood, visible, cv);
   for (int i = 0; i < kSceneFigures; ++i) {
     auto k = static_cast<size_t>(i);
     if (drawn_[k]) model_.draw(lib_, styles_[k], poses_[k], {0, 0, 0, 0}, lod_[k]);
@@ -355,6 +362,7 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
     if (i < kScenePlayers) tris += boots_.triangles(bootFit_[k]);
   }
   stats_.triangles = tris;
+  stats_.spectatorsByLevel = crowd_.drawnByLevel();
 }
 
 void MatchScene::chooseLods(const Camera3D& cam, int viewportHeight) {
@@ -385,6 +393,8 @@ void MatchScene::render(const Camera3D& cam, const SceneFrame& frame, const Crow
       SetTextureFilter(sceneRt_.texture, TEXTURE_FILTER_BILINEAR);
     }
     chooseLods(cam, h);
+    viewW_ = w;
+    viewH_ = h;
     BeginTextureMode(sceneRt_);
     ClearBackground(BLACK);
     drawScene(cam, frame, mood, visible);
@@ -398,6 +408,8 @@ void MatchScene::render(const Camera3D& cam, const SceneFrame& frame, const Crow
     if (sceneRt_.id) UnloadRenderTexture(sceneRt_);
     sceneRt_ = RenderTexture2D{};
     chooseLods(cam, sh);
+    viewW_ = sw;
+    viewH_ = sh;
     drawScene(cam, frame, mood, visible);
     stats_.renderWidth = sw;
     stats_.renderHeight = sh;
@@ -413,6 +425,8 @@ void MatchScene::renderInto(RenderTexture2D& target, const Camera3D& cam, const 
   Environment env = atmo_.environment(cam.position, time_);
   renderShadows(frame, env);
   chooseLods(cam, target.texture.height);
+  viewW_ = target.texture.width;
+  viewH_ = target.texture.height;
   BeginTextureMode(target);
   ClearBackground(BLACK);
   drawScene(cam, frame, mood, visible);

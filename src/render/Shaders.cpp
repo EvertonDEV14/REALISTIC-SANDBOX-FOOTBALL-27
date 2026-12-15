@@ -420,69 +420,187 @@ void main() {
 )";
 
 // ---------------------------------------------------------------------------
-// Crowd: one small spectator mesh drawn with instancing. Per instance:
+// Crowd: spectator meshes (three levels of detail) drawn with instancing.
+// Per instance:
 //   instA = position.xyz + yaw, instB = shirt rgb + phase,
-//   instC = skin, side (0 home, 1 away, 2 neutral), scale, standing.
-// uv.x = body part (0 legs, 1 torso, 2 head, 3 left arm, 4 right arm),
-// uv.y = 1 on the hair (top of the head).
+//   instC = skin, side (0 home, 1 away, 2 neutral), scale, standing,
+//   instD = build (width), hair style (0 short, 1 medium, 2 long, 3 shaved,
+//           4 cap), hair tone, clothes (+1 long sleeves, +2 scarf,
+//           +4 jacket, +8 claps rather than pumps the fists).
+// Vertex: uv.x = part (0 hips, 1 torso and neck, 2 head, 3/4 upper arm
+// left/right, 5/6 forearm and hand, 7/8 thigh, 9/10 shin and foot, 11 hair,
+// 12 scarf), uv.y = hair style of a hair piece (9: any but shaved),
+// color.r = material (0 shirt or jacket, 1 skin, 2 trousers, 3 shoes,
+// 4 hair, 5/10 scarf colours, 6 eyes, 7 cap, 8 sleeve or skin, 9 lips,
+// 11 brows, 12 the shirt under an open jacket, and the collar).
+// Bind pose: standing, feet at y = 0, facing +Z. Seated, the hips go down
+// and back onto the seat (y 0.52), the thighs swing forward to horizontal
+// and the shins hang from the knees.
 // ---------------------------------------------------------------------------
 const char* kCrowdVs = R"(
 ATTR vec3 vertexPosition;
 ATTR vec2 vertexTexCoord;
 ATTR vec3 vertexNormal;
+ATTR vec4 vertexColor;
 ATTR vec4 instA;
 ATTR vec4 instB;
 ATTR vec4 instC;
+ATTR vec4 instD;
 uniform mat4 uVP;
 uniform float uTime;
 uniform vec3 uExcite;
 uniform vec3 uCheer;
 uniform vec3 uDejected;
+uniform vec3 uBall;
+uniform vec3 uColA[3];
+uniform vec3 uColB[3];
 VARY vec3 vPos;
 VARY vec3 vNrm;
 VARY vec3 vCol;
 float pickSide(vec3 v, float side) { return side < 0.5 ? v.x : (side < 1.5 ? v.y : v.z); }
+vec3 sideColor(vec3 c0, vec3 c1, vec3 c2, float side) { return side < 0.5 ? c0 : (side < 1.5 ? c1 : c2); }
+// what hangs below a pivot swings forward (+z) by a
+vec3 swingFwd(vec3 d, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return vec3(d.x, d.y * c + d.z * s, -d.y * s + d.z * c);
+}
+// in the xy plane (an arm raised sideways)
+vec3 swingSide(vec3 d, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return vec3(d.x * c - d.y * s, d.x * s + d.y * c, d.z);
+}
+// about the vertical (+z turns towards +x)
+vec3 turnY(vec3 d, float a) {
+  float c = cos(a);
+  float s = sin(a);
+  return vec3(d.x * c + d.z * s, d.y, -d.x * s + d.z * c);
+}
 void main() {
-  float part = vertexTexCoord.x;
+  float part = floor(vertexTexCoord.x + 0.5);
+  float style = floor(vertexTexCoord.y + 0.5);
+  float mat = floor(vertexColor.r * 255.0 + 0.5);
   float side = instC.y;
   float ex = pickSide(uExcite, side);
   float ch = pickSide(uCheer, side);
   float dj = pickSide(uDejected, side);
   float ph = instB.w * 6.2831;
   float rate = 0.8 + fract(instB.w * 7.31) * 0.6;
-  float stand = clamp(max(instC.w, max(ch * 1.2, ex * 0.7)), 0.0, 1.0);
+  float hair = instD.y;
+  float bits = instD.w;
+  float sleeves = mod(bits, 2.0);
+  float scarf = mod(floor(bits / 2.0), 2.0);
+  float jacket = mod(floor(bits / 4.0), 2.0);
+  float clapper = mod(floor(bits / 8.0), 2.0);
+  // pieces this spectator has not got (other hair styles, no scarf) go out of sight
+  bool hide = (part > 10.5 && part < 11.5 && (style > 8.5 ? (hair > 2.5 && hair < 3.5) : abs(style - hair) > 0.5)) ||
+              (part > 11.5 && scarf < 0.5);
+  // excitement gets each fan to their feet at a moment of their own
+  float rise = 0.25 + 0.55 * fract(instB.w * 2.71);
+  float stand = clamp(max(instC.w, max(ch * 1.2, smoothstep(rise, rise + 0.2, ex))), 0.0, 1.0);
+  float seat = 1.0 - stand;
   vec3 p = vertexPosition;
-  if (part > 2.5) {
-    float sideSign = part < 3.5 ? -1.0 : 1.0;
-    float wave = 0.5 + 0.5 * sin(uTime * 6.0 * rate + ph);
-    float up = clamp(ch * 1.25 + ex * 0.45 * wave, 0.0, 1.0);
-    float ang = mix(0.12, 2.75, up) * sideSign;
-    vec3 pivot = vec3(0.21 * sideSign, 1.36, 0.0);
-    vec3 d = p - pivot;
-    float c = cos(ang);
-    float s = sin(ang);
-    p = pivot + vec3(d.x * c - d.y * s, d.x * s + d.y * c, d.z);
+  vec3 n = vertexNormal;
+  float build = (part > 1.5 && part < 2.5) || (part > 10.5 && part < 11.5) ? 1.0 : instD.x;
+  p.x *= build;
+  // the body above the hips sits down on the seat
+  vec3 hip = vec3(0.0, 0.88, 0.0);
+  vec3 lift = vec3(0.0, -0.36 * seat, -0.07 * seat);
+  float thigh = 1.5 * seat;
+  if (part > 6.5 && part < 8.5) {
+    p = hip + lift + swingFwd(p - hip, thigh);
+    n = swingFwd(n, thigh);
+  } else if (part > 8.5 && part < 10.5) {
+    vec3 knee = vec3(p.x, 0.48, 0.02);
+    p = hip + lift + swingFwd(knee - hip, thigh) + (p - knee);
+  } else {
+    // arms: both up in a goal celebration; when excited, clapping in front
+    // of the chest or pumping the fists; dejected, some hold their heads;
+    // seated, the forearms rest on the thighs
+    if (part > 2.5 && part < 6.5) {
+      float sgn = (part < 3.5 || (part > 4.5 && part < 5.5)) ? -1.0 : 1.0;
+      vec3 sh = vec3(0.2 * sgn * build, 1.385, 0.0);
+      vec3 el = vec3(0.215 * sgn * build, 1.09, 0.0);
+      float pumpT = 0.5 + 0.5 * sin(uTime * 6.0 * rate + ph + sgn * 1.3);
+      float up = clamp(ch * 1.25, 0.0, 1.0);
+      float act = clamp(ex * 1.6 - ch * 2.0, 0.0, 1.0) * (1.0 - up);
+      float clap = act * clapper;
+      float pump = act * (1.0 - clapper);
+      float head = clamp(dj * 1.5, 0.0, 1.0) * step(0.55, fract(instB.w * 4.7)) * (1.0 - up);
+      float beat = 0.5 + 0.5 * sin(uTime * 15.0 * rate + ph);
+      float raise = mix(mix(0.07 + 0.2 * pump, 0.75, head), 2.75, up);
+      float fwd = mix(mix(mix(0.28 * seat + 0.2 * dj, 0.62, clap), 1.35 + 0.75 * pumpT, pump), 1.2, head);
+      float bend = mix(mix(mix(mix(0.15, 1.05, seat), 1.35, clap), 1.1 + 0.6 * (1.0 - pumpT), pump), 2.5, head);
+      bend = mix(bend, 0.35, up);
+      float inward = clap * (0.34 + 0.16 * beat) + head * 0.25;
+      vec3 d = p - sh;
+      vec3 dn = n;
+      if (part > 4.5) {
+        d = (el - sh) + swingFwd(p - el, bend);
+        dn = swingFwd(n, bend);
+      }
+      d = turnY(swingSide(swingFwd(d, fwd), raise * sgn), -inward * sgn);
+      dn = turnY(swingSide(swingFwd(dn, fwd), raise * sgn), -inward * sgn);
+      p = sh + d;
+      n = dn;
+    }
+    // the head (hair, face) turns to the ball and looks down at it; dejected, it drops
+    if ((part > 1.5 && part < 2.5) || (part > 10.5 && part < 11.5)) {
+      vec3 neck = vec3(0.0, 1.47, 0.0);
+      float cy = cos(instA.w);
+      float sy = sin(instA.w);
+      vec2 toBall = uBall.xz - instA.xz;
+      float bx = toBall.x * cy - toBall.y * sy;
+      float bz = toBall.x * sy + toBall.y * cy;
+      float look = atan(bx, max(bz, 0.5)) * (0.7 + 0.3 * fract(instB.w * 5.3)) + (fract(instB.w * 11.7) - 0.5) * 0.35;
+      look = clamp(look, -1.1, 1.1);
+      float down = clamp(atan(instA.y + 1.5 - uBall.y, max(length(toBall), 1.0)) * 0.55, 0.0, 0.45) + dj * 0.4;
+      p = neck + turnY(swingFwd(p - neck, -down), look);
+      n = turnY(swingFwd(n, -down), look);
+    }
+    // leaning forward when dejected
+    float lean = dj * 0.3 + seat * 0.04;
+    p = hip + lift + swingFwd(p - hip, -lean);
+    n = swingFwd(n, -lean);
   }
-  if (part < 0.5) p.y *= mix(0.52, 1.0, stand);
-  else p.y -= 0.4 * (1.0 - stand);
   float hop = max(0.0, sin(uTime * (5.0 + 2.5 * rate) + ph));
   p.y += (0.015 + 0.08 * ex + 0.24 * ch) * hop * stand;
-  p.y -= dj * 0.06;
-  p.z += dj * 0.05;
   p *= instC.z;
   float cy = cos(instA.w);
   float sy = sin(instA.w);
   vec3 wp = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy) + instA.xyz;
-  vNrm = vec3(vertexNormal.x * cy + vertexNormal.z * sy, vertexNormal.y, -vertexNormal.x * sy + vertexNormal.z * cy);
+  vNrm = vec3(n.x * cy + n.z * sy, n.y, -n.x * sy + n.z * cy);
+  // colours
   vec3 skin = mix(vec3(0.95, 0.78, 0.64), vec3(0.32, 0.2, 0.13), instC.x);
-  vec3 col = instB.rgb;
-  if (part < 0.5) col = mix(vec3(0.13, 0.14, 0.17), instB.rgb, 0.12);
-  else if (part < 1.5) col = instB.rgb;
-  else if (part < 2.5) col = vertexTexCoord.y > 0.5 ? mix(vec3(0.08, 0.06, 0.05), vec3(0.55, 0.42, 0.25), fract(instB.w * 3.7)) : skin;
-  else col = vertexPosition.y < 1.05 ? skin : instB.rgb;
+  float t1 = fract(instB.w * 13.37);
+  vec3 trousers = t1 < 0.4 ? vec3(0.16, 0.21, 0.34) : (t1 < 0.64 ? vec3(0.09, 0.09, 0.1) : (t1 < 0.8 ? vec3(0.27, 0.28, 0.3) :
+                  (t1 < 0.92 ? vec3(0.42, 0.37, 0.27) : vec3(0.3, 0.38, 0.52))));
+  float t2 = instD.z;
+  vec3 hairC = t2 < 0.35 ? vec3(0.05, 0.04, 0.035) : (t2 < 0.6 ? vec3(0.15, 0.09, 0.05) : (t2 < 0.75 ? vec3(0.3, 0.19, 0.1) :
+               (t2 < 0.87 ? vec3(0.62, 0.5, 0.3) : (t2 < 0.9 ? vec3(0.45, 0.17, 0.07) : vec3(0.56, 0.55, 0.53)))));
+  float t3 = fract(instB.w * 3.1);
+  vec3 jacketC = t3 < 0.3 ? vec3(0.08, 0.1, 0.18) : (t3 < 0.55 ? vec3(0.07, 0.07, 0.08) : (t3 < 0.75 ? vec3(0.3, 0.31, 0.33) :
+                 (t3 < 0.88 ? vec3(0.22, 0.25, 0.16) : sideColor(uColA[0], uColA[1], uColA[2], side))));
+  vec3 shirt = instB.rgb;
+  // an open jacket shows the shirt down the front (material 12)
+  vec3 top = jacket > 0.5 ? jacketC : shirt;
+  vec3 col = top;
+  if (mat > 0.5 && mat < 1.5) col = skin;
+  else if (mat > 1.5 && mat < 2.5) col = trousers;
+  else if (mat > 2.5 && mat < 3.5) col = fract(instB.w * 17.3) < 0.7 ? vec3(0.09, 0.09, 0.1) : vec3(0.82, 0.82, 0.8);
+  else if (mat > 3.5 && mat < 4.5) col = hair > 3.5 && style > 8.5 ? mix(sideColor(uColA[0], uColA[1], uColA[2], side), vec3(0.1), step(0.6, fract(instB.w * 9.1))) : hairC;
+  else if (mat > 4.5 && mat < 5.5) col = sideColor(uColA[0], uColA[1], uColA[2], side);
+  else if (mat > 5.5 && mat < 6.5) col = mix(vec3(0.06, 0.045, 0.04), skin, 0.15);
+  else if (mat > 6.5 && mat < 7.5) col = mix(sideColor(uColA[0], uColA[1], uColA[2], side), vec3(0.1), step(0.6, fract(instB.w * 9.1)));
+  else if (mat > 7.5 && mat < 8.5) col = sleeves > 0.5 || jacket > 0.5 ? top : skin;
+  else if (mat > 8.5 && mat < 9.5) col = skin * vec3(0.78, 0.58, 0.55);
+  else if (mat > 9.5 && mat < 10.5) col = sideColor(uColB[0], uColB[1], uColB[2], side);
+  else if (mat > 10.5 && mat < 11.5) col = mix(hairC, skin, 0.3) * 0.85;
+  else if (mat > 11.5) col = shirt;
   vCol = col;
   vPos = wp;
-  gl_Position = uVP * vec4(wp, 1.0);
+  gl_Position = hide ? vec4(2.0, 2.0, 2.0, 1.0) : uVP * vec4(wp, 1.0);
 }
 )";
 
@@ -659,10 +777,14 @@ bool ShaderLib::init(std::string* warning) {
   crowdU.excite = gfx::uniform(crowd, "uExcite");
   crowdU.cheer = gfx::uniform(crowd, "uCheer");
   crowdU.dejected = gfx::uniform(crowd, "uDejected");
+  crowdU.ball = gfx::uniform(crowd, "uBall");
+  crowdU.colA = gfx::uniform(crowd, "uColA");
+  crowdU.colB = gfx::uniform(crowd, "uColB");
   if (crowd.id && crowd.id != rlGetShaderIdDefault()) {
     crowdU.instA = rlGetLocationAttrib(crowd.id, "instA");
     crowdU.instB = rlGetLocationAttrib(crowd.id, "instB");
     crowdU.instC = rlGetLocationAttrib(crowd.id, "instC");
+    crowdU.instD = rlGetLocationAttrib(crowd.id, "instD");
   }
 
   skyU.zenith = gfx::uniform(sky, "uZenith");

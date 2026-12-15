@@ -117,8 +117,13 @@ não inclui modelo de IA. Veja [`docs/FACE_AI.md`](docs/FACE_AI.md).
   Automática (recomendação pela placa de vídeo, refinada pelo tempo de quadro
   medido nas partidas). **Configurações → Vídeo**: escala de renderização 3D e
   limite de FPS.
-- Torcida desenhada com **instâncias** na GPU: figura completa no anel inferior
-  e simplificada nos anéis superiores.
+- Torcida desenhada com **instâncias** na GPU, em **três níveis de detalhe**
+  escolhidos por bloco de assentos pela altura dos torcedores na tela (perto:
+  rosto, mãos, cabelo e cachecol; médio: membros arredondados; longe: caixas).
+  Blocos fora da vista da câmera não são desenhados; nas qualidades Mínima e
+  Baixa só o nível mais simples. Cada torcedor tem físico, altura, tom de pele,
+  cabelo e roupas próprios, senta-se no assento e reage ao jogo (levanta,
+  aplaude, ergue os punhos, comemora o gol, lamenta e acompanha a bola).
 - Jogadores com **dois níveis de detalhe** escolhidos pela altura na tela (o
   limite depende da qualidade); cada jogador desenha só o próprio cabelo,
   barba e adereço, e as sombras usam a versão leve.

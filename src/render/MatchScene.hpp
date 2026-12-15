@@ -83,6 +83,7 @@ struct SceneStats {
   size_t triangles = 0;
   size_t shadowTriangles = 0;  // figures drawn into the shadow texture (all lights)
   size_t spectators = 0;
+  std::array<size_t, kCrowdLevels> spectatorsByLevel{};  // drawn in the last frame: near, middle, far (instanced crowd)
   size_t flags = 0;
   int figuresFull = 0, figuresLight = 0;  // level of detail of the people on the pitch
   int shadowLights = 0;
@@ -158,6 +159,7 @@ class MatchScene {
   RenderTexture2D sceneRt_{};
   std::array<bool, kSectionCount> lastVisible_{};
   Vector3 lastCamPos_{0.0f, 30.0f, 60.0f};
+  int viewW_ = 1280, viewH_ = 720;  // the viewport being drawn (crowd levels of detail)
   int frameCounter_ = 0;
   float time_ = 0.0f;
   float lastDt_ = 0.016f;
