@@ -59,6 +59,23 @@ inline constexpr float kShotWait = 4.0f;       // the outcome of a shot
 inline constexpr float kWhistleGap = 1.0f;     // the whistle for a stoppage, then the end
 }  // namespace halfend
 
+// The taker's preparation of a restart, as a broadcast shows it (Etapa 3).
+// A goal kick after the ball went out over the line: the keeper goes for the
+// ball (where it stopped, or, out of his reach, a spare one from the stand
+// beside the back of the goal), carries it in his hands to the goal area,
+// puts it down, walks back to where his run-up starts and runs up to kick it.
+// Restarts without a preparation stay at None: the taker walks up to the ball
+// on the spot.
+enum class PrepStage : uint8_t {
+  None,
+  Fetch,     // going for the ball
+  Carry,     // carrying it in his hands to the spot
+  Place,     // putting it down (Act::PlaceBall)
+  StepBack,  // walking back to the start of his run-up
+  Set,       // at the start of the run-up: the kick can be ordered
+  RunUp,     // running up to the ball; the kick goes when he is at it
+};
+
 struct RestartState {
   RestartKind kind = RestartKind::None;
   int team = -1;          // team that takes it
@@ -74,6 +91,15 @@ struct RestartState {
   std::array<int, 6> wall{-1, -1, -1, -1, -1, -1};
   int wallCount = 0;
   Vector2 wallCenter{0.0f, 0.0f};
+  // the taker's preparation (PrepStage)
+  PrepStage stage = PrepStage::None;
+  float stageTime = 0.0f;
+  Vector2 fetchAt{0.0f, 0.0f};  // where he is going: the ball, or the spare balls by the boards
+  bool spare = false;           // a ball from beside the boards behind the goal (the one that went out is withdrawn)
+  bool fetchOwn = false;        // the ball that went out stopped behind his goal: he picks that one up
+  Vector2 kickDir{1.0f, 0.0f};  // the way the ball will be kicked (the taker faces it to put it down)
+  Vector2 mark{0.0f, 0.0f};     // start of the run-up
+  KickOrder runOrder{};         // the kick ordered at the mark, struck at the end of the run-up
 };
 
 struct Official {
@@ -198,7 +224,13 @@ class Match {
   Vector2 shapePosition(int i) const;
   Vector2 footPoint(int i) const;
   float timeToReach(int i, Vector2 point) const;
-  Vector2 interceptPoint(int i, float* time) const;  // where player i can meet the moving ball
+  // Where player i can meet the moving ball, while it is still in play (a
+  // ball on its way out is met at the latest where it goes out; `inPlay`
+  // false: not before it is out, or too high to be played on the way).
+  Vector2 interceptPoint(int i, float* time, bool* inPlay = nullptr) const;
+  // The predicted ball path from step k on is out of play (wholly over a
+  // line): the first such index, kPathCount when it stays in.
+  int pathLeavesAt() const;
   bool isPassTarget(int i) const { return passReceiver == i; }
   float clockRate() const { return 45.0f / std::max(0.5f, cfg_.halfMinutes); }  // game s per real s
   Rng& rng() { return rng_; }
@@ -261,6 +293,12 @@ class Match {
   bool attackOn(int team) const;
   bool penaltyKickOpen() const;
   void playOnAfterRestart(RestartKind kind, int team, Vector2 spot);
+  // the taker's preparation (MatchPrep.cpp)
+  void beginGoalKickFetch();
+  void updatePrep();
+  void takePrepSpare();
+  void putPrepBallDown(Vector3 at);
+  void prepTakerCommand();
 
   // set pieces (ai/SetPieceAI.cpp)
   friend void setPieceCommands(Match& m);
@@ -302,6 +340,10 @@ class Match {
   std::array<zones::Region, 22> zoneRegion{};
   std::array<bool, 22> zoneClear{};  // clear of his zone when the step began
   bool zoneRestart = false;          // the step began with the ball dead for a restart
+  // Ends the taker's preparation of a restart at once (skipping its
+  // presentation): the ball on the spot, the taker at the start of his
+  // run-up, nothing else changed. False when none was going on.
+  bool skipRestartPrep();
   bool penaltyDiveSet() const { return penaltyDiveSet_; }
   int penaltyDiveDir() const { return penaltyDiveDir_; }
   float penaltyDiveHeight() const { return penaltyDiveHeight_; }
@@ -312,6 +354,8 @@ void teamCommands(Match& m, int team);     // fills m.commands for the CPU-contr
 void keeperCommand(Match& m, int i);       // goalkeeper i
 void carrierCommand(Match& m, int i);      // player i has the ball
 void setPieceCommands(Match& m);           // positions and takers during restarts
+// The taker's command during the preparation of a restart (PrepStage).
+PlayerCommand restartPrepCommand(const Match& m);
 void officialsUpdate(Match& m);            // referee and assistants
 
 }  // namespace rsf::match

@@ -52,7 +52,10 @@ class MatchCamera {
   bool zoomToggle() const { return zoomToggle_; }
 
   // Main camera: follows the ball (with look-ahead) and the controlled player.
-  void follow(const match::Match& m, Vector3 ball, Vector3 ballVel, Vector2 focus, bool hasFocus, float dt);
+  // It looks no further along the pitch than `reachX` from the middle (a
+  // goal kick's preparation lets it look behind the goal).
+  void follow(const match::Match& m, Vector3 ball, Vector3 ballVel, Vector2 focus, bool hasFocus, float dt,
+              float reachX = 46.0f);
   // Penalty camera behind the spot (attackDir: +1 penalty at +X).
   void penalty(Vector2 spot, int attackDir, float dt);
   // The same camera after the kick: it stays in place and turns to keep the

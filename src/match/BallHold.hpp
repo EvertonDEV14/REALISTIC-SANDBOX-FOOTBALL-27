@@ -19,6 +19,11 @@ inline constexpr Vector3 kChest{0.29f, 1.15f, 0.0f};
 inline constexpr float kFollow = 0.22f;
 // Part of a kick from the hands at which the keeper lets the ball drop.
 inline constexpr float kVolleyDrop = 0.42f;
+// Part of Act::PlaceBall at which the ball is on the grass and let go; the
+// hands come back up for the rest of it.
+inline constexpr float kPlaceRelease = 0.62f;
+// Where Act::PlaceBall puts the ball: on the grass in front of the feet.
+inline constexpr float kPlaceAhead = 0.40f;
 
 // Scale of a figure `heightM` tall relative to the 1.80 m skeleton (the
 // renderer uses the same limits).

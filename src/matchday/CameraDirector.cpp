@@ -130,7 +130,15 @@ void CameraDirector::update(const match::Match& m, render::MatchCamera& cam, con
   // ---- the camera ----
   switch (shot_) {
     case CameraShot::Play:
-      cam.follow(m, in.ball, in.ballVel, in.focus, in.hasFocus, dt);
+      if (restart && (r.stage == match::PrepStage::Fetch || r.stage == match::PrepStage::Carry ||
+                      r.stage == match::PrepStage::Place || r.stage == match::PrepStage::StepBack)) {
+        // a goal kick being prepared: the keeper fetching the ball, carrying it
+        // and putting it down (the ball that went out is not followed)
+        Vector3 keeper{in.taker.x, 0.0f, in.taker.y};
+        cam.follow(m, keeper, Vector3{0.0f, 0.0f, 0.0f}, in.taker, true, dt, 50.5f);
+      } else {
+        cam.follow(m, in.ball, in.ballVel, in.focus, in.hasFocus, dt);
+      }
       break;
     case CameraShot::CornerSetup:
       cam.corner(spot_, takerSpot_, in.ball, in.ballVel, false, in.aspect, dt);

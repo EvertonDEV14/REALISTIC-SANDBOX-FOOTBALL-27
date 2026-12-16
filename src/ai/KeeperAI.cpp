@@ -468,9 +468,13 @@ void keeperCommand(Match& m, int i) {
   }
 
   // ---- Loose ball in the area: come out and claim it ----
-  if (m.owner < 0 && inPenaltyArea(bp, static_cast<int>(ownEnd))) {
-    float tMe;
-    Vector2 ip = m.interceptPoint(i, &tMe);
+  // Only one he can get to while it is in play: a ball on its way over the
+  // bar or wide is left to go out (he does not follow it into his net).
+  bool myBall = false;
+  float tMe = 0.0f;
+  Vector2 ip = bp;
+  if (m.owner < 0 && inPenaltyArea(bp, static_cast<int>(ownEnd))) ip = m.interceptPoint(i, &tMe, &myBall);
+  if (myBall) {
     float tThem = 1e9f;
     for (int k = 0; k < kPlayersPerTeam; ++k) {
       int j = m.first(other(t)) + k;
@@ -518,9 +522,15 @@ void keeperCommand(Match& m, int i) {
   }
 
   // ---- Positioning on the bisector of the angle ----
-  // A loose ball (a pass, a cross) is followed a little ahead along its path.
+  // A loose ball (a pass, a cross) is followed a little ahead along its path,
+  // as far as it stays in play.
   Vector2 ref = bp;
-  if (m.owner < 0 && !incoming) ref = ground(m.ballPath[3]);
+  if (m.owner < 0 && !incoming) {
+    int out = m.pathLeavesAt();
+    ref = out > 3 ? ground(m.ballPath[3]) : (out > 0 ? ground(m.ballPath[static_cast<size_t>(out - 1)]) : bp);
+    ref.x = clampf(ref.x, -kHalfLength, kHalfLength);
+    ref.y = clampf(ref.y, -kHalfWidth, kHalfWidth);
+  }
   Vector2 tgt = keeperSpot(m, i, ref);
   float far = dist(ref, goal);
   float danger = clampf(1.0f - (far - 16.0f) / 30.0f, 0.0f, 1.0f);

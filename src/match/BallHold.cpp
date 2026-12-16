@@ -145,6 +145,21 @@ Point path(const Body& b, bool keeper, float scale) {
       p.inHands = false;
       return p;
     }
+    case Act::PlaceBall: {
+      // down from the chest to the grass in front of the feet, let go there;
+      // the hands then come back up without it
+      const Vector3 down{kPlaceAhead, groundY(scale), 0.0f};
+      if (t < kPlaceRelease) {
+        const Key k[] = {{0.0f, start(), true}, {0.30f, {0.38f, 0.80f, 0.0f}}, {kPlaceRelease, down, true}};
+        p.local = spline(k, t);
+        p.inHands = true;
+        return p;
+      }
+      const Key k[] = {{kPlaceRelease, down, true}, {1.0f, {0.30f, 0.95f, 0.0f}, true}};
+      p.local = spline(k, std::min(t, 1.0f));
+      p.inHands = false;
+      return p;
+    }
     case Act::GkDive: {
       // caught in the dive: held where it was taken, coming down with the keeper
       Vector3 from = fromPoint(b);

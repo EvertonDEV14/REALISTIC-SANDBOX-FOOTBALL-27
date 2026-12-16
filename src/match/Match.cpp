@@ -161,24 +161,43 @@ float Match::timeToReach(int i, Vector2 point) const {
   return t;
 }
 
-Vector2 Match::interceptPoint(int i, float* time) const {
+int Match::pathLeavesAt() const {
+  for (int k = 0; k < kPathCount; ++k) {
+    const Vector3& p = ballPath[k];
+    if (std::fabs(p.x) > kHalfLength + kBallRadius || std::fabs(p.z) > kHalfWidth + kBallRadius) return k;
+  }
+  return kPathCount;
+}
+
+Vector2 Match::interceptPoint(int i, float* time, bool* inPlay) const {
   if (owner >= 0) {
     Vector2 b = ballGround();
     if (time) *time = timeToReach(i, b);
+    if (inPlay) *inPlay = true;
     return b;
   }
-  for (int k = 0; k < kPathCount; ++k) {
+  // only while the ball is in play: once it is over a line there is nothing
+  // to meet (a keeper does not chase a ball going over the bar into the net)
+  int out = pathLeavesAt();
+  for (int k = 0; k < out; ++k) {
     float t = kPathDt * static_cast<float>(k + 1);
     const Vector3& p = ballPath[k];
     if (p.y > 2.2f) continue;  // too high to play
     Vector2 g = ground(p);
     if (timeToReach(i, g) <= t) {
       if (time) *time = t;
+      if (inPlay) *inPlay = true;
       return g;
     }
   }
-  Vector2 last = ground(ballPath[kPathCount - 1]);
-  if (time) *time = std::max(kPathDt * kPathCount, timeToReach(i, last));
+  if (inPlay) *inPlay = false;
+  // never met in play: where it goes out (or the end of the prediction)
+  Vector2 last = out == 0 ? ballGround() : ground(ballPath[static_cast<size_t>(out - 1)]);
+  if (out < kPathCount) {
+    last.x = clampf(last.x, -kHalfLength, kHalfLength);
+    last.y = clampf(last.y, -kHalfWidth, kHalfWidth);
+  }
+  if (time) *time = std::max(kPathDt * static_cast<float>(std::max(out, 1)), timeToReach(i, last));
   return last;
 }
 
@@ -309,6 +328,10 @@ void Match::step() {
       }
     }
   }
+  // The taker preparing a restart (fetching the ball, putting it down, the
+  // run-up) goes through it by himself; a kick ordered at the start of the
+  // run-up is struck at the end of it.
+  if (phase_ == Phase::Restart && restart.stage != PrepStage::None) prepTakerCommand();
   // Restart distances and the room of a keeper holding the ball apply to
   // every command, the human's included.
   zones::steer(*this);
@@ -636,6 +659,15 @@ void Match::updateActions(int i) {
     case Act::Whistle:
       if (b.actTime >= b.actDur) b.act = Act::None;
       break;
+    case Act::PlaceBall:
+      // the ball is on the grass where the hands put it: the spot of the restart
+      if (b.holdingBall && b.actTime >= hold::kPlaceRelease * b.actDur) {
+        Vector3 down = hold::ballPoint(b, p.keeper);
+        b.holdingBall = false;
+        if (phase_ == Phase::Restart && restart.taker == i && restart.stage == PrepStage::Place) putPrepBallDown(down);
+      }
+      if (b.actTime >= b.actDur) b.act = Act::None;
+      break;
     case Act::None: break;
   }
 }
@@ -801,6 +833,7 @@ void Match::executeKick(int i, const KickOrder& order) {
     restartJustTaken = true;
     restart.kind = RestartKind::None;
     restart.wallCount = 0;
+    restart.stage = PrepStage::None;
     for (auto& q : players) {
       if (q.body.holdingBall && !q.keeper) q.body.holdingBall = false;
     }
@@ -818,6 +851,15 @@ void Match::updateBall() {
     ball.pos = Vector3{0.0f, kBallRadius, 0.0f};
     ball.vel = ball.spin = Vector3{0, 0, 0};
     ball.inGoal = 0;
+    return;
+  }
+  // carried in the taker's hands before it is put on the spot (MatchPrep.cpp)
+  if (phase_ == Phase::Restart && !restart.placed && restart.taker >= 0 && players[restart.taker].body.holdingBall) {
+    const MatchPlayer& tk = players[restart.taker];
+    ball.pos = hold::ballPoint(tk.body, tk.keeper);
+    ball.vel = ball.spin = Vector3{0, 0, 0};
+    ball.inGoal = 0;
+    ball.onGround = false;
     return;
   }
   if (phase_ == Phase::Restart && restart.placed) {

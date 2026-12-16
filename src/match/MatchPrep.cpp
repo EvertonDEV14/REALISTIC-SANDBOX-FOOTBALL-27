@@ -1,0 +1,217 @@
+// The taker's preparation of a restart (Etapa 3; PrepStage in Match.hpp).
+//
+// Goal kick after the ball went out over the goal line: the keeper heads for
+// the space behind his goal, by the advertising boards, where the spare balls
+// are kept. If the ball that went out comes to rest there (behind the goal or
+// just in front of the line, within reach of the goal area) he picks up that
+// one; a ball in the stands, far along the line or back on the pitch is not
+// fetched: he takes a spare one, and the one that went out is withdrawn as he
+// does (there is only one ball in the match, so it is that ball that comes
+// into his hands: never two balls on show). He carries it in his hands to the
+// goal area, puts it down (Act::PlaceBall), walks back to the start of his
+// run-up and, once the kick is ordered, runs up and strikes it. The set-piece
+// AI moves him through the stages (restartPrepCommand); the rules here decide
+// when a stage is over.
+#include <algorithm>
+#include <cmath>
+
+#include "match/BallHold.hpp"
+#include "match/Match.hpp"
+
+namespace rsf::match {
+
+namespace {
+
+// Where the spare balls are kept: behind the goal at `end`, beside it on the
+// side `side` (+1 towards +Z), a step in front of the advertising boards.
+Vector2 spareStand(int end, float side) {
+  return Vector2{static_cast<float>(end) * (kHalfLength + kBoardsBehind - 0.8f), side * (kGoalHalfWidth + 1.7f)};
+}
+
+// The ball in the stands: over the boards behind the goal or along the touchline.
+bool inStands(Vector3 b) {
+  return std::fabs(b.x) > kHalfLength + kBoardsBehind || std::fabs(b.z) > kHalfWidth + kBoardsBehind;
+}
+
+// A ball at rest that the keeper walks up to: behind his goal or just in front
+// of the line, not further along the line than the edge of the penalty area,
+// not in the goal itself (inside the net or on its roof).
+bool fetchable(Vector3 b, int end) {
+  if (inStands(b) || b.y > 0.3f) return false;
+  if (b.x * static_cast<float>(end) < kHalfLength - 2.5f) return false;  // back on the pitch
+  if (std::fabs(b.z) > kPenaltyAreaHalfWidth + 2.0f) return false;        // far along the line
+  bool inGoal = std::fabs(b.x) > kHalfLength && std::fabs(b.x) < kHalfLength + kGoalDepthGround + 0.3f &&
+                std::fabs(b.z) < kGoalHalfWidth + 0.3f;
+  return !inGoal;
+}
+
+constexpr float kPlaceDur = 1.05f;     // Act::PlaceBall (the ball is down at hold::kPlaceRelease of it)
+constexpr float kRunUpBack = 3.3f;     // the run-up starts this far behind the ball...
+constexpr float kRunUpSide = 1.1f;     // ...and this far to the side of the kick (a right-footed angle)
+
+}  // namespace
+
+void Match::beginGoalKickFetch() {
+  restart.stage = PrepStage::Fetch;
+  restart.stageTime = 0.0f;
+  restart.spare = false;
+  restart.fetchOwn = false;
+  // he heads for the spare balls on the side the ball went out
+  float side = std::fabs(ball.pos.z) > 0.05f ? (ball.pos.z > 0.0f ? 1.0f : -1.0f) : (restart.spot.y >= 0.0f ? 1.0f : -1.0f);
+  restart.fetchAt = spareStand(restart.spot.x > 0.0f ? 1 : -1, side);
+  restart.kickDir = norm(Vector2{-restart.spot.x * 0.2f, -restart.spot.y});
+}
+
+// He picks up a spare ball where they are kept (restart.fetchAt): the ball that
+// went out is withdrawn, and that is the ball he lifts.
+void Match::takePrepSpare() {
+  ball = BallState{};
+  ball.pos = at(restart.fetchAt, kBallRadius);
+  ball.onGround = true;
+}
+
+// The ball put down where the hands left it: that is the spot of the kick (a
+// goal kick may be taken from anywhere in the goal area).
+void Match::putPrepBallDown(Vector3 where) {
+  int end = restart.spot.x > 0.0f ? 1 : -1;
+  Vector2 s{where.x, where.z};
+  if (restart.kind == RestartKind::GoalKick) {
+    // inside the goal area (5.5 m from the line, 9.16 m either side of the middle)
+    float fromLine = clampf((kHalfLength - std::fabs(s.x)), 0.3f, 5.2f);
+    s.x = static_cast<float>(end) * (kHalfLength - fromLine);
+    s.y = clampf(s.y, -(kGoalHalfWidth + 5.2f), kGoalHalfWidth + 5.2f);
+  }
+  restart.spot = s;
+  ball = BallState{};
+  ball.pos = at(s, kBallRadius);
+  ball.onGround = true;
+  restart.placed = true;
+  restart.stage = PrepStage::StepBack;
+  restart.stageTime = 0.0f;
+  Vector2 d = restart.kickDir;
+  Vector2 left{d.y, -d.x};
+  restart.mark = Vector2{s.x - d.x * kRunUpBack + left.x * kRunUpSide, s.y - d.y * kRunUpBack + left.y * kRunUpSide};
+  // the mark stays on the pitch
+  restart.mark.x = clampf(restart.mark.x, -kHalfLength + 0.3f, kHalfLength - 0.3f);
+}
+
+void Match::updatePrep() {
+  RestartState& r = restart;
+  r.stageTime += kDt;
+  int tk = r.taker;
+  if (tk < 0 || !players[tk].active) return;
+  MatchPlayer& p = players[tk];
+  Body& b = p.body;
+  const float scale = hold::bodyScale(b.height);
+  switch (r.stage) {
+    case PrepStage::Fetch: {
+      // Where the ball ends up decides which ball he goes for. Until then he
+      // heads for the spare balls.
+      if (!r.spare && !r.fetchOwn) {
+        int end = r.spot.x > 0.0f ? 1 : -1;
+        bool settled = ball.groundSpeed() < 0.8f && ball.pos.y < 0.25f;
+        if (inStands(ball.pos) && r.stageTime > 1.2f) r.spare = true;  // it went into the crowd
+        else if (settled && r.stageTime > 0.6f) (fetchable(ball.pos, end) ? r.fetchOwn : r.spare) = true;
+        else if (r.stageTime > 5.0f) r.spare = true;  // still rolling along the boards
+      }
+      if (r.fetchOwn) r.fetchAt = ballGround();
+      // at the ball (the one that went out, at rest, or a spare): he picks it up
+      Vector2 pick = r.fetchOwn ? ballGround() : r.fetchAt;
+      bool still = r.spare || (r.fetchOwn && ball.groundSpeed() < 0.9f && ball.pos.y < 0.4f);
+      if (r.stageTime > 0.6f && still && dist(b.pos, pick) < 0.75f && len(b.vel) < 2.4f && b.act == Act::None) {
+        if (r.spare) takePrepSpare();
+        b.holdingBall = true;
+        b.holdTime = 0.0f;
+        b.holdFrom = hold::toLocal(b, ball.pos, scale);
+        ball.vel = ball.spin = Vector3{0.0f, 0.0f, 0.0f};
+        r.stage = PrepStage::Carry;
+        r.stageTime = 0.0f;
+      } else if (r.stageTime > 14.0f) {
+        // he never got to it (held up): the ball is put on the spot for him
+        b.holdingBall = false;
+        putPrepBallDown(at(r.spot, kBallRadius));
+      }
+      break;
+    }
+    case PrepStage::Carry: {
+      // standing where his hands put the ball on the spot, turned the way it
+      // will be kicked: he puts it down
+      Vector2 d = r.kickDir;
+      Vector2 stand{r.spot.x - d.x * hold::kPlaceAhead * scale, r.spot.y - d.y * hold::kPlaceAhead * scale};
+      float turned = std::fabs(wrapAngle(b.facing - angleOf(d)));
+      bool there = dist(b.pos, stand) < 0.35f && len(b.vel) < 1.3f && turned < 0.35f;
+      bool gathered = b.holdTime >= hold::gatherTime(b, p.keeper);
+      if (b.act == Act::None && gathered && (there || r.stageTime > 12.0f)) {
+        b.act = Act::PlaceBall;
+        b.actTime = 0.0f;
+        b.actDur = kPlaceDur;
+        r.stage = PrepStage::Place;
+        r.stageTime = 0.0f;
+      }
+      break;
+    }
+    case PrepStage::Place:
+      // Act::PlaceBall puts it down (updateActions -> putPrepBallDown)
+      if (b.act != Act::PlaceBall) {
+        // the action was cut short (it should not be): the ball goes down where it is
+        if (b.holdingBall) {
+          b.holdingBall = false;
+          putPrepBallDown(hold::ballPoint(b, p.keeper));
+        } else if (!r.placed) {
+          putPrepBallDown(ball.pos);
+        }
+      }
+      break;
+    case PrepStage::StepBack:
+      if ((dist(b.pos, r.mark) < 0.45f && len(b.vel) < 1.2f) || r.stageTime > 7.0f) {
+        r.stage = PrepStage::Set;
+        r.stageTime = 0.0f;
+      }
+      break;
+    case PrepStage::Set:
+    case PrepStage::RunUp:
+    case PrepStage::None: break;
+  }
+}
+
+bool Match::skipRestartPrep() {
+  RestartState& r = restart;
+  if (phase_ != Phase::Restart) return false;
+  if (r.stage != PrepStage::Fetch && r.stage != PrepStage::Carry && r.stage != PrepStage::Place && r.stage != PrepStage::StepBack)
+    return false;
+  int tk = r.taker;
+  if (tk >= 0) {
+    Body& b = players[tk].body;
+    b.holdingBall = false;
+    if (b.act == Act::PlaceBall) b.act = Act::None;
+  }
+  if (!r.placed) putPrepBallDown(at(r.spot, kBallRadius));
+  if (tk >= 0) {
+    Body& b = players[tk].body;
+    b.pos = r.mark;
+    b.vel = Vector2{0.0f, 0.0f};
+    b.facing = angleOf(Vector2{r.spot.x - r.mark.x, r.spot.y - r.mark.y});
+    b.lookTurn = 0.0f;
+  }
+  r.stage = PrepStage::Set;
+  r.stageTime = 0.0f;
+  return true;
+}
+
+// The taker's command for the stage, and the kick at the end of the run-up.
+void Match::prepTakerCommand() {
+  RestartState& r = restart;
+  int tk = r.taker;
+  if (tk < 0 || !players[tk].active) return;
+  PlayerCommand ordered = commands[tk];  // a kick ordered this step (the CPU or the human)
+  commands[tk] = restartPrepCommand(*this);
+  if (r.stage == PrepStage::Set && ordered.kick && r.ready) {
+    // ordered at the mark: he runs up first, the kick goes at the ball
+    r.runOrder = ordered.order;
+    r.stage = PrepStage::RunUp;
+    r.stageTime = 0.0f;
+    commands[tk] = restartPrepCommand(*this);
+  }
+}
+
+}  // namespace rsf::match

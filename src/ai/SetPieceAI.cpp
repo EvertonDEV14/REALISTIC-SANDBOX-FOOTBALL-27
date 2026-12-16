@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "ai/AiCommon.hpp"
+#include "match/BallHold.hpp"
 
 namespace rsf::match {
 
@@ -406,6 +407,108 @@ void organise(const Match& m, std::array<Vector2, 22>& tgt, const std::array<boo
 }
 
 }  // namespace
+
+namespace {
+
+// A point on the segment a-b inside the box around the goal at `end` (the
+// net from the line to the back of it, with room for the body).
+bool throughGoal(Vector2 a, Vector2 b, float end) {
+  for (int k = 0; k <= 20; ++k) {
+    float t = static_cast<float>(k) / 20.0f;
+    Vector2 q{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
+    float ax = q.x * end;
+    if (ax > kHalfLength - 0.45f && ax < kHalfLength + 2.75f && std::fabs(q.y) < kGoalHalfWidth + 0.75f) return true;
+  }
+  return false;
+}
+
+// Where to head for on the way from `from` to `to` without walking through
+// the goal at `end`: straight there, or round the net by its front or back
+// corner on the side of the target.
+Vector2 roundGoal(Vector2 from, Vector2 to, float end) {
+  if (!throughGoal(from, to, end)) return to;
+  float side = std::fabs(to.y) > 0.5f ? (to.y > 0.0f ? 1.0f : -1.0f) : (from.y >= 0.0f ? 1.0f : -1.0f);
+  Vector2 front{end * (kHalfLength - 1.0f), side * (kGoalHalfWidth + 1.2f)};
+  Vector2 back{end * (kHalfLength + 3.2f), side * (kGoalHalfWidth + 1.2f)};
+  if (!throughGoal(from, front, end) && !throughGoal(front, to, end)) return front;
+  if (!throughGoal(from, back, end) && !throughGoal(back, to, end)) return back;
+  return from.x * end < kHalfLength ? front : back;
+}
+
+// The command scaled down to a walk (`k` of the jog).
+void walk(PlayerCommand& c, float k) {
+  float l = len(c.move);
+  if (l > k) c.move = Vector2{c.move.x * k / l, c.move.y * k / l};
+  c.sprint = false;
+}
+
+}  // namespace
+
+PlayerCommand restartPrepCommand(const Match& m) {
+  const RestartState& r = m.restart;
+  PlayerCommand c;
+  if (r.taker < 0) return c;
+  const MatchPlayer& p = m.players[r.taker];
+  const Body& b = p.body;
+  float end = r.spot.x > 0.0f ? 1.0f : -1.0f;
+  Vector2 bp = m.ballGround();
+  Vector2 d = r.kickDir;
+  switch (r.stage) {
+    case PrepStage::Fetch: {
+      if (r.stageTime < 0.6f) {  // the ball goes on: he watches where it goes
+        look(c, bp);
+        break;
+      }
+      Vector2 to{r.fetchAt.x - b.pos.x, r.fetchAt.y - b.pos.y};
+      float l = len(to);
+      Vector2 stand = l > 0.5f ? Vector2{r.fetchAt.x - to.x / l * 0.42f, r.fetchAt.y - to.y / l * 0.42f} : b.pos;
+      moveTo(c, p, roundGoal(b.pos, stand, end), 0.45f, 0.1f);
+      walk(c, l > 6.0f ? 0.85f : 0.6f);  // a jog, slowing down to the ball
+      if (l < 2.2f) face(c, r.fetchAt);
+      else look(c, r.fetchAt);
+      break;
+    }
+    case PrepStage::Carry: {
+      float scale = hold::bodyScale(b.height);
+      Vector2 stand{r.spot.x - d.x * hold::kPlaceAhead * scale, r.spot.y - d.y * hold::kPlaceAhead * scale};
+      moveTo(c, p, roundGoal(b.pos, stand, end), 0.3f, 0.12f);
+      walk(c, 0.48f);  // a brisk walk with the ball in his hands
+      if (dist(b.pos, stand) < 1.6f) face(c, Vector2{r.spot.x + d.x * 6.0f, r.spot.y + d.y * 6.0f});
+      else look(c, r.spot);
+      break;
+    }
+    case PrepStage::Place: face(c, Vector2{r.spot.x + d.x * 6.0f, r.spot.y + d.y * 6.0f}); break;
+    case PrepStage::StepBack:
+      // backwards to the start of the run-up, the eyes on the ball
+      moveTo(c, p, r.mark, 0.2f, 0.15f);
+      walk(c, 0.3f);
+      look(c, bp);
+      break;
+    case PrepStage::Set:
+      moveTo(c, p, r.mark, 0.2f, 0.3f);
+      walk(c, 0.3f);
+      face(c, bp);
+      break;
+    case PrepStage::RunUp: {
+      // an even pace to just behind the ball along the kick, then on through
+      // it (no slowing down on the way: the plant and the swing slow him at
+      // the ball); the kick is ordered a stride away and struck in his stride
+      Vector2 contact{bp.x - d.x * 0.45f, bp.y - d.y * 0.45f};
+      Vector2 aim = dist(b.pos, contact) < 1.2f ? Vector2{bp.x + d.x, bp.y + d.y} : contact;
+      Vector2 dir = norm(Vector2{aim.x - b.pos.x, aim.y - b.pos.y});
+      c.move = Vector2{dir.x * 0.72f, dir.y * 0.72f};
+      c.sprint = false;
+      face(c, bp);
+      if (dist(b.pos, bp) < 1.3f && !p.kickPending) {
+        c.kick = true;
+        c.order = r.runOrder;
+      }
+      break;
+    }
+    case PrepStage::None: break;
+  }
+  return c;
+}
 
 void setPieceCommands(Match& m) {
   const RestartState& r = m.restart;

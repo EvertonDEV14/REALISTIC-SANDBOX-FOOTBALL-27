@@ -283,6 +283,7 @@ struct PenaltyRun {
   int resultFrames = 0, resultOff = 0;     // ... and after the whistle, until it is put back
   bool shotAtOut = false;                  // still on the penalty camera when the ball left the pitch
   bool stuckBefore = false;                // the condition of the old stuck camera held: penaltyInProgress in open play
+  bool goalKickPrepAtPlay = false;         // back on the main camera with the keeper preparing the goal kick
   float maxMoveAfterAim = 0.0f, maxTurnAfterAim = 0.0f;
   int goals = 0;  // goals the kicking team scored during the run
 };
@@ -347,6 +348,8 @@ PenaltyRun runPenalty(uint64_t seed, int team, Vector3 aim, float speed, float s
     if (r.playTime < 0.0f && s == CameraShot::Play) {
       r.playTime = after;
       r.stuckBefore = m.penaltyInProgress && m.phase() == Phase::Play;
+      r.goalKickPrepAtPlay = m.phase() == Phase::Restart && m.restart.kind == RestartKind::GoalKick &&
+                             (m.restart.stage != match::PrepStage::None || m.restart.placed);
     }
     if (after > seconds) break;
   }
@@ -377,10 +380,12 @@ TEST_CASE("câmera de pênalti: cobrança para fora acompanhada até o fim e sem
     CHECK_EQ(r.flightOff, 0);
     CHECK(r.resultFrames > 10);
     CHECK_EQ(r.resultOff, 0);
-    // back to the main camera only after the ball was put back for the goal kick
-    CHECK(r.placedTime > 0.0f);
-    CHECK(r.playTime > r.placedTime);
+    // back to the main camera once the result has been shown, with the
+    // keeper going for a ball for the goal kick (Etapa 3: he fetches it, it is
+    // no longer put back on the spot for him)
+    CHECK(r.playTime > r.outTime + 1.0f);
     CHECK(r.playTime < r.outTime + 2.5f);
+    CHECK(r.goalKickPrepAtPlay);
     // after the cut to the taker, never another cut: not when the ball
     // crosses the line, nor when the main camera comes back
     CHECK(r.maxMoveAfterAim < 1.2f);

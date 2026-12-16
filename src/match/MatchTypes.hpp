@@ -34,6 +34,8 @@ inline constexpr float kPenaltySpot = 11.0f;  // from the goal line
 inline constexpr float kCircleRadius = 9.15f;
 inline constexpr float kCornerArc = 1.0f;
 inline constexpr float kWallDistance = 9.15f;
+// Advertising boards around the pitch, this far behind the lines (0.9 m high).
+inline constexpr float kBoardsBehind = 4.5f;
 
 // ---- Ball ----
 inline constexpr float kBallRadius = 0.11f;

@@ -51,6 +51,8 @@ void Match::checkGoalAndOut() {
       Vector2 spot{static_cast<float>(end) * (kHalfLength - 5.0f), sgn(p.z) * 5.5f};
       emit(EventType::Out, defending, lastTouch, 0.0f, -1, static_cast<int>(RestartKind::GoalKick));
       startRestart(RestartKind::GoalKick, defending, spot);
+      // a real goal kick: the keeper goes for the ball (MatchPrep.cpp)
+      if (phase_ == Phase::Restart && restart.kind == RestartKind::GoalKick) beginGoalKickFetch();
     } else {
       Vector2 spot{static_cast<float>(end) * (kHalfLength - 0.35f), sgn(p.z) * (kHalfWidth - 0.35f)};
       emit(EventType::Out, attacking, lastTouch, 0.0f, -1, static_cast<int>(RestartKind::Corner));
@@ -387,7 +389,11 @@ void Match::updateRestart() {
     }
     return;
   }
-  if (!restart.placed && restart.timer > 0.9f) {
+  // The taker prepares it himself (a goal kick: MatchPrep.cpp), or the ball
+  // is put on the spot for him.
+  const bool prepared = restart.stage != PrepStage::None;
+  if (prepared) updatePrep();
+  if (!prepared && !restart.placed && restart.timer > 0.9f) {
     restart.placed = true;
     ball.pos = at(restart.spot, kBallRadius);
     ball.vel = ball.spin = Vector3{0, 0, 0};
@@ -397,6 +403,16 @@ void Match::updateRestart() {
   int tk = restart.taker;
   if (tk < 0 || !players[tk].active) {
     chooseTaker();
+    return;
+  }
+  if (prepared) {
+    // ready at the start of his run-up, once the others have cleared the area
+    bool set = restart.stage == PrepStage::Set;
+    bool clearNow = zones::allClear(*this, kZoneTolerance) || restart.stageTime >= kZoneWait;
+    if (set && clearNow) {
+      restart.ready = true;
+      restart.readyTime = restart.timer;
+    }
     return;
   }
   MatchPlayer& p = players[tk];

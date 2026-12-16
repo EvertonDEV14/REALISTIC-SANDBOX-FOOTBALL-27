@@ -24,6 +24,7 @@ enum class Act : uint8_t {
   Signal,    // referee: arm signal (actDir = direction)
   Card,      // referee showing a card (actParam 1 = yellow, 2 = red)
   Whistle,   // referee whistling
+  PlaceBall, // putting the ball held in the hands down on the grass in front (set pieces)
 };
 
 enum class KickType : uint8_t {

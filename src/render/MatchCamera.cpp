@@ -164,7 +164,8 @@ void MatchCamera::styleAngles(float* elevDeg, float* fovDeg, float* distance) co
   }
 }
 
-void MatchCamera::follow(const match::Match& m, Vector3 ball, Vector3 ballVel, Vector2 focus, bool hasFocus, float dt) {
+void MatchCamera::follow(const match::Match& m, Vector3 ball, Vector3 ballVel, Vector2 focus, bool hasFocus, float dt,
+                         float reachX) {
   bool wasFollowing = mode_ == CamMode::Follow;
   mode_ = CamMode::Follow;
   Vector3 want{ball.x + std::clamp(ballVel.x * 0.45f, -9.0f, 9.0f), 0.0f,
@@ -180,7 +181,7 @@ void MatchCamera::follow(const match::Match& m, Vector3 ball, Vector3 ballVel, V
       if (std::fabs(goalX - r.spot.x) < 35.0f) want.x = r.spot.x + (goalX - r.spot.x) * 0.4f;
     }
   }
-  want.x = std::clamp(want.x, -46.0f, 46.0f);
+  want.x = std::clamp(want.x, -reachX, reachX);
   want.z = std::clamp(want.z, -26.0f, 24.0f);
   float rate = 1.5f + 3.0f * prefs_.speed;
   if (!initialized_ || !wasFollowing) smoothFocus_ = want;

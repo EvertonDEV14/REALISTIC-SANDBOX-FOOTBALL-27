@@ -5,7 +5,7 @@ namespace rsf::match {
 namespace {
 
 constexpr float kR = kBallRadius;
-constexpr float kBoardOffset = 4.5f;   // advertising boards behind the lines
+constexpr float kBoardOffset = kBoardsBehind;  // advertising boards behind the lines
 constexpr float kBoardHeight = 0.9f;
 constexpr float kStandWall = 13.0f;    // first row of the stands (ball stops there)
 

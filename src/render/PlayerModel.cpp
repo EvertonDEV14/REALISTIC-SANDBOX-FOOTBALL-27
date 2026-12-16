@@ -2336,6 +2336,18 @@ HandsPlan handsPlan(const Body& b, const FigureStyle& st, const AnimState& s) {
     h.reach = diveHandsWeight(b.actTime, std::clamp(b.actParam, 0.0f, 1.0f));
     return h;
   }
+  if (b.act == Act::PlaceBall) {
+    // putting the ball down: the hands take it to the grass (the body bends
+    // down as far as they need, see crouchFor), let it go and come back up
+    // with the body straightening as they do
+    match::hold::Point p = match::hold::path(b, st.role == FigureRole::Keeper, st.heightScale);
+    float t = b.actDur > 0.0f ? std::clamp(b.actTime / b.actDur, 0.0f, 1.0f) : 1.0f;
+    h.point = figurePoint(p.local);
+    h.ball = b.holdingBall;
+    h.active = true;
+    h.reach = t < match::hold::kPlaceRelease ? 1.0f : 1.0f - smooth01((t - match::hold::kPlaceRelease) / (1.0f - match::hold::kPlaceRelease));
+    return h;
+  }
   bool released = !b.holdingBall && (b.act == Act::ThrowIn || b.act == Act::GkThrow) && b.actTime >= b.actDur;
   if (!b.holdingBall && !released) return h;
   if (b.holdingBall && b.act == Act::GkDive) {
