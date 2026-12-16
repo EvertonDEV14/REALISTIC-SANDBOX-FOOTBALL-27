@@ -56,6 +56,14 @@ struct Summary {
   int eventsAfterEnd = 0;    // anything happening after the final whistle
 };
 
+// The sound of the ball against something (Etapa 3, bug 2: after the final
+// whistle the ball goes on as physics takes it, so it may still bounce or hit
+// the boards; nothing else happens).
+bool ballSound(EventType t) {
+  return t == EventType::Bounce || t == EventType::Post || t == EventType::Crossbar || t == EventType::Net ||
+         t == EventType::OuterNet || t == EventType::Boards;
+}
+
 Summary simulate(Match& m, int maxSteps = 60 * 60 * 14) {
   Summary s;
   std::vector<bool> held(m.players.size(), false);
@@ -67,7 +75,7 @@ Summary simulate(Match& m, int maxSteps = 60 * 60 * 14) {
     for (const auto& e : m.events) {
       s.events[static_cast<int>(e.type)]++;
       if (e.type == EventType::Whistle && e.extra < 16) s.restarts[e.extra]++;
-      if (whistled) ++s.eventsAfterEnd;  // the end whistle is the last thing in its step too
+      if (whistled && !ballSound(e.type)) ++s.eventsAfterEnd;  // the end whistle is the last thing in its step too
       if (e.type == EventType::Whistle && e.extra >= 200) whistled = true;
       if (e.type == EventType::HalfTime || e.type == EventType::FullTime) {
         ++s.halfEnds;
@@ -77,10 +85,10 @@ Summary simulate(Match& m, int maxSteps = 60 * 60 * 14) {
     }
     if (m.phase() == Phase::HalfTime && m.phaseTime() > 2.0f) m.continueAfterBreak();
     if (m.phase() == Phase::FullTime) {
-      // nothing happens after the final whistle
+      // nothing happens after the final whistle (the ball may still be heard)
       for (int j = 0; j < 60 * 3; ++j) {
         m.step();
-        s.eventsAfterEnd += static_cast<int>(m.events.size());
+        for (const auto& e : m.events) s.eventsAfterEnd += ballSound(e.type) ? 0 : 1;
       }
       break;
     }
