@@ -224,6 +224,7 @@ class Match {
   void movePlayer(int i, const PlayerCommand& c);
   void updateActions(int i);
   void updateBall();
+  void stepBallPhysics();  // gravity, bounces, posts, net, boards (with their events)
   void ballInteractions();
   bool tryKickContact(int i);
   float strikeEta(int i) const;

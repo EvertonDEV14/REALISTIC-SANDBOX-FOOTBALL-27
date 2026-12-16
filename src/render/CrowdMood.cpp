@@ -77,6 +77,8 @@ void CrowdMoodTracker::onEvent(const match::MatchEvent& e, const match::Match& m
       break;
     case EventType::Post:
     case EventType::Crossbar: {
+      // after the whistle the ball is out of the game: a post is only a sound
+      if (m.phase() == match::Phase::HalfTime || m.phase() == match::Phase::FullTime) break;
       int s = validSide(m.shotTeam) ? m.shotTeam : m.lastTeam;
       if (!validSide(s)) break;
       pulse_[s] = 1.0f;

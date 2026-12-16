@@ -568,7 +568,7 @@ void Match::endHalf() {
     p.body.holdingBall = false;
     if (p.body.act == Act::GkHold) p.body.act = Act::None;
   }
-  ball.vel = Vector3Scale(ball.vel, 0.3f);
+  // the ball is not stopped in the air: it goes on as it was (Match::step)
 }
 
 // ---------------------------------------------------------------------------

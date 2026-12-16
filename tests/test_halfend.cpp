@@ -162,6 +162,13 @@ void checkWhistle(const Match& m, const Ending& r) {
   CHECK(last.type == EventType::Whistle && last.extra >= 200);
 }
 
+// What the ball itself makes as it bounces and hits things (sounds, the net
+// it shakes): all that may come after the whistle.
+bool ballSound(EventType t) {
+  return t == EventType::Bounce || t == EventType::Post || t == EventType::Crossbar || t == EventType::Net ||
+         t == EventType::OuterNet || t == EventType::Boards;
+}
+
 int kicksOf(const Ending& r, int team, int from, int to) {
   int n = 0;
   for (int k = std::max(0, from); k < to && k < static_cast<int>(r.events.size()); ++k)
@@ -409,8 +416,84 @@ TEST_CASE("fim do tempo: o apito soa uma vez e nada acontece depois dele") {
   int after = 0;
   for (int k = 0; k < 60 * 5; ++k) {
     m.step();
-    after += static_cast<int>(m.events.size());
+    for (const auto& e : m.events) after += ballSound(e.type) ? 0 : 1;
   }
   CHECK_EQ(after, 0);
   CHECK(m.phase() == Phase::FullTime);
+}
+
+// Etapa 3, bug 2: the ball stayed frozen in the air when the whistle went
+// with it flying. It goes on as physics takes it, out of the game.
+TEST_CASE("fim do tempo: bola no ar no apito segue o voo, cai, quica e rola — sem gerar lances (1º e 2º tempo)") {
+  for (bool second : {false, true}) {
+    Match m = makeMatch(31, second);
+    // a long ball high over midfield
+    m.owner = -1;
+    m.ball = BallState{};
+    m.ball.pos = Vector3{-5.0f, 7.0f, 4.0f};
+    m.ball.vel = Vector3{14.0f, 3.0f, -2.0f};
+    m.ball.onGround = false;
+    const int goals = m.teams[0].score + m.teams[1].score;
+    MatchAccess::endHalf(m);
+    const Phase ph = m.phase();
+    CHECK(ph == (second ? Phase::FullTime : Phase::HalfTime));
+    const Vector3 start = m.ball.pos;
+    float landed = -1.0f;
+    int bounces = 0, others = 0;
+    for (int k = 0; k < 60 * 8; ++k) {
+      m.step();
+      for (const auto& e : m.events) {
+        if (e.type == EventType::Bounce) ++bounces;
+        else if (!ballSound(e.type)) ++others;
+      }
+      if (landed < 0.0f && m.ball.pos.y <= kBallRadius + 0.05f) landed = static_cast<float>(k + 1) * kDt;
+    }
+    std::printf("    %s tempo: a bola caiu %.2f s depois do apito, %d quique(s), andou %.1f m; agora a %.2f m/s, outros eventos %d\n",
+                second ? "2º" : "1º", landed, bounces, m.ball.pos.x - start.x, m.ball.groundSpeed(), others);
+    CHECK(landed > 0.8f && landed < 2.5f);  // from 7 m going up at 3 m/s: about 1.5 s
+    CHECK(bounces >= 1);
+    CHECK(m.ball.pos.x - start.x > 12.0f);  // it flew on, it did not stop in the air
+    CHECK(m.ball.groundSpeed() < 4.0f);     // and slowed down on the grass
+    CHECK_EQ(others, 0);                    // no throw-in, no goal kick, nobody plays it
+    CHECK(m.phase() == ph);
+    CHECK_EQ(m.teams[0].score + m.teams[1].score, goals);
+  }
+}
+
+TEST_CASE("fim do tempo: chute a caminho do gol no apito vai para a rede, mas não é gol; o 2º tempo sai do centro") {
+  Match m = makeMatch(32, false);
+  const float end = static_cast<float>(m.attackDir(0));
+  int shooter = nearest(m, 0, Vector2{end * 30.0f, 0.0f});
+  m.owner = -1;
+  m.ball = BallState{};
+  m.ball.pos = Vector3{end * (kHalfLength - 12.0f), 1.0f, 0.5f};
+  m.ball.vel = Vector3{end * 24.0f, 1.5f, 0.0f};
+  m.ball.onGround = false;
+  m.lastTouch = shooter;
+  m.lastKicker = shooter;
+  m.lastTeam = 0;
+  m.shotInFlight = true;
+  m.shotTeam = 0;
+  const int score = m.teams[0].score;
+  MatchAccess::endHalf(m);
+  bool net = false;
+  int others = 0;
+  for (int k = 0; k < 60 * 3; ++k) {
+    m.step();
+    for (const auto& e : m.events) {
+      if (e.type == EventType::Net) net = true;
+      else if (!ballSound(e.type)) ++others;
+    }
+  }
+  CHECK(net);                                        // the net shakes as it goes in
+  CHECK_EQ(m.ball.inGoal, static_cast<int>(end));   // it is in there
+  CHECK_EQ(m.teams[0].score, score);                 // after the whistle: not a goal
+  CHECK_EQ(others, 0);
+  CHECK(m.phase() == Phase::HalfTime);
+  m.continueAfterBreak();
+  m.step();
+  CHECK(m.phase() == Phase::Kickoff);
+  CHECK(std::fabs(m.ball.pos.x) < 0.01f);
+  CHECK(std::fabs(m.ball.pos.z) < 0.01f);
+  CHECK(m.ball.speed() < 0.01f);
 }

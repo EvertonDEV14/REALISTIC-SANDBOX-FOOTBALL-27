@@ -263,9 +263,15 @@ void Match::step() {
   restartJustTaken = false;
 
   if (phase_ == Phase::HalfTime || phase_ == Phase::FullTime) {
-    // players walk freely; the ball rests
+    // Players walk freely. The ball goes on as physics takes it (a ball in
+    // the air when the whistle went comes down, bounces and rolls, into the
+    // net or against the boards as it would) but it is out of the game:
+    // nobody plays it and nothing it does counts (no goal, no out of play, no
+    // shot); only its sounds and the net it hits are left.
     for (auto& c : commands) c = PlayerCommand{};
     for (int i = 0; i < static_cast<int>(players.size()); ++i) movePlayer(i, commands[i]);
+    prevBallPos = ball.pos;
+    stepBallPhysics();
     officialsUpdate(*this);
     return;
   }
@@ -865,6 +871,10 @@ void Match::updateBall() {
     if (ball.pos.y > kBallRadius + 0.02f) ball.vel.y = std::min(ball.vel.y, 0.0f);
   }
 
+  stepBallPhysics();
+}
+
+void Match::stepBallPhysics() {
   std::vector<BallContact> contacts;
   physics.step(ball, kDt, &contacts);
   for (const auto& c : contacts) {
