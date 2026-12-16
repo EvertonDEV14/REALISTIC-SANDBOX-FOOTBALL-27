@@ -62,6 +62,11 @@ struct PlayerCommand {
   bool sprint = false;
   bool hasFace = false;      // explicit facing point (e.g. look at the ball)
   Vector2 face{0.0f, 0.0f};
+  // The facing point is only where to look (the ball, an opponent): the body
+  // turns to it as far as its speed allows (see headingFor) and the head and
+  // shoulders turn the rest of the way. Without it the body turns to face
+  // the point (aiming a kick, squaring up to a shot).
+  bool lookOnly = false;
   bool kick = false;
   KickOrder order;
   bool tackle = false;       // standing tackle
@@ -79,6 +84,10 @@ struct Body {
   float stride = 0.0f;   // accumulated stride cycles (legs follow the distance covered)
   float lean = 0.0f;     // forward lean from acceleration (-1..1)
   float turn = 0.0f;     // angular velocity (rad/s), for banking
+  // How far the head and shoulders are turned from the facing to look at
+  // something (rad, + as the facing angle grows): a body running one way
+  // while watching the ball on its side.
+  float lookTurn = 0.0f;
   Act act = Act::None;
   float actTime = 0.0f;
   float actDur = 0.0f;
@@ -103,6 +112,28 @@ struct Body {
   Vector3 holdFrom{0.29f, 1.15f, 0.0f};
   float height = 1.80f;      // metres (from the player data)
 };
+
+// Facing while moving, for players and officials. Walking, a body can face
+// anywhere (it steps backwards or sideways watching the ball); the faster it
+// goes, the closer it must face the way it goes, since nobody runs sideways
+// or backwards at speed: past that it faces as near to what it watches as
+// the speed allows and the head turns the rest of the way. `shuffle` is the
+// stance of a keeper or a jockeying defender, square a little faster.
+// Largest angle (rad) between the facing and the way a body moving at
+// `speed` m/s goes.
+float maxFacingOffset(float speed, bool shuffle);
+// The facing for a body facing `facing` that goes with velocity `vel` and
+// wants to look along `lookYaw`. Looking straight back it keeps turning the
+// way it already is turned (no flip from one side to the other).
+float headingFor(float facing, Vector2 vel, float lookYaw, bool shuffle);
+// The way to turn the body for, for a body moving with `vel` that is heading
+// for `desired`: setting off or speeding up the way it goes, mostly the way it
+// heads for (it turns before it runs off); still carrying speed some other
+// way, the way it goes (a runner brakes and curves facing the way the
+// momentum takes it: it cannot face a new way and slide there sideways).
+Vector2 facingWay(Vector2 vel, Vector2 desired);
+// Highest turn of the head and shoulders from the facing (rad).
+inline constexpr float kMaxLookTurn = 2.0f;
 
 // Cached attributes (0..1) used every step.
 struct Skills {

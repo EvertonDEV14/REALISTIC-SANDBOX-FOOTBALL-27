@@ -433,7 +433,7 @@ void setPieceCommands(Match& m) {
     if (i == r.taker) urg = 0.7f;
     // the taker and the wall stand exactly on their marks
     moveTo(c, p, tgt[i], urg, i == r.taker || inWall(r, i) ? 0.15f : 0.5f);
-    face(c, bp);
+    look(c, bp);
   }
   // The CPU taker plays once everything is ready and the players involved
   // (the wall, those placed near the ball and, for a ball into the box, those

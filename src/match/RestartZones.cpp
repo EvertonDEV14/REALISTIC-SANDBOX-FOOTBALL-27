@@ -327,6 +327,7 @@ void steer(Match& m) {
       c.tackle = c.slide = false;
       if (!c.hasFace) {
         c.hasFace = true;
+        c.lookOnly = true;
         c.face = look;
       }
       continue;

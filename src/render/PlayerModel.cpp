@@ -2894,6 +2894,17 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
     float c = crouchFor(a, plan, bw, hs);
     if (c > 0.0f) crouch(a, c * plan.reach);
   }
+  // Watching the ball while running another way: the head turns to it and
+  // the shoulders take a part of a larger turn (Body::lookTurn, + towards a
+  // larger facing angle, which is to the right; a turn about the figure's
+  // vertical goes to its left). An action that drives the body has its own.
+  if (b.lookTurn != 0.0f && w < 1.0f) {
+    float lt = std::clamp(b.lookTurn, -match::kMaxLookTurn, match::kMaxLookTurn) * (1.0f - w);
+    float chest = std::clamp(0.35f * lt, -0.5f, 0.5f);
+    float head = std::clamp(lt - chest, -1.3f, 1.3f);
+    a.spine.y -= chest;
+    a.head.y -= head;
+  }
   std::memcpy(s.last.data(), &a, sizeof(Angles));
 
   Skeleton sk;

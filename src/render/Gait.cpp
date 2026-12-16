@@ -192,15 +192,20 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
   // crawl).
   float rate = std::max(0.85f, vf / (2.0f * stepLength(vf) * opt.stepScale));
   if (turning) rate = std::max(rate, 0.6f + 0.12f * std::fabs(b.turn));
+  const Vector2 vdir = v > 0.05f ? Vector2{b.vel.x / v, b.vel.y / v} : fwd;
+  // How much of a side-step this is: 1 going straight sideways (a shuffle,
+  // the feet must not pass each other), 0 going on at an angle to the facing
+  // (running while turned a little towards the ball: the legs swing along
+  // the way the body goes, as in any run).
+  const float shuffle = smooth01((std::fabs(vdir.x * left.x + vdir.y * left.y) - 0.55f) / 0.35f);
   // stepping sideways the feet cannot pass each other, so the steps are
   // short and quick (a shuffle)
-  rate = std::max(rate, std::fabs(b.vel.x * left.x + b.vel.y * left.y) / hs / kShuffle);
+  rate = std::max(rate, shuffle * std::fabs(b.vel.x * left.x + b.vel.y * left.y) / hs / kShuffle);
   rate = std::min(rate, 2.6f);
   const float step = vf / (2.0f * rate);
   const float d = duty(vf);
   const float stanceLen = 2.0f * step * d;                        // body travel while a foot is down
   const float ahead = lerpf(0.5f, 0.36f, run) * stanceLen;  // a foot lands this far ahead of the body
-  const Vector2 vdir = v > 0.05f ? Vector2{b.vel.x / v, b.vel.y / v} : fwd;
   const float back = smooth01((-(vdir.x * fwd.x + vdir.y * fwd.y) - 0.2f) / 0.4f);
   const float along = smooth01((std::fabs(vdir.x * fwd.x + vdir.y * fwd.y) - 0.2f) / 0.6f);
 
@@ -213,7 +218,7 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
   // steps out further than the other one closes up, so they never pass each
   // other (with the same reach for both they would cross as soon as the body
   // went more than a few centimetres sideways per stride).
-  const float sideways = std::fabs(vdir.x * left.x + vdir.y * left.y) * vf / rate;  // per stride, figure metres
+  const float sideways = shuffle * std::fabs(vdir.x * left.x + vdir.y * left.y) * vf / rate;  // per stride, figure metres
   auto landing = [&](int i, float tRem) {
     Vector2 then = add(b.pos, scl(b.vel, tRem));
     float fA = (vdir.x * fwd.x + vdir.y * fwd.y) * ahead;

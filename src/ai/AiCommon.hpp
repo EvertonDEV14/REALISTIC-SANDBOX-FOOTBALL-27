@@ -22,8 +22,19 @@ inline void moveTo(PlayerCommand& c, const MatchPlayer& p, Vector2 target, float
   c.sprint = sprint;
 }
 
+// Turns the body to face `point` (aiming a kick, squaring up to a shot).
 inline void face(PlayerCommand& c, Vector2 point) {
   c.hasFace = true;
+  c.lookOnly = false;
+  c.face = point;
+}
+
+// Watches `point` (the ball, an opponent): the body faces it only as far as
+// the speed it runs at allows, the head turns the rest of the way (see
+// PlayerCommand::lookOnly).
+inline void look(PlayerCommand& c, Vector2 point) {
+  c.hasFace = true;
+  c.lookOnly = true;
   c.face = point;
 }
 

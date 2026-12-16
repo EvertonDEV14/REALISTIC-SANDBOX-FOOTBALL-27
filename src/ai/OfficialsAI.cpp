@@ -8,7 +8,9 @@ namespace rsf::match {
 
 namespace {
 
-void moveOfficial(Official& o, Vector2 target, float dt, const Match& m) {
+// `shuffle`: an assistant on the touchline, who side-steps along it square
+// to the play for longer than the referee does.
+void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool shuffle) {
   Body& b = o.body;
   // avoid players and the ball
   for (const auto& p : m.players) {
@@ -23,17 +25,30 @@ void moveOfficial(Official& o, Vector2 target, float dt, const Match& m) {
   if (l > 15.0f) want = o.topSpeed;
   else if (l < 6.0f) want = std::min(want, 4.0f);
   Vector2 dv = l > 0.01f ? Vector2{d.x / l * want - b.vel.x, d.y / l * want - b.vel.y} : Vector2{-b.vel.x, -b.vel.y};
+  Vector2 desired = l > 0.01f ? Vector2{d.x / l * want, d.y / l * want} : Vector2{0.0f, 0.0f};
   float acc = 5.0f * dt;
   float dl = len(dv);
   if (dl > acc) dv = Vector2{dv.x / dl * acc, dv.y / dl * acc};
   b.vel = Vector2{b.vel.x + dv.x, b.vel.y + dv.y};
+  b.lean = clampf(b.lean + (clampf(len(dv) / acc * 0.5f, 0.0f, 1.0f) * (dot(dv, b.vel) >= 0.0f ? 1.0f : -1.0f) - b.lean) * 6.0f * dt,
+                  -1.0f, 1.0f);
   b.pos = Vector2{b.pos.x + b.vel.x * dt, b.pos.y + b.vel.y * dt};
   float sp = len(b.vel);
   b.stride += sp * dt / (1.05f + 0.10f * sp);
-  // look at the ball
+  // Watching the ball: square to it while walking or side-stepping, turned
+  // towards the way he runs when he runs (nobody runs backwards or sideways
+  // at speed), the head turned to the ball the rest of the way.
+  float old = b.facing;
   Vector2 bp = m.ballGround();
   Vector2 f{bp.x - b.pos.x, bp.y - b.pos.y};
-  if (len(f) > 0.1f && b.act != Act::Signal) b.facing = approachAngle(b.facing, angleOf(f), 6.0f * dt);
+  float lookYaw = len(f) > 0.1f ? angleOf(f) : b.facing;
+  bool free = b.act != Act::Signal && b.act != Act::Card;
+  if (free) {
+    b.facing = approachAngle(b.facing, headingFor(b.facing, facingWay(b.vel, desired), lookYaw, shuffle), 7.0f * dt);
+  }
+  b.turn = wrapAngle(b.facing - old) / dt;
+  float wantLook = free ? clampf(wrapAngle(lookYaw - b.facing), -kMaxLookTurn, kMaxLookTurn) : 0.0f;
+  b.lookTurn += clampf(wantLook - b.lookTurn, -8.0f * dt, 8.0f * dt);
   if (b.act != Act::None) {
     b.actTime += dt;
     if (b.actTime >= b.actDur) b.act = Act::None;
@@ -55,7 +70,7 @@ void officialsUpdate(Match& m) {
   }
   if (m.phase() == Phase::HalfTime || m.phase() == Phase::FullTime) tgt = Vector2{0.0f, -6.0f};
   tgt = clampToRect(tgt, kHalfLength - 4.0f, kHalfWidth - 3.0f);
-  moveOfficial(ref, tgt, kDt, m);
+  moveOfficial(ref, tgt, kDt, m, false);
   if (!m.events.empty()) {
     for (const auto& e : m.events) {
       if ((e.type == EventType::Whistle || e.type == EventType::Foul || e.type == EventType::Goal) && ref.body.act == Act::None) {
@@ -78,7 +93,7 @@ void officialsUpdate(Match& m) {
     x = clampf(x, -kHalfLength, kHalfLength);
     float z = (a == 1 ? -1.0f : 1.0f) * (kHalfWidth + 1.3f);
     o.topSpeed = 7.2f;
-    moveOfficial(o, Vector2{x, z}, kDt, m);
+    moveOfficial(o, Vector2{x, z}, kDt, m, true);
     if (o.flagUp > 0.0f) o.flagUp -= kDt;
   }
 }

@@ -402,7 +402,7 @@ void keeperCommand(Match& m, int i) {
     Vector2 tgt{goal.x - ownEnd * 2.0f, clampf(ref.y * 0.12f, -2.0f, 2.0f)};
     if (r.kind != RestartKind::Corner) tgt = keeperSpot(m, i, ref);
     moveTo(c, p, tgt, 0.3f, 0.3f);
-    face(c, ref);
+    look(c, ref);
     return;
   }
 
@@ -526,7 +526,7 @@ void keeperCommand(Match& m, int i) {
   float danger = clampf(1.0f - (far - 16.0f) / 30.0f, 0.0f, 1.0f);
   float urg = dist(b.pos, tgt) > 1.5f ? 0.6f + 0.35f * danger : 0.35f;
   moveTo(c, p, tgt, urg, 0.15f);
-  face(c, bp);
+  look(c, bp);
 }
 
 }  // namespace rsf::match

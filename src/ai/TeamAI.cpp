@@ -193,7 +193,7 @@ void defend(Match& m, int team, std::array<bool, 22>& done) {
       bool ownHalf = fwd(m, team, cb.pos.x) < 0.0f;
       if (d < 4.0f) c.jockey = d > 1.6f && !ownHalf;
       moveTo(c, p, target, clampf(0.5f + 0.5f * press, 0.0f, 1.0f), 0.3f);
-      face(c, cb.pos);
+      look(c, cb.pos);
       // tackle timing
       float ballD = dist(m.footPoint(presser), bp);
       float ang = std::fabs(wrapAngle(angleOf(Vector2{bp.x - p.body.pos.x, bp.y - p.body.pos.y}) - p.body.facing));
@@ -216,7 +216,7 @@ void defend(Match& m, int team, std::array<bool, 22>& done) {
       float t;
       Vector2 ip = m.interceptPoint(presser, &t);
       moveTo(c, p, ip, 1.0f, 0.2f);
-      face(c, bp);
+      look(c, bp);
     }
     done[presser] = true;
   }
@@ -225,7 +225,7 @@ void defend(Match& m, int team, std::array<bool, 22>& done) {
     MatchPlayer& p = m.players[cover];
     Vector2 tgt = carrier >= 0 ? m.players[carrier].body.pos : bp;
     moveTo(m.commands[cover], p, tgt, 1.0f, 0.4f);
-    face(m.commands[cover], bp);
+    look(m.commands[cover], bp);
     done[cover] = true;
   }
   // ---- Cover ----
@@ -238,7 +238,7 @@ void defend(Match& m, int team, std::array<bool, 22>& done) {
     Vector2 shape = m.shapePosition(cover);
     target = Vector2{0.6f * target.x + 0.4f * shape.x, 0.6f * target.y + 0.4f * shape.y};
     moveTo(c, p, target, 0.6f);
-    face(c, bp);
+    look(c, bp);
     done[cover] = true;
   }
   // ---- Marking (greedy): each remaining defender marks the nearest
@@ -288,7 +288,7 @@ void defend(Match& m, int team, std::array<bool, 22>& done) {
     }
     float urgency = dist(p.body.pos, target) > 8.0f ? 0.8f : 0.45f;
     moveTo(c, p, target, urgency);
-    face(c, bp);
+    look(c, bp);
     done[i] = true;
   }
 }
@@ -309,7 +309,7 @@ void attackSupport(Match& m, int team, std::array<bool, 22>& done) {
       float t;
       Vector2 ip = m.interceptPoint(i, &t);
       moveTo(c, p, ip, 0.9f, 0.2f);
-      face(c, bp);
+      look(c, bp);
       done[i] = true;
       continue;
     }
@@ -363,7 +363,7 @@ void attackSupport(Match& m, int team, std::array<bool, 22>& done) {
     }
     target = clampToRect(target, kHalfLength - 1.0f, kHalfWidth - 1.0f);
     moveTo(c, p, target, urgency);
-    face(c, bp);
+    look(c, bp);
     done[i] = true;
   }
 }
@@ -390,7 +390,7 @@ void teamCommands(Match& m, int team) {
         continue;
       }
       moveTo(c, p, m.shapePosition(i), 0.4f);
-      face(c, m.ballGround());
+      look(c, m.ballGround());
     }
     return;
   }
@@ -418,7 +418,7 @@ void teamCommands(Match& m, int team) {
       float t;
       Vector2 ip = m.interceptPoint(i, &t);
       moveTo(m.commands[i], p, ip, 1.0f, 0.15f);
-      face(m.commands[i], m.ballGround());
+      look(m.commands[i], m.ballGround());
       done[i] = true;
     }
     // the team that touched it last keeps an attacking shape

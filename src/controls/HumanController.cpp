@@ -270,29 +270,34 @@ PlayerCommand HumanController::commandForStep(Match& m) {
     Vector2 d{tgt.x - p.body.pos.x, tgt.y - p.body.pos.y};
     if (len(d) > 0.3f) cmd.move = norm(d);
     cmd.hasFace = true;
+    cmd.lookOnly = true;
     cmd.face = m.ballGround();
   }
   if (jockey_) {
     cmd.jockey = true;
     cmd.hasFace = true;
+    cmd.lookOnly = true;
     cmd.face = m.ballGround();
   }
   cmd.shield = shield_;
   if (charging_ && aim_.groundValid) {
     // turn towards the aim while charging
     cmd.hasFace = true;
+    cmd.lookOnly = false;
     cmd.face = aim_.ground;
   }
   if (kickLatched_) {
     cmd.kick = true;
     cmd.order = buildOrder(m, latchedCmd_, latchedPower_);
     cmd.hasFace = true;
+    cmd.lookOnly = false;
     cmd.face = cmd.order.target;
     kickLatched_ = false;
   }
   if (tackleLatched_) {
     cmd.tackle = true;
     cmd.hasFace = true;
+    cmd.lookOnly = false;
     cmd.face = m.ballGround();
     tackleLatched_ = false;
   }

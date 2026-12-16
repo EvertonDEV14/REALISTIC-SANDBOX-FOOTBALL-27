@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace rsf::match {
 
@@ -75,6 +76,48 @@ Vector3 hands(const Body& b) {
 }
 
 }  // namespace dive
+
+float maxFacingOffset(float speed, bool shuffle) {
+  // {speed m/s, largest angle rad}: walking anything (backwards included),
+  // jogging backwards only slowly, sideways up to a quick shuffle, running
+  // almost straight on (the head turns to watch): sideways it never goes
+  // much faster than about 2.5 m/s. The shuffle of a keeper, a jockeying
+  // defender or an assistant on his line stays square a little faster (up to
+  // about 2.8 m/s sideways; faster than that they turn and run).
+  static const float k[][2] = {{1.4f, PI}, {1.8f, 2.3f}, {2.3f, 1.5f}, {3.0f, 0.9f},
+                               {4.0f, 0.55f}, {5.5f, 0.35f}, {7.5f, 0.25f}, {9.0f, 0.2f}};
+  float v = shuffle ? speed / 1.15f : speed;
+  if (v <= k[0][0]) return k[0][1];
+  for (size_t i = 1; i < std::size(k); ++i)
+    if (v <= k[i][0]) return k[i - 1][1] + (k[i][1] - k[i - 1][1]) * (v - k[i - 1][0]) / (k[i][0] - k[i - 1][0]);
+  return k[std::size(k) - 1][1];
+}
+
+float headingFor(float facing, Vector2 vel, float lookYaw, bool shuffle) {
+  float v = len(vel);
+  if (v < 0.3f) return lookYaw;
+  float way = angleOf(vel);
+  float rel = wrapAngle(lookYaw - way);
+  float lim = maxFacingOffset(v, shuffle);
+  if (std::fabs(rel) <= lim) return lookYaw;
+  float side = rel >= 0.0f ? 1.0f : -1.0f;
+  // looking (nearly) straight back: stay turned to the side the body is on
+  if (std::fabs(rel) > PI - 0.4f) {
+    float cur = wrapAngle(facing - way);
+    if (std::fabs(cur) > 0.05f) side = cur >= 0.0f ? 1.0f : -1.0f;
+  }
+  return wrapAngle(way + side * lim);
+}
+
+Vector2 facingWay(Vector2 vel, Vector2 desired) {
+  float v = len(vel), d = len(desired);
+  if (d <= v || d < 0.01f) return vel;
+  float ang = v > 0.05f ? std::fabs(wrapAngle(angleOf(desired) - angleOf(vel))) : 0.0f;
+  float fast = std::clamp((v - 1.5f) / 2.0f, 0.0f, 1.0f);
+  float t = std::clamp((ang - 0.35f) / 0.7f, 0.0f, 1.0f);
+  float w = 0.8f * (1.0f - fast * t * t * (3.0f - 2.0f * t));
+  return Vector2{w * desired.x + (1.0f - w) * vel.x, w * desired.y + (1.0f - w) * vel.y};
+}
 
 namespace slide {
 

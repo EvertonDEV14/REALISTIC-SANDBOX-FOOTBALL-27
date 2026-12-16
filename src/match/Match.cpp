@@ -281,6 +281,7 @@ void Match::step() {
     // simple pause: everybody slows down and looks at the ball
     for (int i = 0; i < static_cast<int>(players.size()); ++i) {
       commands[i].hasFace = true;
+      commands[i].lookOnly = true;
       commands[i].face = ballGround();
     }
   } else {
@@ -495,11 +496,24 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
 
   // ---- facing ----
   float oldFacing = b.facing;
+  bool looking = false;
+  float lookYaw = b.facing;
   if (!locked && b.act != Act::Tackle) {
     float target = b.facing;
     if (c.hasFace) {
       Vector2 f{c.face.x - b.pos.x, c.face.y - b.pos.y};
-      if (len(f) > 0.05f) target = angleOf(f);
+      if (len(f) > 0.05f) {
+        lookYaw = angleOf(f);
+        looking = true;
+        target = lookYaw;
+        if (c.lookOnly) {
+          // watching it while going somewhere else: the body faces it only
+          // as far as the speed allows (by the speed it is heading for too,
+          // so that it turns before it runs off rather than running off
+          // backwards); the head turns the rest of the way
+          target = headingFor(b.facing, facingWay(b.vel, desired), lookYaw, p.keeper || c.jockey || c.shield);
+        }
+      }
     } else if (len(b.vel) > 0.4f) {
       target = angleOf(b.vel);
     }
@@ -510,6 +524,9 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
     b.facing = approachAngle(b.facing, target, rate * kDt);
   }
   b.turn = wrapAngle(b.facing - oldFacing) / kDt;
+  // head and shoulders: towards what it watches (straight ahead otherwise)
+  float wantLook = looking && !locked ? clampf(wrapAngle(lookYaw - b.facing), -kMaxLookTurn, kMaxLookTurn) : 0.0f;
+  b.lookTurn += clampf(wantLook - b.lookTurn, -8.0f * kDt, 8.0f * kDt);
 
   b.pos = Vector2{b.pos.x + b.vel.x * kDt, b.pos.y + b.vel.y * kDt};
   b.pos.x = clampf(b.pos.x, -kHalfLength - 4.0f, kHalfLength + 4.0f);
