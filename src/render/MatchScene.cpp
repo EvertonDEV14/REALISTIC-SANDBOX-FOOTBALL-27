@@ -44,6 +44,38 @@ Image arrowImage(int w, int h) {
   return img;
 }
 
+// A filled dot with a soft rim.
+Image dotImage(int size) {
+  Image img = GenImageColor(size, size, BLANK);
+  Color* px = static_cast<Color*>(img.data);
+  float c = size * 0.5f;
+  for (int y = 0; y < size; ++y)
+    for (int x = 0; x < size; ++x) {
+      float d = std::sqrt((x + 0.5f - c) * (x + 0.5f - c) + (y + 0.5f - c) * (y + 0.5f - c)) / c;
+      float a = std::clamp((1.0f - d) * 5.0f, 0.0f, 1.0f);
+      px[y * size + x] = Color{255, 255, 255, static_cast<unsigned char>(a * 255)};
+    }
+  return img;
+}
+
+// A square facing the camera (right / up: the camera's axes), centred on c.
+void billboard(const Texture2D& tex, Vector3 c, float half, Vector3 right, Vector3 up, Color col) {
+  Vector3 r{right.x * half, right.y * half, right.z * half}, u{up.x * half, up.y * half, up.z * half};
+  rlSetTexture(tex.id);
+  rlBegin(RL_QUADS);
+  rlColor4ub(col.r, col.g, col.b, col.a);
+  rlTexCoord2f(0.0f, 0.0f);
+  rlVertex3f(c.x - r.x + u.x, c.y - r.y + u.y, c.z - r.z + u.z);
+  rlTexCoord2f(0.0f, 1.0f);
+  rlVertex3f(c.x - r.x - u.x, c.y - r.y - u.y, c.z - r.z - u.z);
+  rlTexCoord2f(1.0f, 1.0f);
+  rlVertex3f(c.x + r.x - u.x, c.y + r.y - u.y, c.z + r.z - u.z);
+  rlTexCoord2f(1.0f, 0.0f);
+  rlVertex3f(c.x + r.x + u.x, c.y + r.y + u.y, c.z + r.z + u.z);
+  rlEnd();
+  rlSetTexture(0);
+}
+
 void groundQuad(const Texture2D& tex, Vector2 c, float halfLen, float halfWid, float angle, Color col, float y) {
   float ca = std::cos(angle), sa = std::sin(angle);
   auto P = [&](float u, float v) { return Vector3{c.x + u * ca - v * sa, y, c.y + u * sa + v * ca}; };
@@ -134,6 +166,9 @@ bool MatchScene::init(const SceneSetup& setup, std::string* warning) {
   Image bi = blobImage(64);
   blobTex_ = gfx::textureFromImage(bi, true, false, false);
   UnloadImage(bi);
+  Image di = dotImage(64);
+  dotTex_ = gfx::textureFromImage(di, true, false, false);
+  UnloadImage(di);
 
   lastVisible_.fill(true);
   stats_ = SceneStats{};
@@ -163,7 +198,7 @@ void MatchScene::shutdown() {
   atmo_.shutdown();
   shadows_.shutdown();
   font_.unload();
-  for (Texture2D* t : {&ringTex_, &arrowTex_, &blobTex_}) {
+  for (Texture2D* t : {&ringTex_, &arrowTex_, &blobTex_, &dotTex_}) {
     if (t->id) UnloadTexture(*t);
     *t = Texture2D{};
   }
@@ -276,7 +311,49 @@ void MatchScene::renderShadows(const SceneFrame& f, const Environment& env) {
   });
 }
 
-void MatchScene::drawDecals(const SceneFrame& f) const {
+void MatchScene::drawFreeKickAim(const SceneFrame& f, const Camera3D& cam) const {
+  int n = std::min(f.aimPathCount, static_cast<int>(f.aimPath.size()));
+  if (n < 2) return;
+  const Vector3 from = f.aimPath[0];
+  // only the first part of the flight is shown: the line it starts on and
+  // how it goes over or round the wall, not where it ends up
+  float toGoal = std::fabs(f.aimGoal.x - from.x);
+  float shown = std::max(6.0f, 0.55f * toGoal);
+  Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
+  Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, Vector3{0.0f, 1.0f, 0.0f}));
+  Vector3 up = Vector3CrossProduct(right, fwd);
+  // the direction on the grass: from the ball to the wall
+  for (int k = 1; k < n; ++k) {
+    Vector3 a = f.aimPath[k - 1], b = f.aimPath[k];
+    float along = std::fabs(b.x - from.x);
+    if (along > std::min(shown, 9.5f)) break;
+    Vector2 mid{0.5f * (a.x + b.x), 0.5f * (a.z + b.z)};
+    float dx = b.x - a.x, dz = b.z - a.z;
+    float seg = std::sqrt(dx * dx + dz * dz);
+    if (seg < 1e-3f) continue;
+    float fade = 1.0f - std::clamp((along - 6.0f) / 3.5f, 0.0f, 1.0f);
+    groundQuad(dotTex_, mid, seg * 0.5f + 0.04f, 0.045f, std::atan2(dz, dx), Color{150, 235, 255, static_cast<unsigned char>(190 * fade)},
+               0.036f);
+  }
+  // the flight: dots every ~0.7 m, fading out towards the end of what is shown
+  float next = 0.9f;
+  float travelled = 0.0f;
+  for (int k = 1; k < n; ++k) {
+    Vector3 a = f.aimPath[k - 1], b = f.aimPath[k];
+    float seg = Vector3Distance(a, b);
+    while (seg > 1e-4f && travelled + seg >= next) {
+      Vector3 p = Vector3Lerp(a, b, (next - travelled) / seg);
+      float along = std::fabs(p.x - from.x);
+      if (along > shown) return;
+      float fade = 1.0f - std::clamp((along - 0.6f * shown) / (0.4f * shown), 0.0f, 1.0f);
+      billboard(dotTex_, p, 0.075f, right, up, Color{170, 240, 255, static_cast<unsigned char>(235 * fade)});
+      next += 0.7f;
+    }
+    travelled += seg;
+  }
+}
+
+void MatchScene::drawDecals(const SceneFrame& f, const Camera3D& cam) const {
   rlDisableBackfaceCulling();
   rlDisableDepthMask();
   // soft contact shadows when the projected shadows are off
@@ -308,6 +385,16 @@ void MatchScene::drawDecals(const SceneFrame& f) const {
         groundQuad(arrowTex_, c, arrowLen * 0.5f, 0.42f, ang, col, 0.034f);
       }
     }
+  }
+  if (f.freeKickAim) {
+    drawFreeKickAim(f, cam);
+    // the point aimed at, on the goal
+    Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
+    Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, Vector3{0.0f, 1.0f, 0.0f}));
+    Vector3 up = Vector3CrossProduct(right, fwd);
+    float pulse = 0.30f + 0.03f * std::sin(t * 6.0f);
+    billboard(ringTex_, f.aimGoal, pulse, right, up, Color{255, 220, 70, 235});
+    billboard(dotTex_, f.aimGoal, 0.05f, right, up, Color{255, 220, 70, 235});
   }
   rlDrawRenderBatchActive();
   rlEnableDepthMask();
@@ -345,7 +432,7 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
     ball_.draw(lib_, shown);
   }
   for (const auto& n : nets_) n.drawFrame(lib_);
-  drawDecals(f);
+  drawDecals(f, cam);
   for (const auto& n : nets_) n.drawNet(lib_);
   stadium_.drawTransparent(lib_);
   atmo_.drawRain(cam);

@@ -74,6 +74,13 @@ struct SceneFrame {
   bool showAim = false;     // aim arrow while a kick is charged
   Vector2 aimPoint{0.0f, 0.0f};
   float power = 0.0f;       // 0..1
+  // A free kick the human is aiming: the kick as it would go without its
+  // error (drawn only for its first part: the line it starts on, over or
+  // round the wall) and the point aimed at on the goal.
+  bool freeKickAim = false;
+  int aimPathCount = 0;
+  std::array<Vector3, 100> aimPath{};
+  Vector3 aimGoal{0.0f, 0.0f, 0.0f};
   bool tunnelGateOpen = false;
   float wear = 0.0f;        // pitch wear 0..1
   float time = 0.0f;        // presentation clock (animation, flags, boards)
@@ -124,7 +131,10 @@ class MatchScene {
   void buildFigure(int slot, const SceneFigure& f);
   void drawScene(const Camera3D& cam, const SceneFrame& frame, const CrowdMood& mood,
                  const std::array<bool, kSectionCount>& visible);
-  void drawDecals(const SceneFrame& frame) const;
+  void drawDecals(const SceneFrame& frame, const Camera3D& cam) const;
+  // The free kick being aimed: its direction on the grass, the first part of
+  // its flight and the point aimed at on the goal.
+  void drawFreeKickAim(const SceneFrame& frame, const Camera3D& cam) const;
   void renderShadows(const SceneFrame& frame, const Environment& env);
   // The ball as drawn: in the hands of the player holding it (the point
   // between his hands from the pose), otherwise where the match puts it.
@@ -156,6 +166,7 @@ class MatchScene {
   Texture2D ringTex_{};
   Texture2D arrowTex_{};
   Texture2D blobTex_{};
+  Texture2D dotTex_{};   // round dot with a soft edge (free-kick trajectory)
   RenderTexture2D sceneRt_{};
   std::array<bool, kSectionCount> lastVisible_{};
   Vector3 lastCamPos_{0.0f, 30.0f, 60.0f};

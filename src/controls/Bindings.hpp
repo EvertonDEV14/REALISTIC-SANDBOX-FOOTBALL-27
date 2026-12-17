@@ -17,7 +17,7 @@ enum class Cmd : uint8_t {
   MoveUp, MoveDown, MoveLeft, MoveRight, Sprint,
   Shoot, Pass, ThroughPass, LoftedPass, FinesseMod, LowShotMod, ChipMod, Shield,
   SwitchPlayer, Tackle, Slide, Press, Jockey, TeammatePress, KeeperRush,
-  Pause, ToggleRadar, CameraZoom,
+  Pause, ToggleRadar, CameraZoom, SkipScene,
   Count
 };
 inline constexpr int kCmdCount = static_cast<int>(Cmd::Count);

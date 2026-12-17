@@ -258,6 +258,24 @@ bool Match::skipRestartPrep() {
     b.facing = angleOf(Vector2{r.spot.x - r.mark.x, r.spot.y - r.mark.y});
     b.lookTurn = 0.0f;
   }
+  // the others where the preparation was taking them, facing the ball (the
+  // keepers place themselves, the officials keep their own way)
+  std::array<Vector2, 22> tgt{};
+  std::array<bool, 22> has{};
+  setPieceTargets(*this, tgt, has);
+  for (int i = 0; i < 22; ++i) {
+    MatchPlayer& p = players[i];
+    if (!has[i] || !p.active || i == tk || p.keeper) continue;
+    Body& q = p.body;
+    q.pos = tgt[i];
+    q.vel = Vector2{0.0f, 0.0f};
+    if (dist(q.pos, r.spot) > 0.5f) q.facing = angleOf(Vector2{r.spot.x - q.pos.x, r.spot.y - q.pos.y});
+    q.lookTurn = q.lean = q.turn = 0.0f;
+    // on his feet: a fall or a get-up after the foul is over by the cut
+    q.act = Act::None;
+    q.actTime = 0.0f;
+    q.actHit = q.actEta = -1.0f;
+  }
   r.stage = PrepStage::Set;
   r.stageTime = 0.0f;
   return true;
@@ -270,9 +288,14 @@ void Match::prepTakerCommand() {
   if (tk < 0 || !players[tk].active) return;
   PlayerCommand ordered = commands[tk];  // a kick ordered this step (the CPU or the human)
   commands[tk] = restartPrepCommand(*this);
-  if (r.stage == PrepStage::Set && ordered.kick && r.ready) {
-    // ordered at the mark: he runs up first, the kick goes at the ball
+  // ordered on the way back to the mark or at it: kept until it can be taken
+  if (ordered.kick && !r.runQueued && (r.stage == PrepStage::StepBack || r.stage == PrepStage::Set)) {
     r.runOrder = ordered.order;
+    r.runQueued = true;
+  }
+  if (r.stage == PrepStage::Set && r.runQueued && r.ready) {
+    // he runs up first, the kick goes at the ball
+    r.runQueued = false;
     r.stage = PrepStage::RunUp;
     r.stageTime = 0.0f;
     commands[tk] = restartPrepCommand(*this);

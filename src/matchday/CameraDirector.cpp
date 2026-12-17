@@ -17,6 +17,8 @@ const char* cameraShotLabel(CameraShot s) {
     case CameraShot::PenaltyAim: return "Pênalti: cobrador posicionado";
     case CameraShot::PenaltyFlight: return "Pênalti: acompanhamento da bola";
     case CameraShot::PenaltyResult: return "Pênalti: resultado";
+    case CameraShot::FreeKickAim: return "Falta: cobrador na marca";
+    case CameraShot::FreeKickFlight: return "Falta: acompanhamento da bola";
     default: return "Jogo";
   }
 }
@@ -28,6 +30,17 @@ constexpr float kCornerEnterSeconds = 1.0f;  // from the main camera to the corn
 constexpr float kCornerFlightMax = 3.2f;     // the cross is followed this long at most
 constexpr float kCornerAfterTouch = 0.5f;    // and this long after the first contact
 constexpr float kPenaltyLooseMax = 2.5f;     // a loose ball after the kick (a parry, the post) is followed this long
+constexpr float kFreeKickEnterSeconds = 1.2f;  // from the main camera to the free-kick framing
+constexpr float kFreeKickFlightMax = 3.0f;     // the free kick is followed this long at most
+constexpr float kFreeKickHold = 0.9f;          // and this long once settled (goal, out, held, cleared)
+
+// A direct free kick within shooting range, once the ball is on the spot:
+// the taker walks back to his mark, aims and runs up.
+bool freeKickAiming(const match::Match& m) {
+  const match::RestartState& r = m.restart;
+  return m.phase() == Phase::Restart && r.kind == RestartKind::FreeKick &&
+         (r.stage == match::PrepStage::StepBack || r.stage == match::PrepStage::Set || r.stage == match::PrepStage::RunUp);
+}
 
 // The penalty taker is at the ball: the penalty camera takes over (the main
 // camera shows him walking up).
@@ -73,6 +86,15 @@ void CameraDirector::enter(CameraShot s, const match::Match& m, render::MatchCam
     case CameraShot::PenaltyFlight:
       frozen_ = false;
       break;
+    case CameraShot::FreeKickAim:
+      spot_ = m.restart.spot;
+      fkDir_ = m.attackDir(m.restart.team);
+      cam.smoothNextChange(kFreeKickEnterSeconds);
+      break;
+    case CameraShot::FreeKickFlight:
+      fkSettled_ = -1.0f;
+      if (m.lastTouch >= 0) taker_ = m.lastTouch;  // who kicked it
+      break;
     case CameraShot::PenaltyResult:
       // 5. long enough to see what happened: the ball in the net, out of play
       // (it is put back for the restart 0.9 s after the whistle), held by the
@@ -98,7 +120,21 @@ void CameraDirector::update(const match::Match& m, render::MatchCamera& cam, con
       // 1. a penalty's preparation stays on the main camera until the taker is at the ball
       if (penaltyRestart && takerAtSpot(m, in.taker)) enter(CameraShot::PenaltyAim, m, cam);
       else if (cornerRestart) enter(CameraShot::CornerSetup, m, cam);
+      else if (freeKickAiming(m)) enter(CameraShot::FreeKickAim, m, cam);
       break;
+    case CameraShot::FreeKickAim:
+      if (m.phase() == Phase::Play && m.lastKicker >= 0) enter(CameraShot::FreeKickFlight, m, cam);
+      else if (!freeKickAiming(m) || r.spot.x != spot_.x || r.spot.y != spot_.y) enter(CameraShot::Play, m, cam);
+      break;
+    case CameraShot::FreeKickFlight: {
+      // followed until the situation is settled: a goal, out of play, in the
+      // keeper's hands, somebody else on it, or cleared away from the goal
+      bool cleared = static_cast<float>(fkDir_) * in.ball.x < static_cast<float>(fkDir_) * spot_.x - 6.0f;
+      bool other = m.lastTouch >= 0 && m.lastTouch != taker_;
+      if (fkSettled_ < 0.0f && (m.phase() != Phase::Play || m.owner >= 0 || cleared || other)) fkSettled_ = time_;
+      if (time_ > kFreeKickFlightMax || (fkSettled_ >= 0.0f && time_ - fkSettled_ > kFreeKickHold)) enter(CameraShot::Play, m, cam);
+      break;
+    }
     case CameraShot::CornerSetup:
       if (m.phase() == Phase::Play) enter(CameraShot::CornerFlight, m, cam);
       else if (!cornerRestart || r.spot.x != spot_.x || r.spot.y != spot_.y) enter(CameraShot::Play, m, cam);
@@ -142,6 +178,15 @@ void CameraDirector::update(const match::Match& m, render::MatchCamera& cam, con
       break;
     case CameraShot::CornerSetup:
       cam.corner(spot_, takerSpot_, in.ball, in.ballVel, false, in.aspect, dt);
+      break;
+    case CameraShot::FreeKickAim: {
+      // framed on the taker's mark (where he walks back to and runs up
+      // from), so that the view holds still while he moves
+      cam.freeKick(spot_, fkDir_, r.mark, in.aspect, dt);
+      break;
+    }
+    case CameraShot::FreeKickFlight:
+      cam.freeKickFollow(in.ball, in.ballVel, dt);
       break;
     case CameraShot::CornerFlight:
       cam.corner(spot_, takerSpot_, in.ball, in.ballVel, true, in.aspect, dt);

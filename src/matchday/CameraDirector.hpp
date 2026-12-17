@@ -16,6 +16,8 @@ enum class CameraShot : unsigned char {
   PenaltyAim,     // taker at the ball: behind him, looking at the goal; the kick
   PenaltyFlight,  // the ball after the kick, wherever it goes
   PenaltyResult,  // goal, save or miss, held for a moment before going back to play
+  FreeKickAim,    // free kick within shooting range: behind the ball, looking at the goal (the taker at his mark, the run-up)
+  FreeKickFlight, // the ball after the kick, from the same place, until the situation is settled
 };
 const char* cameraShotLabel(CameraShot s);
 
@@ -37,6 +39,7 @@ class CameraDirector {
   bool penaltyView() const {
     return shot_ == CameraShot::PenaltyAim || shot_ == CameraShot::PenaltyFlight || shot_ == CameraShot::PenaltyResult;
   }
+  bool freeKickView() const { return shot_ == CameraShot::FreeKickAim || shot_ == CameraShot::FreeKickFlight; }
   Vector2 penaltySpot() const { return penaltySpot_; }
   int penaltyDir() const { return penaltyDir_; }
 
@@ -50,6 +53,8 @@ class CameraDirector {
   Vector2 spot_{0.0f, 0.0f};
   Vector2 takerSpot_{0.0f, 0.0f};
   int taker_ = -1;
+  int fkDir_ = 1;          // the free kick's attacking direction
+  float fkSettled_ = -1.0f;  // free-kick flight: when the situation was settled (a goal, out, in the keeper's hands)
   Vector2 penaltySpot_{0.0f, 0.0f};
   int penaltyDir_ = 1;
   Vector3 ball_{0.0f, 0.0f, 0.0f};  // ball followed by the penalty camera (kept when it is put back for the restart)

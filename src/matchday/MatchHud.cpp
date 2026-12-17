@@ -302,6 +302,62 @@ void MatchHud::drawPlayerPanel(const Match& m, int i, bool right, float power, c
   }
 }
 
+void MatchHud::drawFreeKickPanel(const Match& m, const controls::HumanController& hc, const controls::ControlMap& map, float s,
+                                 float a) {
+  const match::RestartState& rs = m.restart;
+  auto key = [&](controls::Cmd c) { return "[" + controls::bindingLabel(map.get(c, 0)) + "]"; };
+  int team = std::max(0, m.config().humanTeam);
+  float metres = dist(rs.spot, m.oppGoal(team));
+  float w = 900 * s, h = 182 * s;
+  Rectangle r{(canvas::kWidth - w) * 0.5f, canvas::kHeight - h - 24 * s, w, h};
+  draw::rounded(r, 8 * s, alphaOf(Color{12, 15, 26, 226}, a));
+  draw::rect({r.x, r.y, r.width, 5 * s}, alphaOf(theme::cyan, a));
+  // title: distance, and whether it can be taken yet
+  drawTextBox("FALTA  ·  " + std::to_string(static_cast<int>(std::lround(metres))) + " M DO GOL", {r.x + 22 * s, r.y + 12 * s, w * 0.6f, 34 * s},
+              ts(Face::Display, 30 * s, alphaOf(theme::text, a)), HAlign::Left);
+  bool ready = rs.ready && rs.stage == match::PrepStage::Set;
+  bool running = rs.stage == match::PrepStage::RunUp;
+  const char* status = running         ? "CORRIDA PARA A BOLA"
+                       : rs.runQueued  ? "CHUTE PRONTO · AGUARDE A BARREIRA"
+                       : ready         ? "PRONTO PARA BATER"
+                                       : "AGUARDE A BARREIRA";
+  Color sc = running || rs.runQueued ? theme::cyan : (ready ? theme::success : theme::warning);
+  drawTextBox(status, {r.x + w * 0.5f, r.y + 14 * s, w * 0.5f - 22 * s, 30 * s}, ts(Face::Heading, 22 * s, alphaOf(sc, a)),
+              HAlign::Right);
+  // the spin: a bar from -1 to 1 for each, the marker where it is
+  auto gauge = [&](Rectangle g, const char* title, const char* lo, const char* hi, float v) {
+    drawTextBox(title, {g.x, g.y, g.width, 22 * s}, ts(Face::Heading, 19 * s, alphaOf(theme::textSoft, a)), HAlign::Center);
+    Rectangle bar{g.x + 8 * s, g.y + 30 * s, g.width - 16 * s, 12 * s};
+    draw::rounded(bar, 6 * s, alphaOf(Color{255, 255, 255, 64}, a));
+    // ticks at the ends, the halves and the middle
+    for (int k = 0; k <= 4; ++k) {
+      float tx = bar.x + bar.width * 0.25f * static_cast<float>(k);
+      float th = k == 2 ? 10 * s : 5 * s;
+      draw::rect({tx - 1 * s, bar.y - th, 2 * s, bar.height + 2 * th}, alphaOf(Color{255, 255, 255, static_cast<unsigned char>(k == 2 ? 170 : 90)}, a));
+    }
+    float c = bar.x + bar.width * 0.5f, x = c + std::clamp(v, -1.0f, 1.0f) * bar.width * 0.5f;
+    Rectangle fill{std::min(c, x), bar.y, std::fabs(x - c), bar.height};
+    if (fill.width > 0.5f) draw::rounded(fill, 5 * s, alphaOf(theme::cyan, a * 0.9f));
+    draw::circle({x, bar.y + bar.height * 0.5f}, 10 * s, alphaOf(theme::lime, a));
+    drawTextBox(lo, {g.x, g.y + 48 * s, g.width * 0.5f, 22 * s}, ts(Face::Body, 18 * s, alphaOf(theme::textMuted, a)), HAlign::Left);
+    drawTextBox(hi, {g.x + g.width * 0.5f, g.y + 48 * s, g.width * 0.5f, 22 * s}, ts(Face::Body, 18 * s, alphaOf(theme::textMuted, a)),
+                HAlign::Right);
+  };
+  float gw = (w - 22 * s * 3) * 0.5f;
+  gauge({r.x + 22 * s, r.y + 54 * s, gw, 72 * s}, "EFEITO LATERAL", "curva à esquerda", "curva à direita", hc.freeKickCurl());
+  gauge({r.x + 44 * s + gw, r.y + 54 * s, gw, 72 * s}, "ALTURA DO EFEITO", "por baixo (flutua)", "por cima (cai)", hc.freeKickDip());
+  // the keys, in two lines
+  std::string aimKeys = "Mouse: mira no gol   ·   " + key(controls::Cmd::MoveLeft) + " / " + key(controls::Cmd::MoveRight) +
+                        " efeito lateral   ·   " + key(controls::Cmd::MoveUp) + " / " + key(controls::Cmd::MoveDown) +
+                        " altura do efeito";
+  std::string kickKeys = "Segure " + key(controls::Cmd::Shoot) + " para o chute   ·   " + key(controls::Cmd::FinesseMod) +
+                         " colocado   ·   " + key(controls::Cmd::LowShotMod) + " rasteiro   ·   " + key(controls::Cmd::Pass) + " / " +
+                         key(controls::Cmd::LoftedPass) + " passe";
+  TextStyle kst = ts(Face::Body, 18 * s, alphaOf(theme::textSoft, a));
+  drawTextBox(aimKeys, {r.x + 16 * s, r.y + h - 54 * s, w - 32 * s, 24 * s}, kst, HAlign::Center, VAlign::Middle, 12 * s);
+  drawTextBox(kickKeys, {r.x + 16 * s, r.y + h - 30 * s, w - 32 * s, 24 * s}, kst, HAlign::Center, VAlign::Middle, 12 * s);
+}
+
 void MatchHud::drawRadar(const Match& m, const HudPrefs& prefs, float s, float a) {
   float w = 330 * s, h = w * 68.0f / 105.0f;
   float x = (canvas::kWidth - w) * 0.5f, y = canvas::kHeight - h - 26 * s;
@@ -480,7 +536,9 @@ void MatchHud::draw(const Match& m, const controls::HumanController& hc, const c
     }
     if (best >= 0) drawPlayerPanel(m, best, true, 0.0f, "", prefs, s, a);
   }
-  if (prefs.radar && !penaltyView) drawRadar(m, prefs, s, a);
+  const bool fkAim = hc.freeKickAiming();
+  if (prefs.radar && !penaltyView && !fkAim) drawRadar(m, prefs, s, a);
+  if (fkAim) drawFreeKickPanel(m, hc, map, s, a);
   if (prefs.messages) {
     drawGoalCard(prefs, s, a);
     drawMessages(prefs, s, a);
@@ -498,7 +556,7 @@ void MatchHud::draw(const Match& m, const controls::HumanController& hc, const c
   }
   // Any other restart of the player's team waits for the player: say how to take it.
   const match::RestartState& rs = m.restart;
-  if (!penaltyView && controlled >= 0 && (m.phase() == Phase::Restart || m.phase() == Phase::Kickoff) &&
+  if (!penaltyView && !fkAim && controlled >= 0 && (m.phase() == Phase::Restart || m.phase() == Phase::Kickoff) &&
       rs.team == m.config().humanTeam && rs.ready && rs.taker == controlled && rs.kind != RestartKind::Penalty &&
       rs.timer - rs.readyTime > 1.2f) {
     auto key = [&](controls::Cmd c) { return "[" + controls::bindingLabel(map.get(c, 0)) + "]"; };

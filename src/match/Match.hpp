@@ -103,6 +103,10 @@ struct RestartState {
   Vector2 kickDir{1.0f, 0.0f};  // the way the ball will be kicked (the taker faces it to put it down)
   Vector2 mark{0.0f, 0.0f};     // start of the run-up
   KickOrder runOrder{};         // the kick ordered at the mark, struck at the end of the run-up
+  // A kick ordered while the taker walks back to his mark or before the
+  // restart can be taken (the wall still forming): kept in runOrder, the
+  // run-up starts as soon as it can.
+  bool runQueued = false;
   bool ballBack = false;        // a free kick: the ball has been brought back to the spot
 };
 
@@ -359,7 +363,9 @@ class Match {
   bool zoneRestart = false;          // the step began with the ball dead for a restart
   // Ends the taker's preparation of a restart at once (skipping its
   // presentation): the ball on the spot, the taker at the start of his
-  // run-up, nothing else changed. False when none was going on.
+  // run-up and the others where they were going (the wall built, the box
+  // filled; keepers place themselves), as after a cut. The clock, the score
+  // and the events are untouched. False when none was going on.
   bool skipRestartPrep();
   bool penaltyDiveSet() const { return penaltyDiveSet_; }
   int penaltyDiveDir() const { return penaltyDiveDir_; }
@@ -371,6 +377,9 @@ void teamCommands(Match& m, int team);     // fills m.commands for the CPU-contr
 void keeperCommand(Match& m, int i);       // goalkeeper i
 void carrierCommand(Match& m, int i);      // player i has the ball
 void setPieceCommands(Match& m);           // positions and takers during restarts
+// Where each player goes for the current restart (has: placed by it; the
+// wall chosen on the first call), each target out of its restriction zone.
+void setPieceTargets(Match& m, std::array<Vector2, 22>& tgt, std::array<bool, 22>& has);
 // The taker's command during the preparation of a restart (PrepStage).
 PlayerCommand restartPrepCommand(const Match& m);
 void officialsUpdate(Match& m);            // referee and assistants

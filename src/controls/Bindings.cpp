@@ -41,6 +41,8 @@ const std::array<CmdInfo, kCmdCount> kTable = {{
     {Cmd::ToggleRadar, "toggleRadar", "Mostrar/ocultar radar", "", Ctx::Global, key(KEY_TAB), {}},
     {Cmd::CameraZoom, "cameraZoom", "Aproximar/afastar câmera", "Alterna entre câmera aberta e próxima", Ctx::Global,
      key(KEY_V), {}},
+    {Cmd::SkipScene, "skipScene", "Pular cena", "Pula a preparação de uma bola parada (o cobrador já na marca)",
+     Ctx::Global, key(KEY_ENTER), {}},
 }};
 
 const char* mouseName(int b) {

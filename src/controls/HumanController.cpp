@@ -1,12 +1,18 @@
 #include "controls/HumanController.hpp"
 
 #include <algorithm>
+#include <cmath>
+
+#include "raymath.h"
 
 namespace rsf::controls {
 
 using namespace rsf::match;
 
 void HumanController::reset() {
+  fkAim_ = false;
+  fkPathValid_ = false;
+  fkPath_.clear();
   charging_ = false;
   kickLatched_ = false;
   tackleLatched_ = slideLatched_ = false;
@@ -41,6 +47,7 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
     sprint_ = false;
     charging_ = false;
     press_ = jockey_ = shield_ = false;
+    fkAim_ = false;
     return;
   }
   // ---- movement relative to the camera ----
@@ -58,6 +65,38 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
 
   bool hasBall = m.owner == c;
   bool restartTaker = (m.phase() == Phase::Restart || m.phase() == Phase::Kickoff) && m.restart.taker == c;
+
+  // ---- direct free kick within shooting range: aim and spin ----
+  // (from the walk back to the mark until the kick: during the run-up the
+  // kick is ordered and nothing changes any more)
+  bool fkFree = restartTaker && m.phase() == Phase::Restart && m.restart.kind == RestartKind::FreeKick;
+  bool fkRun = fkFree && (m.restart.stage == PrepStage::RunUp || m.restart.runQueued);  // the kick is ordered
+  bool fkNow = fkFree && (m.restart.stage == PrepStage::StepBack || m.restart.stage == PrepStage::Set || fkRun);
+  if (fkNow && !fkAim_) {
+    // a new free kick: no spin chosen yet, aimed at the middle of the goal
+    fkCurl_ = fkDip_ = 0.0f;
+    fkTarget_ = Vector3{goalLineX(m.attackDir(team)), 1.3f, 0.0f};
+    fkPathValid_ = false;
+  }
+  fkAim_ = fkNow;
+  if (fkAim_) {
+    move_ = Vector2{0.0f, 0.0f};
+    sprint_ = false;
+  }
+  if (fkAim_ && !fkRun) {
+    // left / right: curl; up: dip over the wall; down: a floated ball
+    float rate = 1.3f * dt;
+    fkCurl_ = clampf(fkCurl_ + ix * rate, -1.0f, 1.0f);
+    fkDip_ = clampf(fkDip_ + iy * rate, -1.0f, 1.0f);
+    if (aim.goalValid) {
+      float goalX = goalLineX(m.attackDir(team));
+      fkTarget_ = Vector3{goalX, clampf(aim.goalPlane.y, 0.1f, kGoalHeight + 1.2f),
+                          clampf(aim.goalPlane.z, -(kGoalHalfWidth + 3.0f), kGoalHalfWidth + 3.0f)};
+    }
+  } else {
+    fkPath_.clear();
+    fkPathValid_ = false;
+  }
   bool attacking = hasBall || restartTaker || (m.owner < 0 && m.lastTeam == team) ||
                    (m.owner >= 0 && m.teamOf(m.owner) == team);
 
@@ -119,6 +158,55 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
   // ---- receiver preview ----
   preview_ = -1;
   if ((hasBall || restartTaker) && aim.groundValid) preview_ = chooseReceiver(m, c, aim.ground);
+
+  // ---- the free kick as it would go: worked out again when the aim changes ----
+  if (fkAim_ && !fkRun) {
+    bool shooting = !charging_ || chargeCmd_ == Cmd::Shoot;
+    KickOrder o = freeKickOrder(m, charging_ ? power() : 0.7f, down(map, Cmd::FinesseMod), down(map, Cmd::LowShotMod));
+    bool same = fkPathValid_ && o.type == fkPathOrder_.type && std::fabs(o.curl - fkPathOrder_.curl) < 0.004f &&
+                std::fabs(o.dip - fkPathOrder_.dip) < 0.004f && std::fabs(o.power - fkPathOrder_.power) < 0.01f &&
+                dist(o.target, fkPathOrder_.target) < 0.02f && std::fabs(o.aimHeight - fkPathOrder_.aimHeight) < 0.004f &&
+                Vector3Distance(m.ball.pos, fkPathBall_) < 0.01f;
+    if (!shooting) {
+      fkPath_.clear();  // a pass to a teammate: no shot to show
+      fkPathValid_ = false;
+    } else if (!same) {
+      fkPath_ = m.previewKick(c, o);
+      fkPathOrder_ = o;
+      fkPathBall_ = m.ball.pos;
+      fkPathValid_ = true;
+    }
+  }
+}
+
+void HumanController::setFreeKickSpin(float curl, float dip) {
+  fkCurl_ = clampf(curl, -1.0f, 1.0f);
+  fkDip_ = clampf(dip, -1.0f, 1.0f);
+}
+
+void HumanController::orderKick(Cmd which, float power, bool finesse, bool low) {
+  charging_ = false;
+  kickLatched_ = true;
+  latchedCmd_ = which;
+  latchedPower_ = clampf(power, 0.0f, 1.0f);
+  latchFinesse_ = finesse;
+  latchLow_ = low;
+  latchChip_ = false;
+}
+
+KickOrder HumanController::freeKickOrder(const Match& m, float power, bool finesse, bool low) const {
+  KickOrder o;
+  int c = m.controlled();
+  int team = c >= 0 ? m.players[c].team : std::max(0, m.config().humanTeam);
+  o.type = low ? KickType::LowShot : (finesse ? KickType::Finesse : KickType::Shot);
+  o.power = clampf(power, 0.0f, 1.0f);
+  o.shaped = true;
+  o.curl = fkCurl_;
+  o.dip = fkDip_;
+  o.target = Vector2{goalLineX(m.attackDir(team)), fkTarget_.z};
+  // driven low under the wall, or at the height the cursor points at
+  o.aimHeight = low ? 0.0f : clampf((fkTarget_.y - 0.15f) / (kGoalHeight - 0.35f), 0.0f, 1.0f);
+  return o;
 }
 
 int HumanController::chooseReceiver(const Match& m, int self, Vector2 aim) const {
@@ -161,6 +249,7 @@ KickOrder HumanController::buildOrder(Match& m, Cmd which, float power) const {
   bool penalty = m.phase() == Phase::Restart && m.restart.kind == RestartKind::Penalty && m.restart.taker == c;
   bool goalKick = m.phase() == Phase::Restart && m.restart.kind == RestartKind::GoalKick && m.restart.taker == c;
 
+  if (which == Cmd::Shoot && fkAim_) return freeKickOrder(m, power, latchFinesse_, latchLow_);
   if (which == Cmd::Shoot && !throwIn) {
     float goalX = goalLineX(m.attackDir(team));
     if (penalty) {

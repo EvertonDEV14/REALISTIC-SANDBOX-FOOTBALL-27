@@ -540,6 +540,13 @@ PlayerCommand restartPrepCommand(const Match& m) {
   return c;
 }
 
+void setPieceTargets(Match& m, std::array<Vector2, 22>& tgt, std::array<bool, 22>& has) {
+  tgt.fill(Vector2{0.0f, 0.0f});
+  has.fill(false);
+  positions(m, tgt, has);
+  organise(m, tgt, has, -1);
+}
+
 void setPieceCommands(Match& m) {
   const RestartState& r = m.restart;
   std::array<Vector2, 22> tgt{};

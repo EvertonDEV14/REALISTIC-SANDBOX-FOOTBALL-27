@@ -82,6 +82,9 @@ class MatchHud {
   void drawPlayerPanel(const match::Match& m, int player, bool right, float power, const char* kickLabel, const HudPrefs& prefs,
                        float scale, float alpha);
   void drawRadar(const match::Match& m, const HudPrefs& prefs, float scale, float alpha);
+  // The free kick the human aims: distance to the goal, the spin chosen and the keys.
+  void drawFreeKickPanel(const match::Match& m, const controls::HumanController& hc, const controls::ControlMap& map,
+                         float scale, float alpha);
   void drawMessages(const HudPrefs& prefs, float scale, float alpha);
   void drawGoalCard(const HudPrefs& prefs, float scale, float alpha);
   void drawMarker(const match::Match& m, const Camera3D& cam, int player, float alpha);

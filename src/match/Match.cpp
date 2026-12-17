@@ -326,6 +326,12 @@ void Match::step() {
       if (!takerWalksUp && (!restartHuman || controlled_ == restart.taker ||
                             (!inWall && phase_ == Phase::Restart && restart.kind != RestartKind::Penalty))) {
         commands[controlled_] = humanCmd_;
+      } else if (takerWalksUp && humanCmd_.kick && phase_ == Phase::Restart &&
+                 (restart.stage == PrepStage::StepBack || restart.stage == PrepStage::Set)) {
+        // a kick ordered on his way back to the mark, or before the restart
+        // can be taken: kept for the run-up (prepTakerCommand)
+        commands[controlled_].kick = true;
+        commands[controlled_].order = humanCmd_.order;
       }
     }
   }

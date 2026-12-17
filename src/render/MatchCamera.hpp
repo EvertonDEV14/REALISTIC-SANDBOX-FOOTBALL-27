@@ -25,6 +25,7 @@ enum class CamMode : unsigned char {
   Follow,     // main elevated camera following the play
   Penalty,    // behind the penalty taker, looking at the goal (then at the ball)
   Corner,     // a corner: the taker, the ball and the box, then the cross
+  FreeKick,   // behind the ball of a free kick within shooting range, looking at the goal
   Cinematic,  // presentation shots (intro, half time, full time)
 };
 
@@ -66,6 +67,14 @@ class MatchCamera {
   // The view stays within ~15 degrees of the main camera's direction, so the
   // controls (relative to the camera) keep their sense.
   void corner(Vector2 spot, Vector2 taker, Vector3 ball, Vector3 ballVel, bool kicked, float aspect, float dt);
+  // Free kick within shooting range at `spot` (attackDir: +1 towards +X):
+  // low behind the ball along the line to the goal, closer than the main
+  // camera, with the ball, the taker at his mark (`taker`), the wall and the
+  // goal in view.
+  void freeKick(Vector2 spot, int attackDir, Vector2 taker, float aspect, float dt);
+  // The same camera after the kick: it stays where it was and turns to keep
+  // the ball (a little ahead of it) in view.
+  void freeKickFollow(Vector3 ball, Vector3 ballVel, float dt);
   // Presentation shot: blends to the given framing (rate 0 = cut).
   void shot(Vector3 pos, Vector3 target, float fovy, float rate, float dt);
   void snap();  // jump to the current goal framing (after a cut)
@@ -99,6 +108,8 @@ class MatchCamera {
   Vector3 goalPos_{0.0f, 30.0f, 60.0f}, goalTarget_{0.0f, 0.0f, 0.0f};
   float goalFov_ = 30.0f;
   Vector3 smoothFocus_{0.0f, 0.0f, 0.0f};
+  Vector3 setPiecePos_{0.0f, 0.0f, 0.0f}, setPieceTarget_{0.0f, 0.0f, 0.0f};  // free-kick framing before the kick
+  float setPieceFov_ = 36.0f;
   float zoomBlend_ = 0.0f;
 };
 

@@ -278,6 +278,53 @@ void MatchCamera::corner(Vector2 spot, Vector2 taker, Vector3 ball, Vector3 ball
   blend(v.pos, v.target, fov, enter ? 0.0f : (kicked ? 4.5f : 3.0f), dt);
 }
 
+void MatchCamera::freeKick(Vector2 spot, int attackDir, Vector2 taker, float aspect, float dt) {
+  (void)aspect;
+  bool enter = mode_ != CamMode::FreeKick;
+  mode_ = CamMode::FreeKick;
+  float d = attackDir >= 0 ? 1.0f : -1.0f;
+  const float goalX = 52.5f * d;
+  // As a broadcast frames a free kick: from behind the ball on its line to
+  // the middle of the goal, high enough to see the wall and the goal over it,
+  // the ball low in the middle of the picture and the taker whole at his
+  // mark, to the side (the camera a little over to his side, so that he is
+  // not between it and the wall).
+  float gx = goalX - spot.x, gz = -spot.y;
+  float gl = std::sqrt(gx * gx + gz * gz);
+  Vector2 to = gl > 1e-3f ? Vector2{gx / gl, gz / gl} : Vector2{d, 0.0f};
+  Vector2 right{-to.y, to.x};  // the kicker's right looking at the goal
+  float takerSide = (taker.x - spot.x) * right.x + (taker.y - spot.y) * right.y >= 0.0f ? 1.0f : -1.0f;
+  const float back = 12.5f, height = 4.4f, aside = 0.3f, fov = 38.0f;
+  Vector3 pos{spot.x - to.x * back + right.x * aside * takerSide, height, spot.y - to.y * back + right.y * aside * takerSide};
+  // looking at the middle of the goal, pitched down so that the ball sits a
+  // little under the middle of the picture (the taker's feet over the
+  // free-kick panel)
+  float yaw = std::atan2(-pos.z, goalX - pos.x);
+  Vector3 fl{std::cos(yaw), 0.0f, std::sin(yaw)};
+  float ahead = (spot.x - pos.x) * fl.x + (spot.y - pos.z) * fl.z;
+  float below = std::atan2(height - 0.11f, std::max(1.0f, ahead));
+  float pitch = below - std::atan(0.24f * std::tan(fov * 0.5f * DEG2RAD));
+  Vector3 f{std::cos(pitch) * fl.x, -std::sin(pitch), std::cos(pitch) * fl.z};
+  Vector3 target = Vector3Add(pos, Vector3Scale(f, back + 9.15f));  // (at the wall)
+  setPiecePos_ = pos;
+  setPieceTarget_ = target;
+  setPieceFov_ = fov;
+  blend(pos, target, fov, enter ? 0.0f : 2.5f, dt);
+}
+
+void MatchCamera::freeKickFollow(Vector3 ball, Vector3 ballVel, float dt) {
+  mode_ = CamMode::FreeKick;
+  // the view holds while the ball is near the line of the aim and turns to it
+  // (slightly ahead) when it goes elsewhere: wide, over, back out
+  Vector3 lead = ballAhead(ball, ballVel, 0.12f);
+  Vector3 vb = Vector3Normalize(Vector3Subtract(setPieceTarget_, setPiecePos_));
+  Vector3 vl = Vector3Normalize(Vector3Subtract(lead, setPiecePos_));
+  float ang = std::acos(std::clamp(Vector3DotProduct(vb, vl), -1.0f, 1.0f));
+  float k = smooth01((ang - 0.12f) / 0.18f);
+  Vector3 aim = Vector3Lerp(setPieceTarget_, lead, k);
+  blend(setPiecePos_, aim, setPieceFov_, 5.0f, dt);
+}
+
 void MatchCamera::shot(Vector3 pos, Vector3 target, float fovy, float rate, float dt) {
   mode_ = CamMode::Cinematic;
   blend(pos, target, fovy, rate, dt);

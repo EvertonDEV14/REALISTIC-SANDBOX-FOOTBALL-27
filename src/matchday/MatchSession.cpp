@@ -97,6 +97,14 @@ void MatchSession::fillFrame(render::SceneFrame& out, float presentationTime) co
   out.showAim = human && human_.charging() && human_.aimValid();
   out.aimPoint = human_.aimPoint();
   out.power = human_.power();
+  out.freeKickAim = human && human_.freeKickAiming() && !human_.freeKickPath().empty();
+  out.aimPathCount = 0;
+  if (out.freeKickAim) {
+    const std::vector<Vector3>& path = human_.freeKickPath();
+    out.aimPathCount = static_cast<int>(std::min(path.size(), out.aimPath.size()));
+    for (int k = 0; k < out.aimPathCount; ++k) out.aimPath[static_cast<size_t>(k)] = path[static_cast<size_t>(k)];
+    out.aimGoal = human_.freeKickTarget();
+  }
   out.wear = wear();
   out.time = presentationTime;
   out.tunnelGateOpen = false;

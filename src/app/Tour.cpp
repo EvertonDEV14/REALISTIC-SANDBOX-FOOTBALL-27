@@ -264,6 +264,15 @@ class ScreenshotTour : public AppDriver {
         // circle / the penalty area, and the wall forms, before the kick
         {"29a-partida-falta-adversario", [](App& a) { matchScreenCommand(a.top(), "free-kick"); }, 7.5f},
         {"29b-partida-tiro-de-meta-adversario", [](App& a) { matchScreenCommand(a.top(), "goal-kick"); }, 2.5f},
+        // the player's direct free kick (Etapa 3): the camera behind the ball,
+        // the wall forming, the panel; then the cursor on the far top corner
+        // and the trajectory the shot would take
+        {"29c-partida-falta-cobrador", [](App& a) { matchScreenCommand(a.top(), "free-kick-mine"); }, 2.6f},
+        {"29d-partida-falta-mira", [](App& a) { matchScreenCommand(a.top(), "aim-goal"); }, 0.6f},
+        {"29e-partida-falta-efeito", [](App& a) { matchScreenCommand(a.top(), "free-kick-spin"); }, 0.5f},
+        {"29f-partida-falta-corrida", [](App& a) { matchScreenCommand(a.top(), "free-kick-shoot"); }, 0.5f},
+        {"29g-partida-falta-bola", [](App&) {}, 0.9f},
+        {"29h-partida-falta-desfecho", [](App&) {}, 1.0f},
         {"30-partida-penalti", [](App& a) { matchScreenCommand(a.top(), "penalty"); }, 7.5f},
         {"30b-partida-escanteio", [](App& a) { matchScreenCommand(a.top(), "corner"); }, 11.0f},
         // corner cameras (Etapa 2.5, item 10): the taker, the ball and the box

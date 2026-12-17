@@ -389,6 +389,8 @@ void MatchScreen::updatePlay(App& app, float dt) {
   bool live = stage_ == Stage::Play && !paused_ && !dialog;
   if (live && controls::pressed(map, controls::Cmd::ToggleRadar)) prefs.hud.radar = !prefs.hud.radar;
   if (live && controls::pressed(map, controls::Cmd::CameraZoom)) cam_.setZoomToggle(!cam_.zoomToggle());
+  // the preparation of a set piece, skipped: nothing else changes (Match::skipRestartPrep)
+  if (live && controls::pressed(map, controls::Cmd::SkipScene)) m.skipRestartPrep();
   audio_.setPaused(paused_ || dialog);
 
   controls::AimInfo aim = aimInfo();
@@ -415,7 +417,7 @@ void MatchScreen::updatePlay(App& app, float dt) {
   audio_.update(dt, session_->crowd(), reactions_);
   session_->fillFrame(frame_, time_);
   if (!prefs.hud.passIndicator) frame_.passTarget = -1;
-  if (paused_ || stage_ != Stage::Play) frame_.showAim = false;
+  if (paused_ || stage_ != Stage::Play) frame_.showAim = frame_.freeKickAim = false;
   scene_.update(frame_, session_->crowd().mood(), paused_ ? 0.0f : dt);
   measurePerformance(app, GetFrameTime(), live);  // real frame time, not the capped dt
 }
@@ -589,6 +591,14 @@ void MatchScreen::frame(App& app) {
     hud_.drawSkipHint("Enter / Espaço / clique: pular apresentação");
   } else if (stage_ == Stage::Play) {
     hud_.draw(m, session_->human(), prefs.bindings, cam_.camera(), prefs.hud, penaltyCam_);
+    // a set piece being prepared (the ball fetched, put down, the walk back)
+    // can be skipped: the taker is then at his mark
+    const match::PrepStage st = m.restart.stage;
+    bool preparing = m.phase() == Phase::Restart && (st == match::PrepStage::Fetch || st == match::PrepStage::Carry ||
+                                                     st == match::PrepStage::Place || st == match::PrepStage::StepBack);
+    const controls::Binding& skipKey = prefs.bindings.get(controls::Cmd::SkipScene, 0);
+    if (preparing && !paused_ && !skipKey.empty())
+      hud_.drawSkipHint(("[" + controls::bindingLabel(skipKey) + "] pular a preparação").c_str());
     if (paused_ && !app.hasDialog()) drawPause(app);
     else if (paused_) draw::rect(canvas::visibleArea(), Color{2, 4, 12, 150});
   } else {
@@ -668,6 +678,29 @@ bool MatchScreen::command(std::string_view c) {
     if (me >= 0 && m.teamOf(me) != team) {
       m.players[me].body.pos = Vector2{spot.x - dir * 0.9f, spot.y + 0.7f};
       m.players[me].body.vel = Vector2{0.0f, 0.0f};
+    }
+  } else if (c == "free-kick-mine") {
+    // the player's direct free kick 22 m out, the preparation skipped: the
+    // taker at his mark, the aim view (camera, trajectory, panel)
+    int team = std::max(0, m.config().humanTeam);
+    float dir = static_cast<float>(m.attackDir(team));
+    match::MatchAccess::startRestart(m, RestartKind::FreeKick, team, Vector2{dir * (52.5f - 22.0f), -5.0f});
+    m.skipRestartPrep();
+  } else if (c == "aim-goal") {
+    // the cursor on the far top corner of the goal being attacked, as seen
+    // by the camera now (the free kick and the penalty aim with it)
+    int team = std::max(0, m.config().humanTeam);
+    float side = m.ballGround().y < 0.0f ? 1.0f : -1.0f;
+    Vector3 corner{m.oppGoal(team).x, 1.95f, side * 2.5f};
+    Vector2 s = GetWorldToScreen(corner, cam_.camera());
+    SetMousePosition(static_cast<int>(s.x), static_cast<int>(s.y));
+  } else if (c == "free-kick-spin" || c == "free-kick-shoot") {
+    // the free kick being aimed: curl to the right and dip over the wall, as
+    // the keys would set them; then struck (the run-up first)
+    controls::HumanController& hc = session_->human();
+    if (hc.freeKickAiming()) {
+      hc.setFreeKickSpin(0.6f, 0.5f);
+      if (c == "free-kick-shoot") hc.orderKick(controls::Cmd::Shoot, 0.72f);
     }
   } else if (c == "goal") {
     // the striker of the player's team (CPU x CPU: the home side) scores
