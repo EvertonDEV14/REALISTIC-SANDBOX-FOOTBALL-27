@@ -533,3 +533,91 @@ TEST_CASE("bola nas mãos: mergulho, levantar e queda com a bola — as duas mã
     CHECK(minY >= kBallRadius - 0.001f);
   }
 }
+
+// Etapa 3 (test_match, seeds 22 and 55): a ball taken at the waist beside the
+// keeper used to be pulled across to between his knees in the instant his
+// hands needed to reach a low ball (the reach time fell to nothing as the
+// ball got near the waist, the point it went to did not), and a ball taken
+// level with the hips was moved forward in one step. The path now starts
+// exactly where the hands took the ball and moves on from there.
+TEST_CASE("bola nas mãos: a bola parte de onde as mãos a tomaram, sem saltos (cintura, lado, quadril, mergulho tardio)") {
+  float worstStart = 0.0f, worstStep = 0.0f, worstEdge = 0.0f;
+  for (float h : {1.80f, 1.95f}) {
+    float scale = hold::bodyScale(h);
+    for (float x : {-0.05f, 0.03f, 0.20f, 0.40f}) {
+      for (float z : {-0.65f, 0.0f, 0.53f}) {
+        if (x < 0.15f && std::fabs(z) < 0.2f) continue;  // (inside the body: never taken there)
+        float firstStep[2] = {0.0f, 0.0f};
+        int edge = 0;
+        for (float y : {0.11f, 0.50f, 0.70f, 0.74f, 0.76f, 1.00f, 1.50f}) {
+          Body b;
+          b.height = h;
+          b.pos = Vector2{-48.0f, 2.0f};
+          b.facing = 0.4f;
+          b.holdingBall = true;
+          b.act = Act::GkHold;
+          b.holdFrom = Vector3{x, y, z};
+          b.holdTime = 0.0f;
+          Vector3 taken = hold::toWorld(b, b.holdFrom, scale);
+          Vector3 prev = hold::ballPoint(b, true);
+          worstStart = std::max(worstStart, Vector3Distance(prev, taken));
+          CHECK(Vector3Distance(prev, taken) < 0.001f);  // where the hands took it
+          for (int k = 1; k <= 72; ++k) {
+            b.holdTime = k / 60.0f;
+            Vector3 at = hold::ballPoint(b, true);
+            float step = Vector3Distance(at, prev);
+            worstStep = std::max(worstStep, step);
+            CHECK(step < 0.13f);  // gathered, never thrown across (7.8 m/s at most)
+            if (k == 1 && (y == 0.74f || y == 0.76f)) firstStep[edge++] = step;
+            prev = at;
+          }
+          CHECK(Vector3Distance(hold::toLocal(b, prev, scale), hold::kChest) < 0.01f);  // and at the chest
+        }
+        // just below and just above the waist the hands do the same thing
+        worstEdge = std::max(worstEdge, std::fabs(firstStep[0] - firstStep[1]));
+        CHECK(std::fabs(firstStep[0] - firstStep[1]) < 0.03f);  // (it was 0.47 m)
+      }
+    }
+  }
+  // a ball caught late in a dive, as the keeper already comes down: it goes
+  // down with him from where his hands took it, then up to the chest as he
+  // gets up, with no drop at the catch and no jump into the get-up
+  float worstDive = 0.0f;
+  for (float caught : {0.10f, 0.45f, 0.65f, 0.90f, 1.10f}) {
+    for (Vector3 from : {Vector3{0.05f, 1.00f, 0.90f}, Vector3{-0.10f, 0.40f, -1.05f}, Vector3{0.30f, 1.60f, 0.60f}}) {
+      Body b;
+      b.height = 1.88f;
+      b.pos = Vector2{-50.0f, 0.0f};
+      b.facing = 0.0f;
+      b.act = Act::GkDive;
+      b.actDur = dive::kDuration;
+      b.actTime = caught;
+      b.holdingBall = true;
+      b.holdTime = 0.0f;
+      b.holdFrom = from;
+      float scale = hold::bodyScale(b.height);
+      Vector3 prev = hold::ballPoint(b, true);
+      CHECK(Vector3Distance(prev, hold::toWorld(b, from, scale)) < 0.001f);
+      float step = 0.0f;
+      for (int k = 0; k < 150; ++k) {
+        b.actTime += 1.0f / 60.0f;
+        b.holdTime += 1.0f / 60.0f;
+        if (b.act == Act::GkDive && b.actTime >= b.actDur) {  // Match::updateActions
+          b.act = Act::GetUp;
+          b.actTime = 0.0f;
+          b.actDur = 0.5f;
+        } else if (b.act == Act::GetUp && b.actTime >= b.actDur) {
+          b.act = Act::GkHold;
+        }
+        Vector3 at = hold::ballPoint(b, true);
+        step = std::max(step, Vector3Distance(at, prev));
+        CHECK(at.y >= kBallRadius - 0.001f);
+        prev = at;
+      }
+      worstDive = std::max(worstDive, step);
+      CHECK(step < 0.09f);
+    }
+  }
+  std::printf("    pegada: início %.4f m do ponto tomado, maior passo %.3f m, cintura (acima x abaixo) %.4f m; mergulho: maior passo %.3f m\n",
+              worstStart, worstStep, worstEdge, worstDive);
+}

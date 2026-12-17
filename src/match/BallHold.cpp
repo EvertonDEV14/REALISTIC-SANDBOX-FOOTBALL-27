@@ -40,33 +40,60 @@ Vector3 spline(const Key (&k)[N], float t) {
   return Vector3Add(r, Vector3Scale(m1, u3 - u2));
 }
 
-// Where the ball was taken, kept in front of the body.
+// Where a diving keeper holds the ball he took: in front of the body. A ball
+// taken level with the hips (or a little behind them, at full stretch) is
+// drawn forward over the first moments of the hold, not moved there in one
+// step.
 Vector3 fromPoint(const Body& b) {
   Vector3 f = b.holdFrom;
-  f.x = std::max(f.x, 0.12f);
+  f.x += (std::max(f.x, 0.12f) - f.x) * smooth01(b.holdTime / 0.15f);
   return f;
 }
 
+// Height of the centre of a ball lying on the ground, in the figure's units.
+float groundY(float scale) { return (kBallRadius + 0.02f) / scale; }
+
+// Caught in a dive: held where it was taken, coming down with the keeper as
+// he lands. The descent counts from the catch: a ball taken as he already
+// comes down (or lies on the grass) goes on down with him from where his
+// hands took it, never faster than it would fall, instead of dropping at once
+// to where the landing has got to.
+Vector3 diveHold(const Body& b, float scale) {
+  Vector3 from = fromPoint(b);
+  float low = std::max(groundY(scale), 0.12f);
+  float caught = std::max(0.0f, b.actTime - b.holdTime);
+  float start = std::max(caught, 0.3f);
+  float fall = std::clamp(std::sqrt(2.0f * std::max(0.0f, from.y - low) * scale / kGravity), 0.25f, 0.6f);
+  float end = std::max(0.7f, start + fall);
+  float land = smooth01((b.actTime - start) / (end - start));
+  return Vector3{from.x, from.y + (low - from.y) * land, from.z};
+}
+
+// How low the ball was taken: 0 at the waist and above, 1 down at the shins.
+float lowness(Vector3 from) { return std::clamp((0.75f - from.y) / 0.55f, 0.0f, 1.0f); }
+
 // A low ball waits while the hands go down to it (a keeper is quicker than
 // a throw-in taker bending down for the ball on the ground).
-float reachTime(Vector3 from, bool keeper) {
-  float low = std::clamp((0.75f - from.y) / 0.55f, 0.0f, 1.0f);
-  return (keeper ? 0.20f : 0.38f) * low;
-}
+float reachTime(Vector3 from, bool keeper) { return (keeper ? 0.20f : 0.38f) * lowness(from); }
 
 float liftTime(Vector3 from) { return std::clamp(0.16f + 0.38f * Vector3Distance(from, kChest), 0.16f, 0.55f); }
 
 // Where the hands meet a low ball: a keeper gathers it in front of him,
 // between his knees (the ball rolls on into his hands while he goes down); a
-// throw-in taker bends down to the ball where it lies.
+// throw-in taker bends down to the ball where it lies. The lower the ball,
+// the further in a keeper gathers it: one taken at the waist is lifted from
+// where his hands took it, not pulled across in the instant they need to
+// reach it.
 Vector3 meetPoint(Vector3 from, bool keeper) {
-  if (!keeper || reachTime(from, keeper) <= 0.0f) return from;
-  return Vector3{std::clamp(from.x, 0.36f, 0.45f), from.y, std::clamp(from.z, -0.06f, 0.06f)};
+  if (!keeper) return from;
+  Vector3 knees{std::clamp(from.x, 0.36f, 0.45f), from.y, std::clamp(from.z, -0.06f, 0.06f)};
+  return Vector3Lerp(from, knees, lowness(from));
 }
 
-// From where the ball was taken to the chest, `time` s after taking it.
+// From where the ball was taken to the chest, `time` s after taking it. The
+// path starts exactly where the hands took it.
 Point settle(const Body& b, bool keeper, float time) {
-  Vector3 from = fromPoint(b);
+  Vector3 from = b.holdFrom;
   float r = reachTime(from, keeper);
   Vector3 meet = meetPoint(from, keeper);
   Point p;
@@ -81,15 +108,12 @@ Point settle(const Body& b, bool keeper, float time) {
   return p;
 }
 
-// Height of the centre of a ball lying on the ground, in the figure's units.
-float groundY(float scale) { return (kBallRadius + 0.02f) / scale; }
-
 }  // namespace
 
 float bodyScale(float heightM) { return std::clamp(heightM, 1.55f, 2.08f) / 1.80f; }
 
 float gatherTime(const Body& b, bool keeper) {
-  Vector3 from = fromPoint(b);
+  Vector3 from = b.holdFrom;
   return reachTime(from, keeper) + liftTime(meetPoint(from, keeper));
 }
 
@@ -161,17 +185,19 @@ Point path(const Body& b, bool keeper, float scale) {
       return p;
     }
     case Act::GkDive: {
-      // caught in the dive: held where it was taken, coming down with the keeper
-      Vector3 from = fromPoint(b);
-      float land = smooth01((b.actTime - 0.3f) / 0.4f);
-      p.local = Vector3{from.x, from.y + (std::max(groundY(scale), 0.12f) - from.y) * land, from.z};
+      p.local = diveHold(b, scale);
       p.inHands = true;
       return p;
     }
     case Act::GetUp: {
-      Vector3 from = fromPoint(b);
-      Vector3 low{from.x, std::max(groundY(scale), 0.12f), from.z};
-      p.local = Vector3Lerp(low, kChest, smooth01(t));
+      // (a keeper gets up with the ball only after a dive) from where the
+      // dive left it, low by then unless it was taken at the very end, to
+      // where the hold goes on from when he is up: the chest
+      Body dv = b;
+      dv.act = Act::GkDive;
+      dv.holdTime = std::max(0.0f, b.holdTime - b.actTime);
+      dv.actTime = std::max(dive::kDuration, dv.holdTime);
+      p.local = Vector3Lerp(diveHold(dv, scale), settle(b, keeper, b.holdTime).local, smooth01(t));
       p.inHands = true;
       return p;
     }
