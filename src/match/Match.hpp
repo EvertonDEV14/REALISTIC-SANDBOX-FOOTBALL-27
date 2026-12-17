@@ -108,7 +108,28 @@ struct RestartState {
   // run-up starts as soon as it can.
   bool runQueued = false;
   bool ballBack = false;        // a free kick: the ball has been brought back to the spot
+  // A penalty's run-up (PenaltyStyle): when the stutter began (seconds into
+  // it; < 0 not yet), whether the keeper went early (-1 not decided yet, 0
+  // stayed, 1 went), and the aim the taker still holds (the human may change
+  // it while he waits on the keeper in the stutter).
+  float stutter = -1.0f;
+  int keeperEarly = -1;
+  bool liveAim = false;
+  Vector2 liveTarget{0.0f, 0.0f};
+  float liveHeight = -1.0f;
+  // How the penalty will be taken: it decides where his run-up starts (a
+  // CPU taker makes up his mind as he goes to it; the player chooses).
+  PenaltyStyle penStyle = PenaltyStyle::Normal;
 };
+
+// A penalty: how long the stutter lasts, and the run-up's mark behind the
+// spot for each way of taking it (an angle for a right-footed kicker, as for
+// the other run-ups): a few strides for the normal one, a longer run for the
+// stutter (the stop comes half way), a step or two for the quick one.
+inline constexpr float kPenaltyStutter = 0.5f;
+inline constexpr float kKeeperEarlyAt = 0.18f;  // into the stutter: a keeper who bites goes now
+inline constexpr float kPenaltyRunBack[3] = {2.7f, 3.4f, 1.5f};   // by PenaltyStyle
+inline constexpr float kPenaltyRunSide[3] = {0.9f, 1.05f, 0.55f};
 
 // A direct free kick close enough to the goal it attacks (`goal`, the centre
 // of its line) for a shot: the taker prepares it (PrepStage) and the camera
@@ -172,6 +193,12 @@ class Match {
   // Penalty defended by the human goalkeeper: -1 left, 0 centre, +1 right
   // (from the keeper's point of view), height 0 low .. 1 high.
   void setPenaltyDive(int dir, float height);
+  // The human taker's aim during a penalty's stutter (target on the goal
+  // line, aim height 0..1): the kick goes there if it changed before the strike.
+  void setPenaltyAim(Vector2 target, float aimHeight);
+  // How the penalty being prepared will be taken (before the kick is
+  // ordered): the taker goes to the start of that run-up.
+  void setPenaltyStyle(PenaltyStyle s);
 
   // ---- State ----
   const MatchConfig& config() const { return cfg_; }
@@ -211,6 +238,7 @@ class Match {
   int shotTeam = -1;
   bool penaltyInProgress = false;
   int penaltyKicker = -1;
+  PenaltyStyle penaltyStyle = PenaltyStyle::Normal;  // the way the penalty in progress was taken
   bool advantage = false;
   float advantageTime = 0.0f;
   int advantageTeam = -1;
@@ -312,10 +340,12 @@ class Match {
   // the taker's preparation (MatchPrep.cpp)
   void beginGoalKickFetch();
   void beginFreeKickPrep();
+  void beginPenaltyPrep();
   void updatePrep();
   void takePrepSpare();
   void putPrepBallDown(Vector3 at);
   void prepTakerCommand();
+  void finishPenaltyOrder(KickOrder& o);
 
   // set pieces (ai/SetPieceAI.cpp)
   friend void setPieceCommands(Match& m);
@@ -337,6 +367,7 @@ class Match {
   int penaltyDiveDir_ = 0;
   float penaltyDiveHeight_ = 0.3f;
   bool penaltyDiveSet_ = false;
+  float penaltyDiveAt_ = -10.0f;
   // End of the half (MatchRules.cpp)
   float addedLost_ = 0.0f;       // time lost during the added time, played on top of it
   float overtime_ = -1.0f;       // seconds since the time was up (-1: not yet)
@@ -368,6 +399,8 @@ class Match {
   // and the events are untouched. False when none was going on.
   bool skipRestartPrep();
   bool penaltyDiveSet() const { return penaltyDiveSet_; }
+  // the human keeper is holding a side right now (set within the last 0.1 s)
+  bool penaltyDiveHeld() const { return penaltyDiveSet_ && simTime_ - penaltyDiveAt_ < 0.1f; }
   int penaltyDiveDir() const { return penaltyDiveDir_; }
   float penaltyDiveHeight() const { return penaltyDiveHeight_; }
 };

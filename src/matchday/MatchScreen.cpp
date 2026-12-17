@@ -702,6 +702,17 @@ bool MatchScreen::command(std::string_view c) {
       hc.setFreeKickSpin(0.6f, 0.5f);
       if (c == "free-kick-shoot") hc.orderKick(controls::Cmd::Shoot, 0.72f);
     }
+  } else if (c == "penalty-stutter" || c == "penalty-shoot") {
+    // the player's penalty: the stutter chosen (as its key would), then the
+    // shot released with the circle at its smallest (the run-up first)
+    controls::HumanController& hc = session_->human();
+    if (hc.penaltyTaking()) {
+      if (c == "penalty-stutter") hc.setPenaltyStyle(m, match::PenaltyStyle::Stutter);
+      if (c == "penalty-shoot" && hc.penaltyRingLive()) {
+        hc.setPenaltyRingTime(hc.penaltyRingPeriodNow() * 0.5f);
+        hc.orderKick(controls::Cmd::Shoot, 0.75f);
+      }
+    }
   } else if (c == "goal") {
     // the striker of the player's team (CPU x CPU: the home side) scores
     int team = std::max(0, m.config().humanTeam);

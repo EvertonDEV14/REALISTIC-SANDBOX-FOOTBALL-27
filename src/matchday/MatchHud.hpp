@@ -85,6 +85,9 @@ class MatchHud {
   // The free kick the human aims: distance to the goal, the spin chosen and the keys.
   void drawFreeKickPanel(const match::Match& m, const controls::HumanController& hc, const controls::ControlMap& map,
                          float scale, float alpha);
+  // The penalty the human takes: the style, the circle round the ball and the keys.
+  void drawPenaltyPanel(const match::Match& m, const controls::HumanController& hc, const controls::ControlMap& map,
+                        float scale, float alpha);
   void drawMessages(const HudPrefs& prefs, float scale, float alpha);
   void drawGoalCard(const HudPrefs& prefs, float scale, float alpha);
   void drawMarker(const match::Match& m, const Camera3D& cam, int player, float alpha);

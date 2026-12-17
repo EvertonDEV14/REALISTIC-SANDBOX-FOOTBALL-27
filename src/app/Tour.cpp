@@ -273,7 +273,19 @@ class ScreenshotTour : public AppDriver {
         {"29f-partida-falta-corrida", [](App& a) { matchScreenCommand(a.top(), "free-kick-shoot"); }, 0.5f},
         {"29g-partida-falta-bola", [](App&) {}, 0.9f},
         {"29h-partida-falta-desfecho", [](App&) {}, 1.0f},
+        // the player's penalty (Etapa 3): the walk to the mark, the circle
+        // pulsing round the ball and the panel; the cursor on the far top
+        // corner and the stutter chosen; the shot released in the green, the
+        // run-up with the stop, and how it ends
         {"30-partida-penalti", [](App& a) { matchScreenCommand(a.top(), "penalty"); }, 7.5f},
+        {"30a-partida-penalti-mira",
+         [](App& a) {
+           matchScreenCommand(a.top(), "aim-goal");
+           matchScreenCommand(a.top(), "penalty-stutter");
+         },
+         0.6f},
+        {"30a2-partida-penalti-paradinha", [](App& a) { matchScreenCommand(a.top(), "penalty-shoot"); }, 0.85f},
+        {"30a3-partida-penalti-desfecho", [](App&) {}, 1.4f},
         {"30b-partida-escanteio", [](App& a) { matchScreenCommand(a.top(), "corner"); }, 11.0f},
         // corner cameras (Etapa 2.5, item 10): the taker, the ball and the box
         // on screen on either side of the pitch

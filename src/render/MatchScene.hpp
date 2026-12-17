@@ -81,6 +81,14 @@ struct SceneFrame {
   int aimPathCount = 0;
   std::array<Vector3, 100> aimPath{};
   Vector3 aimGoal{0.0f, 0.0f, 0.0f};
+  // A penalty the human takes: the circle on the grass round the ball (its
+  // radius and colour from its size, see HumanController) and the point
+  // aimed at on the goal.
+  bool penaltyRing = false;
+  float penaltyRingRadius = 1.0f;
+  Color penaltyRingColor{255, 140, 40, 230};
+  bool penaltyAim = false;
+  Vector3 penaltyAimPoint{0.0f, 0.0f, 0.0f};
   bool tunnelGateOpen = false;
   float wear = 0.0f;        // pitch wear 0..1
   float time = 0.0f;        // presentation clock (animation, flags, boards)
@@ -135,6 +143,8 @@ class MatchScene {
   // The free kick being aimed: its direction on the grass, the first part of
   // its flight and the point aimed at on the goal.
   void drawFreeKickAim(const SceneFrame& frame, const Camera3D& cam) const;
+  // A ring and a dot facing the camera at `p` (the point aimed at on a goal).
+  void drawGoalReticle(const Camera3D& cam, Vector3 p, Color col) const;
   void renderShadows(const SceneFrame& frame, const Environment& env);
   // The ball as drawn: in the hands of the player holding it (the point
   // between his hands from the pose), otherwise where the match puts it.

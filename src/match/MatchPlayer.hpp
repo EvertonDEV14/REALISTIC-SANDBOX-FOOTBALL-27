@@ -49,6 +49,14 @@ inline bool isShot(KickType t) {
          t == KickType::Penalty;
 }
 
+// How a penalty is taken (Etapa 3): an even run-up; the stutter
+// ("paradinha": a near stop before the ball, waiting for the keeper to go);
+// or a quick one (a brisk run-up and an early strike, little for the keeper
+// to read).
+enum class PenaltyStyle : unsigned char { Normal, Stutter, Quick };
+inline constexpr int kPenaltyStyleCount = 3;
+const char* penaltyStyleLabel(PenaltyStyle s);  // "NORMAL", "PARADINHA", "RÁPIDA"
+
 struct KickOrder {
   KickType type = KickType::Pass;
   Vector2 target{0.0f, 0.0f};  // ground aim point (for shots: point on/near the goal line)
@@ -63,6 +71,11 @@ struct KickOrder {
   bool shaped = false;
   float curl = 0.0f;
   float dip = 0.0f;
+  // A penalty: the timing of the strike (the accuracy ring around the ball
+  // when the kick was ordered: 0 at its smallest, green, .. 1 at its
+  // largest, red; < 0 not timed) and the way it is taken.
+  float timing = -1.0f;
+  PenaltyStyle penStyle = PenaltyStyle::Normal;
 };
 
 // What a controller (human or AI) wants a player to do during one step.

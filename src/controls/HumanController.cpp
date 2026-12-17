@@ -11,6 +11,8 @@ using namespace rsf::match;
 
 void HumanController::reset() {
   fkAim_ = false;
+  penTake_ = penRingOn_ = false;
+  penLocked_ = -1.0f;
   fkPathValid_ = false;
   fkPath_.clear();
   charging_ = false;
@@ -27,9 +29,41 @@ float HumanController::power() const {
   return clampf(0.12f + 0.88f * chargeTime_ / full, 0.0f, 1.0f);
 }
 
+float HumanController::penaltyRingPeriod(float composure, bool pressure) {
+  return (1.15f + 0.9f * clampf(composure, 0.0f, 1.0f)) * (pressure ? 0.8f : 1.0f);
+}
+
+float HumanController::penaltyRingAt(float t, float period) {
+  return 0.5f + 0.5f * std::cos(2.0f * PI * t / std::max(0.2f, period));
+}
+
+void HumanController::setPenaltyRingTime(float t) {
+  penRingTime_ = std::max(0.0f, t);
+  penRing_ = penaltyRingAt(penRingTime_, penPeriod_);
+}
+
+int HumanController::penaltyRingBand(float size) {
+  if (size < 0.25f) return 0;
+  if (size < 0.5f) return 1;
+  if (size < 0.75f) return 2;
+  return 3;
+}
+
+Color HumanController::penaltyRingColor(float size) {
+  static const Color kBands[4] = {{70, 220, 90, 235}, {250, 220, 60, 235}, {255, 140, 40, 235}, {235, 60, 50, 235}};
+  return kBands[penaltyRingBand(size)];
+}
+
+const char* HumanController::penaltyRingName(float size) {
+  static const char* kNames[4] = {"VERDE", "AMARELO", "LARANJA", "VERMELHO"};
+  return kNames[penaltyRingBand(size)];
+}
+
 bool HumanController::canKickNow(const Match& m) const {
   int c = m.controlled();
   if (c < 0) return false;
+  // (a penalty once the taker is at his mark and the keeper on his line)
+  if (m.phase() == Phase::Restart && m.restart.kind == RestartKind::Penalty) return m.restart.taker == c && m.restart.ready;
   if (m.phase() == Phase::Restart || m.phase() == Phase::Kickoff) return m.restart.taker == c;
   if (m.phase() != Phase::Play) return false;
   if (m.owner == c) return true;
@@ -48,6 +82,7 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
     charging_ = false;
     press_ = jockey_ = shield_ = false;
     fkAim_ = false;
+    penTake_ = penRingOn_ = false;
     return;
   }
   // ---- movement relative to the camera ----
@@ -100,6 +135,46 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
   bool attacking = hasBall || restartTaker || (m.owner < 0 && m.lastTeam == team) ||
                    (m.owner >= 0 && m.teamOf(m.owner) == team);
 
+  // ---- penalty: the style, the circle and the aim ----
+  const RestartState& rs = m.restart;
+  bool penTaker = restartTaker && m.phase() == Phase::Restart && rs.kind == RestartKind::Penalty;
+  bool penOrdered = penTaker && (rs.stage == PrepStage::RunUp || rs.runQueued);
+  if (penTaker && !penTake_) {
+    // a new penalty: aimed at the middle of the goal, the circle at rest, the
+    // style chosen last time
+    penRingTime_ = 0.0f;
+    penLocked_ = -1.0f;
+    penTarget_ = Vector3{goalLineX(m.attackDir(team)), 1.0f, 0.0f};
+    m.setPenaltyStyle(penStyle_);
+  }
+  penTake_ = penTaker;
+  penRingOn_ = penTaker && rs.ready && !penOrdered && !kickLatched_;  // (a shot released: on its way to the match)
+  if (penTaker) {
+    move_ = Vector2{0.0f, 0.0f};  // he waits at his mark
+    sprint_ = false;
+    // the cursor on the goal: before the kick is ordered, and in a stutter
+    // while he waits on the keeper
+    bool stutterAim = penOrdered && rs.stage == PrepStage::RunUp && rs.runOrder.penStyle == PenaltyStyle::Stutter &&
+                      rs.stutter >= 0.0f && rs.stutter < kPenaltyStutter + 0.15f;
+    if ((!penOrdered || stutterAim) && aim.goalValid) {
+      float goalX = goalLineX(m.attackDir(team));
+      penTarget_ = Vector3{goalX, clampf(aim.goalPlane.y, 0.1f, kGoalHeight + 0.6f),
+                           clampf(aim.goalPlane.z, -(kGoalHalfWidth + 1.5f), kGoalHalfWidth + 1.5f)};
+    }
+    if (stutterAim) m.setPenaltyAim(Vector2{penTarget_.x, penTarget_.z}, (penTarget_.y - 0.15f) / (kGoalHeight - 0.35f));
+    if (!penOrdered && pressed(map, Cmd::PenaltyStyle)) {
+      // the next style: he goes to the start of that run-up
+      penStyle_ = static_cast<PenaltyStyle>((static_cast<int>(penStyle_) + 1) % kPenaltyStyleCount);
+      m.setPenaltyStyle(penStyle_);
+    }
+    if (penRingOn_) penRingTime_ += dt;
+    const MatchPlayer& tk = m.players[c];
+    int lead = m.teams[team].score - m.teams[1 - team].score;
+    bool pressure = m.half() >= 2 && m.clockSeconds() >= 40.0f * 60.0f && lead <= 0 && lead >= -1;
+    penPeriod_ = penaltyRingPeriod(tk.sk.composure, pressure);
+    penRing_ = penaltyRingAt(penRingTime_, penPeriod_);
+  }
+
   // ---- penalty against: choose the dive ----
   if (m.phase() == Phase::Restart && m.restart.kind == RestartKind::Penalty && m.restart.team != team) {
     int dir = 0;
@@ -128,6 +203,7 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
   if (charging_) {
     chargeTime_ += dt;
     if (!down(map, chargeCmd_) || released(map, chargeCmd_)) {
+      if (penRingOn_) penLocked_ = penRing_, penRingOn_ = false;  // the circle as it was at the release
       kickLatched_ = true;
       latchedCmd_ = chargeCmd_;
       latchedPower_ = power();
@@ -185,6 +261,7 @@ void HumanController::setFreeKickSpin(float curl, float dip) {
 }
 
 void HumanController::orderKick(Cmd which, float power, bool finesse, bool low) {
+  if (penRingOn_) penLocked_ = penRing_, penRingOn_ = false;
   charging_ = false;
   kickLatched_ = true;
   latchedCmd_ = which;
@@ -254,10 +331,10 @@ KickOrder HumanController::buildOrder(Match& m, Cmd which, float power) const {
     float goalX = goalLineX(m.attackDir(team));
     if (penalty) {
       o.type = KickType::Penalty;
-      float z = aim_.goalValid ? aim_.goalPlane.z : aim.y;
-      float y = aim_.goalValid ? aim_.goalPlane.y : 0.8f;
-      o.target = Vector2{goalX, z};
-      o.aimHeight = clampf((y - 0.15f) / (kGoalHeight - 0.35f), 0.0f, 1.0f);
+      o.target = Vector2{goalX, penTarget_.z};
+      o.aimHeight = clampf((penTarget_.y - 0.15f) / (kGoalHeight - 0.35f), 0.0f, 1.0f);
+      o.timing = penLocked_ >= 0.0f ? penLocked_ : penRing_;
+      o.penStyle = penStyle_;
       return o;
     }
     o.type = latchFinesse_ ? KickType::Finesse : (latchLow_ ? KickType::LowShot : (latchChip_ ? KickType::Lob : KickType::Shot));

@@ -67,6 +67,8 @@ Partida (teclado e mouse; todos os comandos podem ser trocados em
 | Pressão do companheiro / saída do goleiro | C / Q |
 | Pausar | Esc ou P |
 | Radar / câmera aberta ou próxima | Tab / V |
+| Pular a preparação de uma bola parada (falta, pênalti) | Enter |
+| Estilo do pênalti: normal, paradinha ou rápida | T |
 | Diagnóstico de desempenho | F3 |
 
 Nas cobranças do seu time (saída de bola, lateral, escanteio, tiro de meta,
@@ -86,6 +88,29 @@ No escanteio a câmera mostra o cobrador, a bola e a área enquanto a cobrança
 quando ele chega à bola, acompanha a bola depois do chute até o lance
 terminar (gol, defesa ou bola fora, inclusive além da linha de fundo) e
 volta à câmera de jogo com um movimento suave, sem cortes.
+
+Na falta direta perto da área, a câmera fica atrás da bola com o cobrador, a
+barreira e o gol na tela; o cursor mira no gol, as teclas de movimento
+escolhem o efeito (para os lados: curva; para cima: cai por cima da
+barreira; para baixo: bola flutuando) e uma linha mostra a trajetória que o
+chute faria. Segure o botão de chute para a força: o cobrador corre para a
+bola e bate.
+
+No pênalti a seu favor, o cobrador espera no início da corrida (o lugar
+depende do estilo) e um **círculo em volta da bola** cresce e diminui: o
+tamanho dele na hora em que você solta o chute decide a precisão (pequeno e
+verde: certeiro; amarelo e laranja: menos; grande e vermelho: o chute pode
+sair). Mire com o mouse no gol e escolha o estilo com **T**:
+
+- **Normal**: corrida de alguns passos, o chute mais firme.
+- **Paradinha**: ele quase para perto da bola olhando o goleiro; se o goleiro
+  cair antes, mova a mira para o outro canto. Um pouco menos precisa, e um
+  goleiro paciente lê melhor a cobrança.
+- **Rápida**: um ou dois passos e o chute; o goleiro tem menos tempo para
+  ler. Um pouco menos precisa.
+
+No pênalti contra, escolha o salto do goleiro com as teclas de movimento; na
+paradinha, segurar um lado quando o cobrador para faz o goleiro cair antes.
 
 Ao fim de cada tempo, com os acréscimos esgotados, o árbitro só apita quando
 a jogada termina: um ataque perigoso segue até acabar; escanteio, pênalti e

@@ -79,6 +79,34 @@ void Match::beginFreeKickPrep() {
   restart.kickDir = norm(Vector2{g.x - restart.spot.x, g.y - restart.spot.y});
 }
 
+// A penalty: the ball is put on the spot for him (no fetching it); he goes to
+// the start of an angled run-up and, once everyone is in place (the keeper on
+// his line), is Set: the kick, once ordered, is struck at the end of the
+// run-up, as he takes it (PenaltyStyle).
+void Match::beginPenaltyPrep() {
+  Vector2 g = oppGoal(restart.team);
+  restart.kickDir = norm(Vector2{g.x - restart.spot.x, g.y - restart.spot.y});
+  // a CPU taker: a cool head goes for a stutter more often
+  PenaltyStyle style = PenaltyStyle::Normal;
+  if (cfg_.humanTeam != restart.team && restart.taker >= 0) {
+    float composure = players[restart.taker].sk.composure;
+    float u = frand(rng_, 0.0f, 1.0f), stutter = 0.12f + 0.15f * composure;
+    style = u < stutter ? PenaltyStyle::Stutter : u < stutter + 0.12f ? PenaltyStyle::Quick : PenaltyStyle::Normal;
+  }
+  setPenaltyStyle(style);
+}
+
+void Match::setPenaltyStyle(PenaltyStyle s) {
+  RestartState& r = restart;
+  if (phase_ != Phase::Restart || r.kind != RestartKind::Penalty || r.runQueued || r.stage == PrepStage::RunUp) return;
+  r.penStyle = s;
+  int k = std::clamp(static_cast<int>(s), 0, kPenaltyStyleCount - 1);
+  Vector2 d = r.kickDir;
+  Vector2 left{d.y, -d.x};
+  r.mark = Vector2{r.spot.x - d.x * kPenaltyRunBack[k] + left.x * kPenaltyRunSide[k],
+                   r.spot.y - d.y * kPenaltyRunBack[k] + left.y * kPenaltyRunSide[k]};
+}
+
 void Match::beginGoalKickFetch() {
   restart.stage = PrepStage::Fetch;
   restart.stageTime = 0.0f;
@@ -233,8 +261,15 @@ void Match::updatePrep() {
         r.stageTime = 0.0f;
       }
       break;
-    case PrepStage::Set:
     case PrepStage::RunUp:
+      // a penalty's stutter: a stride and a half from the ball he all but
+      // stops, for a moment, watching the keeper
+      if (r.kind == RestartKind::Penalty && r.runOrder.penStyle == PenaltyStyle::Stutter) {
+        if (r.stutter >= 0.0f) r.stutter += kDt;
+        else if (dist(b.pos, ballGround()) < 1.75f) r.stutter = 0.0f;
+      }
+      break;
+    case PrepStage::Set:
     case PrepStage::None: break;
   }
 }
@@ -242,7 +277,10 @@ void Match::updatePrep() {
 bool Match::skipRestartPrep() {
   RestartState& r = restart;
   if (phase_ != Phase::Restart) return false;
-  if (r.stage != PrepStage::Fetch && r.stage != PrepStage::Carry && r.stage != PrepStage::Place && r.stage != PrepStage::StepBack)
+  // a penalty: the walk up to the spot and to the mark, everyone out of the area
+  bool penaltyWalk = r.kind == RestartKind::Penalty && r.stage == PrepStage::None && !r.ready;
+  if (!penaltyWalk && r.stage != PrepStage::Fetch && r.stage != PrepStage::Carry && r.stage != PrepStage::Place &&
+      r.stage != PrepStage::StepBack)
     return false;
   int tk = r.taker;
   if (tk >= 0) {
@@ -251,6 +289,20 @@ bool Match::skipRestartPrep() {
     if (b.act == Act::PlaceBall) b.act = Act::None;
   }
   if (!r.placed) putPrepBallDown(at(r.spot, kBallRadius));
+  if (penaltyWalk) {
+    // the keeper on his line, in the middle of the goal
+    int gk = keeperOf(other(r.team));
+    if (gk >= 0 && players[gk].active) {
+      Body& k = players[gk].body;
+      float end = static_cast<float>(attackDir(r.team));
+      k.pos = Vector2{end * (kHalfLength - 0.25f), 0.0f};
+      k.vel = Vector2{0.0f, 0.0f};
+      k.facing = angleOf(Vector2{r.spot.x - k.pos.x, r.spot.y - k.pos.y});
+      k.lookTurn = k.lean = k.turn = 0.0f;
+      k.act = Act::None;
+      k.actTime = 0.0f;
+    }
+  }
   if (tk >= 0) {
     Body& b = players[tk].body;
     b.pos = r.mark;
@@ -298,8 +350,33 @@ void Match::prepTakerCommand() {
     r.runQueued = false;
     r.stage = PrepStage::RunUp;
     r.stageTime = 0.0f;
+    r.stutter = -1.0f;
     commands[tk] = restartPrepCommand(*this);
   }
+  if (r.kind == RestartKind::Penalty && commands[tk].kick) finishPenaltyOrder(commands[tk].order);
+}
+
+// The penalty struck after a stutter: where the taker aims now. The human
+// may have moved his aim while he waited; a CPU taker who saw the keeper go
+// early puts it the other way, if he keeps his nerve.
+void Match::finishPenaltyOrder(KickOrder& o) {
+  const RestartState& r = restart;
+  if (o.penStyle != PenaltyStyle::Stutter) return;
+  if (r.liveAim) {
+    o.target = r.liveTarget;
+    o.aimHeight = r.liveHeight;
+    return;
+  }
+  int gk = keeperOf(other(r.team));
+  bool human = cfg_.humanTeam == r.team && controlled_ == r.taker;
+  if (human || r.keeperEarly != 1 || gk < 0 || players[gk].body.act != Act::GkDive) return;
+  float diveSide = players[gk].body.actDir.y;  // + towards +Z
+  if (std::fabs(diveSide) < 0.2f) return;
+  const Skills& sk = players[r.taker].sk;
+  if (!chance(rng_, 0.55f + 0.4f * sk.composure)) return;
+  float side = diveSide > 0.0f ? -1.0f : 1.0f;
+  o.target.y = side * (kGoalHalfWidth - frand(rng_, 0.6f, 1.6f));
+  o.aimHeight = frand(rng_, 0.05f, 0.45f);
 }
 
 }  // namespace rsf::match

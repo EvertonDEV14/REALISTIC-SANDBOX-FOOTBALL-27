@@ -24,6 +24,15 @@ const char* kickTypeName(KickType t) {
   return "?";
 }
 
+const char* penaltyStyleLabel(PenaltyStyle s) {
+  switch (s) {
+    case PenaltyStyle::Normal: return "NORMAL";
+    case PenaltyStyle::Stutter: return "PARADINHA";
+    case PenaltyStyle::Quick: return "RÁPIDA";
+  }
+  return "NORMAL";
+}
+
 // Magnus acceleration is k * (spin x vel). For a ball travelling along d
 // (ground direction (dx, dz)), spin (-dz, 0, dx) * w gives +Y (lift), and a
 // positive spin.y pushes it towards (vz, -vx).
@@ -402,6 +411,15 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
   float incoming = Vector3Length(in.ballVel);
   if (incoming > 4.0f) sigma *= 1.0f + clampf((incoming - 4.0f) / 25.0f, 0.0f, 0.8f) * (1.0f - 0.5f * sk.control);
   if (isShot(o.type) && o.type != KickType::Penalty) sigma *= 1.0f + std::max(0.0f, distance - 16.0f) / 22.0f;
+  if (o.type == KickType::Penalty) {
+    // struck with the accuracy ring at its smallest (green) or at its largest
+    // (red); a stop in the run-up breaks the rhythm, a quick one is rushed
+    // the circle: small and green, truer than without it; large and red,
+    // far wider (it grows quicker towards the red)
+    if (o.timing >= 0.0f) sigma *= 0.55f + 2.65f * std::pow(clampf(o.timing, 0.0f, 1.0f), 1.6f);
+    if (o.penStyle == PenaltyStyle::Stutter) sigma *= 1.2f;
+    else if (o.penStyle == PenaltyStyle::Quick) sigma *= 1.12f;
+  }
   // a pass struck very firmly is a little harder to place
   bool passKick = o.type == KickType::Pass || o.type == KickType::Through || o.type == KickType::Lofted ||
                   o.type == KickType::Cross;

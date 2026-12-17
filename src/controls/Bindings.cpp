@@ -43,6 +43,8 @@ const std::array<CmdInfo, kCmdCount> kTable = {{
      key(KEY_V), {}},
     {Cmd::SkipScene, "skipScene", "Pular cena", "Pula a preparação de uma bola parada (o cobrador já na marca)",
      Ctx::Global, key(KEY_ENTER), {}},
+    {Cmd::PenaltyStyle, "penaltyStyle", "Estilo do pênalti", "Alterna entre normal, paradinha e rápida antes da cobrança",
+     Ctx::Attack, key(KEY_T), {}},
 }};
 
 const char* mouseName(int b) {

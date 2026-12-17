@@ -206,30 +206,48 @@ void MatchCamera::follow(const match::Match& m, Vector3 ball, Vector3 ballVel, V
   blend(pos, target, zoomFov, wasFollowing ? rate * 2.2f : 0.0f, dt);
 }
 
+namespace {
+
+// The penalty as television shows it: from far behind the spot, a little
+// above head height, on a long lens: the taker, the ball and the whole goal
+// in line, the goal large. The foot of the goal sits just above the middle
+// of the picture, the taker's feet near the bottom.
+constexpr float kPenaltyBack = 22.0f;    // behind the spot (m)
+constexpr float kPenaltyHeight = 4.6f;
+constexpr float kPenaltyFov = 15.0f;     // vertical (degrees)
+constexpr float kPenaltyGoalFoot = 0.06f;  // the goal line's height on screen (NDC, up)
+
+Vector3 penaltyCamPos(Vector2 spot, float d) { return Vector3{spot.x - d * kPenaltyBack, kPenaltyHeight, spot.y * 0.3f}; }
+
+Vector3 penaltyCamTarget(Vector2 spot, float d) {
+  Vector3 pos = penaltyCamPos(spot, d);
+  float toGoal = std::fabs(52.5f * d - pos.x);
+  float pitch = std::atan2(kPenaltyHeight, toGoal) - std::atan(kPenaltyGoalFoot * std::tan(kPenaltyFov * 0.5f * DEG2RAD));
+  return Vector3{pos.x + d * toGoal, pos.y - std::tan(pitch) * toGoal, spot.y * 0.15f};
+}
+
+}  // namespace
+
 void MatchCamera::penalty(Vector2 spot, int attackDir, float dt) {
   bool cut = mode_ != CamMode::Penalty;
   mode_ = CamMode::Penalty;
   float d = attackDir >= 0 ? 1.0f : -1.0f;
-  float goalX = 52.5f * d;
-  Vector3 pos{spot.x - d * 16.0f, 8.5f, spot.y * 0.3f};
-  Vector3 target{goalX - d * 5.0f, 1.2f, spot.y * 0.15f};
-  blend(pos, target, 36.0f, cut ? 0.0f : 3.0f, dt);
+  blend(penaltyCamPos(spot, d), penaltyCamTarget(spot, d), kPenaltyFov, cut ? 0.0f : 3.0f, dt);
 }
 
 void MatchCamera::penaltyFollow(Vector2 spot, int attackDir, Vector3 ball, Vector3 ballVel, float dt) {
   mode_ = CamMode::Penalty;
   float d = attackDir >= 0 ? 1.0f : -1.0f;
-  float goalX = 52.5f * d;
   // the place of the penalty camera; its view holds while the ball is within
   // the goal frame and turns to the ball (slightly ahead of it) beyond it
-  Vector3 pos{spot.x - d * 16.0f, 8.5f, spot.y * 0.3f};
-  Vector3 base{goalX - d * 5.0f, 1.2f, spot.y * 0.15f};
+  Vector3 pos = penaltyCamPos(spot, d);
+  Vector3 base = penaltyCamTarget(spot, d);
   Vector3 lead = ballAhead(ball, ballVel, 0.12f);
   Vector3 vb = Vector3Normalize(Vector3Subtract(base, pos));
   Vector3 vl = Vector3Normalize(Vector3Subtract(lead, pos));
   float ang = std::acos(std::clamp(Vector3DotProduct(vb, vl), -1.0f, 1.0f));
-  float k = smooth01((ang - 0.10f) / 0.16f);  // from ~6 to ~15 degrees off the goal
-  blend(pos, Vector3Lerp(base, lead, k), 36.0f, 5.0f, dt);
+  float k = smooth01((ang - 0.08f) / 0.10f);  // from the posts (~5 degrees off the goal) to ~10 degrees
+  blend(pos, Vector3Lerp(base, lead, k), kPenaltyFov, 5.0f, dt);
 }
 
 void MatchCamera::corner(Vector2 spot, Vector2 taker, Vector3 ball, Vector3 ballVel, bool kicked, float aspect, float dt) {

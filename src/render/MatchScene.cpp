@@ -353,6 +353,15 @@ void MatchScene::drawFreeKickAim(const SceneFrame& f, const Camera3D& cam) const
   }
 }
 
+void MatchScene::drawGoalReticle(const Camera3D& cam, Vector3 p, Color col) const {
+  Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
+  Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, Vector3{0.0f, 1.0f, 0.0f}));
+  Vector3 up = Vector3CrossProduct(right, fwd);
+  float pulse = 0.30f + 0.03f * std::sin(time_ * 6.0f);
+  billboard(ringTex_, p, pulse, right, up, col);
+  billboard(dotTex_, p, 0.05f, right, up, col);
+}
+
 void MatchScene::drawDecals(const SceneFrame& f, const Camera3D& cam) const {
   rlDisableBackfaceCulling();
   rlDisableDepthMask();
@@ -388,14 +397,18 @@ void MatchScene::drawDecals(const SceneFrame& f, const Camera3D& cam) const {
   }
   if (f.freeKickAim) {
     drawFreeKickAim(f, cam);
-    // the point aimed at, on the goal
-    Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
-    Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, Vector3{0.0f, 1.0f, 0.0f}));
-    Vector3 up = Vector3CrossProduct(right, fwd);
-    float pulse = 0.30f + 0.03f * std::sin(t * 6.0f);
-    billboard(ringTex_, f.aimGoal, pulse, right, up, Color{255, 220, 70, 235});
-    billboard(dotTex_, f.aimGoal, 0.05f, right, up, Color{255, 220, 70, 235});
+    drawGoalReticle(cam, f.aimGoal, Color{255, 220, 70, 235});  // the point aimed at, on the goal
   }
+  if (f.penaltyRing) {
+    // the circle round the ball: a soft halo under a sharper ring
+    Vector2 bp{f.ball.pos.x, f.ball.pos.z};
+    float r = f.penaltyRingRadius;
+    Color halo = f.penaltyRingColor;
+    halo.a = static_cast<unsigned char>(halo.a / 3);
+    groundQuad(ringTex_, bp, r * 1.06f, r * 1.06f, 0.0f, halo, 0.028f);
+    groundQuad(ringTex_, bp, r, r, 0.0f, f.penaltyRingColor, 0.03f);
+  }
+  if (f.penaltyAim) drawGoalReticle(cam, f.penaltyAimPoint, Color{255, 236, 120, 235});
   rlDrawRenderBatchActive();
   rlEnableDepthMask();
   rlEnableBackfaceCulling();

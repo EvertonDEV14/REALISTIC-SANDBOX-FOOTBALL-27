@@ -51,7 +51,41 @@ class HumanController {
   // The shot the taker would strike with `power` (finesse / low: modifiers).
   rsf::match::KickOrder freeKickOrder(const rsf::match::Match& m, float power, bool finesse, bool low) const;
 
+  // ---- penalty, the human taker at his mark ----
+  // The style (normal, stutter, quick: its key cycles them) and the circle
+  // round the ball: once he can take it, it grows and shrinks; the size it
+  // has when the shot is released decides how true the strike goes (small
+  // and green: true; large and red: wide). The cursor aims on the goal; in a
+  // stutter the aim can still be changed while he waits on the keeper.
+  bool penaltyTaking() const { return penTake_; }
+  rsf::match::PenaltyStyle penaltyStyle() const { return penStyle_; }
+  float penaltyRing() const { return penRing_; }          // 0 smallest .. 1 largest
+  float penaltyLockedRing() const { return penLocked_; }  // the size at the release, -1 before
+  bool penaltyRingLive() const { return penRingOn_; }     // pulsing (he can take it, not ordered yet)
+  Vector3 penaltyTarget() const { return penTarget_; }    // aim point on the plane of the goal
+  // How long the circle takes to grow, shrink and grow again for a taker of
+  // `composure` (0..1): slower for a cool head, quicker late in a tight game.
+  static float penaltyRingPeriod(float composure, bool pressure);
+  // Its size `t` seconds after it started pulsing: it starts large and is
+  // smallest half a period later.
+  static float penaltyRingAt(float t, float period);
+  float penaltyRingPeriodNow() const { return penPeriod_; }
+  // The band a size falls in: 0 green (smallest), 1 yellow, 2 orange, 3 red;
+  // its colour, and its name for the HUD.
+  static int penaltyRingBand(float size);
+  static Color penaltyRingColor(float size);
+  static const char* penaltyRingName(float size);
+  // The circle's radius on the grass (m) for a size.
+  static float penaltyRingRadius(float size) { return 0.3f + 0.85f * size; }
+
   // ---- scripted input (the screenshot tour, tests) ----
+  // The penalty's style, as its key would choose it (the taker goes to that mark).
+  void setPenaltyStyle(rsf::match::Match& m, rsf::match::PenaltyStyle s) {
+    penStyle_ = s;
+    m.setPenaltyStyle(s);
+  }
+  // The circle `t` seconds into its pulse (penaltyRingPeriodNow() / 2: the smallest).
+  void setPenaltyRingTime(float t);
   // The spin of the free kick being aimed (-1..1 each), as the keys set it.
   void setFreeKickSpin(float curl, float dip);
   // A kick as if its button had been held to `power` and released now (with
@@ -86,6 +120,14 @@ class HumanController {
   rsf::match::KickOrder fkPathOrder_{};  // what the preview was worked out for
   Vector3 fkPathBall_{0.0f, 0.0f, 0.0f};
   bool fkPathValid_ = false;
+  bool penTake_ = false;
+  bool penRingOn_ = false;
+  rsf::match::PenaltyStyle penStyle_ = rsf::match::PenaltyStyle::Normal;
+  float penRingTime_ = 0.0f;
+  float penRing_ = 1.0f;
+  float penPeriod_ = 1.6f;
+  float penLocked_ = -1.0f;
+  Vector3 penTarget_{0.0f, 1.0f, 0.0f};
 };
 
 }  // namespace rsf::controls

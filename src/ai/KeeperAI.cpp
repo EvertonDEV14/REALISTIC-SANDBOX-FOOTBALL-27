@@ -392,6 +392,27 @@ void keeperCommand(Match& m, int i) {
     if (r.kind == RestartKind::Penalty && r.team != t) {
       moveTo(c, p, Vector2{goal.x - ownEnd * 0.2f, 0.0f}, 0.4f, 0.2f);
       face(c, r.spot);
+      // the stutter: as the taker stops, does he go? Once decided, it holds.
+      // A CPU keeper bites more the slower his reflexes; the human one goes
+      // if he is holding a side as the taker stops.
+      if (r.stage == PrepStage::RunUp && r.runOrder.penStyle == PenaltyStyle::Stutter && r.stutter >= kKeeperEarlyAt &&
+          r.keeperEarly < 0 && b.act == Act::None) {
+        bool human = m.config().humanTeam == t;
+        bool early;
+        int side;
+        float height;
+        if (human) {
+          early = m.penaltyDiveHeld() && m.penaltyDiveDir() != 0;
+          side = m.penaltyDiveDir() * static_cast<int>(ownEnd);
+          height = m.penaltyDiveHeight();
+        } else {
+          early = chance(m.rng(), 0.5f - 0.3f * p.sk.gkReflexes);
+          side = chance(m.rng(), 0.5f) ? 1 : -1;
+          height = frand(m.rng(), 0.05f, 0.7f);
+        }
+        m.restart.keeperEarly = early ? 1 : 0;
+        if (early) startDive(m, i, Vector2{-ownEnd * 0.15f, static_cast<float>(side)}, height, dive::topSpeed(p.sk));
+      }
       return;
     }
     if (r.kind == RestartKind::GoalKick && r.team == t) return;  // the set-piece AI moves the taker
@@ -422,7 +443,12 @@ void keeperCommand(Match& m, int i) {
       // guess, sometimes reading the kicker's body
       Vector3 hit;
       float tt = m.physics.timeToPlaneX(m.ball, goal.x, 2.0f, &hit);
-      bool read = tt > 0.0f && chance(m.rng(), 0.18f + 0.3f * p.sk.gkReflexes);
+      // a quick penalty gives him little to read; after a stutter he has had
+      // a long look at the taker
+      float readP = 0.18f + 0.3f * p.sk.gkReflexes;
+      if (m.penaltyStyle == PenaltyStyle::Quick) readP *= 0.45f;
+      else if (m.penaltyStyle == PenaltyStyle::Stutter) readP *= 1.25f;
+      bool read = tt > 0.0f && chance(m.rng(), readP);
       if (read) {
         dirSide = std::fabs(hit.z) < 0.7f ? 0 : (hit.z > 0 ? 1 : -1);
         height = clampf((hit.y - 0.2f) / 1.9f, 0.0f, 1.0f);

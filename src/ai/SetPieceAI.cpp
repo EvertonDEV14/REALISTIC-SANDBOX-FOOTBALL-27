@@ -83,6 +83,10 @@ void cpuTake(Match& m) {
       float side = chance(rng, 0.5f) ? 1.0f : -1.0f;
       float z = chance(rng, 0.12f) ? frand(rng, -0.6f, 0.6f) : side * (kGoalHalfWidth - 0.45f - frand(rng, 0.0f, 1.1f));
       c.order = KickOrder{KickType::Penalty, Vector2{g.x, z}, frand(rng, 0.62f, 0.86f), -1, frand(rng, 0.05f, 0.75f)};
+      // the way he decided to take it (Match::beginPenaltyPrep); a cool
+      // head strikes it at a better moment (the circle, see Kick.cpp)
+      c.order.timing = clampf(0.5f - 0.4f * p.sk.composure + 0.18f * gauss(rng), 0.0f, 1.0f);
+      c.order.penStyle = r.penStyle;
       break;
     }
     case RestartKind::Corner: {
@@ -349,9 +353,11 @@ void positions(Match& m, std::array<Vector2, 22>& tgt, std::array<bool, 22>& has
       if (!inWall(m.restart, j) && !m.players[j].keeper) tgt[j] = keepAway(tgt[j], spot, minD);
     }
   }
-  // taker: behind the ball
+  // taker: behind the ball (a penalty: at the start of his run-up)
   if (r.taker >= 0) {
-    if (r.kind == RestartKind::ThrowIn) {
+    if (r.kind == RestartKind::Penalty) {
+      tgt[r.taker] = r.mark;
+    } else if (r.kind == RestartKind::ThrowIn) {
       tgt[r.taker] = Vector2{spot.x, spot.y + sgn(spot.y) * 0.3f};
     } else {
       Vector2 toGoal = norm(Vector2{attGoal.x - spot.x, attGoal.y - spot.y});
@@ -526,10 +532,26 @@ PlayerCommand restartPrepCommand(const Match& m) {
       Vector2 contact{bp.x - d.x * 0.45f, bp.y - d.y * 0.45f};
       Vector2 aim = dist(b.pos, contact) < 1.2f ? Vector2{bp.x + d.x, bp.y + d.y} : contact;
       Vector2 dir = norm(Vector2{aim.x - b.pos.x, aim.y - b.pos.y});
-      c.move = Vector2{dir.x * 0.72f, dir.y * 0.72f};
+      float pace = 0.72f;
+      bool canKick = true;
+      if (r.kind == RestartKind::Penalty) {
+        // a quick penalty: a brisk, short approach; a stutter: he all but
+        // stops a stride and a half out, eyes on the keeper, then goes on
+        switch (r.runOrder.penStyle) {
+          case PenaltyStyle::Quick: pace = 0.95f; break;
+          case PenaltyStyle::Stutter:
+            if (r.stutter < 0.0f) pace = 0.6f;
+            else if (r.stutter < kPenaltyStutter) pace = 0.04f;
+            else pace = 0.5f;
+            canKick = r.stutter >= kPenaltyStutter;
+            break;
+          case PenaltyStyle::Normal: break;
+        }
+      }
+      c.move = Vector2{dir.x * pace, dir.y * pace};
       c.sprint = false;
       face(c, bp);
-      if (dist(b.pos, bp) < 1.3f && !p.kickPending) {
+      if (canKick && dist(b.pos, bp) < 1.3f && !p.kickPending) {
         c.kick = true;
         c.order = r.runOrder;
       }

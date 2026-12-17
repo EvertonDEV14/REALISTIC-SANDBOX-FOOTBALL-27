@@ -272,6 +272,14 @@ void Match::setPenaltyDive(int dir, float height) {
   penaltyDiveDir_ = std::clamp(dir, -1, 1);
   penaltyDiveHeight_ = clampf(height, 0.0f, 1.0f);
   penaltyDiveSet_ = true;
+  penaltyDiveAt_ = simTime_;
+}
+
+void Match::setPenaltyAim(Vector2 target, float aimHeight) {
+  if (phase_ != Phase::Restart || restart.kind != RestartKind::Penalty) return;
+  restart.liveAim = true;
+  restart.liveTarget = target;
+  restart.liveHeight = clampf(aimHeight, 0.0f, 1.0f);
 }
 
 // ---------------------------------------------------------------------------
@@ -859,6 +867,7 @@ void Match::executeKick(int i, const KickOrder& order) {
   if (rk == RestartKind::Penalty) {
     penaltyInProgress = true;
     penaltyKicker = i;
+    penaltyStyle = o.penStyle;
     penaltyKickLive_ = true;  // until another player plays the ball (Law 14)
   }
 

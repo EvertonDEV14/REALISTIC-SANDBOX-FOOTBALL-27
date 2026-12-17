@@ -105,6 +105,18 @@ void MatchSession::fillFrame(render::SceneFrame& out, float presentationTime) co
     for (int k = 0; k < out.aimPathCount; ++k) out.aimPath[static_cast<size_t>(k)] = path[static_cast<size_t>(k)];
     out.aimGoal = human_.freeKickTarget();
   }
+  // the penalty circle: shown while it pulses, then as it was at the release
+  // until the run-up
+  bool penShown = human && human_.penaltyTaking() && m.restart.stage != match::PrepStage::RunUp &&
+                  (human_.penaltyRingLive() || human_.penaltyLockedRing() >= 0.0f);
+  out.penaltyRing = penShown;
+  if (penShown) {
+    float size = human_.penaltyRingLive() ? human_.penaltyRing() : human_.penaltyLockedRing();
+    out.penaltyRingRadius = controls::HumanController::penaltyRingRadius(size);
+    out.penaltyRingColor = controls::HumanController::penaltyRingColor(size);
+  }
+  out.penaltyAim = human && human_.penaltyTaking() && m.restart.ready;
+  out.penaltyAimPoint = human_.penaltyTarget();
   out.wear = wear();
   out.time = presentationTime;
   out.tunnelGateOpen = false;

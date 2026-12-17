@@ -302,8 +302,10 @@ void Match::startRestart(RestartKind kind, int team, Vector2 spot) {
     default: loseTime(3.0f, false); break;
   }
   chooseTaker();
-  // a free kick to shoot from: the taker prepares it (MatchPrep.cpp)
+  // a free kick to shoot from: the taker prepares it (MatchPrep.cpp); a
+  // penalty: he goes to the start of his run-up
   if (shootingFreeKick(kind, spot, oppGoal(team))) beginFreeKickPrep();
+  if (kind == RestartKind::Penalty) beginPenaltyPrep();
   emit(EventType::Whistle, team, -1, 0.0f, -1, static_cast<int>(kind));
   Official& ref = officials[0];
   if (ref.body.act == Act::None || ref.body.act == Act::Signal) {
@@ -430,6 +432,7 @@ void Match::updateRestart() {
   float d = dist(p.body.pos, restart.spot);
   bool atBall = restart.kind == RestartKind::ThrowIn ? d < 1.1f : d < 0.9f;
   if (restart.kind == RestartKind::Penalty) {
+    atBall = dist(p.body.pos, restart.mark) < 0.5f;  // at the start of his run-up
     int gk = keeperOf(other(restart.team));
     if (gk >= 0) {
       float lineX = static_cast<float>(attackDir(restart.team)) * (kHalfLength - 0.25f);
@@ -437,9 +440,10 @@ void Match::updateRestart() {
     }
   }
   if (restart.timer > 9.0f && !atBall) {
-    // safety net: the taker is moved next to the ball
+    // safety net: the taker is moved next to the ball (a penalty: to his mark)
     Vector2 dir = norm(Vector2{oppGoal(p.team).x - restart.spot.x, oppGoal(p.team).y - restart.spot.y});
-    p.body.pos = Vector2{restart.spot.x - dir.x * 0.6f, restart.spot.y - dir.y * 0.6f};
+    p.body.pos = restart.kind == RestartKind::Penalty ? restart.mark
+                                                       : Vector2{restart.spot.x - dir.x * 0.6f, restart.spot.y - dir.y * 0.6f};
     p.body.vel = Vector2{0, 0};
     atBall = true;
   }
@@ -447,6 +451,11 @@ void Match::updateRestart() {
   if (atBall && restart.timer >= minTime && clear) {
     restart.ready = true;
     restart.readyTime = restart.timer;
+    // a penalty: the kick, once ordered, is struck at the end of the run-up
+    if (restart.kind == RestartKind::Penalty) {
+      restart.stage = PrepStage::Set;
+      restart.stageTime = 0.0f;
+    }
     if (restart.kind == RestartKind::ThrowIn) {
       p.body.holdingBall = true;
       p.body.vel = Vector2{0, 0};
