@@ -44,7 +44,7 @@ void BallPhysics::step(BallState& b, float dt, std::vector<BallContact>* contact
   for (int i = 0; i < kBallSubsteps; ++i) substep(b, h, contacts);
 }
 
-void BallPhysics::substep(BallState& b, float h, std::vector<BallContact>* contacts) const {
+void BallPhysics::substep(BallState& b, float h, std::vector<BallContact>* contacts, bool goalFrame) const {
   Vector3 prev = b.pos;
   bool airborne = b.pos.y > kR + 0.004f || b.vel.y > 0.05f;
   if (airborne) {
@@ -129,7 +129,7 @@ void BallPhysics::substep(BallState& b, float h, std::vector<BallContact>* conta
     }
   }
 
-  collideFrame(b, contacts);
+  if (goalFrame) collideFrame(b, contacts);
 
   // Goal entry/exit tracking (the ball is "in the net" after crossing the
   // goal line inside the mouth).
@@ -141,7 +141,7 @@ void BallPhysics::substep(BallState& b, float h, std::vector<BallContact>* conta
       b.inGoal = s;
     if (b.inGoal == s && dNow < -0.05f) b.inGoal = 0;
   }
-  collideNet(b, h, contacts);
+  if (goalFrame) collideNet(b, h, contacts);
 
   // Advertising boards and the stands
   float boardZ = kHalfWidth + kBoardOffset, boardX = kHalfLength + kBoardOffset;
@@ -287,14 +287,14 @@ void BallPhysics::predict(const BallState& b, float interval, int count, Vector3
   }
 }
 
-float BallPhysics::timeToPlaneX(const BallState& b, float planeX, float maxTime, Vector3* hit) const {
+float BallPhysics::timeToPlaneX(const BallState& b, float planeX, float maxTime, Vector3* hit, bool freeFlight) const {
   BallState s = b;
   float h = kDt / kBallSubsteps;
   float t = 0.0f;
   float side = s.pos.x - planeX;
   while (t < maxTime) {
     Vector3 p = s.pos;
-    substep(s, h, nullptr);
+    substep(s, h, nullptr, !freeFlight);
     t += h;
     float ns = s.pos.x - planeX;
     if ((side <= 0.0f) != (ns <= 0.0f)) {

@@ -1,4 +1,6 @@
 #pragma once
+#include <vector>
+
 #include "match/Ball.hpp"
 #include "match/MatchPlayer.hpp"
 
@@ -16,6 +18,7 @@ struct KickInput {
   float skillScale = 1.0f;  // difficulty multiplier on accuracy (CPU)
   const Skills* sk = nullptr;
   bool keeper = false;
+  bool exact = false;  // without the execution error (the aim preview of a free kick)
 };
 
 struct KickResult {
@@ -30,6 +33,13 @@ struct KickResult {
 // chosen height), then applies a bounded error that depends on the player's
 // attributes, the power used, the body angle and the pressure.
 KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng);
+
+// The path the ball takes for a kick struck without the execution error (the
+// aim preview of a free kick): from in.ballPos as solveKick sends it, in the
+// air and on the grass with the match physics (players ignored), a point
+// every `dt` seconds for at most `maxTime` seconds or until it is past a
+// goal line.
+std::vector<Vector3> kickPath(const KickInput& in, const BallPhysics& physics, float dt, float maxTime);
 
 // Initial speed of a ground pass that covers `distance` and still has
 // `endSpeed` when it arrives (rolling resistance + drag, closed form).

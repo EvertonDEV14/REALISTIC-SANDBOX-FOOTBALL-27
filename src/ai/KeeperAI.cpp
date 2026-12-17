@@ -445,7 +445,8 @@ void keeperCommand(Match& m, int i) {
   // ---- Shot coming: save attempt from the predicted trajectory ----
   bool incoming = m.owner < 0 && m.ball.vel.x * ownEnd > 4.0f && m.lastTeam >= 0;
   if (incoming && (b.act == Act::None || b.act == Act::GkCatch)) {
-    float since = m.simTime() - m.lastBallTouchTime;
+    // (from when he could see it: a free kick comes into view over or round the wall)
+    float since = m.simTime() - std::max(m.lastBallTouchTime, m.shotHiddenUntil);
     bool onTarget = false;
     Vector3 gl;
     if (m.physics.timeToPlaneX(m.ball, goal.x, 4.0f, &gl) >= 0.0f)

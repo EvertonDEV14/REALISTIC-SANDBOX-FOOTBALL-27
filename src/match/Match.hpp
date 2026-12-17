@@ -64,6 +64,9 @@ inline constexpr float kWhistleGap = 1.0f;     // the whistle for a stoppage, th
 // ball (where it stopped, or, out of his reach, a spare one from the stand
 // beside the back of the goal), carries it in his hands to the goal area,
 // puts it down, walks back to where his run-up starts and runs up to kick it.
+// A direct free kick within shooting range: the ball is brought back to the
+// spot of the foul, the taker walks up to it, picks it up, puts it down on
+// the spot, steps back to the start of his run-up, takes aim and runs up.
 // Restarts without a preparation stay at None: the taker walks up to the ball
 // on the spot.
 enum class PrepStage : uint8_t {
@@ -100,7 +103,13 @@ struct RestartState {
   Vector2 kickDir{1.0f, 0.0f};  // the way the ball will be kicked (the taker faces it to put it down)
   Vector2 mark{0.0f, 0.0f};     // start of the run-up
   KickOrder runOrder{};         // the kick ordered at the mark, struck at the end of the run-up
+  bool ballBack = false;        // a free kick: the ball has been brought back to the spot
 };
+
+// A direct free kick close enough to the goal it attacks (`goal`, the centre
+// of its line) for a shot: the taker prepares it (PrepStage) and the camera
+// goes behind the ball.
+bool shootingFreeKick(RestartKind kind, Vector2 spot, Vector2 goal);
 
 struct Official {
   Body body;
@@ -232,6 +241,9 @@ class Match {
   // line): the first such index, kPathCount when it stays in.
   int pathLeavesAt() const;
   bool isPassTarget(int i) const { return passReceiver == i; }
+  // The path of a kick by player i as ordered now (from the ball where it
+  // is), without the execution error: the aim preview of a free kick.
+  std::vector<Vector3> previewKick(int i, const KickOrder& o) const;
   float clockRate() const { return 45.0f / std::max(0.5f, cfg_.halfMinutes); }  // game s per real s
   Rng& rng() { return rng_; }
 
@@ -295,6 +307,7 @@ class Match {
   void playOnAfterRestart(RestartKind kind, int team, Vector2 spot);
   // the taker's preparation (MatchPrep.cpp)
   void beginGoalKickFetch();
+  void beginFreeKickPrep();
   void updatePrep();
   void takePrepSpare();
   void putPrepBallDown(Vector3 at);
@@ -336,6 +349,10 @@ class Match {
   bool humanCallsPress = false;   // human asks a teammate to press too
   bool humanKeeperRush = false;   // human asks the keeper to come out
   float lastBallTouchTime = 0.0f;
+  // A free kick struck from behind a wall: the keeper cannot see the strike
+  // and picks the ball up only as it comes over or round the wall (sim time;
+  // < 0 for any other ball). KeeperAI counts his reaction from then.
+  float shotHiddenUntil = -1.0f;
   // restriction zones of the current step (filled by zones::steer)
   std::array<zones::Region, 22> zoneRegion{};
   std::array<bool, 22> zoneClear{};  // clear of his zone when the step began

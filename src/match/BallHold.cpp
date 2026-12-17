@@ -170,9 +170,15 @@ Point path(const Body& b, bool keeper, float scale) {
       return p;
     }
     case Act::PlaceBall: {
-      // down from the chest to the grass in front of the feet, let go there;
-      // the hands then come back up without it
-      const Vector3 down{kPlaceAhead, groundY(scale), 0.0f};
+      // down from the chest to the grass in front of the feet (or on the
+      // spot it must go on, within reach of them), let go there; the hands
+      // then come back up without it
+      Vector3 down{kPlaceAhead, groundY(scale), 0.0f};
+      if (b.placeOnSpot) {
+        Vector3 on = toLocal(b, Vector3{b.placeSpot.x, 0.0f, b.placeSpot.y}, scale);
+        down.x = std::clamp(on.x, 0.22f, 0.62f);
+        down.z = std::clamp(on.z, -0.30f, 0.30f);
+      }
       if (t < kPlaceRelease) {
         const Key k[] = {{0.0f, start(), true}, {0.30f, {0.38f, 0.80f, 0.0f}}, {kPlaceRelease, down, true}};
         p.local = spline(k, t);

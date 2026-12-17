@@ -120,6 +120,18 @@ bool landingPoint(const BallPhysics& physics, Vector3 start, Vector3 vel, Vector
   return false;
 }
 
+// The spin turned to a new direction of travel: the top- or backspin about
+// the axis across it, the side spin (about the vertical) unchanged.
+Vector3 alignedSpin(Vector3 spin, float yaw) {
+  float rate = std::sqrt(spin.x * spin.x + spin.z * spin.z);
+  if (rate <= 0.01f) return spin;
+  Vector3 back = backspinFor(yaw, rate);
+  bool isBack = (spin.x * back.x + spin.z * back.z) > 0.0f;
+  Vector3 aligned = isBack ? back : Vector3Scale(back, -1.0f);
+  aligned.y = spin.y;
+  return aligned;
+}
+
 // Flies a ball and reports where it crosses the plane x = planeX.
 bool crossingAt(const BallPhysics& physics, Vector3 start, Vector3 vel, Vector3 spin, float planeX, Vector3* hit) {
   BallState s;
@@ -127,7 +139,7 @@ bool crossingAt(const BallPhysics& physics, Vector3 start, Vector3 vel, Vector3 
   s.vel = vel;
   s.spin = spin;
   s.onGround = start.y <= kBallRadius + 0.01f && vel.y <= 0.0f;
-  float t = physics.timeToPlaneX(s, planeX, 4.0f, hit);
+  float t = physics.timeToPlaneX(s, planeX, 4.0f, hit, true);  // through the goal frame (see timeToPlaneX)
   return t >= 0.0f;
 }
 
@@ -223,6 +235,10 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
   }
   if (in.keeper && (o.type == KickType::Pass || o.type == KickType::Lofted || o.type == KickType::Clear))
     skill = std::max(skill, sk.gkKicking);
+  // A shaped free kick: the finish, the curl (crossing) and the striking from
+  // distance together (there is no separate free-kick attribute).
+  const bool shaped = o.shaped && (o.type == KickType::Shot || o.type == KickType::Finesse || o.type == KickType::LowShot);
+  if (shaped) skill = 0.35f * sk.finishing + 0.35f * sk.crossing + 0.30f * sk.longShots;
 
   switch (o.type) {
     case KickType::Pass:
@@ -324,7 +340,17 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
       else if (o.type == KickType::LowShot) aimY = 0.12f;
       else if (o.type == KickType::Finesse) aimY = 0.45f + power * 1.2f;
       else aimY = 0.35f + power * 1.55f;
-      if (o.type == KickType::Finesse) {
+      if (shaped) {
+        // the spin the kicker chose: curl round the wall, dip over it (or a
+        // floated ball); a curled or floated ball is struck with less pace
+        float curl = clampf(o.curl, -1.0f, 1.0f), dip = clampf(o.dip, -1.0f, 1.0f);
+        speed *= 1.0f - 0.10f * std::fabs(curl) - 0.06f * std::max(0.0f, -dip);
+        spin = dip >= 0.0f ? topspinFor(yaw, dip * (22.0f + 16.0f * sk.shotPower)) : backspinFor(yaw, -dip * 18.0f);
+        Vector2 right{-std::sin(yaw), std::cos(yaw)};  // the kicker's right, looking along the kick
+        Vector2 side = curl >= 0.0f ? right : Vector2{-right.x, -right.y};
+        // (a specialist puts 6-7 revolutions a second on it)
+        spin.y = sideSpinTowards(yaw, side, std::fabs(curl) * (22.0f + 24.0f * sk.crossing));
+      } else if (o.type == KickType::Finesse) {
         // far-post curler: starts wide and bends back towards the shooter's side
         float sideZ = from.y - to.y;
         float bend = std::fabs(sideZ) > 0.5f ? (sideZ > 0 ? 1.0f : -1.0f) : (to.y > 0 ? -1.0f : 1.0f);
@@ -341,12 +367,15 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
       // correct the yaw for the bend caused by the spin.
       Vector3 target{goalX, aimY, to.y};
       float aimYaw = yaw;
-      for (int pass = 0; pass < 3; ++pass) {
+      const int passes = shaped ? 6 : 3;  // a strongly curled ball needs a few more corrections
+      for (int pass = 0; pass < passes; ++pass) {
+        // (the top- or backspin turns with the aim, as it will be struck)
+        Vector3 passSpin = alignedSpin(spin, aimYaw);
         float lo = -0.25f, hi = 0.75f;
         Vector3 hit{0, 0, 0};
         for (int i = 0; i < 14; ++i) {
           float mid = 0.5f * (lo + hi);
-          if (!crossingAt(physics, in.ballPos, velocityFrom(aimYaw, mid, speed), spin, goalX, &hit)) {
+          if (!crossingAt(physics, in.ballPos, velocityFrom(aimYaw, mid, speed), passSpin, goalX, &hit)) {
             lo = mid;  // fell short (rolled to a stop): lift it
             continue;
           }
@@ -354,7 +383,7 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
           else hi = mid;
         }
         elevation = 0.5f * (lo + hi);
-        if (!crossingAt(physics, in.ballPos, velocityFrom(aimYaw, elevation, speed), spin, goalX, &hit)) break;
+        if (!crossingAt(physics, in.ballPos, velocityFrom(aimYaw, elevation, speed), passSpin, goalX, &hit)) break;
         float dz = target.z - hit.z;
         if (std::fabs(dz) < 0.05f) break;
         float along = std::fabs(goalX - in.ballPos.x) + 0.1f;
@@ -379,12 +408,14 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
   if (passKick) sigma *= 1.0f + 0.3f * clampf((power - 0.6f) / 0.4f, 0.0f, 1.0f);
   float overPower = isShot(o.type) ? std::max(0.0f, power - 0.82f) * 3.0f : 0.0f;
   sigma *= (1.0f + overPower) / std::max(0.4f, in.skillScale);
-  float yawErr = clampf(gauss(rng) * sigma, -3.0f * sigma, 3.0f * sigma);
-  float elevErr = clampf(gauss(rng) * sigma * 0.6f, -3.0f * sigma, 3.0f * sigma);
+  // (the aim preview: the kick as intended, without the random part of the
+  // error; striking it too hard still lifts it)
+  float yawErr = in.exact ? 0.0f : clampf(gauss(rng) * sigma, -3.0f * sigma, 3.0f * sigma);
+  float elevErr = in.exact ? 0.0f : clampf(gauss(rng) * sigma * 0.6f, -3.0f * sigma, 3.0f * sigma);
   if (isShot(o.type)) elevErr += overPower * sigma * 0.8f;
   if (o.type == KickType::Pass || o.type == KickType::Through) {
     elevErr = 0.0f;
-    speed *= 1.0f + clampf(gauss(rng) * sigma * 0.8f, -0.12f, 0.12f);
+    if (!in.exact) speed *= 1.0f + clampf(gauss(rng) * sigma * 0.8f, -0.12f, 0.12f);
   }
   yaw += yawErr;
   elevation += elevErr;
@@ -397,15 +428,31 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
   if (o.type == KickType::Pass || o.type == KickType::Through)
     spin = topspinFor(yaw, speed * std::cos(elevation) / kBallRadius);
   // keep the spin aligned with the final direction of travel
-  if (Vector3Length(Vector3{spin.x, 0.0f, spin.z}) > 0.01f) {
-    float rate = std::sqrt(spin.x * spin.x + spin.z * spin.z);
-    Vector3 back = backspinFor(yaw, rate);
-    bool isBack = (spin.x * back.x + spin.z * back.z) > 0.0f;
-    Vector3 aligned = isBack ? back : Vector3Scale(back, -1.0f);
-    aligned.y = spin.y;
-    spin = aligned;
+  out.spin = alignedSpin(spin, yaw);
+  return out;
+}
+
+std::vector<Vector3> kickPath(const KickInput& in, const BallPhysics& physics, float dt, float maxTime) {
+  KickInput exact = in;
+  exact.exact = true;
+  Rng rng(1);  // (not drawn from: the kick has no random error)
+  KickResult r = solveKick(exact, physics, rng);
+  BallState b;
+  b.pos = in.ballPos;
+  b.vel = r.vel;
+  b.spin = r.spin;
+  // as Match::executeKick leaves it
+  b.onGround = b.pos.y <= kBallRadius + 0.01f && r.vel.y <= 0.05f;
+  if (!b.onGround && b.pos.y <= kBallRadius + 0.01f) b.pos.y = kBallRadius + 0.012f;
+  std::vector<Vector3> out{b.pos};
+  int sub = std::max(1, static_cast<int>(dt / kDt + 0.5f));
+  for (float t = 0.0f; t < maxTime;) {
+    for (int k = 0; k < sub; ++k) physics.step(b, kDt, nullptr);
+    t += static_cast<float>(sub) * kDt;
+    out.push_back(b.pos);
+    if (std::fabs(b.pos.x) > kHalfLength + 0.5f) break;     // past a goal line
+    if (b.onGround && b.groundSpeed() < 0.3f) break;         // it stopped
   }
-  out.spin = spin;
   return out;
 }
 

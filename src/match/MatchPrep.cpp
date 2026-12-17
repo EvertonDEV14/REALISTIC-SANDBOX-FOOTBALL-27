@@ -12,6 +12,12 @@
 // run-up and, once the kick is ordered, runs up and strikes it. The set-piece
 // AI moves him through the stages (restartPrepCommand); the rules here decide
 // when a stage is over.
+//
+// Direct free kick within shooting range: the ball is brought back to the
+// spot of the foul (by a teammate or the referee, not shown), the taker walks
+// up to it, picks it up, puts it down on the spot facing the goal, steps back
+// to the start of a longer, angled run-up and takes aim; the kick, once
+// ordered, is struck at the end of the run-up.
 #include <algorithm>
 #include <cmath>
 
@@ -48,8 +54,30 @@ bool fetchable(Vector3 b, int end) {
 constexpr float kPlaceDur = 1.05f;     // Act::PlaceBall (the ball is down at hold::kPlaceRelease of it)
 constexpr float kRunUpBack = 3.3f;     // the run-up starts this far behind the ball...
 constexpr float kRunUpSide = 1.1f;     // ...and this far to the side of the kick (a right-footed angle)
+constexpr float kFreeKickBack = 3.6f;  // a free kick: a longer run-up...
+constexpr float kFreeKickSide = 1.7f;  // ...from wider (the angle to curl it)
+constexpr float kShootingRange = 35.0f;  // a free kick this close to the goal is a chance to shoot
 
 }  // namespace
+
+bool shootingFreeKick(RestartKind kind, Vector2 spot, Vector2 goal) {
+  if (kind != RestartKind::FreeKick) return false;
+  if (dist(spot, goal) > kShootingRange) return false;
+  // in front of the goal, not out by the corner flag
+  float fromLine = std::fabs(goal.x - spot.x);
+  return fromLine > 5.0f && std::fabs(spot.y) < kPenaltyAreaHalfWidth + 6.0f;
+}
+
+void Match::beginFreeKickPrep() {
+  restart.stage = PrepStage::Fetch;
+  restart.stageTime = 0.0f;
+  restart.spare = false;
+  restart.fetchOwn = true;  // the match ball, brought back to the spot
+  restart.ballBack = false;
+  restart.fetchAt = restart.spot;
+  Vector2 g = oppGoal(restart.team);
+  restart.kickDir = norm(Vector2{g.x - restart.spot.x, g.y - restart.spot.y});
+}
 
 void Match::beginGoalKickFetch() {
   restart.stage = PrepStage::Fetch;
@@ -75,11 +103,14 @@ void Match::takePrepSpare() {
 void Match::putPrepBallDown(Vector3 where) {
   int end = restart.spot.x > 0.0f ? 1 : -1;
   Vector2 s{where.x, where.z};
+  bool freeKick = restart.kind == RestartKind::FreeKick;
   if (restart.kind == RestartKind::GoalKick) {
     // inside the goal area (5.5 m from the line, 9.16 m either side of the middle)
     float fromLine = clampf((kHalfLength - std::fabs(s.x)), 0.3f, 5.2f);
     s.x = static_cast<float>(end) * (kHalfLength - fromLine);
     s.y = clampf(s.y, -(kGoalHalfWidth + 5.2f), kGoalHalfWidth + 5.2f);
+  } else if (freeKick) {
+    s = restart.spot;  // where the foul was (his hands put it there within a few centimetres)
   }
   restart.spot = s;
   ball = BallState{};
@@ -90,9 +121,11 @@ void Match::putPrepBallDown(Vector3 where) {
   restart.stageTime = 0.0f;
   Vector2 d = restart.kickDir;
   Vector2 left{d.y, -d.x};
-  restart.mark = Vector2{s.x - d.x * kRunUpBack + left.x * kRunUpSide, s.y - d.y * kRunUpBack + left.y * kRunUpSide};
+  float back = freeKick ? kFreeKickBack : kRunUpBack, side = freeKick ? kFreeKickSide : kRunUpSide;
+  restart.mark = Vector2{s.x - d.x * back + left.x * side, s.y - d.y * back + left.y * side};
   // the mark stays on the pitch
   restart.mark.x = clampf(restart.mark.x, -kHalfLength + 0.3f, kHalfLength - 0.3f);
+  restart.mark.y = clampf(restart.mark.y, -kHalfWidth + 0.3f, kHalfWidth - 0.3f);
 }
 
 void Match::updatePrep() {
@@ -105,6 +138,35 @@ void Match::updatePrep() {
   const float scale = hold::bodyScale(b.height);
   switch (r.stage) {
     case PrepStage::Fetch: {
+      if (r.kind == RestartKind::FreeKick) {
+        // the ball is brought back to the spot; he walks up to it and picks it up
+        if (!r.ballBack && r.timer > 0.9f) {
+          ball = BallState{};
+          ball.pos = at(r.spot, kBallRadius);
+          ball.onGround = true;
+          r.ballBack = true;
+        }
+        // (from behind it, turned to the goal: he puts it back down on the
+        // spot without a step, see Carry)
+        r.fetchAt = r.spot;
+        Vector2 d = r.kickDir;
+        Vector2 stand{r.spot.x - d.x * hold::kPlaceAhead * scale, r.spot.y - d.y * hold::kPlaceAhead * scale};
+        float turned = std::fabs(wrapAngle(b.facing - angleOf(d)));
+        if (r.ballBack && r.stageTime > 0.6f && dist(b.pos, stand) < 0.3f && turned < 0.6f && len(b.vel) < 1.6f &&
+            b.act == Act::None) {
+          b.holdingBall = true;
+          b.holdTime = 0.0f;
+          b.holdFrom = hold::toLocal(b, ball.pos, scale);
+          ball.vel = ball.spin = Vector3{0.0f, 0.0f, 0.0f};
+          r.stage = PrepStage::Carry;
+          r.stageTime = 0.0f;
+        } else if (r.stageTime > 14.0f) {
+          // he never got to it (held up): the ball is put on the spot for him
+          b.holdingBall = false;
+          putPrepBallDown(at(r.spot, kBallRadius));
+        }
+        break;
+      }
       // Where the ball ends up decides which ball he goes for. Until then he
       // heads for the spare balls.
       if (!r.spare && !r.fetchOwn) {
@@ -145,6 +207,9 @@ void Match::updatePrep() {
         b.act = Act::PlaceBall;
         b.actTime = 0.0f;
         b.actDur = kPlaceDur;
+        // a free kick goes exactly on the spot of the foul: the hands put it there
+        b.placeOnSpot = r.kind == RestartKind::FreeKick;
+        b.placeSpot = r.spot;
         r.stage = PrepStage::Place;
         r.stageTime = 0.0f;
       }

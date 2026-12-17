@@ -121,12 +121,20 @@ void cpuTake(Match& m) {
       float d = dist(r.spot, g);
       bool central = std::fabs(r.spot.y) < 20.0f;
       if (d < 30.0f && central && chance(rng, 0.75f)) {
-        // curled shot over/around the wall towards the keeper's weaker side
+        // a shot round or over the wall into the side the keeper leaves
+        // open: curled towards that side, dipping more the closer the goal
         int gk = m.keeperOf(other(t));
         float gz = gk >= 0 ? m.players[gk].body.pos.y : 0.0f;
         float side = gz > 0 ? -1.0f : 1.0f;
-        c.order = KickOrder{KickType::Finesse, Vector2{g.x, side * (kGoalHalfWidth - 0.5f)}, frand(rng, 0.65f, 0.85f), -1,
-                            frand(rng, 0.6f, 0.9f)};
+        Vector2 target{g.x, side * (kGoalHalfWidth - frand(rng, 0.45f, 1.1f))};
+        KickOrder o{KickType::Shot, target, frand(rng, 0.6f, 0.8f), -1, frand(rng, 0.55f, 0.85f)};
+        o.shaped = true;
+        Vector2 fwd = norm(Vector2{g.x - r.spot.x, g.y - r.spot.y});
+        Vector2 right{-fwd.y, fwd.x};
+        float lateral = dot(Vector2{target.x - r.spot.x, target.y - r.spot.y}, right);
+        o.curl = (lateral >= 0.0f ? 1.0f : -1.0f) * frand(rng, 0.45f, 0.9f);
+        o.dip = clampf((32.0f - d) / 12.0f, 0.1f, 0.8f) * frand(rng, 0.6f, 1.0f);
+        c.order = o;
         break;
       }
       [[fallthrough]];
@@ -457,6 +465,28 @@ PlayerCommand restartPrepCommand(const Match& m) {
     case PrepStage::Fetch: {
       if (r.stageTime < 0.6f) {  // the ball goes on: he watches where it goes
         look(c, bp);
+        break;
+      }
+      if (r.kind == RestartKind::FreeKick) {
+        // up to the ball from behind it, turned the way it will be kicked:
+        // round it, not over it, when he comes from the goal side
+        float scale = hold::bodyScale(b.height);
+        Vector2 stand{r.spot.x - d.x * hold::kPlaceAhead * scale, r.spot.y - d.y * hold::kPlaceAhead * scale};
+        Vector2 go = stand;
+        Vector2 seg{stand.x - b.pos.x, stand.y - b.pos.y};
+        float sl2 = seg.x * seg.x + seg.y * seg.y;
+        float u = sl2 > 1e-6f ? clampf(((r.spot.x - b.pos.x) * seg.x + (r.spot.y - b.pos.y) * seg.y) / sl2, 0.0f, 1.0f) : 0.0f;
+        Vector2 near{b.pos.x + seg.x * u, b.pos.y + seg.y * u};
+        if (dist(b.pos, stand) > 0.25f && dist(near, r.spot) < 0.3f) {
+          Vector2 side{-d.y, d.x};
+          float s = (b.pos.x - r.spot.x) * side.x + (b.pos.y - r.spot.y) * side.y >= 0.0f ? 1.0f : -1.0f;
+          go = Vector2{r.spot.x + side.x * s * 0.8f - d.x * 0.6f, r.spot.y + side.y * s * 0.8f - d.y * 0.6f};
+        }
+        float l = dist(b.pos, go);
+        moveTo(c, p, roundGoal(b.pos, go, end), 0.45f, 0.08f);
+        walk(c, l > 6.0f ? 1.0f : 0.6f);  // the specialist jogs over from wherever he was
+        if (dist(b.pos, stand) < 1.4f) face(c, Vector2{r.spot.x + d.x * 6.0f, r.spot.y + d.y * 6.0f});
+        else look(c, r.spot);
         break;
       }
       Vector2 to{r.fetchAt.x - b.pos.x, r.fetchAt.y - b.pos.y};

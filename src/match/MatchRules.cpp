@@ -302,6 +302,8 @@ void Match::startRestart(RestartKind kind, int team, Vector2 spot) {
     default: loseTime(3.0f, false); break;
   }
   chooseTaker();
+  // a free kick to shoot from: the taker prepares it (MatchPrep.cpp)
+  if (shootingFreeKick(kind, spot, oppGoal(team))) beginFreeKickPrep();
   emit(EventType::Whistle, team, -1, 0.0f, -1, static_cast<int>(kind));
   Official& ref = officials[0];
   if (ref.body.act == Act::None || ref.body.act == Act::Signal) {

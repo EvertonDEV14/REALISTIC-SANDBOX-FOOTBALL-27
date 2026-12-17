@@ -506,7 +506,10 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
     if (c.shield) speedCap = std::min(speedCap, maxV * 0.34f);
     if (b.act == Act::Kick || b.act == Act::Header) speedCap *= 0.55f;
     if (b.act == Act::Tackle) speedCap *= 0.6f;
-    if (b.holdingBall && !p.keeper) speedCap = 0.0f;  // throw-in taker stands still
+    // a throw-in taker stands still with the ball; a free-kick taker may still
+    // take a step with it to the spot
+    bool carrying = phase_ == Phase::Restart && restart.taker == i && restart.stage == PrepStage::Carry;
+    if (b.holdingBall && !p.keeper && !carrying) speedCap = 0.0f;
     desired = Vector2{mv.x * speedCap, mv.y * speedCap};
     Vector2 dv{desired.x - b.vel.x, desired.y - b.vel.y};
     float acc = p.accel();
@@ -737,6 +740,20 @@ float Match::strikeEta(int i) const {
   return static_cast<float>(kMax) * kDt;
 }
 
+std::vector<Vector3> Match::previewKick(int i, const KickOrder& o) const {
+  const MatchPlayer& p = players[i];
+  KickInput in;
+  in.order = o;
+  in.ballPos = ball.pos;
+  in.ballVel = Vector3{0.0f, 0.0f, 0.0f};
+  in.playerPos = p.body.pos;
+  in.playerFacing = p.body.facing;
+  in.attackDir = attackDir(p.team);
+  in.sk = &p.sk;
+  in.keeper = p.keeper;
+  return kickPath(in, physics, 1.0f / 30.0f, 3.2f);
+}
+
 void Match::executeKick(int i, const KickOrder& order) {
   MatchPlayer& p = players[i];
   Body& b = p.body;
@@ -809,6 +826,19 @@ void Match::executeKick(int i, const KickOrder& order) {
     passPending = false;
   }
   bool shot = isShot(o.type) || (o.type == KickType::Header && o.aimHeight >= 0.0f && o.receiver < 0);
+  shotHiddenUntil = -1.0f;
+  if (shot && rk == RestartKind::FreeKick && restart.wallCount > 0) {
+    // the wall hides the strike from the keeper until the ball is past it
+    BallState s = ball;
+    Vector2 from{ball.pos.x, ball.pos.z};
+    for (int k = 1; k <= 60; ++k) {
+      physics.step(s, kDt, nullptr);
+      if (dist(Vector2{s.pos.x, s.pos.z}, from) > kWallDistance + 0.4f) {
+        shotHiddenUntil = simTime_ + static_cast<float>(k) * kDt;
+        break;
+      }
+    }
+  }
   if (shot) {
     lastShotTime_ = simTime_;
     shotInFlight = true;

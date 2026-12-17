@@ -55,6 +55,14 @@ struct KickOrder {
   float power = 0.5f;          // 0..1
   int receiver = -1;           // match player index (passes)
   float aimHeight = -1.0f;     // shots: 0..1 of the goal height (-1 = from power)
+  // A shot from a set piece whose spin the kicker chose (Etapa 3, free
+  // kicks): `curl` -1..1 bends it to his left (-) or to his right (+), `dip`
+  // -1..1 floats it with backspin (-) or makes it dip with topspin (+). The
+  // target is still where it goes: the spin changes the way it gets there
+  // (round or over the wall).
+  bool shaped = false;
+  float curl = 0.0f;
+  float dip = 0.0f;
 };
 
 // What a controller (human or AI) wants a player to do during one step.
@@ -111,6 +119,11 @@ struct Body {
   // figure). The default is the chest (hold::kChest): nothing to gather.
   float holdTime = 0.0f;
   Vector3 holdFrom{0.29f, 1.15f, 0.0f};
+  // Act::PlaceBall: the hands put the ball on this point of the grass (world
+  // XZ) when it has to go on a given spot (a free kick, on the spot of the
+  // foul), as far as they reach; otherwise in front of the feet.
+  bool placeOnSpot = false;
+  Vector2 placeSpot{0.0f, 0.0f};
   float height = 1.80f;      // metres (from the player data)
 };
 

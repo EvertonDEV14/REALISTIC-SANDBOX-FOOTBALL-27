@@ -67,10 +67,14 @@ class BallPhysics {
   // Samples future positions (ignoring players) every `interval` seconds.
   void predict(const BallState& b, float interval, int count, Vector3* out) const;
   // Time for a rolling/airborne ball to reach the plane x = planeX (or -1).
-  float timeToPlaneX(const BallState& b, float planeX, float maxTime, Vector3* hit) const;
+  // `freeFlight` flies it as if the goal frame and the nets were not there:
+  // the kick solvers aim by where the ball crosses the goal line, and a trial
+  // ball that clips the bar and comes back must not read as one that fell
+  // short (the solve converged on the bar instead of the height asked for).
+  float timeToPlaneX(const BallState& b, float planeX, float maxTime, Vector3* hit, bool freeFlight = false) const;
 
  private:
-  void substep(BallState& b, float h, std::vector<BallContact>* contacts) const;
+  void substep(BallState& b, float h, std::vector<BallContact>* contacts, bool goalFrame = true) const;
   void collideFrame(BallState& b, std::vector<BallContact>* contacts) const;
   void collideNet(BallState& b, float h, std::vector<BallContact>* contacts) const;
 };
