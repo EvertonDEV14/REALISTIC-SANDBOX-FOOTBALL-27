@@ -59,9 +59,28 @@ void BallPhysics::substep(BallState& b, float h, std::vector<BallContact>* conta
     b.onGround = true;
     b.pos.y = kR;
     b.vel.y = 0.0f;
+    // Skidding: a ball that lands, or is struck along the grass, without the
+    // spin of a rolling ball slides on its contact point. Sliding friction
+    // slows it and spins it up until it rolls; it rolls on with what is left
+    // (5/7 of the speed of a ball sliding without spin). The spin is not
+    // simply set to rolling: that gave the ball its full speed back.
+    Vector2 slip{b.vel.x + b.spin.z * kR, b.vel.z - b.spin.x * kR};
+    float slipLen = len(slip);
+    bool skidding = slipLen > 0.02f;
+    if (skidding) {
+      // the contact point slows 3.5 times as fast as the centre (solid sphere, as for the bounces)
+      float dv = std::min(env.skidFriction * kGravity * h, slipLen / 3.5f);
+      Vector2 dir{slip.x / slipLen, slip.y / slipLen};
+      b.vel.x -= dir.x * dv;
+      b.vel.z -= dir.y * dv;
+      b.spin.x += dv * dir.y * (2.5f / kR);
+      b.spin.z += -dv * dir.x * (2.5f / kR);
+    }
+    // Rolling resistance of the grass and the air drag: the same air as in
+    // flight (a third of it made passes into space roll on far too fast).
     float s = std::sqrt(b.vel.x * b.vel.x + b.vel.z * b.vel.z);
     if (s > 0.0f) {
-      float dec = env.rollingDecel + env.drag * 0.35f * s * s;
+      float dec = env.rollingDecel + env.rollingDrag() * s * s;
       float ns = std::max(0.0f, s - dec * h);
       if (ns < 0.03f) ns = 0.0f;
       b.vel.x *= ns / s;
@@ -73,8 +92,12 @@ void BallPhysics::substep(BallState& b, float h, std::vector<BallContact>* conta
         b.vel.z += bend.z * h;
       }
     }
-    Vector3 rolling{b.vel.z / kR, b.spin.y * std::max(0.0f, 1.0f - 2.5f * h), -b.vel.x / kR};
-    b.spin = Vector3Lerp(b.spin, rolling, std::min(1.0f, 10.0f * h));
+    b.spin.y *= std::max(0.0f, 1.0f - 2.5f * h);
+    if (!skidding) {
+      // rolling: the spin goes with the speed (the resistance slows both)
+      b.spin.x = b.vel.z / kR;
+      b.spin.z = -b.vel.x / kR;
+    }
   }
 
   b.pos = Vector3Add(b.pos, Vector3Scale(b.vel, h));

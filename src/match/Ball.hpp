@@ -39,6 +39,7 @@ struct BallEnvironment {
   float rollingDecel = 0.62f;   // m/s^2 on dry grass
   float restitution = 0.60f;    // vertical bounce coefficient
   float groundFriction = 0.42f; // tangential friction on impact
+  float skidFriction = 0.40f;   // sliding friction of a ball skidding over the grass (not yet rolling)
   float drag = 0.0125f;         // quadratic drag (1/m)
   float magnus = 0.0052f;       // spin to lateral acceleration
   float spinDecayAir = 0.35f;   // 1/s
@@ -49,6 +50,8 @@ struct BallEnvironment {
   float netGrip = 7.0f;         // 1/s, the cords holding the ball as it slides
   float netRoofSag = kNetRoofSagLoose;  // m, how low the roof of the net hangs halfway back
   void setNetTension(NetTension t);
+  // Air drag on a ball rolling on the grass: the same air as in flight.
+  float rollingDrag() const { return drag; }
 };
 
 // Ball integrator: gravity, quadratic drag, Magnus effect, bounces with

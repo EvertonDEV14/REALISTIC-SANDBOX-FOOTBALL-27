@@ -122,6 +122,9 @@ TEST_CASE("chute: passe rasteiro chega ao alvo com a velocidade pedida") {
     float v0 = groundPassSpeed(physics.env, d, 6.0f);
     BallState b;
     b.vel = Vector3{v0, 0.0f, 0.0f};
+    // struck along the ground, it leaves the foot rolling (solveKick gives a
+    // pass the topspin of a rolling ball; without it the ball would skid first)
+    b.spin = Vector3{0.0f, 0.0f, -v0 / kBallRadius};
     float t = 0.0f;
     while (b.pos.x < d && t < 10.0f) {
       physics.step(b, kDt, nullptr);

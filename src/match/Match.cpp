@@ -58,6 +58,7 @@ Match::Match(const MatchConfig& cfg) : cfg_(cfg), rng_(cfg.seed ? cfg.seed : 1) 
     physics.env.rollingDecel = 0.47f;
     physics.env.restitution = 0.52f;
     physics.env.groundFriction = 0.30f;
+    physics.env.skidFriction = 0.28f;  // a wet surface: the ball skids on further
   }
   assistFrom.fill(-1);
   setupTeams();
@@ -911,6 +912,11 @@ void Match::updateBall() {
     ball.vel.x = v.x;
     ball.vel.z = v.y;
     if (ball.pos.y > kBallRadius + 0.02f) ball.vel.y = std::min(ball.vel.y, 0.0f);
+    else {
+      // the carrier's touches roll it along (it does not skid)
+      ball.spin.x = v.y / kBallRadius;
+      ball.spin.z = -v.x / kBallRadius;
+    }
   }
 
   stepBallPhysics();
@@ -975,7 +981,15 @@ void Match::giveBall(int i, bool cleanControl) {
     p.touchCooldown = 0.18f;
   } else {
     ball.vel = Vector3{p.body.vel.x, std::min(0.0f, ball.vel.y), p.body.vel.y};
-    ball.spin = Vector3Scale(ball.spin, 0.2f);
+  }
+  // The foot, the thigh or the chest takes the pace and most of the spin off
+  // the ball, a heavy touch as well: a ball taken high and knocked on comes
+  // down without the spin of the pass, and on the grass it rolls with its
+  // new speed (the spin it came with would otherwise drive it on).
+  ball.spin = Vector3Scale(ball.spin, 0.2f);
+  if (ball.pos.y < kBallRadius + 0.05f) {
+    ball.spin.x = ball.vel.z / kBallRadius;
+    ball.spin.z = -ball.vel.x / kBallRadius;
   }
   if (prevTeam >= 0 && prevTeam != p.team) emit(EventType::Possession, p.team, i);
 }
@@ -1090,6 +1104,7 @@ void Match::collectOrDeflect() {
     float sd = frand(rng_, -0.6f, 0.6f);
     ball.vel = Vector3{away.x * s + side.x * s * sd, std::fabs(ball.vel.y) * 0.3f + frand(rng_, 0.0f, 1.5f),
                        away.y * s + side.y * s * sd};
+    ball.spin = Vector3Scale(ball.spin, 0.25f);  // the shin takes most of the spin off it
     ball.onGround = false;
     w.touchCooldown = 0.35f;
     shotInFlight = false;
@@ -1297,6 +1312,7 @@ void Match::tackleContacts(int i) {
       float sideJ = frand(rng_, -0.5f, 0.5f);
       Vector2 sd = perp(dir);
       ball.vel = Vector3{dir.x * s + sd.x * s * sideJ, frand(rng_, 0.0f, 1.2f), dir.y * s + sd.y * s * sideJ};
+      ball.spin = Vector3Scale(ball.spin, 0.2f);  // poked away: not the carrier's roll any more
       ball.onGround = ball.vel.y < 0.05f;
       p.touchCooldown = 0.2f;
     }
@@ -1379,6 +1395,9 @@ void Match::playerCollisions() {
           c.touchCooldown = 0.3f;
           Vector2 push = carrier == i ? Vector2{-nrm.x, -nrm.y} : nrm;
           ball.vel = Vector3{ball.vel.x * 0.5f + push.x * 1.5f, 0.0f, ball.vel.z * 0.5f + push.y * 1.5f};
+          // knocked off his feet: it rolls with its new speed, not with the
+          // roll of the dribble (that spin would drive it on again)
+          ball.spin = Vector3{ball.vel.z / kBallRadius, 0.0f, -ball.vel.x / kBallRadius};
           Vector2 toO{o.body.pos.x - c.body.pos.x, o.body.pos.y - c.body.pos.y};
           bool behind = dot(norm(toO), fromAngle(c.body.facing)) < -0.5f;
           if (behind && chance(rng_, 0.45f)) callFoul(other, carrier, 0.3f * static_cast<float>(rng_.uniform()), false,

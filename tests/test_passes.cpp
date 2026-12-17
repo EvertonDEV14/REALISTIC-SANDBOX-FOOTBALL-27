@@ -109,10 +109,13 @@ TEST_CASE("passes: rasteiro curto e longo chegam no tempo que o modelo prevê") 
       CHECK(std::fabs(f.arrival - groundPassArrival(KickType::Pass, d, p, 0.0f, sk)) < 1.2f);
     }
   }
-  // the closed form of the rolling time matches the integrator
+  // the closed form of the rolling time matches the integrator (a ball
+  // rolling from the start, as a ground pass is struck: one without the spin
+  // of a rolling ball skids first, see test_ball_roll)
   for (float v0 : {8.0f, 12.0f, 18.0f}) {
     BallState b;
     b.vel = Vector3{v0, 0.0f, 0.0f};
+    b.spin = Vector3{0.0f, 0.0f, -v0 / kBallRadius};
     float t = 0.0f;
     while (b.pos.x < 15.0f && t < 10.0f) {
       physics.step(b, kDt, nullptr);
@@ -140,8 +143,10 @@ TEST_CASE("passes: mais fortes e rápidos que antes, sem exagero") {
   Flight a = kick(KickType::Pass, 15.0f, 0.5f, sk);
   CHECK(a.launch > 10.0f && a.launch < 12.5f);
   CHECK(a.time > 1.25f && a.time < 1.7f);
+  // (Etapa 3: the ball rolls against the whole air drag, as in flight, so a
+  // firm pass is struck a little harder to arrive with the same pace)
   Flight b = kick(KickType::Pass, 25.0f, 1.0f, sk);
-  CHECK(b.launch > 13.5f && b.launch < 17.0f);
+  CHECK(b.launch > 13.5f && b.launch < 19.5f);
   // a ground pass is never struck like a full-blooded shot
   for (float d : {40.0f, 50.0f})
     CHECK(groundPassLaunch(physics.env, KickType::Pass, d, 1.0f, 1.0f, sk) <= 0.85f * maxStrikeSpeed(sk) + 1e-3f);

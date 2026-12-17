@@ -42,7 +42,7 @@ float sideSpinTowards(float yaw, Vector2 side, float rate) {
 
 float groundPassSpeed(const BallEnvironment& env, float distance, float endSpeed) {
   // Rolling: dv/dx = -(a + c v^2) / v  =>  v0^2 = ((a + c ve^2) e^{2cx} - a) / c
-  float a = env.rollingDecel, c = env.drag * 0.35f;
+  float a = env.rollingDecel, c = env.rollingDrag();
   float x = std::max(0.0f, distance);
   float v2 = ((a + c * endSpeed * endSpeed) * std::exp(2.0f * c * x) - a) / c;
   return std::sqrt(std::max(0.0f, v2));
@@ -50,7 +50,7 @@ float groundPassSpeed(const BallEnvironment& env, float distance, float endSpeed
 
 float groundRollTime(const BallEnvironment& env, float distance, float launch) {
   // dv/dt = -(a + c v^2): atan(k v) = atan(k v0) - sqrt(a c) t, with k = sqrt(c / a)
-  float a = env.rollingDecel, c = env.drag * 0.35f;
+  float a = env.rollingDecel, c = env.rollingDrag();
   if (distance <= 0.0f) return 0.0f;
   if (launch <= 0.0f || a <= 0.0f || c <= 0.0f) return -1.0f;
   float v2 = ((a + c * launch * launch) * std::exp(-2.0f * c * distance) - a) / c;
@@ -391,6 +391,11 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
   out.errorAngle = std::sqrt(yawErr * yawErr + elevErr * elevErr);
 
   out.vel = velocityFrom(yaw, elevation, speed);
+  // A pass along the grass is struck through the top half of the ball: it
+  // rolls from the start rather than skidding (the speed it was given is the
+  // speed it rolls on with, as groundPassLaunch reckons).
+  if (o.type == KickType::Pass || o.type == KickType::Through)
+    spin = topspinFor(yaw, speed * std::cos(elevation) / kBallRadius);
   // keep the spin aligned with the final direction of travel
   if (Vector3Length(Vector3{spin.x, 0.0f, spin.z}) > 0.01f) {
     float rate = std::sqrt(spin.x * spin.x + spin.z * spin.z);

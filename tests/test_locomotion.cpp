@@ -99,8 +99,14 @@ TEST_CASE("movimentação sem bola: ninguém corre de lado ou de costas em veloc
       m.step();
       ++steps;
       Vector2 ball = m.ballGround();
-      for (const auto& p : m.players)
-        if (p.active) count(t[p.keeper ? 1 : 0], p.body, ball);
+      for (int i = 0; i < static_cast<int>(m.players.size()); ++i) {
+        const auto& p = m.players[i];
+        // the taker of a restart walks to the ball he will play: a keeper
+        // fetching a ball for a goal kick looks where he is going, not at the
+        // one that went out
+        if (!p.active || (m.phase() == match::Phase::Restart && i == m.restart.taker)) continue;
+        count(t[p.keeper ? 1 : 0], p.body, ball);
+      }
       for (size_t k = 0; k < m.officials.size(); ++k) count(t[k == 0 ? 2 : 3], m.officials[k].body, ball);
     }
   }

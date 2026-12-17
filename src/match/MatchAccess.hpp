@@ -4,8 +4,8 @@
 namespace rsf::match {
 
 // Direct control of a match outside the rules, for automated checks (tests
-// and the screenshot tour): award a restart, end a half or score a goal
-// immediately.
+// and the screenshot tour): award a restart, end a half, give a player the
+// ball or score a goal immediately.
 // Never used by normal play.
 struct MatchAccess {
   static void startRestart(Match& m, RestartKind kind, int team, Vector2 spot) { m.startRestart(kind, team, spot); }
@@ -16,6 +16,9 @@ struct MatchAccess {
     m.addedShown_ = added;
     m.clockRunning_ = true;
   }
+  // `i` takes the ball as if it had just come to him: under control, or with
+  // a heavy touch that knocks it on.
+  static void giveBall(Match& m, int i, bool clean) { m.giveBall(i, clean); }
   // Goal scored by `scorer` (match index): the ball is put in the net as if
   // his shot had just crossed the line, and the rules record it as usual.
   static void scoreGoal(Match& m, int scorer) {
