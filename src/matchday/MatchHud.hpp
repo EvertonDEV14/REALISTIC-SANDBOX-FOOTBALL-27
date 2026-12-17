@@ -60,6 +60,7 @@ class MatchHud {
   int goalCardsShown() const { return cardsShown_; }
   size_t messageCount() const { return messages_.size(); }
   std::string lastMessage() const { return messages_.empty() ? std::string() : messages_.back().title; }
+  std::string lastDetail() const { return messages_.empty() ? std::string() : messages_.back().detail; }
 
  private:
   struct Message {  // referee note under the scoreboard

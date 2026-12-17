@@ -91,6 +91,11 @@ std::vector<int> hungarian(const std::vector<std::vector<int>>& cost, int n, int
 }
 }  // namespace
 
+std::vector<int> minCostAssignment(const std::vector<std::vector<int>>& cost, int rows, int cols) {
+  if (rows <= 0 || cols < rows) return std::vector<int>(static_cast<size_t>(std::max(0, rows)), -1);
+  return hungarian(cost, rows, cols);
+}
+
 const std::vector<Formation>& formations() {
   static const std::vector<Formation> f = buildFormations();
   return f;

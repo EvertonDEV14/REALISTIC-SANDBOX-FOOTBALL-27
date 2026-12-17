@@ -182,7 +182,8 @@ TEST_CASE("HUD: sem avisos genéricos de defesa, trave, gol, reinícios e acrés
     hud.onEvent(event(t, 1, kPlayersPerTeam, 30.0f), m);
     CHECK_EQ(hud.messageCount(), static_cast<size_t>(0));
   }
-  // a whole match of restarts and added time: no notice except the referee's decisions
+  // a whole match of restarts and added time: no notice except the referee's
+  // decisions (and the substitutions the fourth official announces)
   int decisions = 0;
   std::set<std::string> seen;
   for (int k = 0; k < 60 * 60 * 14 && m.phase() != Phase::FullTime; ++k) {
@@ -192,8 +193,15 @@ TEST_CASE("HUD: sem avisos genéricos de defesa, trave, gol, reinícios e acrés
       size_t before = hud.messageCount();
       hud.onEvent(e, m);
       bool decision = e.type == EventType::Foul || e.type == EventType::Card || e.type == EventType::Offside ||
-                      e.type == EventType::Advantage;
+                      e.type == EventType::Advantage || e.type == EventType::Substitution;
       if (decision) ++decisions;
+      if (e.type == EventType::Substitution) {
+        // who goes off and who comes on, from the match records
+        const SubRecord& r = m.stats.subs.back();
+        CHECK_EQ(hud.lastMessage(), std::string("SUBSTITUIÇÃO"));
+        CHECK(hud.lastDetail().find(r.outName) != std::string::npos);
+        CHECK(hud.lastDetail().find(r.inName) != std::string::npos);
+      }
       if (!decision && e.type != EventType::Goal) CHECK(hud.messageCount() <= before);
     }
     hud.update(m, kDt);
@@ -205,7 +213,7 @@ TEST_CASE("HUD: sem avisos genéricos de defesa, trave, gol, reinícios e acrés
     CHECK(seen.count(generic) == 0);
   for (const std::string& t : seen)
     CHECK(t == "FALTA" || t == "CARTÃO AMARELO" || t == "CARTÃO VERMELHO" || t == "SEGUNDO AMARELO — EXPULSO" || t == "IMPEDIMENTO" ||
-          t == "VANTAGEM" || t == "PÊNALTI");
+          t == "VANTAGEM" || t == "PÊNALTI" || t == "SUBSTITUIÇÃO");
   CHECK_EQ(hud.goalCardsShown(), static_cast<int>(m.stats.goals.size()));
   // decisions of the referee are still noted (under the scoreboard)
   hud.onEvent(event(EventType::Offside, 1, kPlayersPerTeam + 9), m);

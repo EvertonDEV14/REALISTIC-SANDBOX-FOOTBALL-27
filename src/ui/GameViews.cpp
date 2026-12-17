@@ -177,6 +177,13 @@ Vector2 slotPosition(const FormationSlot& s, Rectangle p) {
   return {x, y};
 }
 
+Vector2 slotFromPosition(Vector2 q, Rectangle p) {
+  float m = 18;
+  float x = (q.x - (p.x + m + 40)) / std::max(1.0f, p.width - 2 * m - 80);
+  float y = ((p.y + p.height - m - 40) - q.y) / std::max(1.0f, p.height - 2 * m - 96);
+  return {x, y};
+}
+
 void pitchToken(const Player& p, const Kit& kit, Vector2 c, float size, int rating, bool outOfPosition, bool focused, bool picked) {
   Rectangle shirt{c.x - size / 2, c.y - size / 2, size, size};
   if (picked) {

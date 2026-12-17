@@ -21,6 +21,7 @@
 #include "matchday/MatchHud.hpp"
 #include "matchday/MatchIntro.hpp"
 #include "matchday/MatchSession.hpp"
+#include "matchday/TacticsDialog.hpp"
 #include "matchday/ViewOptions.hpp"
 #include "match/MatchAccess.hpp"
 #include "menus/ControlsScreen.hpp"
@@ -156,13 +157,16 @@ class MatchScreen : public Screen {
   void load(App& app);
   void startPlay();
   void updatePlay(App& app, float dt);
-  void dressKeepers(const match::Match& m);
+  void syncFigures(App& app, const match::Match& m);
   void updateCamera(float dt);
   controls::AimInfo aimInfo() const;
   void drawLoading(App& app);
   void drawPause(App& app);
   void drawDiagnostics(App& app);
   void leaveMatch(App& app);
+  // the team whose tactics the player changes (the home side when the
+  // computer plays both)
+  int tacticsTeam() const { return std::max(0, session_->match().config().humanTeam); }
   void measurePerformance(App& app, float dt, bool live);
 
   std::shared_ptr<MatchSetup> setup_;
@@ -180,12 +184,15 @@ class MatchScreen : public Screen {
   AudioManager* menuAudio_ = nullptr;
   bool paused_ = false;
   bool openViewOptions_ = false;  // tour: open the Câmera e HUD dialog on the next frame
+  int openTactics_ = -1;          // tour: open the tactics dialog on the next frame, this slot chosen
+  int tourSlot_ = -1;             // tour: the slot the tactics commands work on
   bool diagnostics_ = false;
   bool snapCamera_ = true;
   bool kickoffWhistled_ = false;
   // players wearing the goalkeeper's kit (the starting keepers, and an outfield
   // player who goes in goal when his keeper is sent off)
   std::array<bool, render::kScenePlayers> keeperDressed_{};
+  size_t subsShown_ = 0;  // substitutions whose player already has his own figure
   // shots of the match camera: the main one, corners and penalties (item 10)
   CameraDirector director_;
   bool penaltyCam_ = false;  // a penalty shot is on screen (aim at its goal, penalty HUD)
@@ -361,17 +368,35 @@ void MatchScreen::update(App& app, float dt) {
   simMs_ = msSince(t0);
 }
 
-void MatchScreen::dressKeepers(const match::Match& m) {
-  // A player who takes over in goal puts on the keeper's kit and gloves.
-  for (int i = 0; i < render::kScenePlayers && i < static_cast<int>(m.players.size()); ++i) {
+void MatchScreen::syncFigures(App& app, const match::Match& m) {
+  // A substitute who comes on gets his own figure (face, build, number,
+  // boots). The match records are read rather than the events, so a change
+  // made at half-time (with the clock stopped) is shown too.
+  for (; subsShown_ < m.stats.subs.size(); ++subsShown_) {
+    int i = m.stats.subs[subsShown_].player;
+    if (i < 0 || i >= render::kScenePlayers || i >= static_cast<int>(m.players.size())) continue;
     const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
-    if (!p.keeper || !p.active || keeperDressed_[static_cast<size_t>(i)]) continue;
-    render::SceneFigure f = bundle_.scene.players[static_cast<size_t>(i)];
-    f.kit = bundle_.config.teams[static_cast<size_t>(m.teamOf(i))].keeperKit;
-    f.role = render::FigureRole::Keeper;
+    const match::TeamSheet& sheet = bundle_.config.teams[static_cast<size_t>(m.teamOf(i))];
+    render::SceneFigure f = matchday::figureFor(p.info, p.keeper ? sheet.keeperKit : sheet.kit, p.keeper);
+    bool missing = false;
+    f.boots = matchday::bootsFor(f.look, app.equipment(), app.paths(), &missing);
+    if (missing) log::warn("Modelo de chuteira de %s não encontrado; usando a chuteira padrão.", p.info.name.c_str());
     bundle_.scene.players[static_cast<size_t>(i)] = f;
     scene_.setPlayerFigure(i, f);
-    keeperDressed_[static_cast<size_t>(i)] = true;
+    keeperDressed_[static_cast<size_t>(i)] = p.keeper;
+  }
+  // A player who takes over in goal puts on the keeper's kit and gloves, and
+  // takes them off when a goalkeeper comes on in his place.
+  for (int i = 0; i < render::kScenePlayers && i < static_cast<int>(m.players.size()); ++i) {
+    const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
+    if (!p.active || p.keeper == keeperDressed_[static_cast<size_t>(i)]) continue;
+    const match::TeamSheet& sheet = bundle_.config.teams[static_cast<size_t>(m.teamOf(i))];
+    render::SceneFigure f = bundle_.scene.players[static_cast<size_t>(i)];
+    f.kit = p.keeper ? sheet.keeperKit : sheet.kit;
+    f.role = p.keeper ? render::FigureRole::Keeper : render::FigureRole::Outfield;
+    bundle_.scene.players[static_cast<size_t>(i)] = f;
+    scene_.setPlayerFigure(i, f);
+    keeperDressed_[static_cast<size_t>(i)] = p.keeper;
   }
 }
 
@@ -400,7 +425,7 @@ void MatchScreen::updatePlay(App& app, float dt) {
     audio_.onEvent(e);
     scene_.onEvent(e);
   }
-  dressKeepers(m);
+  syncFigures(app, m);
   hud_.update(m, paused_ ? 0.0f : dt);
 
   // referee whistle when the kick-off can be taken
@@ -524,8 +549,14 @@ void MatchScreen::drawPause(App& app) {
     openViewOptions_ = false;
     app.openDialog(std::make_unique<ViewOptionsDialog>());
   }
+  if (openTactics_ >= 0) {
+    auto d = std::make_unique<matchday::TacticsDialog>(session_->match(), tacticsTeam());
+    d->select(openTactics_);
+    openTactics_ = -1;
+    app.openDialog(std::move(d));
+  }
   draw::rect(canvas::visibleArea(), Color{2, 4, 12, 150});
-  Rectangle r{(canvas::kWidth - 560) * 0.5f, 250, 560, 600};
+  Rectangle r{(canvas::kWidth - 560) * 0.5f, 210, 560, 684};
   draw::shadow(r, 14, 30, Color{0, 0, 0, 180});
   draw::rounded(r, 14, theme::panelSolid);
   draw::rect({r.x, r.y, r.width, 8}, theme::lime);
@@ -538,12 +569,14 @@ void MatchScreen::drawPause(App& app) {
     Icon icon;
   };
   const Item items[] = {{"Continuar", Icon::Play},
+                        {"Tática e substituições", Icon::Formation},
                         {"Comandos", Icon::Keyboard},
                         {"Câmera e HUD", Icon::Gear},
                         {"Reiniciar partida", Icon::Refresh},
                         {"Sair da partida", Icon::Power}};
+  constexpr int kItems = static_cast<int>(sizeof(items) / sizeof(items[0]));
   int chosen = -1;
-  for (int i = 0; i < 5; ++i) {
+  for (int i = 0; i < kItems; ++i) {
     widgets::ButtonOpts bo;
     bo.style = i == 0 ? widgets::Style::Primary : widgets::Style::Secondary;
     bo.icon = items[i].icon;
@@ -558,15 +591,16 @@ void MatchScreen::drawPause(App& app) {
   }
   switch (chosen) {
     case 0: paused_ = false; break;
-    case 1: app.openDialog(std::make_unique<CommandsDialog>()); break;
-    case 2: app.openDialog(std::make_unique<ViewOptionsDialog>()); break;
-    case 3: {
+    case 1: app.openDialog(matchday::makeTacticsDialog(session_->match(), tacticsTeam())); break;
+    case 2: app.openDialog(std::make_unique<CommandsDialog>()); break;
+    case 3: app.openDialog(std::make_unique<ViewOptionsDialog>()); break;
+    case 4: {
       auto setup = setup_;
       app.confirm("Reiniciar partida", "A partida começará de novo, do apito inicial.", "Reiniciar",
                   [&app, setup] { app.replace(makeMatchScreen(setup)); });
       break;
     }
-    case 4: leaveMatch(app); break;
+    case 5: leaveMatch(app); break;
     default: break;
   }
 }
@@ -612,17 +646,23 @@ void MatchScreen::frame(App& app) {
       WidgetId go = wid("sum.second");
       ui().setDefaultFocus(go);
       primary.icon = Icon::Play;
-      if (widgets::button(go, {panel.x + panel.width - bw, by, bw, 68}, "Iniciar 2º tempo", primary)) {
+      float wGo = panel.width - (250.0f + 220.0f + 270.0f + 16.0f * 3);
+      if (widgets::button(go, {panel.x + panel.width - wGo, by, wGo, 68}, "Iniciar 2º tempo", primary)) {
         session_->match().continueAfterBreak();
         hud_.clearMessages();
         stage_ = Stage::Play;
         snapCamera_ = true;
       }
+      // four buttons share the width under the summary
+      const float gap = 16.0f, wQuit = 250.0f, wCmd = 220.0f, wTac = 270.0f;
+      secondary.icon = Icon::Formation;
+      if (widgets::button(wid("sum.tactics"), {panel.x + wQuit + wCmd + gap * 2, by, wTac, 68}, "Táticas", secondary))
+        app.openDialog(matchday::makeTacticsDialog(session_->match(), tacticsTeam()));
       secondary.icon = Icon::Keyboard;
-      if (widgets::button(wid("sum.cmd"), {panel.x + panel.width - bw * 2 - 20, by, bw, 68}, "Comandos", secondary))
+      if (widgets::button(wid("sum.cmd"), {panel.x + wQuit + gap, by, wCmd, 68}, "Comandos", secondary))
         app.openDialog(std::make_unique<CommandsDialog>());
       secondary.icon = Icon::Power;
-      if (widgets::button(wid("sum.quit"), {panel.x, by, bw, 68}, "Sair da partida", secondary)) leaveMatch(app);
+      if (widgets::button(wid("sum.quit"), {panel.x, by, wQuit, 68}, "Sair da partida", secondary)) leaveMatch(app);
     } else {
       WidgetId again = wid("sum.again");
       ui().setDefaultFocus(again);
@@ -720,6 +760,40 @@ bool MatchScreen::command(std::string_view c) {
       match::MatchAccess::scoreGoal(m, m.first(team) + match::kPlayersPerTeam - 1);
   } else if (c == "pause") {
     paused_ = true;
+  } else if (c == "tactics" || c == "tactics-drag" || c == "tactics-sub" || c == "sub-stoppage") {
+    // the tactics of the player's team with a central midfielder chosen; his
+    // place dragged forward and a role picked; a substitute asked for him;
+    // then a stoppage (a throw-in by his touchline) for the change
+    int team = tacticsTeam();
+    if (c == "tactics" || tourSlot_ < 1) {
+      tourSlot_ = 6;
+      for (int k = match::kPlayersPerTeam - 1; k >= 1; --k)
+        if (m.slotPos(team, k) == Pos::CM && m.playerInSlot(team, k) >= 0) tourSlot_ = k;
+    }
+    const int slot = tourSlot_;
+    int who = m.playerInSlot(team, slot);
+    if (c == "tactics") {
+      paused_ = true;
+      openTactics_ = slot;
+    } else if (c == "tactics-drag") {
+      Vector2 at = m.slotSpot(team, slot);
+      m.moveSlot(team, slot, Vector2{at.x, at.y + 0.14f});
+      m.setSlotRole(team, slot, match::PlayerRole::CentralMidfielder);
+    } else if (c == "tactics-sub" && who >= 0) {
+      const match::TeamState& ts = m.teams[static_cast<size_t>(team)];
+      int best = -1, bestRating = -1;
+      for (size_t b = 0; b < ts.bench.size(); ++b) {
+        if (ts.benchUsed[b] || ts.bench[b].isGoalkeeper()) continue;
+        int r = ratingInSlot(ts.bench[b], m.slotPos(team, slot));
+        if (r > bestRating) bestRating = r, best = static_cast<int>(b);
+      }
+      if (best >= 0) m.requestSubstitution(team, who, best);
+    } else if (c == "sub-stoppage" && who >= 0 && m.phase() == Phase::Play) {
+      Vector2 at = m.players[static_cast<size_t>(who)].body.pos;
+      float side = at.y >= 0.0f ? 1.0f : -1.0f;
+      Vector2 spot{std::clamp(at.x, -48.0f, 48.0f), side * 34.0f};
+      match::MatchAccess::startRestart(m, RestartKind::ThrowIn, 1 - team, spot);
+    }
   } else if (c == "view-options") {
     paused_ = true;
     openViewOptions_ = true;

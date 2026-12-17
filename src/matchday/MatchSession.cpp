@@ -79,7 +79,7 @@ void MatchSession::fillFrame(render::SceneFrame& out, float presentationTime) co
   for (int i = 0; i < render::kScenePlayers && i < static_cast<int>(m.players.size()); ++i) {
     auto k = static_cast<size_t>(i);
     out.players[k] = lerpBody(prevPlayers_[k], m.players[k].body, t);
-    out.active[k] = m.players[k].active;
+    out.active[k] = m.players[k].active || m.players[k].leaving;  // drawn while walking off
   }
   for (int j = 0; j < render::kSceneOfficials; ++j) {
     auto k = static_cast<size_t>(j);

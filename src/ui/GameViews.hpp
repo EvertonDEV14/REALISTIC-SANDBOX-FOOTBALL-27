@@ -31,6 +31,9 @@ void ratingTriplet(const TeamRatings& t, Rectangle r, Color text, Color caption,
 void pitch(Rectangle r);
 // Position of a formation slot inside a pitch rectangle.
 Vector2 slotPosition(const FormationSlot& s, Rectangle pitchRect);
+// The inverse: slot coordinates (x 0 left .. 1 right, y 0 own goal .. 1
+// attack) of a point of the pitch rectangle (not clamped).
+Vector2 slotFromPosition(Vector2 point, Rectangle pitchRect);
 // Player marker on the pitch: shirt with number, name and rating.
 void pitchToken(const Player& p, const Kit& kit, Vector2 center, float size, int rating, bool outOfPosition, bool focused,
                 bool picked);

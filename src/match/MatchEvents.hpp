@@ -46,7 +46,7 @@ enum class EventType : uint8_t {
   Kickoff,
   HalfTime,
   FullTime,
-  Substitution,  // player = match index replaced (new player already in place)
+  Substitution,  // player = match index replaced (new player already in place), extra = bench index
   RestartTaken,  // extra = RestartKind
   Danger,        // dangerous attack (value 0..1)
   NearMiss,      // shot close to the goal
@@ -82,6 +82,16 @@ struct CardRecord {
   std::string name;
 };
 
+struct SubRecord {
+  int team = 0;
+  int player = -1;  // match index (the substitute plays with it now)
+  int minute = 0;   // displayed minute
+  int added = 0;
+  bool halfTime = false;
+  std::string outName, inName;
+  std::string outId, inId;
+};
+
 struct TeamStats {
   int goals = 0;
   int shots = 0, shotsOnTarget = 0;
@@ -97,6 +107,7 @@ struct MatchStats {
   std::array<TeamStats, 2> team{};
   std::vector<GoalRecord> goals;
   std::vector<CardRecord> cards;
+  std::vector<SubRecord> subs;
   int possessionPercent(int t) const {
     float a = team[0].possessionTime, b = team[1].possessionTime;
     if (a + b < 1e-3f) return 50;

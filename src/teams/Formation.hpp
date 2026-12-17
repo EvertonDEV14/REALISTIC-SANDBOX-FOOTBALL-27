@@ -43,6 +43,10 @@ struct TeamRatings {
   float stars = 0.5f;  // 0.5 .. 5.0
 };
 
+// Minimum-cost assignment of `rows` to `cols` >= rows (cost[row][col]): the
+// column given to each row.
+std::vector<int> minCostAssignment(const std::vector<std::vector<int>>& cost, int rows, int cols);
+
 // Keeps the same starting players and moves them to the best slots of another formation.
 Lineup changeFormation(const std::vector<Player>& squad, const Lineup& current, const Formation& f);
 

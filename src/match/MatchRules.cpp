@@ -366,7 +366,7 @@ void Match::chooseTaker() {
       case RestartKind::Kickoff: {
         if (p.keeper) continue;
         // the most advanced player
-        v = static_cast<float>(teams[t].formation->slots[p.slot].y) * 10.0f;
+        v = slotSpot(t, p.slot).y * 10.0f;
         break;
       }
       default:
@@ -387,7 +387,8 @@ void Match::updateRestart() {
   // Everybody must respect the distances before the ball can be played; a
   // player who cannot get clear does not hold the game up for ever.
   if (phase_ == Phase::Kickoff) {
-    if (!restart.ready && restart.timer > 1.0f && (zones::allClear(*this, kZoneTolerance) || restart.timer > kZoneWait)) {
+    if (!restart.ready && restart.timer > 1.0f && !substitutionUnderway() &&
+        (zones::allClear(*this, kZoneTolerance) || restart.timer > kZoneWait)) {
       restart.ready = true;
       restart.readyTime = restart.timer;
     }
@@ -413,7 +414,7 @@ void Match::updateRestart() {
     // ready at the start of his run-up, once the others have cleared the area
     bool set = restart.stage == PrepStage::Set;
     bool clearNow = zones::allClear(*this, kZoneTolerance) || restart.stageTime >= kZoneWait;
-    if (set && clearNow) {
+    if (set && clearNow && !substitutionUnderway()) {
       restart.ready = true;
       restart.readyTime = restart.timer;
     }
@@ -448,7 +449,7 @@ void Match::updateRestart() {
     atBall = true;
   }
   bool clear = zones::allClear(*this, kZoneTolerance) || restart.timer >= minTime + kZoneWait;
-  if (atBall && restart.timer >= minTime && clear) {
+  if (atBall && restart.timer >= minTime && clear && !substitutionUnderway()) {
     restart.ready = true;
     restart.readyTime = restart.timer;
     // a penalty: the kick, once ordered, is struck at the end of the run-up
@@ -503,7 +504,7 @@ void Match::setupKickoff(int team, bool resetPositions) {
       p.recover = 0.0f;
       p.touchCooldown = 0.0f;
       if (!p.active) continue;
-      const FormationSlot& s = teams[p.team].formation->slots[p.slot];
+      const Vector2 s = slotSpot(p.team, p.slot);
       float dir = static_cast<float>(attackDir(p.team));
       float x = dir * (-kHalfLength + s.y * kHalfLength * 0.98f);
       float z = dir * (s.x - 0.5f) * 2.0f * kHalfWidth * 0.82f;
@@ -533,7 +534,7 @@ void Match::setupKickoff(int team, bool resetPositions) {
       for (int k = 0; k < kPlayersPerTeam; ++k) {
         int i = first(team) + k;
         if (i == restart.taker || !players[i].active || players[i].keeper) continue;
-        float y = teams[team].formation->slots[players[i].slot].y;
+        float y = slotSpot(team, players[i].slot).y;
         if (y > bestY) {
           bestY = y;
           partner = i;
@@ -578,6 +579,16 @@ void Match::endHalf() {
   // comes after it
   for (auto& pc : pendingCards) giveCard(pc.player, pc.kind);
   pendingCards.clear();
+  // a substitution under way is completed; the ones asked for are made in
+  // the dressing room (none after the final whistle)
+  for (int i = 0; i < static_cast<int>(players.size()); ++i) {
+    MatchPlayer& p = players[i];
+    if (!p.leaving) continue;
+    if (p.subBench >= 0) bringOn(i, p.subBench);
+    else p.leaving = false;
+  }
+  std::vector<PendingSub> waiting;
+  waiting.swap(pendingSubs_);
   MatchEvent e;
   e.type = half_ == 1 ? EventType::HalfTime : EventType::FullTime;
   events.push_back(e);
@@ -595,6 +606,9 @@ void Match::endHalf() {
     p.body.holdingBall = false;
     if (p.body.act == Act::GkHold) p.body.act = Act::None;
   }
+  if (phase_ == Phase::HalfTime)
+    for (const PendingSub& w : waiting)
+      if (checkSubstitution(w.team, w.out, w.bench) == SubCheck::Ok) bringOn(w.out, w.bench);
   // the ball is not stopped in the air: it goes on as it was (Match::step)
 }
 

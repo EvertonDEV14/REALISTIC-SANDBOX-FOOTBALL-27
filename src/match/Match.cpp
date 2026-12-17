@@ -114,6 +114,10 @@ void Match::setupTeams() {
       p.body.height = p.info.heightCm > 0 ? static_cast<float>(p.info.heightCm) / 100.0f : 1.80f;
       p.energy = 1.0f;
     }
+    teams[t].bench = sheet.bench;
+    teams[t].benchUsed.assign(sheet.bench.size(), false);
+    initTactics(t);
+    syncRoles(t);
   }
 }
 
@@ -305,6 +309,8 @@ void Match::step() {
   }
 
   updateClock();
+  // substitutions asked for start at a stoppage (MatchTactics.cpp)
+  updateSubstitutions();
 
   // Ball path used by everybody this step.
   physics.predict(ball, kPathDt, kPathCount, ballPath.data());
@@ -361,6 +367,7 @@ void Match::step() {
     movePlayer(i, commands[i]);
     updateActions(i);
   }
+  updateLeaving();  // players walking off (a substitution)
 
   prevBallPos = ball.pos;
   updateBall();

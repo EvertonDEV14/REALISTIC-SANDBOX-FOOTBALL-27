@@ -9,6 +9,7 @@
 #include "match/MatchEvents.hpp"
 #include "match/MatchPlayer.hpp"
 #include "match/RestartZones.hpp"
+#include "match/Tactics.hpp"
 #include "teams/Formation.hpp"
 #include "teams/Kit.hpp"
 
@@ -34,6 +35,9 @@ struct MatchConfig {
   int difficulty = 2;        // 0..4 (CPU strength)
   int humanTeam = 0;         // team controlled with keyboard + mouse, -1 = CPU x CPU
   bool offside = true;
+  // The computer makes substitutions for the teams it controls (tired
+  // players after the hour; the human team never: the player decides).
+  bool cpuSubstitutions = true;
   bool wetPitch = false;     // rain: faster, lower bounces
   NetTension netTension = NetTension::Loose;  // how the goal nets catch the ball
   uint64_t seed = 1;
@@ -161,10 +165,46 @@ struct TeamBrain {
 struct TeamState {
   int score = 0;
   int attackDir = 1;  // +1: attacks the goal at +X
-  const Formation* formation = nullptr;
+  const Formation* formation = nullptr;  // the formation chosen last (the shape may have been dragged since)
   TeamBrain brain;
   float possessionSeconds = 0.0f;
+  // Tactics (Etapa 3): where each slot plays (x 0 left .. 1 right, y 0 own
+  // goal .. 1 opponents' goal), the position that spot is and the role
+  // asked of it. Set from the formation; changed during a pause.
+  Shape shape{};
+  std::array<Pos, 11> slotPos{};
+  std::array<PlayerRole, 11> roles{};
+  bool shapeEdited = false;  // dragged away from the formation
+  // Substitutes: who is on the bench and whether he already came on (a
+  // player taken off never comes back: he is not on the bench).
+  std::vector<Player> bench;
+  std::vector<bool> benchUsed;
+  int subsMade = 0;
+  int subStops = 0;        // stoppages used to make substitutions (half-time does not count)
+  bool stopOpen = false;   // the current stoppage is already one of them
+  float lastCpuSub = -1e9f;  // sim time of the computer's last substitution
 };
+
+// A substitution asked for, made at the next stoppage: `out` leaves the
+// pitch, then the bench player comes on in his place (match index `out`).
+struct PendingSub {
+  int team = 0;
+  int out = -1;
+  int bench = -1;
+  bool started = false;  // he is walking off
+};
+
+// Why a substitution cannot be made (SubCheck::Ok: it can).
+enum class SubCheck : uint8_t {
+  Ok,
+  Finished,      // the match is over
+  NotOnPitch,    // the player is not playing (sent off, already substituted)
+  BenchInvalid,  // not a bench player, or he already came on
+  NoneLeft,      // the five substitutions are used
+  NoStopsLeft,   // the three stoppages for them are used
+  Pending,       // one of the two is already in a substitution asked for
+};
+const char* subCheckMessage(SubCheck c);
 
 // Pending foul waiting for the next stoppage (advantage played).
 struct PendingCard {
@@ -199,6 +239,44 @@ class Match {
   // How the penalty being prepared will be taken (before the kick is
   // ordered): the taker goes to the start of that run-up.
   void setPenaltyStyle(PenaltyStyle s);
+
+  // ---- Tactics (Etapa 3; the screen pauses the match to change them) ----
+  Vector2 slotSpot(int team, int slot) const { return teams[team & 1].shape[static_cast<size_t>(slot)]; }
+  Pos slotPos(int team, int slot) const { return teams[team & 1].slotPos[static_cast<size_t>(slot)]; }
+  PlayerRole slotRole(int team, int slot) const { return teams[team & 1].roles[static_cast<size_t>(slot)]; }
+  RoleTuning tuningOf(int i) const;
+  // Player of `team` playing in `slot` (-1: nobody, the slot of a player sent off).
+  int playerInSlot(int team, int slot) const;
+  // Slots in use by a player on the pitch.
+  std::array<bool, 11> usedSlots(int team) const;
+  // Where a slot of the shape would go if dragged to `want` (inside the area
+  // outfield players may use, clear of the other slots; the goalkeeper's
+  // slot does not move): false when there is no room near it.
+  bool resolveSlotSpot(int team, int slot, Vector2 want, Vector2* out) const;
+  // Drags a slot: the resolved spot; a spot in another zone of the pitch
+  // turns the slot into that position (a midfielder taken to the forward
+  // line becomes a forward) with its natural role.
+  bool moveSlot(int team, int slot, Vector2 want);
+  bool setSlotRole(int team, int slot, PlayerRole role);
+  // A formation from the list: its shape, positions and natural roles; the
+  // players on the pitch are given the slots that suit them best (the
+  // goalkeeper stays in goal).
+  void setFormation(int team, const Formation& f);
+  // Two players of the team exchange their places (not the goalkeeper).
+  bool swapSlots(int team, int slotA, int slotB);
+
+  // ---- Substitutions ----
+  SubCheck checkSubstitution(int team, int out, int bench) const;
+  // Asks for a substitution: made at once at half-time, otherwise at the
+  // next stoppage (the player walks off by the nearest point of the
+  // boundary, then the substitute comes on at the halfway line).
+  SubCheck requestSubstitution(int team, int out, int bench);
+  bool cancelSubstitution(int team, int out);
+  const std::vector<PendingSub>& pendingSubs() const { return pendingSubs_; }
+  int subsLeft(int team) const;
+  int subStopsLeft(int team) const;
+  // A player walking off the pitch holds the restart up.
+  bool substitutionUnderway() const;
 
   // ---- State ----
   const MatchConfig& config() const { return cfg_; }
@@ -314,6 +392,15 @@ class Match {
   void keeperHands(int i);
   void autoSwitch();
   void emit(EventType t, int team = -1, int player = -1, float value = 0.0f, int other = -1, int extra = 0);
+  // Tactics.cpp / substitutions (MatchSubs.cpp)
+  void initTactics(int team);
+  void syncRoles(int team);
+  void updateSubstitutions();
+  void startSubstitution(PendingSub& s);
+  void updateLeaving();
+  void bringOn(int i, int bench);
+  void cpuSubstitutions();
+  bool subsMayStart() const;
 
   // MatchRules.cpp
   void checkGoalAndOut();
@@ -377,6 +464,7 @@ class Match {
   int touchCount_ = 0;
   float lastShotTime_ = -100.0f;
   int pendingGoalEnd_ = 0;
+  std::vector<PendingSub> pendingSubs_;
 
  public:
   // internal flags exposed for the AI modules

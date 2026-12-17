@@ -78,7 +78,10 @@ Vector2 Match::shapePosition(int i) const {
   const MatchPlayer& p = players[i];
   int t = p.team;
   float dir = static_cast<float>(attackDir(t));
-  const FormationSlot& s = teams[t].formation->slots[p.slot];
+  // the slot's spot in the team shape (dragged during a pause, or the
+  // formation's) and what its role asks: higher or deeper, wider or narrower
+  const Vector2 s = slotSpot(t, p.slot);
+  const RoleTuning rt = tuningOf(i);
   int pt = possessionTeam();
   bool attack = pt == t;
   // During a restart the shape is set from where the ball will be put (it is
@@ -98,14 +101,14 @@ Vector2 Match::shapePosition(int i) const {
     width = 2.0f * kHalfWidth * 0.62f;
   }
   float f = (s.y - 0.22f) / (0.82f - 0.22f);
-  float x = defLine + f * span;
-  float z = (s.x - 0.5f) * width;
+  float x = defLine + f * span + (attack ? rt.attackDepth : rt.defendDepth);
+  float z = (s.x - 0.5f) * width * rt.width;
   // shift towards the ball side
   float bz = b.y * dir;  // ball lateral position in team coordinates (right +)
   z += bz * (attack ? 0.18f : 0.38f);
 
   // Attackers stay (almost) onside when the team has the ball.
-  if (attack && f > 0.6f) {
+  if (attack && (f > 0.6f || rt.attackDepth > 0.0f)) {
     float line = offsideLine(other(t)) * dir;
     float maxX = std::max(line - 0.6f, bx);
     x = std::min(x, maxX);
@@ -315,10 +318,10 @@ void attackSupport(Match& m, int team, std::array<bool, 22>& done) {
     }
     Vector2 target = m.shapePosition(i);
     float urgency = 0.4f;
-    // attacking runs: forwards and wide players attack the space behind the
-    // defence when the carrier can play forward.
-    bool forward = p.role == Pos::ST || p.role == Pos::LW || p.role == Pos::RW || p.role == Pos::CAM ||
-                   p.role == Pos::LM || p.role == Pos::RM;
+    // attacking runs: forwards and wide players (and whoever's role asks for
+    // them) attack the space behind the defence when the carrier can play forward.
+    const float runs = m.tuningOf(i).runs;
+    bool forward = runs > 0.0f;
     if (carrier >= 0 && forward) {
       const MatchPlayer& cp = m.players[carrier];
       float cx = fwd(m, team, cp.body.pos.x);
@@ -328,7 +331,7 @@ void attackSupport(Match& m, int team, std::array<bool, 22>& done) {
         float px = fwd(m, team, p.body.pos.x);
         bool canRun = facingFwd && cx > -10.0f && px > line - 4.0f && px < line + 0.3f;
         p.aiTarget = Vector2{0, 0};
-        if (canRun && chance(m.rng(), 0.35f + 0.3f * p.sk.positioning)) {
+        if (canRun && chance(m.rng(), std::min(0.95f, (0.35f + 0.3f * p.sk.positioning) * runs))) {
           float depth = clampf(kHalfLength - 8.0f - line, 4.0f, 18.0f);
           float runX = (line + depth) * dir;
           float runZ = clampf(p.body.pos.y + frand(m.rng(), -6.0f, 6.0f) * dir, -kHalfWidth + 3, kHalfWidth - 3);

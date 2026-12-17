@@ -295,6 +295,26 @@ class ScreenshotTour : public AppDriver {
         {"30d-partida-gol-painel", [](App&) {}, 2.4f},
         {"31-partida-pausa", [](App& a) { matchScreenCommand(a.top(), "pause"); }, 0.4f},
         {"31b-partida-camera-hud", [](App& a) { matchScreenCommand(a.top(), "view-options"); }, 0.5f},
+        // tactics in the pause (Etapa 3): the board with a central midfielder
+        // chosen (roles, bench); his place dragged forward with a role picked;
+        // a substitute asked for him; the stoppage where he walks off by the
+        // nearest line, and the substitute coming on at the halfway line
+        {"31c-partida-tatica",
+         [](App& a) {
+           a.closeDialogs();
+           matchScreenCommand(a.top(), "tactics");
+         },
+         0.6f},
+        {"31d-partida-tatica-ajustada", [](App& a) { matchScreenCommand(a.top(), "tactics-drag"); }, 0.4f},
+        {"31e-partida-substituicao-pedida", [](App& a) { matchScreenCommand(a.top(), "tactics-sub"); }, 0.4f},
+        {"31f-partida-substituicao-saida",
+         [](App& a) {
+           a.closeDialogs();
+           matchScreenCommand(a.top(), "resume");
+           matchScreenCommand(a.top(), "sub-stoppage");
+         },
+         3.0f},
+        {"31g-partida-substituicao-entrada", [](App&) {}, 6.0f},
         {"32-partida-intervalo",
          [](App& a) {
            a.closeDialogs();

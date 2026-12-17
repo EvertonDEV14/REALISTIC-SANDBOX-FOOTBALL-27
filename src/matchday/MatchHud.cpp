@@ -157,6 +157,16 @@ void MatchHud::onEvent(const MatchEvent& e, const Match& m) {
     case EventType::Advantage:
       push("VANTAGEM", e.team >= 0 ? teams_[static_cast<size_t>(e.team & 1)].name : std::string(), theme::success, 1.8f);
       break;
+    case EventType::Substitution: {
+      // the match records who went off and who came on
+      for (auto it = m.stats.subs.rbegin(); it != m.stats.subs.rend(); ++it) {
+        if (it->player != e.player) continue;
+        std::string team = teams_[static_cast<size_t>(it->team & 1)].name;
+        push("SUBSTITUIÇÃO", team + "  ·  sai " + it->outName + ", entra " + it->inName, theme::info, 4.0f);
+        break;
+      }
+      break;
+    }
     default:
       break;
   }
@@ -785,7 +795,7 @@ Rectangle MatchHud::drawSummary(const Match& m, bool fullTime) {
   for (const GoalRecord& g : m.stats.goals) lines[g.team & 1] = std::min(4, lines[g.team & 1] + 1);
   int scorerLines = std::max(lines[0], lines[1]);
   float statsOffset = 286.0f + (scorerLines > 0 ? 26.0f * scorerLines + 16.0f : 0.0f);
-  float height = statsOffset + 10 * 40.0f + 12.0f;
+  float height = statsOffset + 11 * 40.0f + 12.0f;
   float top = std::max(40.0f, (canvas::kHeight - (height + 24.0f + 70.0f)) * 0.5f);
   Rectangle r{(canvas::kWidth - 1060) * 0.5f, top, 1060, height};
   draw::gradientV(canvas::visibleArea(), Color{5, 8, 23, 120}, Color{5, 8, 23, 200});
@@ -836,7 +846,8 @@ Rectangle MatchHud::drawSummary(const Match& m, bool fullTime) {
                       {"Escanteios", a.corners, b.corners, false},
                       {"Impedimentos", a.offsides, b.offsides, false},
                       {"Defesas", a.saves, b.saves, false},
-                      {"Cartões", a.yellow + a.red, b.yellow + b.red, false}};
+                      {"Cartões", a.yellow + a.red, b.yellow + b.red, false},
+                      {"Substituições", a.substitutions, b.substitutions, false}};
   float y = r.y + statsOffset;
   for (const Row& row : rows) {
     drawTextBox(row.label, {cx - 160, y, 320, 30}, ts(Face::Heading, 24, theme::textSoft), HAlign::Center);

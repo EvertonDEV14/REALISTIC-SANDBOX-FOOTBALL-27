@@ -226,7 +226,15 @@ struct MatchPlayer {
   // state
   Body body;
   float energy = 1.0f;     // stamina 0..1
-  bool active = true;      // on the pitch (false after a red card)
+  bool active = true;      // on the pitch (false after a red card, or while walking off)
+  // Walking off the pitch (substituted): drawn, but out of the game. He
+  // leaves at `exitTo`; then `subBench` (the bench player replacing him)
+  // comes on with this match index.
+  bool leaving = false;
+  Vector2 exitTo{0.0f, 0.0f};
+  float leaveTime = 0.0f;
+  int subBench = -1;
+  float onSince = 0.0f;    // game minute he came on (0: started the match)
   int yellows = 0;
   float touchCooldown = 0.0f;  // cannot control the ball right after kicking
   float recover = 0.0f;        // stumble / recovery time (cannot act)

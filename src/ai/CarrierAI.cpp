@@ -59,7 +59,7 @@ Option bestShot(Match& m, int i) {
     o.order.aimHeight = frand(m.rng(), 0.1f, 0.65f);
   }
   float willing = 0.75f + 0.5f * m.teams[t].brain.riskTaking;
-  o.value = q * 2.4f * willing - (d > 25.0f ? 0.15f : 0.0f);
+  o.value = q * 2.4f * willing - (d > 25.0f ? 0.15f : 0.0f) + m.tuningOf(i).shoot;
   return o;
 }
 
@@ -67,6 +67,7 @@ Option bestPass(Match& m, int i, float pressure) {
   Option best;
   MatchPlayer& p = m.players[i];
   int t = p.team;
+  const RoleTuning rt = m.tuningOf(i);  // what his role asks (zero for the natural role)
   Vector2 pos = p.body.pos;
   float dir = static_cast<float>(m.attackDir(t));
   float line = m.offsideLine(other(t)) * dir;
@@ -121,6 +122,7 @@ Option bestPass(Match& m, int i, float pressure) {
       if (safe < 0.35f) v -= 0.6f;
       v -= d > 30.0f ? 0.3f : 0.0f;
       if (r.keeper) v -= 0.35f;
+      v += rt.pass;
       if (v > best.value) {
         best.value = v;
         best.kick = true;
@@ -155,6 +157,7 @@ Option bestPass(Match& m, int i, float pressure) {
       float v = 0.1f + gain * 2.8f + clampf(race, -1.0f, 1.0f) * 0.6f - (1.0f - safe) * 1.6f;
       if (race < 0.2f) v -= 1.0f;
       v *= 0.7f + 0.5f * p.sk.vision;
+      v += rt.through;
       if (v > best.value) {
         best.value = v;
         best.kick = true;
@@ -195,7 +198,7 @@ Option bestPass(Match& m, int i, float pressure) {
     if (bestR >= 0) {
       Vector2 rp = m.players[bestR].body.pos;
       Vector2 tgt{rp.x + dir * 1.0f, rp.y * 0.8f};
-      float v = 0.35f + 0.08f * bestQ + 0.3f * p.sk.crossing - pressure * 0.2f;
+      float v = 0.35f + 0.08f * bestQ + 0.3f * p.sk.crossing - pressure * 0.2f + rt.cross;
       if (v > best.value) {
         best.value = v;
         best.kick = true;
@@ -209,6 +212,7 @@ Option bestPass(Match& m, int i, float pressure) {
 Option bestDribble(Match& m, int i) {
   Option best;
   MatchPlayer& p = m.players[i];
+  const float dribbleBias = m.tuningOf(i).dribble;
   int t = p.team;
   float dir = static_cast<float>(m.attackDir(t));
   Vector2 pos = p.body.pos;
@@ -233,6 +237,7 @@ Option bestDribble(Match& m, int i) {
     float gain = threat(m, t, ahead) - threat(m, t, pos);
     float v = gain * 2.0f + clampf(space / 5.0f, 0.0f, 1.2f) * 0.45f - 0.05f * std::fabs(static_cast<float>(k));
     v *= 0.7f + 0.5f * p.sk.dribbling;
+    v += dribbleBias;
     if (v > best.value) {
       best.value = v;
       best.dribbleDir = d;

@@ -112,6 +112,36 @@ sair). Mire com o mouse no gol e escolha o estilo com **T**:
 No pênalti contra, escolha o salto do goleiro com as teclas de movimento; na
 paradinha, segurar um lado quando o cobrador para faz o goleiro cair antes.
 
+### Tática e substituições
+
+Na pausa (**Esc** → **Tática e substituições**) e no intervalo (botão
+**Táticas**) abre-se o campo do seu time:
+
+- **Arraste um jogador** para mudar o lugar dele na formação. A posição
+  final é sempre válida: dentro do campo, longe dos companheiros (sem dois
+  jogadores no mesmo ponto) e com o goleiro no gol. Levado para outra zona
+  do campo, o jogador passa a jogar na posição dela (um meio-campista
+  levado ao ataque vira atacante). **Restaurar** volta à formação original
+  e as setas de **Formação** trocam o esquema; cada jogador vai para o lugar
+  em que rende mais.
+- **Clique em um jogador** para escolher a **função** da posição dele. Cada
+  posição tem as suas; no meio-campo central, por exemplo: **volante**
+  (fica à frente da defesa e quase não chuta), **meio-campista central**
+  (equilibrado) e **meia ofensivo** (joga atrás dos atacantes, infiltra e
+  chuta mais). A função muda onde ele se posiciona com e sem a bola, se
+  ataca o espaço e o que prefere fazer com ela (passe, passe em
+  profundidade, cruzamento, drible ou chute). "Trocar de posição" troca dois
+  jogadores de lugar.
+- **Substituições**: escolha o reserva no banco. Durante o jogo a troca é
+  feita na próxima parada: o jogador que sai caminha até o ponto mais
+  próximo da linha (ele deixa de jogar no mesmo instante e não volta) e o
+  reserva entra pelo meio-campo, do lado dos bancos; a partida espera a
+  troca terminar e cada troca soma 30 segundos aos acréscimos. Valem as
+  regras usuais: **5 substituições em até 3 paradas** (as feitas no
+  intervalo não contam parada) e quem saiu não volta. No intervalo a troca é
+  feita na hora. O computador também substitui, a partir dos 58 minutos, os
+  jogadores mais cansados ou pendurados com cartão.
+
 Ao fim de cada tempo, com os acréscimos esgotados, o árbitro só apita quando
 a jogada termina: um ataque perigoso segue até acabar; escanteio, pênalti e
 faltas ou laterais no ataque são cobrados e concluídos; com a bola no

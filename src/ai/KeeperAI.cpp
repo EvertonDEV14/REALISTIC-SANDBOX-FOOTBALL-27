@@ -155,7 +155,9 @@ Vector2 keeperSpot(const Match& m, int i, Vector2 ref) {
   float far = clampf((bs.dist - 28.0f) / 14.0f, 0.0f, 1.0f);
   if (far > 0.0f) {
     float space = defensiveLineDepth(m, i) - 16.0f;
-    depth += far * clampf(space * 0.25f, 0.0f, 3.0f) * (0.6f + 0.4f * p.sk.gkPositioning);
+    // a sweeper keeper (role) stands much higher behind a high line
+    float sweep = m.tuningOf(i).sweep;
+    depth += far * clampf(space * (0.25f + 0.2f * sweep), 0.0f, 3.0f + 4.0f * sweep) * (0.6f + 0.4f * p.sk.gkPositioning);
   }
   Vector2 tgt = alongBisector(bs, goal, ownEnd, depth);
   float wide = clampf((std::fabs(ref.y) - 12.0f) / 10.0f, 0.0f, 1.0f);
