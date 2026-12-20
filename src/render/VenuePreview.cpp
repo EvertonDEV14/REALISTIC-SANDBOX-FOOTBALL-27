@@ -124,9 +124,9 @@ void VenuePreview::render(int w, int h, VenueView view, float time, float dt) {
   mood.cheer = {0.85f * wave, 0.0f, 0.2f * wave};
   scene_.update(f, mood, std::clamp(dt, 0.0f, 0.1f));
   Camera3D cam = cameraFor(view, time);
-  std::array<bool, kSectionCount> visible;
-  visible.fill(true);
-  if (view != VenueView::Aerial) visible = visibleSectionsFor(cam, scene_.stadium().standFront());
+  // the TV camera sees the pitch through the stand it is over, as in a match
+  std::array<bool, kSectionCount> visible =
+      visibleSectionsFor(cam, static_cast<float>(w) / static_cast<float>(h), scene_.stadium().standVolumes(), view == VenueView::Broadcast);
   scene_.renderInto(rt_, cam, f, mood, visible);
   drawn_ = true;
 }

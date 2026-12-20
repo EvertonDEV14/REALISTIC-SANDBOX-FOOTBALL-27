@@ -485,7 +485,8 @@ void MatchScreen::drawWorld(App& app) {
   auto t0 = Clock::now();
   (void)app;
   float scale = std::clamp(bundle_.renderScale, 0.5f, 1.0f);
-  scene_.render(cam_.camera(), frame_, session_->crowd().mood(), cam_.visibleSections(scene_.stadium().standFront()), scale);
+  float aspect = static_cast<float>(GetRenderWidth()) / static_cast<float>(std::max(1, GetRenderHeight()));
+  scene_.render(cam_.camera(), frame_, session_->crowd().mood(), cam_.visibleSections(aspect, scene_.stadium().standVolumes()), scale);
   renderMs_ = renderMs_ * 0.9f + msSince(t0) * 0.1f;
 }
 

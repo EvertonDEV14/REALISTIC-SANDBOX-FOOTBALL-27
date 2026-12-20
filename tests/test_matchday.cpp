@@ -1,5 +1,6 @@
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 #include "TestFramework.hpp"
@@ -250,9 +251,16 @@ TEST_CASE("câmera: enquadramento constante em todo o campo e pênalti atrás da
   // the stand the main camera sits in is hidden
   render::MatchCamera cam;
   for (int f = 0; f < 600; ++f) cam.follow(m, {0, 0.11f, 20.0f}, {0, 0, 0}, {0, 20.0f}, false, 1.0f / 60.0f);
-  auto vis = cam.visibleSections(10.0f);
+  render::StadiumSpec spec;
+  spec.distance = 10.0f;
+  auto vis = cam.visibleSections(16.0f / 9.0f, render::standVolumes(spec));
   CHECK(!vis[render::kNear]);
-  CHECK(vis[render::kFar]);
+  // the far stand is drawn when it is in the image (its first row, over the
+  // far touchline, at the top of it or below)
+  Vector3 farRow = render::screenPoint(cam.camera(), {cam.camera().target.x, 1.2f, -44.0f}, 16.0f / 9.0f);
+  std::printf("    fila da frente da arquibancada do fundo na tela: y = %.2f (%s)\n", farRow.y,
+              vis[render::kFar] ? "desenhada" : "não desenhada");
+  if (farRow.y >= 0.0f) CHECK(vis[render::kFar]);
   // penalty at +X: behind the spot, looking at the goal
   cam.penalty({41.5f, 0.0f}, 1, 1.0f / 60.0f);
   cam.snap();

@@ -44,6 +44,18 @@ struct BoardContent {
 enum StandSection : int { kFar = 0, kRight = 1, kNear = 2, kLeft = 3, kCornerFR = 4, kCornerNR = 5, kCornerNL = 6, kCornerFL = 7,
                           kSectionCount = 8 };
 
+// Space each stand section takes (steps, seats, walls, roof), for the
+// camera's culling (visibleSectionsFor): boxes with a small margin around all
+// of its geometry; none for a section the stadium does not have.
+struct StandVolumes {
+  std::array<BoundingBox, kSectionCount> box{};
+  std::array<bool, kSectionCount> present{};
+  float front = 10.0f;  // distance of the first row beyond the lines
+};
+// From the same layout buildStands() makes the stands of (no stands: an
+// imported model only).
+StandVolumes standVolumes(const StadiumSpec& spec);
+
 struct Seat {
   Vector3 pos;      // tread position (feet)
   float yaw;        // facing the pitch (radians, model faces +Z)
@@ -83,6 +95,10 @@ class StadiumModel {
   std::vector<ShadowLight> floodlightShadows(int maxLights) const;
   Vector3 tunnelMouth() const { return tunnel_; }   // where the teams walk out
   float standFront() const { return front_; }       // distance of the first row beyond the lines
+  const StandVolumes& standVolumes() const { return volumes_; }
+  // Box around the geometry this model drew for a stand section (meshes
+  // still in memory), to check standVolumes() against it. Empty: min > max.
+  BoundingBox sectionMeshBounds(int section) const;
   size_t triangles() const;
   bool hasImportedModel() const { return modelLoaded_; }
 
@@ -94,6 +110,7 @@ class StadiumModel {
 
   StadiumSpec spec_;
   float front_ = 10.0f;
+  StandVolumes volumes_;
   std::array<gfx::MeshBatch, kSectionCount> stands_;   // concrete steps and walls (vertex colours)
   std::array<gfx::MeshBatch, kSectionCount> seatMesh_; // seats (alpha-cut seat texture)
   std::array<gfx::MeshBatch, kSectionCount> roofLights_; // lamps under each stand's roof edge

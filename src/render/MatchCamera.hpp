@@ -38,9 +38,20 @@ inline constexpr Rectangle kSetPieceSafeArea{0.06f, 0.14f, 0.88f, 0.56f};
 // bottom), z the distance in front of the camera (negative: behind it).
 Vector3 screenPoint(const Camera3D& cam, Vector3 p, float aspect);
 
-// Stand sections to draw for a camera: a stand the camera is in, above or
-// behind is hidden (standFront: distance of the first row beyond the lines).
-std::array<bool, kSectionCount> visibleSectionsFor(const Camera3D& cam, float standFront);
+// True when some of `box` can be in the image of `cam` (aspect = width /
+// height): the box is not wholly behind the camera or off one side of it.
+bool boxInView(const Camera3D& cam, float aspect, const BoundingBox& box);
+
+// Stand sections to draw for a camera whose image is `aspect` wide:
+//  - never one wholly outside the image (behind the camera, off a side): the
+//    same picture for less work;
+//  - with `xray` (the cameras of play, which look at the pitch from where a
+//    stand would be: the main camera over the near stand, a camera behind a
+//    goal), also not the stand the camera is in, above or behind, nor its
+//    corners, so the pitch is never hidden behind it;
+//  - without it (composed shots: the presentation's aerial views, the
+//    walk-out), every stand in the image, whatever the distance or height.
+std::array<bool, kSectionCount> visibleSectionsFor(const Camera3D& cam, float aspect, const StandVolumes& stands, bool xray);
 
 // Smoothed match camera. Everything is driven by the rendered frame time,
 // never by the simulation step, so camera speed and framing do not change
@@ -75,8 +86,10 @@ class MatchCamera {
   // The same camera after the kick: it stays where it was and turns to keep
   // the ball (a little ahead of it) in view.
   void freeKickFollow(Vector3 ball, Vector3 ballVel, float dt);
-  // Presentation shot: blends to the given framing (rate 0 = cut).
-  void shot(Vector3 pos, Vector3 target, float fovy, float rate, float dt);
+  // Presentation shot: blends to the given framing (rate 0 = cut). Stands in
+  // the image are all drawn unless `xray` (a shot from where the main camera
+  // is, over a stand: see visibleSectionsFor).
+  void shot(Vector3 pos, Vector3 target, float fovy, float rate, float dt, bool xray = false);
   void snap();  // jump to the current goal framing (after a cut)
   // The next change of framing is a smooth move of `seconds` (easing in and
   // out from the camera as it is now) instead of a cut, e.g. back to the main
@@ -88,8 +101,10 @@ class MatchCamera {
   CamMode mode() const { return mode_; }
   float yaw() const;  // direction the camera faces on the ground (atan2(z, x))
 
-  // Stand sections hidden because the camera is in or behind them.
-  std::array<bool, kSectionCount> visibleSections(float standFront) const;
+  // Stand sections to draw for the camera as it is (visibleSectionsFor; the
+  // cameras of play see through the stand they are over).
+  std::array<bool, kSectionCount> visibleSections(float aspect, const StandVolumes& stands) const;
+  bool seesThroughStands() const { return mode_ != CamMode::Cinematic || shotXray_; }
 
  private:
   void blend(Vector3 pos, Vector3 target, float fovy, float rate, float dt);
@@ -97,6 +112,7 @@ class MatchCamera {
 
   CameraPrefs prefs_;
   CamMode mode_ = CamMode::Follow;
+  bool shotXray_ = false;  // a composed shot that sees through stands (shot())
   bool zoomToggle_ = false;
   bool initialized_ = false;
   // cam_ is what is shown; live_ the framing of the current shot. They are

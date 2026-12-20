@@ -343,8 +343,9 @@ void MatchCamera::freeKickFollow(Vector3 ball, Vector3 ballVel, float dt) {
   blend(setPiecePos_, aim, setPieceFov_, 5.0f, dt);
 }
 
-void MatchCamera::shot(Vector3 pos, Vector3 target, float fovy, float rate, float dt) {
+void MatchCamera::shot(Vector3 pos, Vector3 target, float fovy, float rate, float dt, bool xray) {
   mode_ = CamMode::Cinematic;
+  shotXray_ = xray;
   blend(pos, target, fovy, rate, dt);
 }
 
@@ -352,22 +353,60 @@ float MatchCamera::yaw() const {
   return std::atan2(cam_.target.z - cam_.position.z, cam_.target.x - cam_.position.x);
 }
 
-std::array<bool, kSectionCount> MatchCamera::visibleSections(float standFront) const { return visibleSectionsFor(cam_, standFront); }
+std::array<bool, kSectionCount> MatchCamera::visibleSections(float aspect, const StandVolumes& stands) const {
+  return visibleSectionsFor(cam_, aspect, stands, seesThroughStands());
+}
 
-std::array<bool, kSectionCount> visibleSectionsFor(const Camera3D& cam, float standFront) {
+bool boxInView(const Camera3D& cam, float aspect, const BoundingBox& box) {
+  Vector3 eye = cam.position;
+  Vector3 f = Vector3Normalize(Vector3Subtract(cam.target, eye));
+  Vector3 r = Vector3CrossProduct(f, cam.up);
+  if (Vector3Length(r) < 1e-5f) r = Vector3CrossProduct(f, {0.0f, 0.0f, 1.0f});  // looking straight down or up
+  r = Vector3Normalize(r);
+  Vector3 u = Vector3CrossProduct(r, f);
+  float ty = std::tan(cam.fovy * DEG2RAD * 0.5f), tx = ty * std::max(aspect, 0.1f);
+  // planes through the eye facing into the view (left, right, bottom, top),
+  // and the near plane; a box is out when all of it is behind one of them
+  const Vector3 inward[4] = {Vector3Add(Vector3Scale(f, tx), r), Vector3Subtract(Vector3Scale(f, tx), r),
+                             Vector3Add(Vector3Scale(f, ty), u), Vector3Subtract(Vector3Scale(f, ty), u)};
+  auto farthest = [&](Vector3 n) {  // the corner of the box furthest along n
+    return Vector3{n.x >= 0.0f ? box.max.x : box.min.x, n.y >= 0.0f ? box.max.y : box.min.y, n.z >= 0.0f ? box.max.z : box.min.z};
+  };
+  for (const Vector3& n : inward)
+    if (Vector3DotProduct(n, Vector3Subtract(farthest(n), eye)) < 0.0f) return false;
+  constexpr float kNear = 0.25f, kFar = 1600.0f;  // the scene's clip planes (MatchScene::drawScene)
+  if (Vector3DotProduct(f, Vector3Subtract(farthest(f), eye)) < kNear) return false;
+  // A big box can be out of the view and still on the inner side of every
+  // plane (near a corner of the view): it is also out when the whole view
+  // (its eight corners) lies beyond one face of the box.
+  Vector3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+  for (float d : {kNear, kFar})
+    for (float sx : {-1.0f, 1.0f})
+      for (float sy : {-1.0f, 1.0f}) {
+        Vector3 c = Vector3Add(eye, Vector3Scale(Vector3Add(f, Vector3Add(Vector3Scale(r, sx * tx), Vector3Scale(u, sy * ty))), d));
+        lo = Vector3Min(lo, c);
+        hi = Vector3Max(hi, c);
+      }
+  return !(hi.x < box.min.x || lo.x > box.max.x || hi.y < box.min.y || lo.y > box.max.y || hi.z < box.min.z || lo.z > box.max.z);
+}
+
+std::array<bool, kSectionCount> visibleSectionsFor(const Camera3D& cam, float aspect, const StandVolumes& stands, bool xray) {
   std::array<bool, kSectionCount> v;
   v.fill(true);
-  const float X0 = 52.5f + standFront, Z0 = 34.0f + standFront;
+  for (size_t s = 0; s < v.size(); ++s)
+    if (stands.present[s] && !boxInView(cam, aspect, stands.box[s])) v[s] = false;
+  if (!xray) return v;
+  // the stand the camera is in, above or behind (beyond its first row), with
+  // the corners on that side: it would stand between the camera and the pitch
+  const float X0 = 52.5f + stands.front, Z0 = 34.0f + stands.front;
   Vector3 p = cam.position;
-  Vector3 f = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
   auto hide = [&](std::initializer_list<int> s) {
     for (int i : s) v[static_cast<size_t>(i)] = false;
   };
-  // inside or above a stand, or the stand is behind the camera
-  if (p.z > Z0 - 2.0f || (p.z > 16.0f && f.z < -0.35f)) hide({kNear, kCornerNR, kCornerNL});
-  if (p.z < -(Z0 - 2.0f) || (p.z < -16.0f && f.z > 0.35f)) hide({kFar, kCornerFR, kCornerFL});
-  if (p.x > X0 - 2.0f || (p.x > 30.0f && f.x < -0.5f)) hide({kRight, kCornerFR, kCornerNR});
-  if (p.x < -(X0 - 2.0f) || (p.x < -30.0f && f.x > 0.5f)) hide({kLeft, kCornerNL, kCornerFL});
+  if (p.z > Z0 - 2.0f) hide({kNear, kCornerNR, kCornerNL});
+  if (p.z < -(Z0 - 2.0f)) hide({kFar, kCornerFR, kCornerFL});
+  if (p.x > X0 - 2.0f) hide({kRight, kCornerFR, kCornerNR});
+  if (p.x < -(X0 - 2.0f)) hide({kLeft, kCornerNL, kCornerFL});
   return v;
 }
 

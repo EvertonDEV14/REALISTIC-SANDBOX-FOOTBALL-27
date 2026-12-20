@@ -86,6 +86,41 @@ void quadToward(gfx::MeshBuilder& b, Vector3 p0, Vector3 p1, Vector3 p2, Vector3
   else b.quadIdx(i0, i1, i2, i3);
 }
 
+// Heights above the last row (yTop) of the back wall, open or under a roof,
+// and of the roof (back edge, front edge, top of the trusses on it).
+constexpr float kWallAboveOpen = 2.2f, kWallAboveRoofed = 4.0f;
+constexpr float kRoofBackAbove = 4.0f, kRoofFrontAbove = 6.2f, kRoofTopAbove = 7.0f;
+
+bool roofOver(const StadiumSpec& spec, int section) {
+  bool longStand = section == kFar || section == kNear;
+  return spec.roof == 2 || (spec.roof == 1 && longStand);
+}
+
+// The ring of stands around the pitch: straight runs along the lines and,
+// with closed corners, arcs between them (each in its own section).
+std::vector<Run> standRuns(const StadiumSpec& spec, int arcSeg) {
+  const float D = spec.distance;
+  const float X0 = kLineX + D, Z0 = kLineZ + D;
+  std::vector<Run> runs;
+  if (spec.closedCorners) {
+    runs.push_back({false, {-X0, 0, -Z0}, {X0, 0, -Z0}, {0, 0, -1}, {}, 0, 0, kFar, 1});
+    runs.push_back({true, {}, {}, {}, {X0, 0, -Z0}, -PI / 2, 0.0f, kCornerFR, arcSeg});
+    runs.push_back({false, {X0, 0, -Z0}, {X0, 0, Z0}, {1, 0, 0}, {}, 0, 0, kRight, 1});
+    runs.push_back({true, {}, {}, {}, {X0, 0, Z0}, 0.0f, PI / 2, kCornerNR, arcSeg});
+    runs.push_back({false, {X0, 0, Z0}, {-X0, 0, Z0}, {0, 0, 1}, {}, 0, 0, kNear, 1});
+    runs.push_back({true, {}, {}, {}, {-X0, 0, Z0}, PI / 2, PI, kCornerNL, arcSeg});
+    runs.push_back({false, {-X0, 0, Z0}, {-X0, 0, -Z0}, {-1, 0, 0}, {}, 0, 0, kLeft, 1});
+    runs.push_back({true, {}, {}, {}, {-X0, 0, -Z0}, PI, 1.5f * PI, kCornerFL, arcSeg});
+  } else {
+    const float X1 = kLineX + 2.0f, Z1 = kLineZ - 3.0f;
+    runs.push_back({false, {-X1, 0, -Z0}, {X1, 0, -Z0}, {0, 0, -1}, {}, 0, 0, kFar, 1});
+    runs.push_back({false, {X0, 0, -Z1}, {X0, 0, Z1}, {1, 0, 0}, {}, 0, 0, kRight, 1});
+    runs.push_back({false, {X1, 0, Z0}, {-X1, 0, Z0}, {0, 0, 1}, {}, 0, 0, kNear, 1});
+    runs.push_back({false, {-X0, 0, Z1}, {-X0, 0, -Z1}, {-1, 0, 0}, {}, 0, 0, kLeft, 1});
+  }
+  return runs;
+}
+
 Image seatImage() {
   const int S = 64;
   Image img = GenImageColor(S, S, BLANK);
@@ -143,6 +178,42 @@ StadiumSpec resolveStadium(const StadiumLayout& l, int capacity, Rgb primary, Rg
   return s;
 }
 
+StandVolumes standVolumes(const StadiumSpec& spec) {
+  StandVolumes v;
+  v.front = spec.distance;
+  if (spec.modelOnly) return v;  // no stands of ours
+  const std::vector<TierGeo> tiers = tiersFor(spec.size);
+  const float rBack = tiers.back().rEnd() + 0.3f;
+  const float yTop = tiers.back().yEnd();
+  constexpr int kSamples = 24;
+  constexpr float kMargin = 0.5f;  // banners just in front of the fascias, cylinders' radius
+  for (const Run& run : standRuns(spec, kSamples)) {
+    auto k = static_cast<size_t>(run.section);
+    BoundingBox& b = v.box[k];
+    if (!v.present[k]) {
+      b.min = {1e9f, 0.0f, 1e9f};
+      b.max = {-1e9f, 0.0f, -1e9f};
+      v.present[k] = true;
+    }
+    // the footprint: the front and the back of the run (an arc is sampled
+    // along its circle, which holds the chords the mesh is made of)
+    for (int i = 0; i <= kSamples; ++i)
+      for (float r : {0.0f, rBack}) {
+        Vector3 p = run.point(r, static_cast<float>(i) / kSamples);
+        b.min = Vector3Min(b.min, p);
+        b.max = Vector3Max(b.max, p);
+      }
+    float top = yTop + (roofOver(spec, run.section) ? kRoofTopAbove : kWallAboveOpen);
+    b.max.y = std::max(b.max.y, top);
+  }
+  for (size_t k = 0; k < v.box.size(); ++k) {
+    if (!v.present[k]) continue;
+    v.box[k].min = Vector3Subtract(v.box[k].min, {kMargin, kMargin, kMargin});
+    v.box[k].max = Vector3Add(v.box[k].max, {kMargin, kMargin, kMargin});
+  }
+  return v;
+}
+
 bool StadiumModel::init(const StadiumSpec& spec, const BoardContent& boards, int detail, const SceneFont& font, std::string* warning) {
   shutdown();
   spec_ = spec;
@@ -169,9 +240,24 @@ bool StadiumModel::init(const StadiumSpec& spec, const BoardContent& boards, int
     buildStands(detail);
     buildLights(detail);
   }
+  volumes_ = render::standVolumes(spec_);
   buildBoards(boards, font);
   buildProps(detail);
   return true;
+}
+
+BoundingBox StadiumModel::sectionMeshBounds(int section) const {
+  BoundingBox b{{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}};
+  if (section < 0 || section >= kSectionCount) return b;
+  auto k = static_cast<size_t>(section);
+  for (const gfx::MeshBatch* batch : {&stands_[k], &seatMesh_[k], &roofLights_[k]})
+    for (const Mesh& mesh : batch->meshes()) {
+      if (!mesh.vertices || mesh.vertexCount <= 0) continue;
+      BoundingBox m = GetMeshBoundingBox(mesh);
+      b.min = Vector3Min(b.min, m.min);
+      b.max = Vector3Max(b.max, m.max);
+    }
+  return b;
 }
 
 void StadiumModel::shutdown() {
@@ -207,33 +293,14 @@ void StadiumModel::buildStands(int detail) {
   const float yTop = tiers.back().yEnd();
   const int arcSeg = detail >= 2 ? 10 : detail == 1 ? 7 : 4;
 
-  std::vector<Run> runs;
-  if (spec_.closedCorners) {
-    runs.push_back({false, {-X0, 0, -Z0}, {X0, 0, -Z0}, {0, 0, -1}, {}, 0, 0, kFar, 1});
-    runs.push_back({true, {}, {}, {}, {X0, 0, -Z0}, -PI / 2, 0.0f, kCornerFR, arcSeg});
-    runs.push_back({false, {X0, 0, -Z0}, {X0, 0, Z0}, {1, 0, 0}, {}, 0, 0, kRight, 1});
-    runs.push_back({true, {}, {}, {}, {X0, 0, Z0}, 0.0f, PI / 2, kCornerNR, arcSeg});
-    runs.push_back({false, {X0, 0, Z0}, {-X0, 0, Z0}, {0, 0, 1}, {}, 0, 0, kNear, 1});
-    runs.push_back({true, {}, {}, {}, {-X0, 0, Z0}, PI / 2, PI, kCornerNL, arcSeg});
-    runs.push_back({false, {-X0, 0, Z0}, {-X0, 0, -Z0}, {-1, 0, 0}, {}, 0, 0, kLeft, 1});
-    runs.push_back({true, {}, {}, {}, {-X0, 0, -Z0}, PI, 1.5f * PI, kCornerFL, arcSeg});
-  } else {
-    const float X1 = kLineX + 2.0f, Z1 = kLineZ - 3.0f;
-    runs.push_back({false, {-X1, 0, -Z0}, {X1, 0, -Z0}, {0, 0, -1}, {}, 0, 0, kFar, 1});
-    runs.push_back({false, {X0, 0, -Z1}, {X0, 0, Z1}, {1, 0, 0}, {}, 0, 0, kRight, 1});
-    runs.push_back({false, {X1, 0, Z0}, {-X1, 0, Z0}, {0, 0, 1}, {}, 0, 0, kNear, 1});
-    runs.push_back({false, {-X0, 0, Z1}, {-X0, 0, -Z1}, {-1, 0, 0}, {}, 0, 0, kLeft, 1});
-  }
+  const std::vector<Run> runs = standRuns(spec_, arcSeg);
 
   Color tread{158, 158, 162, 255}, riserC{128, 129, 134, 255}, wall{92, 96, 106, 255};
   Color fascia = shadeC(spec_.accent, -0.35f);
   Color accentC = rgb(spec_.accent);
   Vector3 up{0, 1, 0};
   bool roofHere[kSectionCount];
-  for (int s = 0; s < kSectionCount; ++s) {
-    bool longStand = s == kFar || s == kNear;
-    roofHere[s] = spec_.roof == 2 || (spec_.roof == 1 && longStand);
-  }
+  for (int s = 0; s < kSectionCount; ++s) roofHere[s] = roofOver(spec_, s);
 
   for (const Run& run : runs) {
     gfx::MeshBatch& con = stands_[static_cast<size_t>(run.section)];
@@ -323,7 +390,7 @@ void StadiumModel::buildStands(int detail) {
       }
     }
     // ---- back wall (with a cap over the gap behind the last row) ----
-    float wallTop = roofHere[run.section] ? yTop + 4.0f : yTop + 2.2f;
+    float wallTop = yTop + (roofHere[run.section] ? kWallAboveRoofed : kWallAboveOpen);
     float yCap = yTop - tiers.back().riser + 1.0f;
     float rLast = tiers.back().rEnd();
     for (int i = 0; i < segs; ++i) {
@@ -356,7 +423,7 @@ void StadiumModel::buildStands(int detail) {
     // ---- roof ----
     if (roofHere[run.section]) {
       float rFront = std::max(2.0f, rBack * 0.22f);
-      float yBackRoof = yTop + 4.0f, yFrontRoof = yTop + 6.2f;
+      float yBackRoof = yTop + kRoofBackAbove, yFrontRoof = yTop + kRoofFrontAbove;
       Color roofTop{132, 137, 146, 255}, roofUnder{70, 74, 82, 255};
       for (int i = 0; i < segs; ++i) {
         // the roof belongs to its stand so it is hidden with it (camera above or inside the stand)
