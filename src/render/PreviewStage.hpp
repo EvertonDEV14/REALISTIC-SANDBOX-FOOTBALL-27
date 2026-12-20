@@ -49,6 +49,16 @@ class PreviewStage {
   const ModelStats& modelInfo() const { return modelInfo_; }
   void drawModel(float yawDeg, float fitSize) const;
 
+  // The camera of begin(): orbiting `target` (yaw 0 looks from +Z towards -Z).
+  static Camera3D orbitCamera(Vector3 target, float distance, float yawDeg, float pitchDeg, float fovy);
+  // The style of a figure as the stage shows it (setFigure without the
+  // textures): the match's look, standing relaxed.
+  static FigureStyle figureStyle(const Kit& kit, const Appearance& look, int number, int heightCm, FigureRole role,
+                                 const std::string& seedKey);
+  // The pose drawFigure() draws: standing at the origin, turned `yawDeg`
+  // from facing the camera.
+  static void poseFigure(const FigureStyle& st, float yawDeg, float time, float dt, AnimState& anim, Pose& pose);
+
   // TTF used for the shirt numbers (set before the first figure).
   void setFontFile(std::string ttf) { fontFile_ = std::move(ttf); }
   // Player in a relaxed pose (optional imported boots).

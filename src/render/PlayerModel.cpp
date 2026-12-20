@@ -1057,7 +1057,7 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   // keeper ready stance when standing still or shuffling sideways (running
   // forwards or backwards he straightens up)
   float keeper = 0.0f;
-  if (st.role == FigureRole::Keeper && !b.holdingBall)
+  if (st.role == FigureRole::Keeper && st.readyStance && !b.holdingBall)
     keeper = 0.85f * (1.0f - std::clamp(speed * std::fabs(cf) / 2.5f, 0.0f, 1.0f)) * (1.0f - std::clamp((speed - 3.0f) / 1.5f, 0.0f, 1.0f));
   gait::Options opt;
   opt.width = 0.07f * keeper;

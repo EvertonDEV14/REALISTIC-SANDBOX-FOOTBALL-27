@@ -25,6 +25,21 @@ std::string minifaceKey(const std::string& playerId, const Appearance& look, con
   return playerId + tail;
 }
 
+PortraitView portraitView(float heightM) {
+  // Everything scales with the figure (the model is a 1.80 m skeleton scaled
+  // to the player's height): the camera too, so every head sits in the same
+  // place of the cell at the same size, whoever it is.
+  PortraitView v;
+  v.target = {0.0f, heightM * 0.885f, 0.0f};
+  v.distance = 1.05f * heightM / 1.8f;
+  v.yawDeg = 14.0f;
+  v.pitchDeg = 3.0f;
+  v.fovy = 30.0f;
+  v.figureYawDeg = 0.0f;
+  v.poseTime = 0.4f;
+  return v;
+}
+
 bool MinifaceCache::find(const std::string& key, Rectangle* source) {
   if (failed_) return false;
   auto it = cells_.find(key);
@@ -125,12 +140,12 @@ void MinifaceCache::process(const std::string& savesRoot, const std::string& fon
     }
     // head and shoulders, slightly turned, rendered at twice the size and
     // scaled down into the cell (smooth edges without multisampling)
-    float h = stage_.figureHeight();
-    if (!stage_.begin(kCell * 2, kCell * 2, {0.0f, h * 0.885f, 0.0f}, 1.05f, 14.0f, 3.0f, r.top, r.bottom)) {
+    PortraitView v = portraitView(stage_.figureHeight());
+    if (!stage_.begin(kCell * 2, kCell * 2, v.target, v.distance, v.yawDeg, v.pitchDeg, r.top, r.bottom, v.fovy)) {
       failed_ = true;
       break;
     }
-    stage_.drawFigure(0.0f, 0.4f, 0.0f);
+    stage_.drawFigure(v.figureYawDeg, v.poseTime, 0.0f);
     stage_.end();
     float cx = static_cast<float>((cell % kCols) * kCell), cy = static_cast<float>((cell / kCols) * kCell);
     const Texture2D& t = stage_.texture();

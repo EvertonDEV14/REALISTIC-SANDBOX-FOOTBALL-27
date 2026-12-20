@@ -41,6 +41,9 @@ struct FigureStyle {
   FigureRole role = FigureRole::Outfield;
   bool rightFooted = true;
   uint32_t seed = 0;
+  // A keeper standing still in a match takes his crouched ready stance.
+  // Off the pitch (portraits, editors) he stands like everybody else.
+  bool readyStance = true;
 };
 
 // Builds the style of a player from kit, appearance and height.

@@ -46,6 +46,18 @@ void PreviewStage::shutdown() {
   tried_ = false;
 }
 
+Camera3D PreviewStage::orbitCamera(Vector3 target, float distance, float yawDeg, float pitchDeg, float fovy) {
+  float yaw = yawDeg * DEG2RAD, pitch = pitchDeg * DEG2RAD;
+  Camera3D cam{};
+  cam.target = target;
+  cam.position = Vector3Add(target, Vector3{distance * std::cos(pitch) * std::sin(yaw), distance * std::sin(pitch),
+                                            distance * std::cos(pitch) * std::cos(yaw)});
+  cam.up = {0, 1, 0};
+  cam.fovy = fovy;
+  cam.projection = CAMERA_PERSPECTIVE;
+  return cam;
+}
+
 bool PreviewStage::begin(int w, int h, Vector3 target, float distance, float yawDeg, float pitchDeg, Color top, Color bottom,
                          float fovy) {
   if (!init() || w < 8 || h < 8) return false;
@@ -59,14 +71,7 @@ bool PreviewStage::begin(int w, int h, Vector3 target, float distance, float yaw
   inPass_ = true;
   ClearBackground(bottom);
   DrawRectangleGradientV(0, 0, w, h, top, bottom);
-  float yaw = yawDeg * DEG2RAD, pitch = pitchDeg * DEG2RAD;
-  Camera3D cam{};
-  cam.target = target;
-  cam.position = Vector3Add(target, Vector3{distance * std::cos(pitch) * std::sin(yaw), distance * std::sin(pitch),
-                                            distance * std::cos(pitch) * std::cos(yaw)});
-  cam.up = {0, 1, 0};
-  cam.fovy = fovy;
-  cam.projection = CAMERA_PERSPECTIVE;
+  Camera3D cam = orbitCamera(target, distance, yawDeg, pitchDeg, fovy);
   Environment env;
   env.sunDir = Vector3Normalize({-0.45f, -0.75f, -0.5f});
   env.sunColor = {1.05f, 1.0f, 0.95f};
@@ -155,7 +160,7 @@ void PreviewStage::setFigure(const Kit& kit, const Appearance& look, int number,
     if (!playerInit_) return;
   }
   releaseFigureStyle(style_);
-  style_ = makeFigureStyle(kit, look, number, heightCm, role, seedKey);
+  style_ = figureStyle(kit, look, number, heightCm, role, seedKey);
   Image img = buildHeadImage(look, savesRoot);
   if (img.data) {
     style_.headTexture = gfx::textureFromImage(img, true, false, false);
@@ -176,14 +181,28 @@ void PreviewStage::setFigure(const Kit& kit, const Appearance& look, int number,
   figureOk_ = true;
 }
 
-void PreviewStage::drawFigure(float yawDeg, float time, float dt) {
-  if (!inPass_ || !figureOk_) return;
+FigureStyle PreviewStage::figureStyle(const Kit& kit, const Appearance& look, int number, int heightCm, FigureRole role,
+                                      const std::string& seedKey) {
+  FigureStyle st = makeFigureStyle(kit, look, number, heightCm, role, seedKey);
+  // No match here: a keeper stands relaxed like anybody else instead of in
+  // his crouched ready stance (it lowered and tilted his head out of the
+  // portrait framing that every miniface shares).
+  st.readyStance = false;
+  return st;
+}
+
+void PreviewStage::poseFigure(const FigureStyle& st, float yawDeg, float time, float dt, AnimState& anim, Pose& pose) {
   match::Body body;
   body.pos = {0.0f, 0.0f};
   // facing: atan2(z, x); +Z (towards the camera at yaw 0) is PI/2
   body.facing = PI * 0.5f + yawDeg * DEG2RAD;
-  body.height = 1.8f * style_.heightScale;
-  PlayerModel::computePose(body, style_, time, dt, anim_, pose_);
+  body.height = 1.8f * st.heightScale;
+  PlayerModel::computePose(body, st, time, dt, anim, pose);
+}
+
+void PreviewStage::drawFigure(float yawDeg, float time, float dt) {
+  if (!inPass_ || !figureOk_) return;
+  poseFigure(style_, yawDeg, time, dt, anim_, pose_);
   player_.draw(lib_, style_, pose_);
   boots_.draw(lib_, bootFit_, pose_);
 }
