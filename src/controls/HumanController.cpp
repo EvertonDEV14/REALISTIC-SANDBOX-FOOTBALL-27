@@ -29,6 +29,18 @@ float HumanController::power() const {
   return clampf(0.12f + 0.88f * chargeTime_ / full, 0.0f, 1.0f);
 }
 
+Vector3 HumanController::penaltyAimStep(Vector3 target, float ix, float iy, float cameraYaw, float dt) {
+  // the goal's width runs along the world Z: the way the screen's right
+  // goes along it decides which way a push to the right moves the aim
+  Vector2 fwd = fromAngle(cameraYaw);
+  float way = fwd.x >= 0.0f ? 1.0f : -1.0f;  // the Z part of the screen's right on the pitch, (-fwd.y, fwd.x)
+  target.z += clampf(ix, -1.0f, 1.0f) * way * kPenaltyAimAcross * dt;
+  target.y += clampf(iy, -1.0f, 1.0f) * kPenaltyAimUp * dt;
+  target.y = clampf(target.y, 0.1f, kGoalHeight + 0.6f);
+  target.z = clampf(target.z, -(kGoalHalfWidth + 1.5f), kGoalHalfWidth + 1.5f);
+  return target;
+}
+
 float HumanController::penaltyRingPeriod(float composure, bool pressure) {
   return (1.15f + 0.9f * clampf(composure, 0.0f, 1.0f)) * (pressure ? 0.8f : 1.0f);
 }
@@ -142,10 +154,12 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
   bool penOrdered = penTaker && (rs.stage == PrepStage::RunUp || rs.runQueued);
   if (penTaker && !penTake_) {
     // a new penalty: aimed at the middle of the goal, the circle at rest, the
-    // style chosen last time
+    // taker's own style (the one he always takes; another can be chosen for
+    // this kick)
     penRingTime_ = 0.0f;
     penLocked_ = -1.0f;
     penTarget_ = Vector3{goalLineX(m.attackDir(team)), 1.0f, 0.0f};
+    penStyle_ = m.players[static_cast<size_t>(c)].info.penaltyStyle();
     m.setPenaltyStyle(penStyle_);
   }
   penTake_ = penTaker;
@@ -153,19 +167,23 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
   if (penTaker) {
     move_ = Vector2{0.0f, 0.0f};  // he waits at his mark
     sprint_ = false;
-    // the cursor on the goal: before the kick is ordered, and in a stutter
-    // while he waits on the keeper
-    bool stutterAim = penOrdered && rs.stage == PrepStage::RunUp && rs.runOrder.penStyle == PenaltyStyle::Stutter &&
-                      rs.stutter >= 0.0f && rs.stutter < kPenaltyStutter + 0.15f;
-    if ((!penOrdered || stutterAim) && aim.goalValid) {
+    // the aim on the goal: before the kick is ordered, and in a stutter
+    // while he waits on the keeper. The mouse puts it where it points as it
+    // moves; the movement keys (a stick, later) move it from where it is,
+    // so that it never depends on the mouse alone.
+    const PenaltyRun& run = penaltyRun(rs.runOrder.penStyle);
+    bool stutterAim = penOrdered && rs.stage == PrepStage::RunUp && run.reAim && rs.stutter >= 0.0f &&
+                      rs.stutter < run.holdTime + 0.15f;
+    if (!penOrdered || stutterAim) {
       float goalX = goalLineX(m.attackDir(team));
-      penTarget_ = Vector3{goalX, clampf(aim.goalPlane.y, 0.1f, kGoalHeight + 0.6f),
-                           clampf(aim.goalPlane.z, -(kGoalHalfWidth + 1.5f), kGoalHalfWidth + 1.5f)};
+      if (aim.goalValid && aim.pointerMoved) penTarget_ = Vector3{goalX, aim.goalPlane.y, aim.goalPlane.z};
+      penTarget_ = penaltyAimStep(penTarget_, ix, iy, aim.cameraYaw, dt);
+      penTarget_.x = goalX;
     }
     if (stutterAim) m.setPenaltyAim(Vector2{penTarget_.x, penTarget_.z}, (penTarget_.y - 0.15f) / (kGoalHeight - 0.35f));
     if (!penOrdered && pressed(map, Cmd::PenaltyStyle)) {
       // the next style: he goes to the start of that run-up
-      penStyle_ = static_cast<PenaltyStyle>((static_cast<int>(penStyle_) + 1) % kPenaltyStyleCount);
+      penStyle_ = nextPenaltyStyle(penStyle_);
       m.setPenaltyStyle(penStyle_);
     }
     if (penRingOn_) penRingTime_ += dt;

@@ -44,7 +44,7 @@ Foot generatedFoot(const std::string& id) {
 namespace {
 const char* kKnownKeys[] = {"id", "name", "shortName", "fullName", "nationality", "birthDate", "heightCm",
                             "positions", "number", "attributes", "potential", "captainRank", "onLoanFrom",
-                            "miniface", "source", "custom", "appearance", "preferredFoot"};
+                            "miniface", "source", "custom", "appearance", "preferredFoot", "penaltyStyle"};
 
 bool isKnown(const std::string& k) {
   for (const char* x : kKnownKeys)
@@ -89,6 +89,7 @@ bool playerFromJson(const Json& j, Player& p, std::string* err) {
   p.custom = jbool(j, "custom", false);
   p.look = appearanceFromJson(j.contains("appearance") ? j["appearance"] : Json(), p.id);
   p.foot = footFromKey(jstr(j, "preferredFoot"));  // absent (older files, the data): generated
+  p.penStyle = penaltyStyleFromKey(jstr(j, "penaltyStyle"));  // absent (older files, the data): generated
   for (auto it = j.begin(); it != j.end(); ++it)
     if (!isKnown(it.key())) p.extra[it.key()] = *it;
   return true;
@@ -118,6 +119,7 @@ Json playerToJson(const Player& p) {
   if (p.custom) j["custom"] = true;
   if (p.look.custom) j["appearance"] = appearanceToJson(p.look);
   if (p.foot) j["preferredFoot"] = footKey(*p.foot);
+  if (p.penStyle) j["penaltyStyle"] = penaltyStyleKey(*p.penStyle);
   for (auto it = p.extra.begin(); it != p.extra.end(); ++it)
     if (!j.contains(it.key())) j[it.key()] = *it;
   return j;

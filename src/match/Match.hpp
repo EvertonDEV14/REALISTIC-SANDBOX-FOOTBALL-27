@@ -8,6 +8,7 @@
 #include "match/Kick.hpp"
 #include "match/MatchEvents.hpp"
 #include "match/MatchPlayer.hpp"
+#include "match/PenaltyRun.hpp"
 #include "match/RestartZones.hpp"
 #include "match/Ceremony.hpp"
 #include "match/Tactics.hpp"
@@ -116,10 +117,11 @@ struct RestartState {
   // run-up starts as soon as it can.
   bool runQueued = false;
   bool ballBack = false;        // a free kick: the ball has been brought back to the spot
-  // A penalty's run-up (PenaltyStyle): when the stutter began (seconds into
-  // it; < 0 not yet), whether the keeper went early (-1 not decided yet, 0
-  // stayed, 1 went), and the aim the taker still holds (the human may change
-  // it while he waits on the keeper in the stutter).
+  // A penalty's run-up (PenaltyStyle, PenaltyRun): how long he has been in
+  // the check of his stride before the ball (the stutter, the pause;
+  // seconds, < 0 not yet), whether the keeper went early (-1 not decided
+  // yet, 0 stayed, 1 went), and the aim the taker still holds (the human may
+  // change it while he waits on the keeper in the stutter).
   float stutter = -1.0f;
   int keeperEarly = -1;
   bool liveAim = false;
@@ -136,15 +138,8 @@ struct RestartState {
   Vector2 contact{0.0f, 0.0f};
 };
 
-// A penalty: how long the stutter lasts, and the run-up's mark behind the
-// spot for each way of taking it (out to the side of his kicking foot, as for
-// the other run-ups: to the left of a right-footed kicker, to the right of a
-// left-footed one): a few strides for the normal one, a longer run for the
-// stutter (the stop comes half way), a step or two for the quick one.
-inline constexpr float kPenaltyStutter = 0.5f;
-inline constexpr float kKeeperEarlyAt = 0.18f;  // into the stutter: a keeper who bites goes now
-inline constexpr float kPenaltyRunBack[3] = {2.7f, 3.4f, 1.5f};   // by PenaltyStyle
-inline constexpr float kPenaltyRunSide[3] = {0.9f, 1.05f, 0.55f};
+// (A penalty's run-up in each style, its mark out to the side of his
+// kicking foot as for the other run-ups: match/PenaltyRun.hpp.)
 
 // A direct free kick close enough to the goal it attacks (`goal`, the centre
 // of its line) for a shot: the taker prepares it (PrepStage) and the camera

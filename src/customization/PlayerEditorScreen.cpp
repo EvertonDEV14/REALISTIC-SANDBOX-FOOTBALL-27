@@ -271,6 +271,7 @@ class PlayerEditorScreen : public Screen {
     std::vector<Player> squad = app.db().squad(clubId_);
     if (isNew_) {
       out.foot = shownFoot();  // (the one he was shown with, whatever his new id draws)
+      out.penStyle = shownPenaltyStyle();
       out.id = app.db().makePlayerId(out.name);
       out.custom = true;
       if (out.source.empty()) out.source = "Criado no editor do RSF27";
@@ -471,13 +472,13 @@ class PlayerEditorScreen : public Screen {
       drawTextBox(info, {fx + 280, y, fw - 280, 62}, ts(Face::Body, 20, col), HAlign::Left);
     }
     y += 72;
+    // the height and the shirt number side by side
     float hcm = p_.heightCm >= 150 ? static_cast<float>(p_.heightCm) : static_cast<float>(kHeightUnknown);
-    if (widgets::slider(wid("pe.height"), {x, y, 1172, 60}, "Altura", hcm, kHeightUnknown, 210, 1,
+    if (widgets::slider(wid("pe.height"), {x, y, 578, 60}, "Altura", hcm, kHeightUnknown, 210, 1,
                         hcm < 150 ? dash() : str::fmt("%d cm", static_cast<int>(hcm))))
       p_.heightCm = hcm < 150 ? 0 : static_cast<int>(std::lround(hcm));
-    y += 68;
     float num = static_cast<float>(std::clamp(p_.number, 0, 99));
-    if (widgets::slider(wid("pe.number"), {x, y, 1172, 60}, "Número da camisa", num, 0, 99, 1,
+    if (widgets::slider(wid("pe.number"), {x + 594, y, 578, 60}, "Número da camisa", num, 0, 99, 1,
                         num < 1 ? dash() : std::to_string(static_cast<int>(num))))
       p_.number = static_cast<int>(std::lround(num));
     y += 64;
@@ -501,6 +502,14 @@ class PlayerEditorScreen : public Screen {
     std::string footText = std::string(footNamePt(foot)) + (p_.foot ? "" : " (gerado)");
     if (widgets::selector(wid("pe.foot"), {x + 716, y, 456, 62}, "Pé preferido", footText) != 0)
       p_.foot = foot == Foot::Right ? Foot::Left : Foot::Right;
+    y += 74;
+    // how he takes a penalty: the run-up he goes to and the way he comes to
+    // the ball (not chosen: the game draws one for him, and says so)
+    PenaltyStyle pen = shownPenaltyStyle();
+    std::string penText = std::string(penaltyStyleName(pen)) + (p_.penStyle ? "" : " (gerado)");
+    if (int dp = widgets::selector(wid("pe.penalty"), {x, y, 700, 62}, "Pênalti", penText); dp != 0)
+      p_.penStyle = static_cast<PenaltyStyle>((static_cast<int>(pen) + dp + kPenaltyStyleCount) % kPenaltyStyleCount);
+    drawWrapped(penaltyStyleAbout(shownPenaltyStyle()), {x + 716, y + 2, 456, 60}, ts(Face::Body, 18, theme::textMuted), 1.2f);
     y += 74;
     drawTextBox("OUTRAS POSIÇÕES", {x, y, lw - 16, 56}, ts(Face::Label, 20, theme::textSoft), HAlign::Left);
     float cw = (fw - 13 * 6) / 14.0f;
@@ -529,6 +538,12 @@ class PlayerEditorScreen : public Screen {
   // The preferred foot as the editor shows it: the one chosen, otherwise the
   // one the game draws for him (a new player: from the id he has until saved).
   Foot shownFoot() const { return p_.foot ? *p_.foot : generatedFoot(p_.id.empty() ? tempId_ : p_.id); }
+  // The penalty style likewise.
+  PenaltyStyle shownPenaltyStyle() const {
+    if (p_.penStyle) return *p_.penStyle;
+    return generatedPenaltyStyle(p_.id.empty() ? tempId_ : p_.id, p_.attributes.get(Attr::Composure),
+                                 p_.attributes.get(Attr::ShotPower));
+  }
 
   void setMainPos(Pos p) {
     if (p_.positions.empty()) p_.positions.push_back(p);

@@ -1062,7 +1062,7 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   gait::Options opt;
   opt.width = 0.07f * keeper;
   opt.crouch = 0.13f * keeper + (b.hasBall ? 0.02f : 0.0f);
-  opt.stepScale = b.hasBall ? 0.88f : 1.0f;
+  opt.stepScale = (b.hasBall ? 0.88f : 1.0f) * std::clamp(b.stepScale, 0.4f, 1.0f);
   gait::Plan g = gait::update(s.gait, b, hs, dt, opt);
   s.plan = g;
   float run = g.run;

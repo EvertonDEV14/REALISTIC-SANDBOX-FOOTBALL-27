@@ -1,14 +1,17 @@
 // The penalty (Etapa 3, P2): the taker waits at the start of an angled
 // run-up; a circle round the ball grows and shrinks and the size it has when
 // the shot is released decides how true the strike goes (green and small:
-// true; red and large: wide); three ways of taking it (normal, the stutter,
-// the quick one) that run up differently and that the keeper reads
-// differently; a keeper who goes early in a stutter is punished by a taker
-// who keeps his nerve; and the walk up to the spot can be skipped.
+// true; red and large: wide); six ways of taking it (item 3.3: the
+// traditional run-up, the stutter, the short run, the pause, the long run,
+// the short steps), each player with his own, that run up differently and
+// that the keeper reads differently; a keeper who goes early in a stutter is
+// punished by a taker who keeps his nerve; the aim, shown or hidden, moved
+// by the mouse or the keys; and the walk up to the spot can be skipped.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -20,6 +23,8 @@
 #include "match/MatchAccess.hpp"
 #include "match/RestartZones.hpp"
 #include "match/TeamSheetBuilder.hpp"
+#include "matchday/MatchSession.hpp"
+#include "render/MatchScene.hpp"
 
 using namespace rsf;
 using namespace rsf::match;
@@ -92,6 +97,7 @@ struct PenaltyScreen {
 // The same random draws for every call, so that only the factors differ.
 struct Spread {
   double meanError = 0.0;
+  double meanSpeed = 0.0;  // m/s off the foot
   int inside = 0;
 };
 Spread penaltySpread(float timing, PenaltyStyle style) {
@@ -117,6 +123,7 @@ Spread penaltySpread(float timing, PenaltyStyle style) {
     in.sk = &sk;
     KickResult r = solveKick(in, physics, rng);
     out.meanError += r.errorAngle / 400.0;
+    out.meanSpeed += std::sqrt(r.vel.x * r.vel.x + r.vel.y * r.vel.y + r.vel.z * r.vel.z) / 400.0;
     BallState b;
     b.pos = in.ballPos;
     b.vel = r.vel;
@@ -137,6 +144,7 @@ struct RunUp {
   bool struck = false;
   float runTime = 0.0f;        // from the start of the run-up to the strike
   float slowest = 99.0f;       // the taker's lowest speed 1.2-2.2 m from the ball
+  float slowestNear = 99.0f;   //   and in the last 2.2 m (up to the strike)
   float takerFromSpot = 99.0f; // at the strike
   float stutter = -1.0f;       // how long the stop had lasted at the strike
   bool atMarkWhenReady = false;
@@ -146,6 +154,10 @@ struct RunUp {
   float keeperDiveSide = 0.0f;  // + towards +Z
   float keeperFromLine = 0.0f;  // at the strike
   float ballSide = 0.0f;        // + towards +Z, just after the strike
+  float ballSpeed = 0.0f;       // just after the strike
+  float markFromSpot = 0.0f;    // the start of his run-up, when he was ready
+  float minStepScale = 1.0f;    // the shortest his steps got in the run-up (Body::stepScale)
+  float maxStepScale = 0.0f;
 };
 
 RunUp runPenalty(PenaltyScreen& s, PenaltyStyle style, float targetZ, const std::function<void(Match&)>& eachStep = {}) {
@@ -163,6 +175,7 @@ RunUp runPenalty(PenaltyScreen& s, PenaltyStyle style, float targetZ, const std:
     if (!wasReady && rs.ready && rs.kind == RestartKind::Penalty) {
       wasReady = true;
       r.atMarkWhenReady = dist(m.players[static_cast<size_t>(rs.taker)].body.pos, rs.mark) < 0.5f;
+      r.markFromSpot = dist(rs.mark, s.spot(0));
       r.keeperOnLineWhenReady = std::fabs(m.players[static_cast<size_t>(gk)].body.pos.x - lineX) < 0.8f;
     }
     if (!running && m.phase() == Phase::Restart && rs.stage == PrepStage::RunUp) {
@@ -177,6 +190,9 @@ RunUp runPenalty(PenaltyScreen& s, PenaltyStyle style, float targetZ, const std:
       const MatchPlayer& tk = m.players[static_cast<size_t>(rs.taker)];
       float d = dist(tk.body.pos, m.ballGround());
       if (d > 1.2f && d < 2.2f) r.slowest = std::min(r.slowest, len(tk.body.vel));
+      if (d < 2.2f) r.slowestNear = std::min(r.slowestNear, len(tk.body.vel));
+      r.minStepScale = std::min(r.minStepScale, tk.body.stepScale);
+      r.maxStepScale = std::max(r.maxStepScale, tk.body.stepScale);
       r.stutter = rs.stutter;
       r.keeperEarly = rs.keeperEarly;
     }
@@ -189,6 +205,7 @@ RunUp runPenalty(PenaltyScreen& s, PenaltyStyle style, float targetZ, const std:
       r.keeperDiveSide = k.act == Act::GkDive ? k.actDir.y : 0.0f;
       r.keeperFromLine = std::fabs(k.pos.x - lineX);
       r.ballSide = m.ball.vel.z;
+      r.ballSpeed = std::sqrt(m.ball.vel.x * m.ball.vel.x + m.ball.vel.y * m.ball.vel.y + m.ball.vel.z * m.ball.vel.z);
       break;
     }
   }
@@ -426,4 +443,197 @@ TEST_CASE("pênalti: o círculo — começa grande, menor na metade do período,
   CHECK_EQ(HumanController::penaltyRingBand(0.9f), 3);
   CHECK(HumanController::penaltyRingRadius(0.0f) < HumanController::penaltyRingRadius(1.0f));
   CHECK(std::string(penaltyStyleLabel(PenaltyStyle::Stutter)) == "PARADINHA");
+}
+
+TEST_CASE("pênalti: o cobrador bate do jeito dele — o estilo do jogador decide a marca e a corrida (CPU)") {
+  for (int k = 0; k < kPenaltyStyleCount; ++k) {
+    const PenaltyStyle st = static_cast<PenaltyStyle>(k);
+    PenaltyScreen s(51, -1);
+    Match& m = s.m;
+    for (int i = m.first(0); i < m.first(0) + kPlayersPerTeam; ++i) m.players[static_cast<size_t>(i)].info.penStyle = st;
+    MatchAccess::startRestart(m, RestartKind::Penalty, 0, s.spot(0));
+    REQUIRE(m.restart.taker >= 0);
+    CHECK(m.restart.penStyle == st);
+    // the start of his run-up: as far back and out to the side as the style says
+    const PenaltyRun& run = penaltyRun(st);
+    float expected = std::sqrt(run.back * run.back + run.side * run.side);
+    CHECK(std::fabs(dist(m.restart.mark, s.spot(0)) - expected) < 0.05f);
+    // and he runs up in it
+    bool ran = false;
+    for (int f = 0; f < 60 * 20 && !ran; ++f) {
+      s.frame();
+      if (m.phase() == Phase::Restart && m.restart.stage == PrepStage::RunUp) {
+        ran = true;
+        CHECK(m.restart.runOrder.penStyle == st);
+      }
+    }
+    CHECK(ran);
+  }
+  // nobody given a style (the database): the taker his own drawn one
+  PenaltyScreen s(52, -1);
+  MatchAccess::startRestart(s.m, RestartKind::Penalty, 0, s.spot(0));
+  REQUIRE(s.m.restart.taker >= 0);
+  const Player& who = s.m.players[static_cast<size_t>(s.m.restart.taker)].info;
+  CHECK(!who.penStyle.has_value());
+  CHECK(s.m.restart.penStyle == who.penaltyStyle());
+}
+
+TEST_CASE("pênalti (jogador): começa no estilo do cobrador; a tecla muda só esta cobrança, a próxima volta ao dele") {
+  PenaltyScreen s(53, 0);
+  Match& m = s.m;
+  for (int i = m.first(0); i < m.first(0) + kPlayersPerTeam; ++i)
+    m.players[static_cast<size_t>(i)].info.penStyle = PenaltyStyle::LongRun;
+  MatchAccess::startRestart(m, RestartKind::Penalty, 0, s.spot(0));
+  for (int k = 0; k < 30 && !s.hc.penaltyTaking(); ++k) s.frame();
+  REQUIRE(s.hc.penaltyTaking());
+  CHECK(s.hc.penaltyStyle() == PenaltyStyle::LongRun);
+  CHECK(m.restart.penStyle == PenaltyStyle::LongRun);
+  CHECK(dist(m.restart.mark, s.spot(0)) > 4.5f);
+  // the key: another style for this kick, and he goes to its mark
+  s.hc.setPenaltyStyle(m, PenaltyStyle::Quick);
+  CHECK(m.restart.penStyle == PenaltyStyle::Quick);
+  CHECK(dist(m.restart.mark, s.spot(0)) < 2.0f);
+  const int taker = m.restart.taker;
+  REQUIRE(taker >= 0);
+  CHECK(m.players[static_cast<size_t>(taker)].info.penStyle == PenaltyStyle::LongRun);  // his own one is kept
+  // another stoppage, then another penalty: his own style again
+  MatchAccess::startRestart(m, RestartKind::ThrowIn, 0, Vector2{0.0f, kHalfWidth});
+  for (int k = 0; k < 3; ++k) s.frame();
+  CHECK(!s.hc.penaltyTaking());
+  MatchAccess::startRestart(m, RestartKind::Penalty, 0, s.spot(0));
+  for (int k = 0; k < 30 && !s.hc.penaltyTaking(); ++k) s.frame();
+  REQUIRE(s.hc.penaltyTaking());
+  CHECK(s.hc.penaltyStyle() == PenaltyStyle::LongRun);
+  CHECK(m.restart.penStyle == PenaltyStyle::LongRun);
+}
+
+TEST_CASE("pênalti: pausa, corrida longa e passos curtos — cada um chega à bola do seu jeito") {
+  auto take = [](PenaltyStyle st) {
+    PenaltyScreen s(61, -1);
+    return runPenalty(s, st, 2.5f);
+  };
+  RunUp normal = take(PenaltyStyle::Normal), stutter = take(PenaltyStyle::Stutter), pause = take(PenaltyStyle::Pause);
+  RunUp longRun = take(PenaltyStyle::LongRun), steps = take(PenaltyStyle::ShortSteps);
+  REQUIRE(normal.struck);
+  REQUIRE(stutter.struck);
+  REQUIRE(pause.struck);
+  REQUIRE(longRun.struck);
+  REQUIRE(steps.struck);
+  std::printf("    corrida (s): tradicional %.2f, paradinha %.2f, pausa %.2f, longa %.2f, passos curtos %.2f\n", normal.runTime,
+              stutter.runTime, pause.runTime, longRun.runTime, steps.runTime);
+  std::printf("    menor velocidade perto da bola (m/s): %.2f / %.2f / %.2f / %.2f / %.2f; marca a %.1f / %.1f / %.1f / %.1f / %.1f m\n",
+              normal.slowest, stutter.slowest, pause.slowest, longRun.slowest, steps.slowest, normal.markFromSpot,
+              stutter.markFromSpot, pause.markFromSpot, longRun.markFromSpot, steps.markFromSpot);
+  std::printf("    menor velocidade nos últimos 2,2 m: %.2f / %.2f / %.2f / %.2f / %.2f m/s\n", normal.slowestNear, stutter.slowestNear,
+              pause.slowestNear, longRun.slowestNear, steps.slowestNear);
+  std::printf("    passada (stepScale) na corrida: tradicional %.2f-%.2f, passos curtos %.2f-%.2f\n", normal.minStepScale,
+              normal.maxStepScale, steps.minStepScale, steps.maxStepScale);
+  // the pause: a check of the stride just before the ball (closer to it than
+  // the stutter's stop), shorter and lighter than the stutter's; struck after it
+  CHECK(pause.slowestNear < normal.slowestNear - 0.8f);
+  CHECK(pause.slowestNear > stutter.slowestNear + 0.3f);
+  CHECK(pause.stutter >= penaltyRun(PenaltyStyle::Pause).holdTime);
+  CHECK(pause.runTime > normal.runTime);
+  CHECK(pause.runTime < stutter.runTime);
+  // the long run: from further back, faster at the ball
+  CHECK(longRun.markFromSpot > normal.markFromSpot + 1.5f);
+  CHECK(longRun.slowest > normal.slowest + 0.3f);
+  CHECK(longRun.runTime > normal.runTime);
+  // the short steps: shorter, quicker steps up to the ball; the others keep their stride
+  CHECK(steps.minStepScale < 0.7f);
+  CHECK(steps.slowest > 1.0f);  // a jog, no stop
+  CHECK(normal.minStepScale > 0.99f);
+  CHECK(longRun.minStepScale > 0.99f);
+  CHECK(stutter.minStepScale > 0.99f);
+  // all of them strike it at the ball
+  for (const RunUp* r : {&normal, &stutter, &pause, &longRun, &steps}) CHECK(r->takerFromSpot < 1.0f);
+  // once the ball is gone his stride is his usual one again
+  PenaltyScreen s(61, -1);
+  RunUp again = runPenalty(s, PenaltyStyle::ShortSteps, 2.5f);
+  REQUIRE(again.struck);
+  for (int k = 0; k < 90; ++k) s.frame();
+  CHECK(s.m.players[static_cast<size_t>(s.m.lastKicker)].body.stepScale > 0.97f);
+}
+
+TEST_CASE("pênalti: pausa, corrida longa e passos curtos erram um pouco mais que o tradicional; a corrida longa sai mais forte") {
+  Spread normal = penaltySpread(0.5f, PenaltyStyle::Normal);
+  for (PenaltyStyle st : {PenaltyStyle::Pause, PenaltyStyle::LongRun, PenaltyStyle::ShortSteps}) {
+    Spread sp = penaltySpread(0.5f, st);
+    std::printf("    %-14s erro médio %.1f mrad (tradicional %.1f), %.1f m/s (tradicional %.1f), no gol %d de 400\n",
+                penaltyStyleLabel(st), sp.meanError * 1000.0, normal.meanError * 1000.0, sp.meanSpeed, normal.meanSpeed, sp.inside);
+    CHECK(sp.meanError > normal.meanError);
+    CHECK(sp.meanError < 1.3 * normal.meanError);
+    CHECK(sp.inside >= normal.inside - 40);  // never a lottery
+  }
+  Spread longRun = penaltySpread(0.5f, PenaltyStyle::LongRun), quick = penaltySpread(0.5f, PenaltyStyle::Quick);
+  CHECK(longRun.meanSpeed > normal.meanSpeed * 1.03);
+  CHECK(longRun.meanSpeed < normal.meanSpeed * 1.1);
+  CHECK(std::fabs(quick.meanSpeed - normal.meanSpeed) < 0.01 * normal.meanSpeed);
+}
+
+TEST_CASE("pênalti: na pausa o goleiro da CPU cai antes menos que na paradinha, e o chute vai onde foi mirado") {
+  int stutterEarly = 0, pauseEarly = 0, pauseOther = 0, struck = 0;
+  for (uint64_t seed = 1; seed <= 30; ++seed) {
+    {
+      PenaltyScreen s(300 + seed, -1);
+      RunUp r = runPenalty(s, PenaltyStyle::Stutter, 2.5f);
+      stutterEarly += r.keeperEarly == 1 ? 1 : 0;
+    }
+    PenaltyScreen s(300 + seed, -1);
+    RunUp r = runPenalty(s, PenaltyStyle::Pause, 2.5f);
+    if (!r.struck) continue;
+    ++struck;
+    pauseEarly += r.keeperEarly == 1 ? 1 : 0;
+    pauseOther += r.ballSide < 0.0f ? 1 : 0;
+    if (r.keeperEarly != 1) CHECK(!r.keeperDivingAtKick);
+  }
+  std::printf("    30 de cada: goleiro caiu antes em %d paradinhas e %d pausas; na pausa o chute trocou de canto %d vezes\n",
+              stutterEarly, pauseEarly, pauseOther);
+  CHECK_EQ(struck, 30);
+  CHECK(pauseEarly < stutterEarly);
+  // the pause does not change the aim: the ball goes where it was aimed
+  CHECK_EQ(pauseOther, 0);
+}
+
+TEST_CASE("pênalti (jogador): mira escondida pela opção — some da cena, mas segue o mouse e fica onde está com o mouse parado") {
+  matchday::MatchSession session(penConfig(85, 0));
+  Match& m = session.match();
+  controls::ControlMap map = controls::defaultControls();
+  controls::AimInfo aim;
+  for (int k = 0; k < 60 * 12 && m.phase() != Phase::Play; ++k) {
+    if (m.phase() == Phase::Kickoff && m.restart.taker >= 0 && m.restart.taker == m.controlled() && m.restart.ready)
+      session.human().orderKick(controls::Cmd::Pass, 0.3f);
+    session.frame(kDt, true, map, aim, true);
+  }
+  REQUIRE(m.phase() == Phase::Play);
+  Vector2 spot{static_cast<float>(m.attackDir(0)) * (kHalfLength - kPenaltySpot), 0.0f};
+  MatchAccess::startRestart(m, RestartKind::Penalty, 0, spot);
+  aim.goalValid = true;
+  aim.goalPlane = Vector3{goalLineX(m.attackDir(0)), 0.8f, 2.5f};
+  aim.pointerMoved = true;
+  for (int k = 0; k < 60 * 12 && !session.human().penaltyRingLive(); ++k) session.frame(kDt, true, map, aim, true);
+  REQUIRE(session.human().penaltyRingLive());
+  auto frame = std::make_unique<render::SceneFrame>();
+  session.fillFrame(*frame, 0.0f);
+  CHECK(frame->penaltyAim);
+  CHECK(std::fabs(frame->penaltyAimPoint.z - 2.5f) < 0.01f);
+  // hidden: not in the scene
+  session.setPenaltyAimShown(false);
+  aim.goalPlane.z = -2.5f;  // the mouse goes to the other post
+  session.frame(kDt, true, map, aim, true);
+  session.fillFrame(*frame, 0.0f);
+  CHECK(!frame->penaltyAim);
+  // but it is there: it followed the mouse
+  CHECK(std::fabs(session.human().penaltyTarget().z + 2.5f) < 0.01f);
+  // the mouse still (the keys move it from there): it is not pulled back to the pointer
+  aim.pointerMoved = false;
+  aim.goalPlane.z = 1.0f;
+  for (int k = 0; k < 10; ++k) session.frame(kDt, true, map, aim, true);
+  CHECK(std::fabs(session.human().penaltyTarget().z + 2.5f) < 0.01f);
+  CHECK(session.human().penaltyRingLive());
+  // shown again
+  session.setPenaltyAimShown(true);
+  session.fillFrame(*frame, 0.0f);
+  CHECK(frame->penaltyAim);
+  CHECK(std::fabs(frame->penaltyAimPoint.z + 2.5f) < 0.01f);
 }

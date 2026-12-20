@@ -200,6 +200,7 @@ class MatchScreen : public Screen {
   size_t subsShown_ = 0;  // substitutions whose player already has his own figure
   // shots of the match camera: the main one, corners and penalties (item 10)
   CameraDirector director_;
+  Vector2 lastMouse_{-1.0f, -1.0f};  // the pointer last frame (AimInfo::pointerMoved)
   bool penaltyCam_ = false;  // a penalty shot is on screen (aim at its goal, penalty HUD)
   int penaltyDir_ = 1;
   float time_ = 0.0f;
@@ -424,6 +425,11 @@ void MatchScreen::updatePlay(App& app, float dt) {
   audio_.setPaused(paused_ || dialog);
 
   controls::AimInfo aim = aimInfo();
+  // (the pointer moved since the last frame: an aim that follows it goes
+  // there; otherwise the keys keep the aim where they put it)
+  Vector2 mouse = GetMousePosition();
+  aim.pointerMoved = mouse.x != lastMouse_.x || mouse.y != lastMouse_.y;
+  lastMouse_ = mouse;
   session_->frame(dt, !paused_ && !dialog, map, aim, live);
   for (const match::MatchEvent& e : session_->frameEvents()) {
     hud_.onEvent(e, m);
@@ -445,6 +451,7 @@ void MatchScreen::updatePlay(App& app, float dt) {
   audio_.setListener(cam_.camera());
   reactions_ = session_->crowd().takeReactions();
   audio_.update(dt, session_->crowd(), reactions_);
+  session_->setPenaltyAimShown(prefs.hud.penaltyAim);  // (hidden, the aim still follows the mouse and the keys)
   session_->fillFrame(frame_, time_);
   if (!prefs.hud.passIndicator) frame_.passTarget = -1;
   if (paused_ || stage_ != Stage::Play) frame_.showAim = frame_.freeKickAim = false;

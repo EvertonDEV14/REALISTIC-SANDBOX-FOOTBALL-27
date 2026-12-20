@@ -108,7 +108,8 @@ Json hudToJson(const HudPrefs& h) {
   return Json{{"scoreboard", h.scoreboard}, {"radar", h.radar},         {"playerPanel", h.playerPanel},
               {"opponentPanel", h.opponentPanel}, {"powerBar", h.powerBar}, {"passIndicator", h.passIndicator},
               {"playerName", h.playerName}, {"messages", h.messages},     {"scale", h.scale},
-              {"opacity", h.opacity},       {"scorePos", h.scorePos},     {"radarPos", h.radarPos}};
+              {"opacity", h.opacity},       {"scorePos", h.scorePos},     {"radarPos", h.radarPos},
+              {"penaltyAim", h.penaltyAim}};
 }
 HudPrefs hudFromJson(const Json& j, HudPrefs h) {
   h.scoreboard = jbool(j, "scoreboard", h.scoreboard);
@@ -119,6 +120,7 @@ HudPrefs hudFromJson(const Json& j, HudPrefs h) {
   h.passIndicator = jbool(j, "passIndicator", h.passIndicator);
   h.playerName = jbool(j, "playerName", h.playerName);
   h.messages = jbool(j, "messages", h.messages);
+  h.penaltyAim = jbool(j, "penaltyAim", h.penaltyAim);
   h.scale = static_cast<float>(jnum(j, "scale", h.scale));
   h.opacity = static_cast<float>(jnum(j, "opacity", h.opacity));
   h.scorePos = jint(j, "scorePos", h.scorePos);

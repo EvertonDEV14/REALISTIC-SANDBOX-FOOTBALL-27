@@ -112,6 +112,11 @@ bool viewOptions(Settings& s, Rectangle area, const DescribeFn& describe) {
     changed = true;
   }
   tell(id, "Posição do placar", "Canto da tela onde ficam o placar, o relógio, os acréscimos e o nome da competição.");
+  id = wid("vo.penaim");
+  changed |= widgets::toggle(id, left(), "Mira do pênalti", s.hud.penaltyAim);
+  tell(id, "Mira do pênalti",
+       "Mostra a marca da mira dentro do gol nas cobranças de pênalti do jogador. Desligada, a mira continua respondendo "
+       "ao mouse e às teclas de movimento, mas sem a marca na tela: a cobrança fica mais difícil.");
 
   y = area.y;
   auto right = [&] {

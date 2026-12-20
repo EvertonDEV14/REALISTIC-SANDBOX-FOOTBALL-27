@@ -547,17 +547,16 @@ PlayerCommand restartPrepCommand(const Match& m) {
       float pace = 0.72f;
       bool canKick = true;
       if (r.kind == RestartKind::Penalty) {
-        // a quick penalty: a brisk, short approach; a stutter: he all but
-        // stops a stride and a half out, eyes on the keeper, then goes on
-        switch (r.runOrder.penStyle) {
-          case PenaltyStyle::Quick: pace = 0.95f; break;
-          case PenaltyStyle::Stutter:
-            if (r.stutter < 0.0f) pace = 0.6f;
-            else if (r.stutter < kPenaltyStutter) pace = 0.04f;
-            else pace = 0.5f;
-            canKick = r.stutter >= kPenaltyStutter;
-            break;
-          case PenaltyStyle::Normal: break;
+        // the pace of his style (a brisk short run, a long fast one, a jog of
+        // short steps), and its check before the ball: the stutter, where he
+        // all but stops a stride and a half out, eyes on the keeper, or the
+        // pause, the last stride held for an instant; then on to the ball
+        const PenaltyRun& run = penaltyRun(r.runOrder.penStyle);
+        pace = run.pace;
+        if (run.holdAt > 0.0f) {
+          if (r.stutter >= 0.0f && r.stutter < run.holdTime) pace = run.holdPace;
+          else if (r.stutter >= run.holdTime) pace = run.afterPace;
+          canKick = r.stutter >= run.holdTime;
         }
       }
       c.move = Vector2{dir.x * pace, dir.y * pace};

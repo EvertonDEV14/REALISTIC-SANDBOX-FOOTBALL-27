@@ -201,6 +201,31 @@ TEST_CASE("animação: a velocidade da passada acompanha a do corpo (pegadas, ca
   }
 }
 
+TEST_CASE("animação: passos curtos (pênalti característico) — mais passos e mais curtos na mesma velocidade, sem deslizar") {
+  // Body::stepScale < 1 (the short-steps run-up): the same speed with
+  // shorter, quicker steps; the footprints still go with the body.
+  for (float v : {2.6f, 3.4f}) {
+    Path base = straight(v, 0.4f);
+    Path shortSteps = [base](float t, match::Body& b) {
+      base(t, b);
+      b.stepScale = 0.55f;
+    };
+    Run usual = simulate(base, 7.0f), quick = simulate(shortSteps, 7.0f);
+    float usualSteps = usual.touchdowns / 6.0f, quickSteps = quick.touchdowns / 6.0f;
+    float ratio = quick.bodyTravel > 0 ? quick.footprintTravel / quick.bodyTravel : 0;
+    std::printf("    %.1f m/s: passada normal %.2f passos/s (%.2f m), passos curtos %.2f passos/s (%.2f m); pé apoiado %.3f m/s, pegadas/corpo %.3f\n",
+                v, usualSteps, v / std::max(0.1f, usualSteps), quickSteps, v / std::max(0.1f, quickSteps), mean(quick.plantedSlip),
+                ratio);
+    CHECK(quickSteps > usualSteps * 1.3f);
+    CHECK(quickSteps < 5.6f);  // quick, not a blur
+    CHECK(std::fabs(ratio - 1.0f) < 0.03f);
+    CHECK(mean(quick.plantedSlip) < 0.03f);
+    CHECK(maxOf(quick.plantedSlip) < 0.2f);
+    CHECK(quick.worstContactHeight < 0.006f);
+    CHECK(quick.lowestSole > -0.01f);
+  }
+}
+
 TEST_CASE("animação: pernas chegam aos pés e a chuteira não entra no gramado") {
   std::vector<Path> paths;
   for (float v : {1.0f, 2.0f, 3.0f, 5.0f, 8.0f, 9.5f}) paths.push_back(straight(v));

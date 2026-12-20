@@ -35,6 +35,10 @@ class MatchSession {
 
   // Interpolated state for the renderer.
   void fillFrame(render::SceneFrame& out, float presentationTime) const;
+  // The aim on the goal at the player's penalty drawn or not (Opções de
+  // visualização: "Mira do pênalti"). Hidden, it is still there: it follows
+  // the mouse and the movement keys and the kick goes where it points.
+  void setPenaltyAimShown(bool shown) { penaltyAimShown_ = shown; }
   Vector3 ballPosition() const;  // interpolated
   Vector3 ballVelocity() const { return match_->ball.vel; }
   match::Body playerBody(int i) const;  // interpolated
@@ -52,6 +56,7 @@ class MatchSession {
   render::CrowdMoodTracker crowd_;
   float acc_ = 0.0f;
   float simSeconds_ = 0.0f;
+  bool penaltyAimShown_ = true;
   std::array<match::Body, render::kScenePlayers> prevPlayers_{};
   std::array<match::Body, render::kSceneOfficials> prevOfficials_{};
   match::BallState prevBall_;

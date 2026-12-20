@@ -115,7 +115,7 @@ void MatchSession::fillFrame(render::SceneFrame& out, float presentationTime) co
     out.penaltyRingRadius = controls::HumanController::penaltyRingRadius(size);
     out.penaltyRingColor = controls::HumanController::penaltyRingColor(size);
   }
-  out.penaltyAim = human && human_.penaltyTaking() && m.restart.ready;
+  out.penaltyAim = penaltyAimShown_ && human && human_.penaltyTaking() && m.restart.ready;
   out.penaltyAimPoint = human_.penaltyTarget();
   out.wear = wear();
   out.time = presentationTime;

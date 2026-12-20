@@ -493,80 +493,57 @@ void MatchHud::drawFreeKickContact(const Match& m, const controls::HumanControll
               ts(Face::Heading, 19 * s, alphaOf(theme::text, a)), HAlign::Center);
 }
 
-void MatchHud::drawPenaltyPanel(const Match& m, const controls::HumanController& hc, const controls::ControlMap& map, float s,
-                                float a) {
-  // a card at the right of the goal (the camera behind the taker keeps the
-  // middle and the bottom of the picture: the goal, the ball, the taker)
+void MatchHud::drawPenaltyBar(const Match& m, const controls::HumanController& hc, const controls::ControlMap& map, float s,
+                              float a) {
+  // a slim bar at the bottom (item 3.3: no side panel): the style, what is
+  // happening, and the keys. The circle is on the grass round the ball and
+  // the aim in the goal (or hidden, as chosen).
   const match::RestartState& rs = m.restart;
   auto key = [&](controls::Cmd c) { return "[" + controls::bindingLabel(map.get(c, 0)) + "]"; };
-  float w = 400 * s, h = 452 * s;
-  Rectangle r{canvas::kWidth - w - 36 * s, 250 * s, w, h};
-  draw::rounded(r, 8 * s, alphaOf(Color{12, 15, 26, 242}, a));
-  draw::rect({r.x, r.y, r.width, 5 * s}, alphaOf(theme::cyan, a));
-  float x = r.x + 20 * s, iw = w - 40 * s, y = r.y + 14 * s;
-  drawTextBox("PÊNALTI", {x, y, iw, 36 * s}, ts(Face::Display, 32 * s, alphaOf(theme::text, a)), HAlign::Left);
-  y += 38 * s;
-  if (rs.taker >= 0)
-    drawTextBox(utf8::upper(playerName(m, rs.taker)), {x, y, iw, 26 * s}, ts(Face::Heading, 20 * s, alphaOf(theme::textSoft, a)),
-                HAlign::Left);
-  y += 30 * s;
+  Rectangle r = penaltyBarBox(s);
+  float w = r.width, h = r.height;
+  draw::rounded(r, 8 * s, alphaOf(Color{12, 15, 26, 214}, a));
+  draw::rect({r.x, r.y, r.width, 4 * s}, alphaOf(theme::cyan, a));
+  // the style (fixed once the kick is ordered) and its key
   bool running = rs.stage == match::PrepStage::RunUp;
-  bool stutter = running && rs.runOrder.penStyle == match::PenaltyStyle::Stutter && rs.stutter >= 0.0f &&
-                 rs.stutter < match::kPenaltyStutter + 0.15f;
-  const char* status = stutter        ? "PARADINHA · MUDE A MIRA"
-                       : running      ? "CORRIDA PARA A BOLA"
-                       : rs.runQueued ? "CHUTE PRONTO"
-                       : rs.ready     ? "PRONTO PARA BATER"
-                                      : "AGUARDE O GOLEIRO NA LINHA";
-  Color sc = stutter ? theme::lime : (running || rs.runQueued ? theme::cyan : (rs.ready ? theme::success : theme::warning));
-  drawTextBox(status, {x, y, iw, 26 * s}, ts(Face::Heading, 20 * s, alphaOf(sc, a)), HAlign::Left);
-  y += 40 * s;
-  // the style: three chips, the chosen one lit (fixed once the kick is ordered)
   bool locked = running || rs.runQueued;
   match::PenaltyStyle chosen = locked ? rs.runOrder.penStyle : hc.penaltyStyle();
-  drawTextBox("ESTILO  " + key(controls::Cmd::PenaltyStyle), {x, y, iw, 22 * s},
-              ts(Face::Heading, 17 * s, alphaOf(theme::textMuted, a)), HAlign::Left);
-  y += 26 * s;
-  float cw = (iw - 16 * s) / 3.0f;
-  for (int k = 0; k < match::kPenaltyStyleCount; ++k) {
-    auto st = static_cast<match::PenaltyStyle>(k);
-    bool on = st == chosen;
-    Rectangle chip{x + static_cast<float>(k) * (cw + 8 * s), y, cw, 32 * s};
-    draw::rounded(chip, 6 * s, alphaOf(on ? theme::cyan : Color{255, 255, 255, 30}, a));
-    drawTextBox(match::penaltyStyleLabel(st), chip,
-                ts(Face::Heading, 16 * s, alphaOf(on ? Color{10, 14, 24, 255} : theme::textMuted, a)), HAlign::Center,
-                VAlign::Middle, 8 * s);
-  }
-  y += 40 * s;
-  const char* about = chosen == match::PenaltyStyle::Stutter
-                          ? "Para antes da bola: se o goleiro cair antes, mude a mira. Um pouco menos precisa."
-                      : chosen == match::PenaltyStyle::Quick
-                          ? "Corrida curta e rápida: o goleiro tem menos tempo para ler a cobrança."
-                          : "Corrida normal, sem surpresa: o chute mais firme.";
-  drawWrapped(about, {x, y, iw, 50 * s}, ts(Face::Body, 17 * s, alphaOf(theme::textMuted, a)), 1.25f);
-  y += 60 * s;
-  // the circle: its size and colour now (or as it was at the release)
-  bool live = hc.penaltyRingLive();
-  float size = live ? hc.penaltyRing() : (hc.penaltyLockedRing() >= 0.0f ? hc.penaltyLockedRing() : 1.0f);
-  Color rc = controls::HumanController::penaltyRingColor(size);
-  Vector2 c{x + 34 * s, y + 34 * s};
-  draw::ring(c, 32 * s, 34 * s, alphaOf(Color{255, 255, 255, 60}, a));
-  float rad = (8.0f + 24.0f * size) * s;
-  draw::ring(c, rad - 3.5f * s, rad, alphaOf(rc, a));
-  draw::circle(c, 4 * s, alphaOf(WHITE, a));
-  std::string ring = std::string(live || hc.penaltyLockedRing() < 0.0f ? "CÍRCULO: " : "SOLTOU NO ") +
-                     controls::HumanController::penaltyRingName(size);
-  drawTextBox(ring, {x + 82 * s, y + 6 * s, iw - 82 * s, 26 * s}, ts(Face::Heading, 19 * s, alphaOf(rc, a)), HAlign::Left,
-              VAlign::Middle, 10 * s);
-  const char* ringHint = live ? "solte o chute no menor" : (rs.ready ? "" : "pulsa quando puder bater");
-  drawTextBox(ringHint, {x + 82 * s, y + 34 * s, iw - 82 * s, 24 * s}, ts(Face::Body, 16 * s, alphaOf(theme::textMuted, a)),
-              HAlign::Left, VAlign::Middle, 10 * s);
-  y += 80 * s;
-  // the keys
-  TextStyle kst = ts(Face::Body, 17 * s, alphaOf(theme::textSoft, a));
-  drawTextBox("Mouse: mira no gol", {x, y, iw, 24 * s}, kst, HAlign::Left, VAlign::Middle, 10 * s);
-  drawTextBox("Segure " + key(controls::Cmd::Shoot) + " para a força", {x, y + 26 * s, iw, 24 * s}, kst, HAlign::Left,
-              VAlign::Middle, 10 * s);
+  TextStyle title = ts(Face::Display, 28 * s, alphaOf(theme::text, a));
+  TextStyle styleSt = ts(Face::Display, 28 * s, alphaOf(theme::lime, a));
+  float x = r.x + 22 * s, y = r.y + 10 * s;
+  std::string head = "PÊNALTI  ·  ";
+  float hw = textWidth(head, title);
+  drawTextBox(head, {x, y, hw + 4 * s, 34 * s}, title, HAlign::Left);
+  std::string label = match::penaltyStyleLabel(chosen);
+  float lw = textWidth(label, styleSt);
+  drawTextBox(label, {x + hw, y, lw + 4 * s, 34 * s}, styleSt, HAlign::Left);
+  if (!locked)
+    drawTextBox(key(controls::Cmd::PenaltyStyle) + " muda", {x + hw + lw + 14 * s, y + 4 * s, 160 * s, 28 * s},
+                ts(Face::Body, 17 * s, alphaOf(theme::textMuted, a)), HAlign::Left);
+  // what is happening: waiting for the keeper, ready, the run-up, the check
+  // where the aim can still change
+  const match::PenaltyRun& run = match::penaltyRun(rs.runOrder.penStyle);
+  bool reAim = running && run.reAim && rs.stutter >= 0.0f && rs.stutter < run.holdTime + 0.15f;
+  std::string status = reAim         ? std::string(match::penaltyStyleLabel(rs.runOrder.penStyle)) + " · MUDE A MIRA"
+                       : running     ? "CORRIDA PARA A BOLA"
+                       : rs.runQueued ? "CHUTE PRONTO"
+                       : rs.ready    ? "PRONTO PARA BATER"
+                                     : "AGUARDE O GOLEIRO NA LINHA";
+  Color sc = reAim ? theme::lime : (running || rs.runQueued ? theme::cyan : (rs.ready ? theme::success : theme::warning));
+  drawTextBox(status, {r.x + w * 0.5f, y + 2 * s, w * 0.5f - 22 * s, 30 * s}, ts(Face::Heading, 22 * s, alphaOf(sc, a)),
+              HAlign::Right);
+  // the keys: the aim with the mouse or the movement keys (no mouse needed),
+  // the shot held for its power and released with the circle at its smallest
+  std::string keys = "Mira: mouse ou " + key(controls::Cmd::MoveUp) + " " + key(controls::Cmd::MoveLeft) + " " +
+                     key(controls::Cmd::MoveDown) + " " + key(controls::Cmd::MoveRight) + "   ·   Segure " +
+                     key(controls::Cmd::Shoot) + " para a força e solte com o círculo menor";
+  drawTextBox(keys, {r.x + 16 * s, r.y + h - 34 * s, w - 32 * s, 26 * s}, ts(Face::Body, 18 * s, alphaOf(theme::textSoft, a)),
+              HAlign::Center, VAlign::Middle, 12 * s);
+}
+
+Rectangle MatchHud::penaltyBarBox(float s) {
+  float w = 900 * s, h = 86 * s;
+  return Rectangle{(canvas::kWidth - w) * 0.5f, canvas::kHeight - h - 24 * s, w, h};
 }
 
 void MatchHud::drawRadar(const Match& m, const HudPrefs& prefs, float s, float a) {
@@ -828,7 +805,7 @@ void MatchHud::draw(const Match& m, const controls::HumanController& hc, const c
     drawMessages(prefs, s, a);
   }
   if (penaltyView && hc.penaltyTaking()) {
-    drawPenaltyPanel(m, hc, map, s, a);
+    drawPenaltyBar(m, hc, map, s, a);
   } else if (penaltyView && m.phase() == Phase::Restart && m.restart.kind == RestartKind::Penalty && m.config().humanTeam >= 0) {
     bool shooting = m.restart.team == m.config().humanTeam;
     auto key = [&](controls::Cmd c) { return controls::bindingLabel(map.get(c, 0)); };
@@ -836,10 +813,14 @@ void MatchHud::draw(const Match& m, const controls::HumanController& hc, const c
         shooting ? "Mire com o mouse dentro do gol e segure [" + key(controls::Cmd::Shoot) + "] para dar força ao chute"
                  : "Escolha o salto do goleiro: [" + key(controls::Cmd::MoveLeft) + "] / [" + key(controls::Cmd::MoveRight) + "] canto, [" +
                        key(controls::Cmd::MoveUp) + "] alto, [" + key(controls::Cmd::MoveDown) + "] rasteiro";
-    // the stutter: a side held as the taker stops sends the keeper early
-    bool stutter = m.restart.stage == match::PrepStage::RunUp && m.restart.runOrder.penStyle == match::PenaltyStyle::Stutter &&
+    // the check of the run-up (the stutter, the pause): a side held as the
+    // taker stops sends the keeper early
+    const match::PenaltyRun& run = match::penaltyRun(m.restart.runOrder.penStyle);
+    bool stutter = m.restart.stage == match::PrepStage::RunUp && run.holdAt > 0.0f && run.keeperEarly > 0.0f &&
                    m.restart.stutter >= 0.0f;
-    if (!shooting && stutter) hint = "PARADINHA! Segurar um lado agora faz o goleiro cair antes";
+    if (!shooting && stutter)
+      hint = std::string(match::penaltyStyleLabel(m.restart.runOrder.penStyle)) +
+             "! Segurar um lado agora faz o goleiro cair antes";
     Rectangle r{(canvas::kWidth - 1100) * 0.5f, canvas::kHeight - 210, 1100, 46};
     draw::rounded(r, 8, alphaOf(Color{12, 15, 26, 210}, a));
     drawTextBox(hint, r, ts(Face::Heading, 26, alphaOf(stutter && !shooting ? theme::lime : theme::text, a)), HAlign::Center,

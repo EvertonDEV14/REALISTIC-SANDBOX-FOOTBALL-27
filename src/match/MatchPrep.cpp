@@ -82,17 +82,12 @@ void Match::beginFreeKickPrep() {
 // A penalty: the ball is put on the spot for him (no fetching it); he goes to
 // the start of an angled run-up and, once everyone is in place (the keeper on
 // his line), is Set: the kick, once ordered, is struck at the end of the
-// run-up, as he takes it (PenaltyStyle).
+// run-up, as he takes it (PenaltyStyle: his own, the one he always takes; the
+// player may choose another for this kick before ordering it).
 void Match::beginPenaltyPrep() {
   Vector2 g = oppGoal(restart.team);
   restart.kickDir = norm(Vector2{g.x - restart.spot.x, g.y - restart.spot.y});
-  // a CPU taker: a cool head goes for a stutter more often
-  PenaltyStyle style = PenaltyStyle::Normal;
-  if (cfg_.humanTeam != restart.team && restart.taker >= 0) {
-    float composure = players[restart.taker].sk.composure;
-    float u = frand(rng_, 0.0f, 1.0f), stutter = 0.12f + 0.15f * composure;
-    style = u < stutter ? PenaltyStyle::Stutter : u < stutter + 0.12f ? PenaltyStyle::Quick : PenaltyStyle::Normal;
-  }
+  PenaltyStyle style = restart.taker >= 0 ? players[restart.taker].info.penaltyStyle() : PenaltyStyle::Normal;
   setPenaltyStyle(style);
 }
 
@@ -125,9 +120,9 @@ void Match::placeRunUpMark() {
   bool rightFoot = r.taker < 0 || players[r.taker].info.rightFooted();
   float back = kRunUpBack, side = kRunUpSide;
   if (r.kind == RestartKind::Penalty) {
-    int k = std::clamp(static_cast<int>(r.penStyle), 0, kPenaltyStyleCount - 1);
-    back = kPenaltyRunBack[k];
-    side = kPenaltyRunSide[k];
+    const PenaltyRun& run = penaltyRun(r.penStyle);
+    back = run.back;
+    side = run.side;
   } else if (r.kind == RestartKind::FreeKick) {
     float inside = r.contactSet ? insideOfFoot(r.contact, rightFoot) : 1.0f;
     back = kFreeKickBack;
@@ -289,11 +284,15 @@ void Match::updatePrep() {
       }
       break;
     case PrepStage::RunUp:
-      // a penalty's stutter: a stride and a half from the ball he all but
-      // stops, for a moment, watching the keeper
-      if (r.kind == RestartKind::Penalty && r.runOrder.penStyle == PenaltyStyle::Stutter) {
-        if (r.stutter >= 0.0f) r.stutter += kDt;
-        else if (dist(b.pos, ballGround()) < 1.75f) r.stutter = 0.0f;
+      // a penalty's check before the ball (the stutter: a stride and a half
+      // out he all but stops, watching the keeper; the pause: the last
+      // stride held for an instant): how long he has been in it
+      if (r.kind == RestartKind::Penalty) {
+        const PenaltyRun& run = penaltyRun(r.runOrder.penStyle);
+        if (run.holdAt > 0.0f) {
+          if (r.stutter >= 0.0f) r.stutter += kDt;
+          else if (dist(b.pos, ballGround()) < run.holdAt) r.stutter = 0.0f;
+        }
       }
       break;
     case PrepStage::Set:
@@ -388,7 +387,7 @@ void Match::prepTakerCommand() {
 // early puts it the other way, if he keeps his nerve.
 void Match::finishPenaltyOrder(KickOrder& o) {
   const RestartState& r = restart;
-  if (o.penStyle != PenaltyStyle::Stutter) return;
+  if (!penaltyRun(o.penStyle).reAim) return;
   if (r.liveAim) {
     o.target = r.liveTarget;
     o.aimHeight = r.liveHeight;

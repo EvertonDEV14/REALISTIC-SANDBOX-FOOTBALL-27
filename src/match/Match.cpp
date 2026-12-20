@@ -506,6 +506,13 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
   float maxV = p.maxSpeed();
   Vector2 desired{0.0f, 0.0f};
   bool locked = locksBody(b);
+  // the length of his steps: a penalty run up in short steps (its style),
+  // eased in and out so that the stride never jumps
+  float wantSteps = 1.0f;
+  if (phase_ == Phase::Restart && restart.kind == RestartKind::Penalty && restart.taker == i &&
+      restart.stage == PrepStage::RunUp)
+    wantSteps = penaltyRun(restart.runOrder.penStyle).stepScale;
+  b.stepScale += (wantSteps - b.stepScale) * std::min(1.0f, 5.0f * kDt);
 
   if (b.act == Act::Celebrate && gestureOf(b.actParam) == Gesture::KneeSlide) {
     // on the knees over the grass: the run carries him a few metres

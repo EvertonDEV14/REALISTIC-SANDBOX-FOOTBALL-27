@@ -83,13 +83,12 @@ inline bool isShot(KickType t) {
          t == KickType::Penalty;
 }
 
-// How a penalty is taken (Etapa 3): an even run-up; the stutter
-// ("paradinha": a near stop before the ball, waiting for the keeper to go);
-// or a quick one (a brisk run-up and an early strike, little for the keeper
-// to read).
-enum class PenaltyStyle : unsigned char { Normal, Stutter, Quick };
-inline constexpr int kPenaltyStyleCount = 3;
-const char* penaltyStyleLabel(PenaltyStyle s);  // "NORMAL", "PARADINHA", "RÁPIDA"
+// How a penalty is taken (item 3.3): the style is the player's own
+// (players/PenaltyStyle.hpp: traditional, stutter, short run, pause, long
+// run, short steps); the run-up of each is in match/PenaltyRun.hpp.
+using rsf::PenaltyStyle;
+using rsf::kPenaltyStyleCount;
+using rsf::penaltyStyleLabel;
 
 struct KickOrder {
   KickType type = KickType::Pass;
@@ -187,6 +186,9 @@ struct Body {
   bool placeOnSpot = false;
   Vector2 placeSpot{0.0f, 0.0f};
   float height = 1.80f;      // metres (from the player data)
+  // The length of his steps against his usual ones (< 1: shorter and
+  // quicker; a penalty run-up taken in short steps). The gait follows it.
+  float stepScale = 1.0f;
 };
 
 // Facing while moving, for players and officials. Walking, a body can face

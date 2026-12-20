@@ -13,6 +13,9 @@ struct AimInfo {
   Vector3 goalPlane{0.0f, 0.0f, 0.0f};  // cursor on the plane of the goal being attacked (penalties)
   bool goalValid = false;
   float cameraYaw = 0.0f;         // direction the camera looks at (XZ plane), for camera-relative movement
+  // The pointer moved this frame: an aim that follows it (the penalty's) goes
+  // where it points; otherwise it stays where the keys left it.
+  bool pointerMoved = true;
 };
 
 // Turns keyboard + mouse input into commands for the selected player:
@@ -58,11 +61,13 @@ class HumanController {
   rsf::match::KickOrder freeKickOrder(const rsf::match::Match& m, float power, bool finesse, bool low) const;
 
   // ---- penalty, the human taker at his mark ----
-  // The style (normal, stutter, quick: its key cycles them) and the circle
-  // round the ball: once he can take it, it grows and shrinks; the size it
-  // has when the shot is released decides how true the strike goes (small
-  // and green: true; large and red: wide). The cursor aims on the goal; in a
-  // stutter the aim can still be changed while he waits on the keeper.
+  // The style (the taker's own to begin with; its key goes through the
+  // others for this kick) and the circle round the ball: once he can take
+  // it, it grows and shrinks; the size it has when the shot is released
+  // decides how true the strike goes (small and green: true; large and red:
+  // wide). The aim on the goal follows the mouse as it moves, and the
+  // movement keys move it too (no mouse needed); in a stutter it can still
+  // be changed while he waits on the keeper.
   bool penaltyTaking() const { return penTake_; }
   rsf::match::PenaltyStyle penaltyStyle() const { return penStyle_; }
   float penaltyRing() const { return penRing_; }          // 0 smallest .. 1 largest
@@ -83,6 +88,12 @@ class HumanController {
   static const char* penaltyRingName(float size);
   // The circle's radius on the grass (m) for a size.
   static float penaltyRingRadius(float size) { return 0.3f + 0.85f * size; }
+  // The aim on the goal moved for `dt` s by the movement keys (or a stick):
+  // `ix` -1..1 to the left / right of the screen, across the goal; `iy`
+  // -1..1 down / up. It stays within reach of the goal.
+  static Vector3 penaltyAimStep(Vector3 target, float ix, float iy, float cameraYaw, float dt);
+  static constexpr float kPenaltyAimAcross = 3.2f;  // m/s across the goal
+  static constexpr float kPenaltyAimUp = 1.6f;      // m/s up and down
 
   // ---- scripted input (the screenshot tour, tests) ----
   // The penalty's style, as its key would choose it (the taker goes to that mark).

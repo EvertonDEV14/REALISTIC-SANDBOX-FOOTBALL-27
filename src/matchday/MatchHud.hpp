@@ -104,6 +104,9 @@ class MatchHud {
   static constexpr float kContactBall = 0.80f;
   static Rectangle contactFrame(Vector2 ballOnScreen, float scale);
   static Vector2 contactMarker(Rectangle frame, Vector2 contact);
+  // The player's penalty: the slim bar at the bottom of the screen (its
+  // style, what is happening, the keys) that stands for the old side panel.
+  static Rectangle penaltyBarBox(float scale);
   size_t messageCount() const { return messages_.size(); }
   std::string lastMessage() const { return messages_.empty() ? std::string() : messages_.back().title; }
   std::string lastDetail() const { return messages_.empty() ? std::string() : messages_.back().detail; }
@@ -138,8 +141,8 @@ class MatchHud {
   void drawFreeKickContact(const match::Match& m, const controls::HumanController& hc, const Camera3D& cam, float scale,
                            float alpha);
   // The penalty the human takes: the style, the circle round the ball and the keys.
-  void drawPenaltyPanel(const match::Match& m, const controls::HumanController& hc, const controls::ControlMap& map,
-                        float scale, float alpha);
+  void drawPenaltyBar(const match::Match& m, const controls::HumanController& hc, const controls::ControlMap& map, float s,
+                      float a);
   void drawMessages(const HudPrefs& prefs, float scale, float alpha);
   void drawGoalCard(const HudPrefs& prefs, float scale, float alpha);
   void drawSubCard(const HudPrefs& prefs, float scale, float alpha);

@@ -2,6 +2,8 @@
 
 #include <vector>
 
+#include "match/PenaltyRun.hpp"
+
 namespace rsf::match {
 
 const char* kickTypeName(KickType t) {
@@ -22,15 +24,6 @@ const char* kickTypeName(KickType t) {
     case KickType::Penalty: return "penalty";
   }
   return "?";
-}
-
-const char* penaltyStyleLabel(PenaltyStyle s) {
-  switch (s) {
-    case PenaltyStyle::Normal: return "NORMAL";
-    case PenaltyStyle::Stutter: return "PARADINHA";
-    case PenaltyStyle::Quick: return "RÁPIDA";
-  }
-  return "NORMAL";
 }
 
 // Magnus acceleration is k * (spin x vel). For a ball travelling along d
@@ -354,7 +347,8 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
         break;
       }
       if (o.type == KickType::Finesse) speed = lerpf(13.0f, 21.5f, power) + 3.0f * sk.shotPower;
-      else if (o.type == KickType::Penalty) speed = lerpf(15.0f, 26.0f + 5.0f * sk.shotPower, power);
+      else if (o.type == KickType::Penalty)
+        speed = lerpf(15.0f, 26.0f + 5.0f * sk.shotPower, power) * penaltyRun(o.penStyle).power;
       else speed = lerpf(13.0f, 22.0f + 12.0f * sk.shotPower, power);
       if (o.type == KickType::LowShot) speed *= 0.95f;
       float aimY;
@@ -446,8 +440,7 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
     // the circle: small and green, truer than without it; large and red,
     // far wider (it grows quicker towards the red)
     if (o.timing >= 0.0f) sigma *= 0.55f + 2.65f * std::pow(clampf(o.timing, 0.0f, 1.0f), 1.6f);
-    if (o.penStyle == PenaltyStyle::Stutter) sigma *= 1.2f;
-    else if (o.penStyle == PenaltyStyle::Quick) sigma *= 1.12f;
+    sigma *= penaltyRun(o.penStyle).sigma;
   }
   // a pass struck very firmly is a little harder to place
   bool passKick = o.type == KickType::Pass || o.type == KickType::Through || o.type == KickType::Lofted ||

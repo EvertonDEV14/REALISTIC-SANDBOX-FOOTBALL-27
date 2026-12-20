@@ -1,7 +1,9 @@
 // The HUD as drawn (needs a window): the substitution card shows the player
 // coming on on top, with a green arrow pointing up, and the player going off
 // below, with a red arrow pointing down; the free kick being aimed has the big
-// square round the ball and the small one where the foot will meet it.
+// square round the ball and the small one where the foot will meet it; the
+// player's penalty has a slim bar at the bottom (the taker's style, what is
+// happening, the keys) and no side panel.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -270,4 +272,92 @@ TEST_CASE("HUD desenhado: falta — quadrado grande em volta da bola e o quadrad
   CHECK(here > 60);
   CHECK(mirrored < 5);
   CHECK(corners > 30);
+}
+
+TEST_CASE("HUD desenhado: pênalti do jogador — faixa embaixo com o estilo do cobrador, sem o painel lateral") {
+  if (!rsftest::uiWindow()) return;
+  Database& db = drawDb();
+  MatchConfig cfg;
+  const Club* h = db.club("bra-flamengo");
+  const Club* a = db.club("bra-palmeiras");
+  REQUIRE(h && a);
+  cfg.teams[0] = makeTeamSheet(db, *h, "home", autoLineup(db.squad(h->id), formationById("4-3-3"), 9));
+  cfg.teams[1] = makeTeamSheet(db, *a, "away", autoLineup(db.squad(a->id), formationById("4-4-2"), 9));
+  cfg.humanTeam = 0;
+  cfg.halfMinutes = 5.0f;
+  cfg.seed = 35;
+  Match m(cfg);
+  controls::HumanController hc;
+  controls::ControlMap map = controls::defaultControls();
+  controls::AimInfo aim;
+  auto frame = [&] {
+    hc.frame(m, map, aim, kDt, true);
+    m.setHumanCommand(hc.commandForStep(m));
+    m.step();
+  };
+  for (int k = 0; k < 60 * 12 && m.phase() != Phase::Play; ++k) {
+    if (m.phase() == Phase::Kickoff && m.restart.taker >= 0 && m.restart.taker == m.controlled() && m.restart.ready)
+      hc.orderKick(controls::Cmd::Pass, 0.3f);
+    frame();
+  }
+  REQUIRE(m.phase() == Phase::Play);
+  for (int i = m.first(0); i < m.first(0) + kPlayersPerTeam; ++i)
+    m.players[static_cast<size_t>(i)].info.penStyle = PenaltyStyle::Pause;
+  Vector2 spot{static_cast<float>(m.attackDir(0)) * (kHalfLength - kPenaltySpot), 0.0f};
+  MatchAccess::startRestart(m, RestartKind::Penalty, 0, spot);
+  for (int k = 0; k < 60 * 12 && !hc.penaltyRingLive(); ++k) frame();
+  REQUIRE(hc.penaltyRingLive());
+  REQUIRE(hc.penaltyStyle() == PenaltyStyle::Pause);
+
+  matchday::MatchBundle b;
+  b.config = cfg;
+  b.clubIds = {"bra-flamengo", "bra-palmeiras"};
+  b.names = {"Flamengo", "Palmeiras"};
+  b.shortNames = {"FLA", "PAL"};
+  b.colors = {Rgb{200, 16, 46}, Rgb{0, 104, 56}};
+  b.textColors = {Rgb{255, 255, 255}, Rgb{255, 255, 255}};
+  b.competition = "Amistoso";
+  matchday::MatchHud hud;
+  hud.init(b, db);
+  HudPrefs prefs;
+  prefs.scoreboard = prefs.radar = prefs.playerPanel = prefs.opponentPanel = prefs.powerBar = prefs.passIndicator = false;
+  prefs.playerName = false;
+  prefs.opacity = 1.0f;
+  Camera3D cam{};
+  float dir = static_cast<float>(m.attackDir(0));
+  cam.position = {spot.x - dir * 6.0f, 1.8f, 0.0f};
+  cam.target = {spot.x + dir * 10.0f, 1.0f, 0.0f};
+  cam.up = {0.0f, 1.0f, 0.0f};
+  cam.fovy = 40.0f;
+  cam.projection = CAMERA_PERSPECTIVE;
+  HudShot shot([&] { hud.draw(m, hc, map, cam, prefs, true); });
+  REQUIRE(shot.ok());
+
+  auto lime = [](Color p) { return p.r > 170 && p.g > 190 && p.b < 150; };
+  auto cyan = [](Color p) { return p.b > 170 && p.g > 150 && p.r < 120; };
+  auto lit = [](Color p) { return p.r + p.g + p.b > 90; };
+  auto count = [&](Rectangle r, auto is) {
+    int n = 0;
+    for (float y = r.y; y < r.y + r.height; y += 2.0f)
+      for (float x = r.x; x < r.x + r.width; x += 2.0f) n += is(shot.at(x, y)) ? 1 : 0;
+    return n;
+  };
+  const float s = prefs.scale;
+  Rectangle bar = matchday::MatchHud::penaltyBarBox(s);
+  // the bar: at the bottom, in the middle, clear of the player panels in the corners
+  CHECK(bar.y + bar.height <= 1080.0f - 20.0f * s);
+  CHECK(bar.y > 900.0f);
+  CHECK(std::fabs(bar.x + bar.width * 0.5f - 960.0f) < 1.0f);
+  CHECK(bar.width < 960.0f);
+  // its cyan line on top, the style in lime on its first line (left half)
+  int line = 0;
+  for (float x = bar.x + 10.0f; x < bar.x + bar.width - 10.0f; x += 2.0f) line += cyan(shot.at(x, bar.y + 1.5f * s)) ? 1 : 0;
+  int style = count(Rectangle{bar.x, bar.y + 6 * s, bar.width * 0.5f, 40 * s}, lime);
+  // where the side panel was (right of the screen, 400 x 452): nothing now
+  int side = count(Rectangle{1484.0f, 250.0f, 400.0f, 452.0f}, lit);
+  std::printf("    faixa (%.0f, %.0f, %.0f x %.0f): linha ciano %d px, estilo em verde-limão %d px; lado direito %d px acesos\n", bar.x,
+              bar.y, bar.width, bar.height, line, style, side);
+  CHECK(line > static_cast<int>(bar.width * 0.4f));
+  CHECK(style > 40);
+  CHECK(side == 0);
 }

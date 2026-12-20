@@ -68,7 +68,7 @@ Partida (teclado e mouse; todos os comandos podem ser trocados em
 | Pausar | Esc ou P |
 | Radar / câmera aberta ou próxima | Tab / V |
 | Pular a preparação de uma bola parada (falta, pênalti) | Enter |
-| Estilo do pênalti: normal, paradinha ou rápida | T |
+| Estilo do pênalti só nesta cobrança (o de cada jogador fica no editor) | T |
 | Diagnóstico de desempenho | F3 |
 
 Nas cobranças do seu time (saída de bola, lateral, escanteio, tiro de meta,
@@ -90,27 +90,51 @@ terminar (gol, defesa ou bola fora, inclusive além da linha de fundo) e
 volta à câmera de jogo com um movimento suave, sem cortes.
 
 Na falta direta perto da área, a câmera fica atrás da bola com o cobrador, a
-barreira e o gol na tela; o cursor mira no gol, as teclas de movimento
-escolhem o efeito (para os lados: curva; para cima: cai por cima da
-barreira; para baixo: bola flutuando) e uma linha mostra a trajetória que o
-chute faria. Segure o botão de chute para a força: o cobrador corre para a
-bola e bate.
+barreira e o gol na tela; o cursor mira no gol e as teclas de movimento
+escolhem **onde o pé toca a bola** (o quadrado pequeno dentro do quadrado em
+volta da bola): no lado direito da bola ela curva para a esquerda, no
+esquerdo para a direita; embaixo ela sobe mais, em cima cai mais rápido; no
+centro vai mais reta e mais forte; com a parte de fora do pé (trivela) ou na
+borda da bola o chute erra mais. O cobrador bate com o **pé preferido**
+(destros vêm pela esquerda, canhotos pela direita) e uma linha contínua
+mostra a trajetória que o chute faria. Segure o botão de chute para a força:
+o cobrador corre para a bola e bate.
 
-No pênalti a seu favor, o cobrador espera no início da corrida (o lugar
-depende do estilo) e um **círculo em volta da bola** cresce e diminui: o
-tamanho dele na hora em que você solta o chute decide a precisão (pequeno e
-verde: certeiro; amarelo e laranja: menos; grande e vermelho: o chute pode
-sair). Mire com o mouse no gol e escolha o estilo com **T**:
+No pênalti a seu favor, o cobrador espera no início da corrida do **estilo
+dele** e um **círculo em volta da bola** cresce e diminui: o tamanho dele na
+hora em que você solta o chute decide a precisão (pequeno e verde: certeiro;
+amarelo e laranja: menos; grande e vermelho: o chute pode sair). Mire no gol
+com o mouse ou com as teclas de movimento (W A S D); com o chute trocado
+para uma tecla em **Configurações → Controles**, a cobrança inteira dispensa
+o mouse. Uma faixa discreta embaixo da tela mostra o estilo, o que está
+acontecendo e as teclas. Em **Opções de visualização**, "Mira do pênalti"
+mostra ou esconde a marca da mira no gol (escondida, a mira continua
+respondendo ao mouse e às teclas: a cobrança fica mais difícil).
 
-- **Normal**: corrida de alguns passos, o chute mais firme.
+Cada jogador tem o seu estilo de pênalti, escolhido no editor de jogadores
+(aba Dados, "Pênalti") e salvo com ele. Quem não tem um escolhido recebe um
+estilo gerado pelo jogo a partir do jogador, sempre o mesmo (os mais frios
+tendem à paradinha e à pausa, os de chute forte à corrida longa); o editor
+mostra "(gerado)" ao lado. Não são dados oficiais. **T** troca o estilo só
+daquela cobrança:
+
+- **Tradicional**: corrida de alguns passos, o chute mais firme.
 - **Paradinha**: ele quase para perto da bola olhando o goleiro; se o goleiro
   cair antes, mova a mira para o outro canto. Um pouco menos precisa, e um
   goleiro paciente lê melhor a cobrança.
-- **Rápida**: um ou dois passos e o chute; o goleiro tem menos tempo para
-  ler. Um pouco menos precisa.
+- **Corrida curta**: um ou dois passos e o chute; o goleiro tem menos tempo
+  para ler. Um pouco menos precisa.
+- **Pausa antes do chute**: segura o último passo por um instante e bate:
+  quebra o tempo do goleiro, que às vezes cai antes (menos que na paradinha).
+  A mira não muda mais depois do chute ordenado.
+- **Corrida longa**: sai de longe e chega rápido; a bola sai mais forte e um
+  pouco menos colocada.
+- **Característico: passos curtos**: trote de passos curtos e rápidos até a
+  bola; o goleiro acerta menos o momento do chute.
 
 No pênalti contra, escolha o salto do goleiro com as teclas de movimento; na
-paradinha, segurar um lado quando o cobrador para faz o goleiro cair antes.
+paradinha e na pausa, segurar um lado quando o cobrador para faz o goleiro
+cair antes.
 
 ### Tática e substituições
 
@@ -165,7 +189,7 @@ Em **Personalização** (menu principal):
   **elenco** (criar, editar, remover jogadores criados e completar o elenco
   com jogadores genéricos fictícios identificados como tal).
 - **Jogadores**: dados (nome, nacionalidade, nascimento, altura, número,
-  posições), 28 atributos com geral calculado por posição, rosto desenhado pelo
+  posições, pé preferido e estilo de pênalti), 28 atributos com geral calculado por posição, rosto desenhado pelo
   jogo, foto PNG/JPG importada (tamanho, posição, proporção e opacidade) ou
   rosto feito por IA, cabelo e barba com camadas pintadas, corpo e chuteiras.
   Cada jogador tem uma miniface 3D gerada da própria aparência.

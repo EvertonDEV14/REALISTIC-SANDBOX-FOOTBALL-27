@@ -9,6 +9,7 @@
 #include "core/Json.hpp"
 #include "players/Appearance.hpp"
 #include "players/Attributes.hpp"
+#include "players/PenaltyStyle.hpp"
 #include "players/Position.hpp"
 
 namespace rsf {
@@ -40,6 +41,7 @@ struct Player {
   std::string miniface;           // imported image (path relative to saves/), empty = generated avatar
   Appearance look;                // 3D look (generated from the id unless customized)
   std::optional<Foot> foot;       // preferred foot when known (edited, or given by the data)
+  std::optional<PenaltyStyle> penStyle;  // how he takes a penalty, when it was chosen (the editor)
   std::string source;
   bool custom = false;            // created in the editor
   Json extra = Json::object();    // unknown fields kept for forward compatibility
@@ -59,6 +61,11 @@ struct Player {
   // The known foot, or the generated one.
   Foot preferredFoot() const { return foot ? *foot : generatedFoot(id); }
   bool rightFooted() const { return preferredFoot() == Foot::Right; }
+  // The chosen penalty style, or the generated one.
+  PenaltyStyle penaltyStyle() const {
+    return penStyle ? *penStyle
+                    : generatedPenaltyStyle(id, attributes.get(Attr::Composure), attributes.get(Attr::ShotPower));
+  }
 };
 
 bool playerFromJson(const Json& j, Player& out, std::string* err);
