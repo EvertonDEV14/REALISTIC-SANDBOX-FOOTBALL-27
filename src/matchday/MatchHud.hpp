@@ -30,10 +30,28 @@ struct GoalCardInfo {
 };
 GoalCardInfo goalCardInfo(const match::Match& m, size_t goal);
 
+// What the substitution card shows for one change, taken from the match
+// records: the club and the minute, then the player coming on (green arrow
+// up, on top) and the player going off (red arrow down, below), each with
+// shirt number, name and main position.
+struct SubCardInfo {
+  int sub = -1;           // index in Match::stats.subs (-1 = none)
+  int team = 0;
+  bool halfTime = false;  // made in the dressing room: shown as the second half starts
+  std::string minute;     // "67'", "90+2'", "INTERVALO"
+  struct Side {
+    int number = 0;       // shirt number (0 = none)
+    std::string name, pos;
+  } on, off;
+};
+SubCardInfo subCardInfo(const match::Match& m, size_t sub);
+
 // Minimalist broadcast-style HUD of the match: scoreboard with clock,
 // competition and added time, the goal card that opens under the scoreboard
 // (GOL! and the club, then the scorer's miniface, name, crest, minute and
-// goals in the match), controlled player panel (crest, number, name,
+// goals in the match), the substitution card (the player coming on with a
+// green arrow up, the one going off with a red arrow down: shirt number,
+// name and position), controlled player panel (crest, number, name,
 // position, stamina, kick power), nearest opponent panel, radar, pass
 // indicator, marker over the controlled player, and discreet referee notes
 // under the scoreboard (fouls, cards, offside, advantage, penalty). Also
@@ -56,6 +74,16 @@ class MatchHud {
   // Goal card and referee notes (read by the tests).
   static constexpr float kGoalCardLength = 7.6f;  // seconds on screen
   bool goalCardActive() const { return card_.goal >= 0 && cardAge_ < kGoalCardLength; }
+  // Substitution cards: one per change, in the order they were made, never
+  // repeated. A card waits while the goal card is up and through the break.
+  static constexpr float kSubCardLength = 4.6f;  // seconds on screen
+  static constexpr float kSubCardQuick = 3.2f;   // while more changes wait behind it
+  bool subCardActive() const { return !subCards_.empty(); }
+  const SubCardInfo& subCard() const { return subCards_.front().info; }     // the one on screen
+  const SubCardInfo& lastSubCard() const { return subCards_.back().info; }  // the latest change
+  float subCardAge() const { return subCards_.empty() ? 0.0f : subCards_.front().age; }
+  size_t subCardsWaiting() const { return subCards_.size(); }
+  int subCardsShown() const { return subsShown_; }  // changes of the match already taken in
   const GoalCardInfo& goalCard() const { return card_; }
   int goalCardsShown() const { return cardsShown_; }
   size_t messageCount() const { return messages_.size(); }
@@ -79,6 +107,7 @@ class MatchHud {
 
   void push(std::string title, std::string detail, Color accent, float duration = 2.6f);
   void presentGoals(const match::Match& m);
+  void presentSubs(const match::Match& m);
   void drawScoreboard(const match::Match& m, const HudPrefs& prefs, float scale, float alpha);
   void drawPlayerPanel(const match::Match& m, int player, bool right, float power, const char* kickLabel, const HudPrefs& prefs,
                        float scale, float alpha);
@@ -91,6 +120,7 @@ class MatchHud {
                         float scale, float alpha);
   void drawMessages(const HudPrefs& prefs, float scale, float alpha);
   void drawGoalCard(const HudPrefs& prefs, float scale, float alpha);
+  void drawSubCard(const HudPrefs& prefs, float scale, float alpha);
   void drawMarker(const match::Match& m, const Camera3D& cam, int player, float alpha);
   void drawLineupCard(int team, float t);
   std::string playerName(const match::Match& m, int i) const;
@@ -110,6 +140,13 @@ class MatchHud {
   bool cardKeeper_ = false;
   float cardAge_ = 0.0f;
   int cardsShown_ = 0;  // goals of the match already presented
+  // substitution cards waiting their turn (the front one is on screen)
+  struct SubCard {
+    SubCardInfo info;
+    float age = 0.0f, length = kSubCardLength;
+  };
+  std::deque<SubCard> subCards_;
+  int subsShown_ = 0;
 };
 
 }  // namespace rsf::matchday

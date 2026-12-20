@@ -1,14 +1,18 @@
 // Etapa 2.5: goal card under the scoreboard and the end of the generic
 // notices in the middle of the screen (logic only: no window needed).
+#include <cstdio>
 #include <set>
 #include <string>
 
 #include "TestFramework.hpp"
+#include "core/Strings.hpp"
 #include "leagues/Database.hpp"
 #include "match/Match.hpp"
+#include "match/MatchAccess.hpp"
 #include "match/TeamSheetBuilder.hpp"
 #include "matchday/MatchHud.hpp"
 #include "matchday/ViewOptions.hpp"
+#include "players/RatingModel.hpp"
 
 using namespace rsf;
 using namespace rsf::match;
@@ -183,8 +187,8 @@ TEST_CASE("HUD: sem avisos genéricos de defesa, trave, gol, reinícios e acrés
     CHECK_EQ(hud.messageCount(), static_cast<size_t>(0));
   }
   // a whole match of restarts and added time: no notice except the referee's
-  // decisions (and the substitutions the fourth official announces)
-  int decisions = 0;
+  // decisions; the substitutions get a card of their own
+  int decisions = 0, subs = 0;
   std::set<std::string> seen;
   for (int k = 0; k < 60 * 60 * 14 && m.phase() != Phase::FullTime; ++k) {
     m.step();
@@ -193,14 +197,19 @@ TEST_CASE("HUD: sem avisos genéricos de defesa, trave, gol, reinícios e acrés
       size_t before = hud.messageCount();
       hud.onEvent(e, m);
       bool decision = e.type == EventType::Foul || e.type == EventType::Card || e.type == EventType::Offside ||
-                      e.type == EventType::Advantage || e.type == EventType::Substitution;
+                      e.type == EventType::Advantage;
       if (decision) ++decisions;
       if (e.type == EventType::Substitution) {
-        // who goes off and who comes on, from the match records
+        // the card: who comes on and who goes off, from the match records
+        ++subs;
         const SubRecord& r = m.stats.subs.back();
-        CHECK_EQ(hud.lastMessage(), std::string("SUBSTITUIÇÃO"));
-        CHECK(hud.lastDetail().find(r.outName) != std::string::npos);
-        CHECK(hud.lastDetail().find(r.inName) != std::string::npos);
+        CHECK(hud.subCardActive());
+        CHECK_EQ(hud.subCardsShown(), static_cast<int>(m.stats.subs.size()));
+        const matchday::SubCardInfo& c = hud.lastSubCard();
+        CHECK_EQ(c.on.name, r.inName);
+        CHECK_EQ(c.off.name, r.outName);
+        CHECK_EQ(c.on.number, r.inNumber);
+        CHECK_EQ(c.off.number, r.outNumber);
       }
       if (!decision && e.type != EventType::Goal) CHECK(hud.messageCount() <= before);
     }
@@ -213,7 +222,9 @@ TEST_CASE("HUD: sem avisos genéricos de defesa, trave, gol, reinícios e acrés
     CHECK(seen.count(generic) == 0);
   for (const std::string& t : seen)
     CHECK(t == "FALTA" || t == "CARTÃO AMARELO" || t == "CARTÃO VERMELHO" || t == "SEGUNDO AMARELO — EXPULSO" || t == "IMPEDIMENTO" ||
-          t == "VANTAGEM" || t == "PÊNALTI" || t == "SUBSTITUIÇÃO");
+          t == "VANTAGEM" || t == "PÊNALTI");
+  std::printf("    %d substituições na partida, %d cartões de substituição\n", subs, hud.subCardsShown());
+  CHECK_EQ(hud.subCardsShown(), static_cast<int>(m.stats.subs.size()));
   CHECK_EQ(hud.goalCardsShown(), static_cast<int>(m.stats.goals.size()));
   // decisions of the referee are still noted (under the scoreboard)
   hud.onEvent(event(EventType::Offside, 1, kPlayersPerTeam + 9), m);
@@ -222,6 +233,174 @@ TEST_CASE("HUD: sem avisos genéricos de defesa, trave, gol, reinícios e acrés
   hud.onEvent(card, m);
   CHECK_EQ(hud.lastMessage(), std::string("CARTÃO AMARELO"));
   (void)decisions;
+}
+
+namespace {
+
+// Steps the match, handing its events to the HUD the way the match screen does.
+void playFor(Match& m, matchday::MatchHud& hud, float seconds) {
+  for (float t = 0.0f; t < seconds; t += kDt) {
+    m.step();
+    for (const MatchEvent& e : m.events) hud.onEvent(e, m);
+    hud.update(m, kDt);
+  }
+}
+
+std::string shownName(const Player& p) { return p.shortName.empty() ? p.name : p.shortName; }
+
+}  // namespace
+
+TEST_CASE("HUD: cartão de substituição — quem entra em cima, quem sai embaixo, com número, nome e posição reais") {
+  MatchConfig cfg = hudConfig(21);
+  cfg.cpuSubstitutions = false;  // only the changes made here
+  Match m(cfg);
+  matchday::MatchHud hud;
+  hud.init(hudBundle(cfg), hudDb());
+  CHECK(!hud.subCardActive());
+  playFor(m, hud, 3.0f);
+
+  // a change asked for in play: made at the next stoppage
+  const int out = 7, bench = 2;
+  const Player offInfo = m.players[out].info, onInfo = m.teams[0].bench[bench];
+  REQUIRE(m.requestSubstitution(0, out, bench) == SubCheck::Ok);
+  MatchAccess::startRestart(m, RestartKind::ThrowIn, 1, Vector2{-12.0f, kHalfWidth});
+  for (int k = 0; k < 60 * 40 && m.stats.subs.empty(); ++k) playFor(m, hud, kDt);
+  REQUIRE(m.stats.subs.size() == 1u);
+  REQUIRE(hud.subCardActive());
+  CHECK_EQ(hud.subCardsShown(), 1);
+  matchday::SubCardInfo c = hud.subCard();
+  const SubRecord& r = m.stats.subs[0];
+  CHECK_EQ(c.sub, 0);
+  CHECK_EQ(c.team, 0);
+  CHECK(!c.halfTime);
+  CHECK_EQ(c.minute, r.added > 0 ? str::fmt("%d+%d'", r.minute, r.added) : str::fmt("%d'", r.minute));
+  // on top: the player coming on (the one now playing with that match index)
+  CHECK_EQ(c.on.name, shownName(onInfo));
+  CHECK_EQ(c.on.number, onInfo.number);
+  CHECK(c.on.number > 0);
+  CHECK_EQ(c.on.pos, ratingModel().position(onInfo.mainPos()).shortLabel);
+  CHECK_EQ(m.players[out].info.id, onInfo.id);
+  // below: the player going off
+  CHECK_EQ(c.off.name, shownName(offInfo));
+  CHECK_EQ(c.off.number, offInfo.number);
+  CHECK(c.off.number > 0);
+  CHECK_EQ(c.off.pos, ratingModel().position(offInfo.mainPos()).shortLabel);
+  // no referee note for it: the card says it all
+  CHECK(hud.lastMessage() != "SUBSTITUIÇÃO");
+
+  // a note given while the card is up waits for it: nothing is lost
+  MatchEvent foul;
+  foul.type = EventType::Foul;
+  foul.team = 1;
+  foul.player = kPlayersPerTeam + 4;
+  hud.onEvent(foul, m);
+  CHECK_EQ(hud.lastMessage(), std::string("FALTA"));
+  float waited = 0.0f;
+  while (hud.subCardActive() && waited < 10.0f) {
+    hud.update(m, kDt);
+    waited += kDt;
+  }
+  CHECK(!hud.subCardActive());
+  CHECK(waited <= matchday::MatchHud::kSubCardLength);
+  CHECK_EQ(hud.lastMessage(), std::string("FALTA"));  // shown now, after the card
+  advance(hud, m, 4.0f);
+  CHECK_EQ(hud.messageCount(), static_cast<size_t>(0));
+  // never shown twice
+  advance(hud, m, 5.0f);
+  CHECK(!hud.subCardActive());
+  CHECK_EQ(hud.subCardsShown(), 1);
+}
+
+TEST_CASE("HUD: cartões de substituição do intervalo — esperam o 2º tempo e passam em fila, na ordem") {
+  MatchConfig cfg = hudConfig(22);
+  cfg.cpuSubstitutions = false;
+  Match m(cfg);
+  matchday::MatchHud hud;
+  hud.init(hudBundle(cfg), hudDb());
+  playFor(m, hud, 2.0f);
+  MatchAccess::endHalf(m);
+  REQUIRE(m.phase() == Phase::HalfTime);
+  // three changes of the away side in the dressing room
+  const int first = m.first(1);
+  const int outs[3] = {first + 6, first + 8, first + 9};
+  for (int k = 0; k < 3; ++k) REQUIRE(m.requestSubstitution(1, outs[k], k) == SubCheck::Ok);
+  REQUIRE(m.stats.subs.size() == 3u);
+  hud.update(m, kDt);
+  CHECK_EQ(hud.subCardsShown(), 3);
+  CHECK_EQ(hud.subCardsWaiting(), static_cast<size_t>(3));
+  // the summary is on screen through the break: the cards wait
+  advance(hud, m, 30.0f);
+  CHECK_EQ(hud.subCardsWaiting(), static_cast<size_t>(3));
+  CHECK(hud.subCardAge() == 0.0f);
+  m.continueAfterBreak();
+  REQUIRE(m.phase() != Phase::HalfTime);
+  // one after the other, in the order made; the ones with more behind them are quicker
+  for (int k = 0; k < 3; ++k) {
+    REQUIRE(hud.subCardActive());
+    const matchday::SubCardInfo c = hud.subCard();
+    CHECK_EQ(c.sub, k);
+    CHECK_EQ(c.team, 1);
+    CHECK(c.halfTime);
+    CHECK_EQ(c.minute, std::string("INTERVALO"));
+    CHECK_EQ(c.on.name, m.stats.subs[static_cast<size_t>(k)].inName);
+    CHECK_EQ(c.off.name, m.stats.subs[static_cast<size_t>(k)].outName);
+    float length = k < 2 ? matchday::MatchHud::kSubCardQuick : matchday::MatchHud::kSubCardLength;
+    advance(hud, m, length - 0.1f - hud.subCardAge());
+    REQUIRE(hud.subCardActive());
+    CHECK_EQ(hud.subCard().sub, k);  // still this one
+    advance(hud, m, 0.15f);
+    if (k < 2) {
+      REQUIRE(hud.subCardActive());
+      CHECK_EQ(hud.subCard().sub, k + 1);  // the next one right after
+    }
+  }
+  CHECK(!hud.subCardActive());
+  CHECK_EQ(hud.subCardsShown(), 3);
+}
+
+TEST_CASE("HUD: o cartão de substituição espera o painel do gol e encurta quando outra troca chega") {
+  MatchConfig cfg = hudConfig(23);
+  cfg.cpuSubstitutions = false;
+  Match m(cfg);
+  matchday::MatchHud hud;
+  hud.init(hudBundle(cfg), hudDb());
+  MatchAccess::endHalf(m);
+  REQUIRE(m.requestSubstitution(0, 8, 0) == SubCheck::Ok);
+  m.continueAfterBreak();
+  hud.update(m, kDt);
+  REQUIRE(hud.subCardActive());
+  // a goal: its card takes the place under the scoreboard and the change waits
+  advance(hud, m, 1.0f);
+  float before = hud.subCardAge();
+  hud.onEvent(addGoal(m, 1, kPlayersPerTeam + 9, 46), m);
+  REQUIRE(hud.goalCardActive());
+  advance(hud, m, 3.0f);
+  CHECK(hud.subCardAge() == before);
+  advance(hud, m, matchday::MatchHud::kGoalCardLength);
+  CHECK(!hud.goalCardActive());
+  CHECK(hud.subCardActive());
+  CHECK(hud.subCardAge() > before);
+  // late in its time another change comes: the first still ends with its
+  // animation (never cut off), then the new one has its full time
+  advance(hud, m, matchday::MatchHud::kSubCardLength - 0.3f - hud.subCardAge());
+  float age = hud.subCardAge();
+  REQUIRE(m.requestSubstitution(0, 9, 1) == SubCheck::Ok);  // made at this stoppage (the kick-off)
+  for (int k = 0; k < 60 * 40 && m.stats.subs.size() < 2; ++k) {
+    m.step();
+    hud.update(m, 0.0f);  // the HUD sees the record without time passing
+  }
+  REQUIRE(m.stats.subs.size() == 2u);
+  CHECK_EQ(hud.subCardsWaiting(), static_cast<size_t>(2));
+  CHECK(hud.subCardAge() == age);
+  advance(hud, m, 0.25f);
+  CHECK_EQ(hud.subCard().sub, 0);  // still leaving
+  advance(hud, m, 0.35f);
+  REQUIRE(hud.subCardActive());
+  CHECK_EQ(hud.subCard().sub, 1);
+  advance(hud, m, matchday::MatchHud::kSubCardLength - 0.1f - hud.subCardAge());
+  CHECK(hud.subCardActive());
+  advance(hud, m, 0.2f);
+  CHECK(!hud.subCardActive());
 }
 
 TEST_CASE("HUD: painel do gol e avisos ficam sob o placar, fora do centro da tela") {

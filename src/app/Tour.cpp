@@ -314,7 +314,11 @@ class ScreenshotTour : public AppDriver {
            matchScreenCommand(a.top(), "sub-stoppage");
          },
          3.0f},
-        {"31g-partida-substituicao-entrada", [](App&) {}, 6.0f},
+        // the substitute comes on at the halfway line and his card opens
+        // under the scoreboard: green arrow up, who comes on; red arrow
+        // down, who goes off
+        {"31g-partida-substituicao-entrada", [](App&) {}, 0.3f, [](App& a) { return matchScreenQuery(a.top(), "sub-card"); }},
+        {"31h-partida-substituicao-cartao", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "sub-card-open"); }},
         {"32-partida-intervalo",
          [](App& a) {
            a.closeDialogs();
@@ -372,7 +376,7 @@ class ScreenshotTour : public AppDriver {
     }
     if (app.navigating()) return true;
     wait_ += dt;
-    if (wait_ >= s.wait) {
+    if (wait_ >= s.wait && (!s.until || s.until(app) || wait_ >= s.wait + kUntilLimit)) {
       capture(app, s.name);
       ++index_;
       started_ = false;
@@ -385,7 +389,11 @@ class ScreenshotTour : public AppDriver {
     std::string name;
     std::function<void(App&)> setup;
     float wait;
+    // optional: after `wait`, the shot is taken once this holds (at most
+    // kUntilLimit seconds later, so the tour never hangs)
+    std::function<bool(App&)> until = nullptr;
   };
+  static constexpr float kUntilLimit = 25.0f;
   void restoreSettings(App& app) {
     app.settings().introLength = introBefore_;
     introSaved_ = false;

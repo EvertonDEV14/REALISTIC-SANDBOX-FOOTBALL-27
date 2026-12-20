@@ -9,4 +9,10 @@ namespace rsftest {
 // display (the test is then skipped).
 bool glWindow();
 
+// The window plus the game's fonts, loaded once for the run (released at
+// exit, before the window closes), so the real widgets and HUD can be drawn.
+// False when there is no display (skipped) or the fonts cannot be loaded (a
+// failure is reported).
+bool uiWindow();
+
 }  // namespace rsftest

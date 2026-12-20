@@ -149,9 +149,10 @@ bool viewOptions(Settings& s, Rectangle area, const DescribeFn& describe) {
        "Força do chute ou do passe enquanto o botão está pressionado, com o tipo de toque (colocado, rasteiro, cavadinha...)."},
       {"vo.t6", "Indicador de passe", &s.hud.passIndicator, "Destaca o companheiro que vai receber o passe e mostra a direção da mira."},
       {"vo.t7", "Nome sobre o jogador", &s.hud.playerName, "Seta, número e nome acima do jogador controlado."},
-      {"vo.t8", "Gols e avisos do árbitro", &s.hud.messages,
-       "Abaixo do placar: apresentação dos gols (clube, miniface, nome, minuto e gols na partida) e avisos discretos de "
-       "faltas, cartões, impedimentos, vantagem e pênaltis."},
+      {"vo.t8", "Gols, substituições e avisos", &s.hud.messages,
+       "Abaixo do placar: apresentação dos gols (clube, miniface, nome, minuto e gols na partida), substituições (quem "
+       "entra, com seta verde, e quem sai, com seta vermelha: número, nome e posição) e avisos discretos de faltas, "
+       "cartões, impedimentos, vantagem e pênaltis."},
   };
   for (const Toggle& t : rest) {
     id = wid(t.key);

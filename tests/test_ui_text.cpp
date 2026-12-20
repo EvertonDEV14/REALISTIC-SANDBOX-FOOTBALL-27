@@ -21,21 +21,7 @@ namespace {
 // The shared hidden window with the game's fonts, so the real widgets can be
 // drawn. Returns false when there is no display (the test is then skipped) or
 // the fonts cannot be loaded (a failure).
-bool openUiWindow() {
-  if (!rsftest::glWindow()) return false;
-  // loaded once for the run; released at exit, before the window closes
-  static const bool fontsLoaded = [] {
-    std::string err;
-    if (!Fonts::init(rsftest::root() / "assets" / "fonts", &err)) {
-      std::printf("    fontes: %s\n", err.c_str());
-      return false;
-    }
-    std::atexit([] { Fonts::shutdown(); });
-    return true;
-  }();
-  CHECK(fontsLoaded);
-  return fontsLoaded;
-}
+bool openUiWindow() { return rsftest::uiWindow(); }
 
 void endUiTest() { widgets::cancelEditing(); }
 

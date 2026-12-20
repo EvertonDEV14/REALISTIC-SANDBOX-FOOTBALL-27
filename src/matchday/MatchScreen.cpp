@@ -151,6 +151,11 @@ class MatchScreen : public Screen {
   void drawWorld(App& app) override;
   void frame(App& app) override;
   bool command(std::string_view c);
+  bool query(std::string_view what) const {
+    if (what == "sub-card") return hud_.subCardActive();
+    if (what == "sub-card-open") return hud_.subCardActive() && !hud_.goalCardActive() && hud_.subCardAge() >= 1.4f;
+    return false;
+  }
 
  private:
   bool world() const { return scene_.ready() && stage_ != Stage::Loading && stage_ != Stage::Failed; }
@@ -789,11 +794,16 @@ bool MatchScreen::command(std::string_view c) {
         if (r > bestRating) bestRating = r, best = static_cast<int>(b);
       }
       if (best >= 0) m.requestSubstitution(team, who, best);
-    } else if (c == "sub-stoppage" && who >= 0 && m.phase() == Phase::Play) {
-      Vector2 at = m.players[static_cast<size_t>(who)].body.pos;
-      float side = at.y >= 0.0f ? 1.0f : -1.0f;
-      Vector2 spot{std::clamp(at.x, -48.0f, 48.0f), side * 34.0f};
-      match::MatchAccess::startRestart(m, RestartKind::ThrowIn, 1 - team, spot);
+    } else if (c == "sub-stoppage" && who >= 0) {
+      if (m.phase() == Phase::GoalPause) {
+        // after a goal the kick-off is the stoppage: the celebration is cut short
+        m.skipCeremony();
+      } else if (m.phase() == Phase::Play) {
+        Vector2 at = m.players[static_cast<size_t>(who)].body.pos;
+        float side = at.y >= 0.0f ? 1.0f : -1.0f;
+        Vector2 spot{std::clamp(at.x, -48.0f, 48.0f), side * 34.0f};
+        match::MatchAccess::startRestart(m, RestartKind::ThrowIn, 1 - team, spot);
+      }
     }
   } else if (c == "view-options") {
     paused_ = true;
@@ -822,6 +832,11 @@ bool MatchScreen::command(std::string_view c) {
 bool matchScreenCommand(Screen* s, std::string_view command) {
   auto* ms = dynamic_cast<MatchScreen*>(s);
   return ms && ms->command(command);
+}
+
+bool matchScreenQuery(Screen* s, std::string_view what) {
+  auto* ms = dynamic_cast<MatchScreen*>(s);
+  return ms && ms->query(what);
 }
 
 std::unique_ptr<Screen> makeMatchScreen(std::shared_ptr<MatchSetup> setup) { return std::make_unique<MatchScreen>(std::move(setup)); }

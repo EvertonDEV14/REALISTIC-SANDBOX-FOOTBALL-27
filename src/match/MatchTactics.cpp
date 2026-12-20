@@ -361,6 +361,10 @@ void Match::bringOn(int i, int bench) {
   rec.outId = p.info.id;
   rec.inName = in.shortName.empty() ? in.name : in.shortName;
   rec.inId = in.id;
+  rec.outNumber = p.info.number;
+  rec.inNumber = in.number;
+  rec.outPos = p.info.mainPos();
+  rec.inPos = in.mainPos();
 
   const bool wasKeeper = p.keeper;
   Body old = p.body;

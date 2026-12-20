@@ -2,7 +2,10 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
+#include "TestFramework.hpp"
+#include "graphics/Fonts.hpp"
 #include "raylib.h"
 
 namespace rsftest {
@@ -34,6 +37,21 @@ bool glWindow() {
   }();
   if (!ready) std::printf("    (sem tela disponível: teste gráfico ignorado)\n");
   return ready;
+}
+
+bool uiWindow() {
+  if (!glWindow()) return false;
+  static const bool fontsLoaded = [] {
+    std::string err;
+    if (!rsf::Fonts::init(root() / "assets" / "fonts", &err)) {
+      std::printf("    fontes: %s\n", err.c_str());
+      return false;
+    }
+    std::atexit([] { rsf::Fonts::shutdown(); });
+    return true;
+  }();
+  CHECK(fontsLoaded);
+  return fontsLoaded;
 }
 
 }  // namespace rsftest

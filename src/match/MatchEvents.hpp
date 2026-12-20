@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "match/MatchTypes.hpp"
+#include "players/Position.hpp"
 
 namespace rsf::match {
 
@@ -90,6 +91,8 @@ struct SubRecord {
   bool halfTime = false;
   std::string outName, inName;
   std::string outId, inId;
+  int outNumber = 0, inNumber = 0;          // shirt numbers (0 = none)
+  Pos outPos = Pos::CM, inPos = Pos::CM;    // main positions of the two players
 };
 
 struct TeamStats {

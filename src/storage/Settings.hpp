@@ -19,7 +19,7 @@ struct HudPrefs {
   bool powerBar = true;
   bool passIndicator = true;  // receiver ring and aim arrow
   bool playerName = true;     // name over the controlled player
-  bool messages = true;       // fouls, restarts, goals, added time
+  bool messages = true;       // goal card, substitution cards, referee notes
   float scale = 1.0f;         // 0.75 .. 1.3
   float opacity = 0.92f;      // 0.3 .. 1
   int scorePos = 0;           // 0 top left, 1 top centre, 2 top right

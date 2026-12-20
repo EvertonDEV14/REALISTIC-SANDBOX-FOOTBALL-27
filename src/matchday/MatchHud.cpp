@@ -38,6 +38,20 @@ std::string minuteText(int minute, int added) {
 
 float clamp01(float v) { return std::clamp(v, 0.0f, 1.0f); }
 
+// The substitution arrow filling its box: pointing up (coming on) or down
+// (going off), a head over a stem.
+void drawSubArrow(Rectangle box, bool up, Color c) {
+  float cx = box.x + box.width * 0.5f, headH = box.height * 0.56f, stemW = box.width * 0.38f;
+  if (up) {
+    draw::poly({{cx, box.y}, {box.x, box.y + headH}, {box.x + box.width, box.y + headH}}, c);
+    draw::rect({cx - stemW * 0.5f, box.y + headH - 0.5f, stemW, box.height - headH + 0.5f}, c);
+  } else {
+    float bottom = box.y + box.height;
+    draw::poly({{cx, bottom}, {box.x + box.width, bottom - headH}, {box.x, bottom - headH}}, c);
+    draw::rect({cx - stemW * 0.5f, box.y, stemW, box.height - headH + 0.5f}, c);
+  }
+}
+
 float easeOutCubic(float t) {
   float u = 1.0f - clamp01(t);
   return 1.0f - u * u * u;
@@ -74,6 +88,19 @@ GoalCardInfo goalCardInfo(const Match& m, size_t goal) {
   return c;
 }
 
+SubCardInfo subCardInfo(const Match& m, size_t sub) {
+  SubCardInfo c;
+  if (sub >= m.stats.subs.size()) return c;
+  const SubRecord& r = m.stats.subs[sub];
+  c.sub = static_cast<int>(sub);
+  c.team = r.team & 1;
+  c.halfTime = r.halfTime;
+  c.minute = r.halfTime ? std::string("INTERVALO") : minuteText(r.minute, r.added);
+  c.on = SubCardInfo::Side{r.inNumber, r.inName, posShort(r.inPos)};
+  c.off = SubCardInfo::Side{r.outNumber, r.outName, posShort(r.outPos)};
+  return c;
+}
+
 void MatchHud::init(const MatchBundle& b, const Database& db) {
   for (int t = 0; t < 2; ++t) {
     TeamInfo& ti = teams_[static_cast<size_t>(t)];
@@ -96,6 +123,8 @@ void MatchHud::init(const MatchBundle& b, const Database& db) {
   card_ = GoalCardInfo{};
   cardAge_ = kGoalCardLength;
   cardsShown_ = 0;
+  subCards_.clear();
+  subsShown_ = 0;
   addedFlash_ = 10.0f;
   lastAdded_ = 0;
   lastRestart_ = RestartKind::None;
@@ -157,16 +186,10 @@ void MatchHud::onEvent(const MatchEvent& e, const Match& m) {
     case EventType::Advantage:
       push("VANTAGEM", e.team >= 0 ? teams_[static_cast<size_t>(e.team & 1)].name : std::string(), theme::success, 1.8f);
       break;
-    case EventType::Substitution: {
-      // the match records who went off and who came on
-      for (auto it = m.stats.subs.rbegin(); it != m.stats.subs.rend(); ++it) {
-        if (it->player != e.player) continue;
-        std::string team = teams_[static_cast<size_t>(it->team & 1)].name;
-        push("SUBSTITUIÇÃO", team + "  ·  sai " + it->outName + ", entra " + it->inName, theme::info, 4.0f);
-        break;
-      }
+    case EventType::Substitution:
+      // a card of its own: who comes on and who goes off, from the match records
+      presentSubs(m);
       break;
-    }
     default:
       break;
   }
@@ -185,12 +208,43 @@ void MatchHud::presentGoals(const Match& m) {
   messages_.clear();
 }
 
+void MatchHud::presentSubs(const Match& m) {
+  // every change of the match records gets one card, in the order made
+  const int made = static_cast<int>(m.stats.subs.size());
+  for (; subsShown_ < made; ++subsShown_) {
+    if (!subCards_.empty()) {
+      // the card on screen makes way sooner, but always leaves with its animation
+      SubCard& front = subCards_.front();
+      front.length = std::min(front.length, std::max(kSubCardQuick, front.age + 0.5f));
+    }
+    SubCard c;
+    c.info = subCardInfo(m, static_cast<size_t>(subsShown_));
+    c.length = kSubCardLength;
+    subCards_.push_back(std::move(c));
+  }
+}
+
 void MatchHud::update(const Match& m, float dt) {
   presentGoals(m);  // also when the goal event was not seen (the records always are)
+  presentSubs(m);
   time_ += dt;
   if (card_.goal >= 0 && cardAge_ < kGoalCardLength) cardAge_ = std::min(kGoalCardLength, cardAge_ + dt);
   addedFlash_ = std::min(addedFlash_ + dt, 10.0f);
-  for (auto& msg : messages_) msg.age += dt;
+  // The substitution card waits for the goal card (same place under the
+  // scoreboard) and through the break, so the changes made in the dressing
+  // room are seen as the second half starts.
+  const bool breakTime = m.phase() == Phase::HalfTime || m.phase() == Phase::FullTime;
+  if (!subCards_.empty() && !goalCardActive() && !breakTime) {
+    SubCard& c = subCards_.front();
+    c.age += dt;
+    if (c.age >= c.length) {
+      subCards_.pop_front();
+      if (subCards_.size() > 1) subCards_.front().length = kSubCardQuick;
+    }
+  }
+  // referee notes wait while a substitution card holds the place
+  if (subCards_.empty() || goalCardActive())
+    for (auto& msg : messages_) msg.age += dt;
   while (!messages_.empty() && messages_.front().age > messages_.front().duration) messages_.pop_front();
   // a penalty is announced when the referee gives it; the other restarts are plain to see
   RestartKind rk = m.phase() == Phase::Restart ? m.restart.kind : RestartKind::None;
@@ -480,7 +534,7 @@ void MatchHud::drawRadar(const Match& m, const HudPrefs& prefs, float s, float a
 
 void MatchHud::drawMessages(const HudPrefs& prefs, float s, float a) {
   // referee notes: a slim bar that slides out under the scoreboard
-  if (messages_.empty() || goalCardActive()) return;
+  if (messages_.empty() || goalCardActive() || !subCards_.empty()) return;
   const Message& msg = messages_.back();
   float in = easeOutCubic(msg.age / 0.22f), out = clamp01((msg.duration - msg.age) / 0.35f);
   float k = std::min(in, out) * a;
@@ -557,6 +611,73 @@ void MatchHud::drawGoalCard(const HudPrefs& prefs, float s, float a) {
   canvas::popClip();
 }
 
+void MatchHud::drawSubCard(const HudPrefs& prefs, float s, float a) {
+  if (subCards_.empty() || goalCardActive()) return;
+  const SubCard& c = subCards_.front();
+  const SubCardInfo& info = c.info;
+  const TeamInfo& ti = teams_[static_cast<size_t>(info.team & 1)];
+  Rectangle area = hudEventArea(prefs);
+  const float t = c.age, headH = 34 * s, rowH = 38 * s, bodyH = 2 * rowH;
+  // 1) the club's strip slides out from under the scoreboard; 2) the rows
+  // open: the player coming on (green, the arrow rising into place) and just
+  // after him the one going off (red, the arrow dropping); 3) the card slides
+  // back up under the scoreboard
+  float enter = easeOutCubic(t / 0.3f);
+  float open = easeOutCubic((t - 0.12f) / 0.32f);
+  float leave = easeOutCubic((c.length - t) / 0.4f);
+  float k = a * std::min(enter, leave);
+  if (k <= 0.01f) return;
+  float shown = headH + bodyH * open;
+  float y = area.y - (1.0f - enter) * headH - (1.0f - leave) * shown;
+  canvas::pushClip({area.x, area.y, area.width, area.height});
+  Rectangle head{area.x, y, area.width, headH};
+  draw::rect(head, alphaOf(ti.color, k));
+  draw::rect({head.x, head.y + headH - 3 * s, head.width, 3 * s}, alphaOf(theme::fromRgb(ti.kit.secondary), k));
+  float hx = head.x + 12 * s;
+  if (ti.club) {
+    drawClubCrest(*ti.club, {hx, head.y + 4 * s, 24 * s, 24 * s});
+    hx += 32 * s;
+  }
+  TextStyle minuteSt = ts(Face::Heading, 22 * s, alphaOf(ti.text, k));
+  float mw = textWidth(info.minute, minuteSt);
+  drawTextBox("SUBSTITUIÇÃO", {hx, head.y, std::max(0.0f, head.x + head.width - hx - mw - 26 * s), headH - 3 * s},
+              ts(Face::Display, 25 * s, alphaOf(ti.text, k)), HAlign::Left, VAlign::Middle, 14 * s);
+  drawTextBox(info.minute, {head.x + head.width - mw - 12 * s, head.y, mw + 2 * s, headH - 3 * s}, minuteSt, HAlign::Right);
+  if (open > 0.0f) {
+    Rectangle body{area.x, head.y + headH, area.width, bodyH};
+    canvas::pushClip({body.x, body.y, body.width, bodyH * open});
+    auto row = [&](const SubCardInfo::Side& p, int index, bool on) {
+      Rectangle r{body.x, body.y + static_cast<float>(index) * rowH, body.width, rowH};
+      float in = easeOutCubic((t - (on ? 0.22f : 0.38f)) / 0.34f);
+      float kr = k * in;
+      Color accent = on ? theme::success : theme::danger;
+      draw::rect(r, alphaOf(on ? Color{12, 15, 26, 240} : Color{20, 23, 35, 240}, k));
+      draw::rect({r.x, r.y, 6 * s, r.height}, alphaOf(accent, k));
+      float dx = -(1.0f - in) * 26 * s;
+      float rise = (1.0f - in) * 10 * s * (on ? 1.0f : -1.0f);
+      Rectangle arrow{r.x + 18 * s + dx, r.y + (rowH - 22 * s) * 0.5f + rise, 20 * s, 22 * s};
+      drawSubArrow(arrow, on, alphaOf(accent, kr));
+      float x = r.x + 50 * s + dx;
+      if (p.number > 0) {
+        Rectangle num{x, r.y + 5 * s, 42 * s, rowH - 10 * s};
+        draw::rounded(num, 4 * s, alphaOf(Color{accent.r, accent.g, accent.b, 70}, kr));
+        drawTextBox(std::to_string(p.number), num, ts(Face::Display, 24 * s, alphaOf(theme::text, kr)), HAlign::Center);
+        x += num.width + 12 * s;
+      }
+      TextStyle posSt = ts(Face::Heading, 20 * s, alphaOf(theme::textSoft, kr));
+      float pw = p.pos.empty() ? 0.0f : textWidth(p.pos, posSt);
+      drawTextBox(utf8::upper(p.name), {x, r.y, std::max(0.0f, r.x + r.width - x - pw - 26 * s), rowH},
+                  ts(Face::Display, 26 * s, alphaOf(on ? theme::text : theme::textSoft, kr)), HAlign::Left, VAlign::Middle,
+                  16 * s);
+      if (pw > 0.0f) drawTextBox(p.pos, {r.x + r.width - pw - 12 * s, r.y, pw + 2 * s, rowH}, posSt, HAlign::Right);
+    };
+    row(info.on, 0, true);    // coming on: on top
+    row(info.off, 1, false);  // going off: below
+    canvas::popClip();
+  }
+  canvas::popClip();
+}
+
 void MatchHud::drawMarker(const Match& m, const Camera3D& cam, int i, float a) {
   if (i < 0 || i >= static_cast<int>(m.players.size())) return;
   const MatchPlayer& p = m.players[static_cast<size_t>(i)];
@@ -627,6 +748,7 @@ void MatchHud::draw(const Match& m, const controls::HumanController& hc, const c
   if (fkAim) drawFreeKickPanel(m, hc, map, s, a);
   if (prefs.messages) {
     drawGoalCard(prefs, s, a);
+    drawSubCard(prefs, s, a);
     drawMessages(prefs, s, a);
   }
   if (penaltyView && hc.penaltyTaking()) {
