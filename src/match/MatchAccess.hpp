@@ -16,6 +16,19 @@ struct MatchAccess {
     m.addedShown_ = added;
     m.clockRunning_ = true;
   }
+  // A card for `player` (1 yellow, 2 red) with the free kick to `team` at
+  // `spot`, the way a foul gives them (the card first, then the restart).
+  static void book(Match& m, int player, int kind, int team, Vector2 spot) {
+    m.giveCard(player, kind);
+    m.startRestart(RestartKind::FreeKick, team, spot);
+  }
+  static void setScore(Match& m, int home, int away) {
+    m.teams[0].score = home;
+    m.teams[1].score = away;
+  }
+  static void setHalf(Match& m, int half) { m.half_ = half; }
+  // The reaction to a chance missed by `shooter` (decisive: the special one).
+  static void missCeremony(Match& m, int shooter, bool decisive) { m.startMissCeremony(shooter, decisive); }
   // `i` takes the ball as if it had just come to him: under control, or with
   // a heavy touch that knocks it on.
   static void giveBall(Match& m, int i, bool clean) { m.giveBall(i, clean); }
@@ -26,6 +39,7 @@ struct MatchAccess {
     int end = m.attackDir(team);
     m.ball.pos = Vector3{static_cast<float>(end) * (kHalfLength + 1.2f), 0.4f, 0.8f};
     m.ball.vel = Vector3{0.0f, 0.0f, 0.0f};
+    m.ball.inGoal = end;  // over the line inside the goal: the net holds it from inside
     m.owner = -1;
     m.lastTouch = scorer;
     m.lastTeam = team;

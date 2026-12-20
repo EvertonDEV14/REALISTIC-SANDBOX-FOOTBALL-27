@@ -59,6 +59,7 @@ struct AnimState {
   bool init = false;
   float kickLeg = 1.0f;  // +1 right foot, -1 left foot
   match::Act lastAct = match::Act::None;
+  float lastGesture = -1.0f;  // the match::Gesture of the last Celebrate / React pose
   float idlePhase = 0.0f;
   float lean = 0.0f;
   float bank = 0.0f;

@@ -354,7 +354,8 @@ TEST_CASE("reinícios: saída de bola com cada time no seu campo") {
   Match& m = lab.m;
   REQUIRE(m.phase() == Phase::Play);
   MatchAccess::scoreGoal(m, 9);  // Flamengo scores: Palmeiras (the human) kicks off
-  for (int k = 0; k < 60 * 5 && m.phase() != Phase::Kickoff; ++k) {
+  // (after the celebration, which runs its full length here)
+  for (int k = 0; k < 60 * 15 && m.phase() != Phase::Kickoff; ++k) {
     m.setHumanCommand(PlayerCommand{});
     m.step();
   }

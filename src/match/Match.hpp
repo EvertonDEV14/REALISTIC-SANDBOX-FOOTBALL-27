@@ -9,6 +9,7 @@
 #include "match/MatchEvents.hpp"
 #include "match/MatchPlayer.hpp"
 #include "match/RestartZones.hpp"
+#include "match/Ceremony.hpp"
 #include "match/Tactics.hpp"
 #include "teams/Formation.hpp"
 #include "teams/Kit.hpp"
@@ -38,6 +39,9 @@ struct MatchConfig {
   // The computer makes substitutions for the teams it controls (tired
   // players after the hour; the human team never: the player decides).
   bool cpuSubstitutions = true;
+  // Ceremonies of the stoppages (cards shown up close, goals celebrated,
+  // reactions to missed chances). Off: the plain pauses of before.
+  bool ceremonies = true;
   bool wetPitch = false;     // rain: faster, lower bounces
   NetTension netTension = NetTension::Loose;  // how the goal nets catch the ball
   uint64_t seed = 1;
@@ -278,6 +282,16 @@ class Match {
   // A player walking off the pitch holds the restart up.
   bool substitutionUnderway() const;
 
+  // ---- Ceremonies (MatchCeremony.cpp) ----
+  const Ceremony& ceremony() const { return ceremony_; }
+  // The ceremony under way holds the restart (the card being shown, the
+  // decisive miss); a goal's holds the kick-off.
+  bool ceremonyHolds() const;
+  // Ends the ceremony at once: gestures stop, the player sent off is off the
+  // pitch, a goal's celebration jumps to the kick-off. Returns whether there
+  // was one.
+  bool skipCeremony();
+
   // ---- State ----
   const MatchConfig& config() const { return cfg_; }
   Phase phase() const { return phase_; }
@@ -399,8 +413,20 @@ class Match {
   void startSubstitution(PendingSub& s);
   void updateLeaving();
   void bringOn(int i, int bench);
+  static Vector2 exitPoint(Vector2 pos);
+  void sendOff(int i, float wait);
   void cpuSubstitutions();
   bool subsMayStart() const;
+
+  // MatchCeremony.cpp
+  void startCardCeremony(int player, int kind);
+  void startGoalCeremony(int scoringTeam, int scorer, int assist, int end);
+  void startMissCeremony(int shooter, bool decisive);
+  void ceremonyCommands();
+  void updateCeremony();
+  void watchShot();
+  void gesture(int i, Gesture g, float dur, Vector2 dir = Vector2{1.0f, 0.0f});
+  float goalPauseLength() const;
 
   // MatchRules.cpp
   void checkGoalAndOut();
@@ -465,6 +491,14 @@ class Match {
   float lastShotTime_ = -100.0f;
   int pendingGoalEnd_ = 0;
   std::vector<PendingSub> pendingSubs_;
+  Ceremony ceremony_;
+  // the last shot, watched until it is settled (a missed chance gets a reaction)
+  struct ShotWatch {
+    int shooter = -1;
+    float time = -100.0f;
+    bool big = false;       // a clear chance (close, little in the way)
+    bool decisive = false;  // ... late, one on one, for the equaliser
+  } shotWatch_;
 
  public:
   // internal flags exposed for the AI modules

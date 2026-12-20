@@ -84,6 +84,7 @@ inline constexpr int kMaxSubstitutionStops = 3;  // stoppages used to make them 
 inline constexpr float kSubstitutionStoppage = 30.0f;  // seconds added to the half for each one
 inline constexpr float kLeaveSpeed = 4.2f;              // the player going off jogs (m/s)
 inline constexpr float kLeaveTimeout = 14.0f;           // ... and is off by then in any case
+inline constexpr float kSentOffSpeed = 2.9f;            // a player sent off walks (m/s)
 // The computer's coach replaces a player whose need of a rest reaches this:
 // minutes played / 90 x (1.25 - stamina) + 1.5 x (1 - breath) + 0.15 a yellow card.
 inline constexpr float kCpuSubNeed = 0.45f;

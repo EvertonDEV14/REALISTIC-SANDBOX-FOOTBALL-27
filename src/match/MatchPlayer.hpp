@@ -25,7 +25,41 @@ enum class Act : uint8_t {
   Card,      // referee showing a card (actParam 1 = yellow, 2 = red)
   Whistle,   // referee whistling
   PlaceBall, // putting the ball held in the hands down on the grass in front (set pieces)
+  // Gestures of the ceremonies of a stoppage (Etapa 3, MatchCeremony.cpp):
+  // actParam = the Gesture, actDir = where it is aimed (a pointing arm).
+  Celebrate, // a goal celebrated (the scorer, his teammates)
+  React,     // a reaction: to a card, a goal conceded, a chance missed
 };
+
+// What a Celebrate / React act shows (Body::actParam).
+enum class Gesture : uint8_t {
+  // Celebrate
+  KneeSlide,   // sliding on the knees, leaning back, arms out
+  Point,       // an arm pointing (at a teammate, at the crowd)
+  Jump,        // a jump with a fist up
+  ArmsOpen,    // arms wide open
+  Hug,         // arms round the teammates (group celebration)
+  ArmsUp,      // both arms up
+  Applaud,     // clapping
+  // React
+  HandsOnHips,
+  HandsOnHead,
+  Crouch,      // squatting, hands on the knees
+  LookUp,      // head back, hands on the head
+  Protest,     // arms out, palms up
+  HeadDown,    // head bowed, a hand raised in acceptance
+  KneelHead,   // on the knees, hands on the head (the decisive miss)
+  Sit,         // sitting on the grass (a keeper after conceding)
+  Calm,        // arms out in front: a teammate holding someone back
+  Count
+};
+inline float gestureParam(Gesture g) { return static_cast<float>(g); }
+inline Gesture gestureOf(float actParam) {
+  int k = static_cast<int>(actParam + 0.5f);
+  return k >= 0 && k < static_cast<int>(Gesture::Count) ? static_cast<Gesture>(k) : Gesture::ArmsUp;
+}
+// Gestures with the body down on the grass (the legs follow the pose, not the feet).
+inline bool groundGesture(Gesture g) { return g == Gesture::KneeSlide || g == Gesture::KneelHead || g == Gesture::Sit; }
 
 enum class KickType : uint8_t {
   Pass,       // ground pass (short or long by power)
@@ -234,6 +268,7 @@ struct MatchPlayer {
   Vector2 exitTo{0.0f, 0.0f};
   float leaveTime = 0.0f;
   int subBench = -1;
+  float leaveWait = 0.0f;  // sent off: seconds he stays (the card shown) before he walks off
   float onSince = 0.0f;    // game minute he came on (0: started the match)
   int yellows = 0;
   float touchCooldown = 0.0f;  // cannot control the ball right after kicking

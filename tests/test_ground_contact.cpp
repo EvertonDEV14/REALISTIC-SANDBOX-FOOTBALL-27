@@ -289,3 +289,79 @@ TEST_CASE("animação: lateral e reposição com as mãos — os pés ficam no g
     CHECK(maxLift < 0.005f);
   }
 }
+
+TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado sem entrar no gramado; mãos onde devem ir") {
+  using match::Gesture;
+  const BodyPoints& pts = bodyPoints();
+  struct Case {
+    Gesture g;
+    float dur, speed;
+  };
+  const Case cases[] = {{Gesture::KneeSlide, 2.6f, 7.0f}, {Gesture::KneelHead, 3.6f, 0.0f}, {Gesture::Sit, 2.4f, 0.0f},
+                        {Gesture::Crouch, 2.2f, 0.0f},    {Gesture::Jump, 1.1f, 0.0f},     {Gesture::HandsOnHead, 2.2f, 0.0f},
+                        {Gesture::HandsOnHips, 2.4f, 0.0f}, {Gesture::ArmsUp, 2.2f, 3.0f}, {Gesture::ArmsOpen, 3.0f, 6.0f},
+                        {Gesture::Hug, 2.4f, 0.0f},       {Gesture::Point, 2.4f, 2.0f},    {Gesture::Protest, 2.2f, 0.0f}};
+  for (const Case& cs : cases) {
+    FigureStyle st;
+    st.seed = 9;
+    match::Body b;
+    b.height = 1.8f;
+    AnimState s;
+    Pose pose;
+    float lowest = 1.0f, maxLift = 0.0f, kneeLow = 1.0f, seatLow = 1.0f, pelvisLow = 2.0f, handsHead = 1.0f, handsHips = 1.0f;
+    float pelvisEnd = 0.0f;
+    const float start = 1.0f;
+    for (int f = 0; f < static_cast<int>((start + cs.dur + 1.0f) / kDt); ++f) {
+      float t = f * kDt;
+      if (f == static_cast<int>(start / kDt)) {
+        b.act = cs.g == Gesture::KneeSlide || cs.g == Gesture::Jump || cs.g == Gesture::ArmsUp || cs.g == Gesture::ArmsOpen ||
+                        cs.g == Gesture::Hug || cs.g == Gesture::Point
+                    ? Act::Celebrate
+                    : Act::React;
+        b.actParam = match::gestureParam(cs.g);
+        b.actTime = 0.0f;
+        b.actDur = cs.dur;
+        b.actDir = {0.3f, 0.9f};
+      } else if (b.act != Act::None) {
+        b.actTime += kDt;
+        if (b.actTime >= b.actDur) b.act = Act::None;
+      }
+      // moved as Match moves it: a knee slide glides on and slows down, the
+      // others are where the gait has them (running gestures run)
+      if (t < start) b.vel = {cs.speed, 0.0f};
+      else if (b.act != Act::None && match::groundGesture(cs.g)) b.vel = Vector2Scale(b.vel, 1.0f - 1.7f * kDt);
+      else if (b.act == Act::None && match::groundGesture(cs.g)) b.vel = {0.0f, 0.0f};
+      b.pos = Vector2Add(b.pos, Vector2Scale(b.vel, kDt));
+      PlayerModel::computePose(b, st, t, kDt, s, pose);
+      if (t < start) continue;
+      lowest = std::min(lowest, pts.lowest(pose));
+      maxLift = std::max(maxLift, pose.groundLift);
+      float mid = b.act != Act::None && b.actTime > 0.3f * b.actDur && b.actTime < 0.8f * b.actDur ? 1.0f : 0.0f;
+      Vector3 pelvis = Vector3Transform(Vector3Transform({0.0f, 0.97f, 0.0f}, pose.skin[kPelvis]), pose.model);
+      if (mid > 0.0f) {
+        Vector3 kneeL = Vector3Transform(Vector3Transform({0.10f, 0.52f, 0.05f}, pose.skin[kShinL]), pose.model);
+        Vector3 kneeR = Vector3Transform(Vector3Transform({-0.10f, 0.52f, 0.05f}, pose.skin[kShinR]), pose.model);
+        kneeLow = std::min(kneeLow, std::max(kneeL.y, kneeR.y));
+        seatLow = std::min(seatLow, pts.lowest(pose, true));
+        pelvisLow = std::min(pelvisLow, pelvis.y);
+        Vector3 crown = Vector3Add(pose.head, Vector3{0.0f, 0.12f, 0.0f});
+        handsHead = std::min(handsHead, std::max(Vector3Distance(pose.handL, crown), Vector3Distance(pose.handR, crown)));
+        Vector3 hipL = Vector3Transform(Vector3Transform({0.17f, 1.0f, 0.0f}, pose.skin[kPelvis]), pose.model);
+        Vector3 hipR = Vector3Transform(Vector3Transform({-0.17f, 1.0f, 0.0f}, pose.skin[kPelvis]), pose.model);
+        handsHips = std::min(handsHips, std::max(Vector3Distance(pose.handL, hipL), Vector3Distance(pose.handR, hipR)));
+      }
+      pelvisEnd = pelvis.y;
+    }
+    std::printf("    gesto %d: corpo mais baixo %+.4f m (correção %.3f m); joelhos a %.3f m; assento a %.3f m; pelve a %.2f m (%.2f m no fim); "
+                "mãos a %.2f m do alto da cabeça, %.2f m dos quadris\n",
+                static_cast<int>(cs.g), lowest, maxLift, kneeLow, seatLow, pelvisLow, pelvisEnd, handsHead, handsHips);
+    CHECK(lowest > -0.006f);
+    CHECK(maxLift < 0.08f);  // the poses keep themselves out of the grass (little to lift)
+    CHECK(pelvisEnd > 0.85f);  // standing again at the end
+    if (cs.g == Gesture::KneeSlide || cs.g == Gesture::KneelHead) CHECK(kneeLow < 0.13f);  // on the knees, not above them
+    if (cs.g == Gesture::Sit) CHECK(seatLow < 0.08f);                                     // sitting on the grass
+    if (cs.g == Gesture::Crouch) CHECK(pelvisLow < 0.72f);
+    if (cs.g == Gesture::HandsOnHead || cs.g == Gesture::KneelHead || cs.g == Gesture::Crouch) CHECK(handsHead < 0.2f);
+    if (cs.g == Gesture::HandsOnHips) CHECK(handsHips < 0.14f);
+  }
+}

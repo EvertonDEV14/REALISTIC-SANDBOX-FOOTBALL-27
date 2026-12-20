@@ -105,6 +105,8 @@ void Match::onGoal(int end) {
     pl.kickPending = false;
     pl.body.holdingBall = false;
   }
+  // the scorer celebrates, the keeper reacts (MatchCeremony.cpp)
+  startGoalCeremony(scoring, g.ownGoal ? -1 : g.scorer, g.assist, end);
 }
 
 void Match::callFoul(int offender, int victim, float severity, bool, Vector2 where) {
@@ -189,21 +191,27 @@ void Match::giveCard(int player, int kind) {
   else stats.team[p.team].red++;
   if (kind == 3) stats.team[p.team].yellow++;
   emit(EventType::Card, p.team, player, static_cast<float>(kind));
-  Official& ref = officials[0];
-  ref.body.act = Act::Card;
-  ref.body.actTime = 0.0f;
-  ref.body.actDur = 1.6f;
-  ref.body.actParam = kind == 1 ? 1.0f : 2.0f;
+  // the referee walks up to him and shows it (MatchCeremony.cpp); without the
+  // ceremony (switched off, or another card being shown) he shows it at once
+  startCardCeremony(player, kind);
+  const bool shown = ceremony_.kind == CeremonyKind::Card && ceremony_.actor == player;
+  if (!shown) {
+    Official& ref = officials[0];
+    ref.body.act = Act::Card;
+    ref.body.actTime = 0.0f;
+    ref.body.actDur = 1.6f;
+    ref.body.actParam = kind == 1 ? 1.0f : 2.0f;
+  }
   loseTime(20.0f, true);
   if (kind >= 2) {
-    // Sent off: leaves the pitch.
+    // Sent off: out of the game at once; he walks off the pitch (after the
+    // card is shown to him, when there is the ceremony) by the nearest line
     bool wasKeeper = p.keeper;
     p.active = false;
     p.body.holdingBall = false;
     p.kickPending = false;
     if (owner == player) owner = -1;
-    p.body.pos = Vector2{p.body.pos.x, (p.body.pos.y >= 0 ? 1.0f : -1.0f) * (kHalfWidth + 6.0f)};
-    p.body.vel = Vector2{0, 0};
+    if (!shown) sendOff(player, 0.0f);
     if (wasKeeper) {
       // the outfield player with the best goalkeeping attributes goes in goal
       int best = -1;
@@ -387,7 +395,7 @@ void Match::updateRestart() {
   // Everybody must respect the distances before the ball can be played; a
   // player who cannot get clear does not hold the game up for ever.
   if (phase_ == Phase::Kickoff) {
-    if (!restart.ready && restart.timer > 1.0f && !substitutionUnderway() &&
+    if (!restart.ready && restart.timer > 1.0f && !substitutionUnderway() && !ceremonyHolds() &&
         (zones::allClear(*this, kZoneTolerance) || restart.timer > kZoneWait)) {
       restart.ready = true;
       restart.readyTime = restart.timer;
@@ -414,7 +422,7 @@ void Match::updateRestart() {
     // ready at the start of his run-up, once the others have cleared the area
     bool set = restart.stage == PrepStage::Set;
     bool clearNow = zones::allClear(*this, kZoneTolerance) || restart.stageTime >= kZoneWait;
-    if (set && clearNow && !substitutionUnderway()) {
+    if (set && clearNow && !substitutionUnderway() && !ceremonyHolds()) {
       restart.ready = true;
       restart.readyTime = restart.timer;
     }
@@ -449,7 +457,7 @@ void Match::updateRestart() {
     atBall = true;
   }
   bool clear = zones::allClear(*this, kZoneTolerance) || restart.timer >= minTime + kZoneWait;
-  if (atBall && restart.timer >= minTime && clear && !substitutionUnderway()) {
+  if (atBall && restart.timer >= minTime && clear && !substitutionUnderway() && !ceremonyHolds()) {
     restart.ready = true;
     restart.readyTime = restart.timer;
     // a penalty: the kick, once ordered, is struck at the end of the run-up
@@ -471,6 +479,8 @@ void Match::updateRestart() {
 }
 
 void Match::setupKickoff(int team, bool resetPositions) {
+  // what was being celebrated (or shown) is over: nobody is left in it
+  if (ceremony_.kind != CeremonyKind::None) skipCeremony();
   phase_ = Phase::Kickoff;
   phaseTime_ = 0.0f;
   kickoffTeam_ = team;
@@ -576,9 +586,10 @@ void Match::continueAfterBreak() {
 void Match::endHalf() {
   if (phase_ == Phase::HalfTime || phase_ == Phase::FullTime) return;  // blown once
   // cards held back by an advantage are shown before the whistle: nothing
-  // comes after it
+  // comes after it (no ceremony either: what was being shown is over)
   for (auto& pc : pendingCards) giveCard(pc.player, pc.kind);
   pendingCards.clear();
+  if (ceremony_.kind != CeremonyKind::None) skipCeremony();
   // a substitution under way is completed; the ones asked for are made in
   // the dressing room (none after the final whistle)
   for (int i = 0; i < static_cast<int>(players.size()); ++i) {

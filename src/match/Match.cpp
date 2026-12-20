@@ -41,6 +41,10 @@ bool locksMovement(Act a) {
   return a == Act::Slide || a == Act::Fall || a == Act::GetUp || a == Act::GkDive || a == Act::ThrowIn ||
          a == Act::GkThrow || a == Act::GkVolley;
 }
+// a gesture on the grass (knees, sitting) holds the body where it is
+bool locksBody(const Body& b) {
+  return locksMovement(b.act) || ((b.act == Act::Celebrate || b.act == Act::React) && groundGesture(gestureOf(b.actParam)));
+}
 
 // Highest a ball can be brought under control (on the chest).
 float controlHeight(const MatchPlayer& p) { return std::max(1.6f, 0.95f * p.body.height); }
@@ -317,7 +321,10 @@ void Match::step() {
 
   // ---- Commands ----
   for (auto& c : commands) c = PlayerCommand{};
-  if (phase_ == Phase::GoalPause) {
+  if (phase_ == Phase::GoalPause && ceremony_.kind == CeremonyKind::Goal) {
+    // the goal celebrated (MatchCeremony.cpp)
+    ceremonyCommands();
+  } else if (phase_ == Phase::GoalPause) {
     // simple pause: everybody slows down and looks at the ball
     for (int i = 0; i < static_cast<int>(players.size()); ++i) {
       commands[i].hasFace = true;
@@ -348,6 +355,8 @@ void Match::step() {
         commands[controlled_].order = humanCmd_.order;
       }
     }
+    // a card being shown, a chance missed: the people of it (MatchCeremony.cpp)
+    ceremonyCommands();
   }
   // The taker preparing a restart (fetching the ball, putting it down, the
   // run-up) goes through it by himself; a kick ordered at the start of the
@@ -377,9 +386,10 @@ void Match::step() {
   if (phase_ == Phase::Play) checkGoalAndOut();
   updateRestart();
   updateAdvantage();
+  updateCeremony();
   officialsUpdate(*this);
 
-  if (phase_ == Phase::GoalPause && phaseTime_ > 3.2f) {
+  if (phase_ == Phase::GoalPause && phaseTime_ > goalPauseLength()) {
     // a goal scored once the time was up is the last thing in the half
     if (timeUp()) endHalf();
     else setupKickoff(pendingGoalEnd_ != 0 ? (attackDir(0) == pendingGoalEnd_ ? 1 : 0) : kickoffTeam_, true);
@@ -493,9 +503,13 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
   if (!p.active) return;
   float maxV = p.maxSpeed();
   Vector2 desired{0.0f, 0.0f};
-  bool locked = locksMovement(b.act);
+  bool locked = locksBody(b);
 
-  if (b.act == Act::Slide) {
+  if (b.act == Act::Celebrate && gestureOf(b.actParam) == Gesture::KneeSlide) {
+    // on the knees over the grass: the run carries him a few metres
+    float k = std::max(0.0f, 1.0f - 1.7f * kDt);
+    b.vel = Vector2{b.vel.x * k, b.vel.y * k};
+  } else if (b.act == Act::Slide) {
     float k = std::max(0.0f, 1.0f - slide::kDrag * kDt);
     b.vel = Vector2{b.vel.x * k, b.vel.y * k};
   } else if (b.act == Act::GkDive) {
@@ -682,6 +696,8 @@ void Match::updateActions(int i) {
     case Act::Signal:
     case Act::Card:
     case Act::Whistle:
+    case Act::Celebrate:
+    case Act::React:
       if (b.actTime >= b.actDur) b.act = Act::None;
       break;
     case Act::PlaceBall:

@@ -136,6 +136,11 @@ Region regionFor(const Match& m, int i) {
   if (ph != Phase::Restart && ph != Phase::Kickoff) return r;
   const RestartState& rs = m.restart;
   if (i == rs.taker || rs.team < 0) return r;
+  // being booked (and the teammate who stepped in): he stays where the
+  // referee shows him the card; once it is over he goes out of the zone
+  // like everybody (the restart waits for the ceremony in any case)
+  const Ceremony& c = m.ceremony();
+  if (c.kind == CeremonyKind::Card && (i == c.actor || i == c.other)) return r;
   bool opponent = team != rs.team;
   int dir = m.attackDir(rs.team);  // the taking team attacks towards +dir
   Vector2 spot = rs.spot;

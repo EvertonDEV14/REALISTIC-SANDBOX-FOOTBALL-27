@@ -251,29 +251,71 @@ void Match::startSubstitution(PendingSub& s) {
   p.body.holdingBall = false;
   p.body.act = Act::None;
   p.recover = 0.0f;
-  // off by the nearest point of the boundary line (never through a goal)
-  Vector2 pos = p.body.pos;
-  float toTouch = kHalfWidth - std::fabs(pos.y);
-  float toGoalLine = kHalfLength - std::fabs(pos.x);
-  if (toTouch <= toGoalLine) {
-    p.exitTo = Vector2{clampf(pos.x, -kHalfLength + 2.0f, kHalfLength - 2.0f), (pos.y >= 0.0f ? 1.0f : -1.0f) * (kHalfWidth + 1.6f)};
-  } else {
-    float z = pos.y;
-    if (std::fabs(z) < kGoalHalfWidth + 2.5f) z = (z >= 0.0f ? 1.0f : -1.0f) * (kGoalHalfWidth + 2.5f);
-    p.exitTo = Vector2{(pos.x >= 0.0f ? 1.0f : -1.0f) * (kHalfLength + 1.6f), z};
-  }
+  p.exitTo = exitPoint(p.body.pos);
   if (owner == s.out) owner = -1;
   if (controlled_ == s.out) controlled_ = -1;  // autoSwitch picks another
   restart.ready = false;  // the restart waits until he is off and the substitute on
   loseTime(kSubstitutionStoppage, true);
 }
 
+// Off by the nearest point of the boundary line (never through a goal).
+Vector2 Match::exitPoint(Vector2 pos) {
+  float toTouch = kHalfWidth - std::fabs(pos.y);
+  float toGoalLine = kHalfLength - std::fabs(pos.x);
+  if (toTouch <= toGoalLine)
+    return Vector2{clampf(pos.x, -kHalfLength + 2.0f, kHalfLength - 2.0f), (pos.y >= 0.0f ? 1.0f : -1.0f) * (kHalfWidth + 1.6f)};
+  float z = pos.y;
+  if (std::fabs(z) < kGoalHalfWidth + 2.5f) z = (z >= 0.0f ? 1.0f : -1.0f) * (kGoalHalfWidth + 2.5f);
+  return Vector2{(pos.x >= 0.0f ? 1.0f : -1.0f) * (kHalfLength + 1.6f), z};
+}
+
+// A player sent off walks off the pitch (after `wait` seconds standing there,
+// while the card is shown to him); nobody comes on for him.
+void Match::sendOff(int i, float wait) {
+  MatchPlayer& p = players[i];
+  p.active = false;
+  p.leaving = true;
+  p.subBench = -1;
+  p.leaveTime = 0.0f;
+  p.leaveWait = wait;
+  p.kickPending = false;
+  p.body.holdingBall = false;
+  p.recover = 0.0f;
+  p.exitTo = exitPoint(p.body.pos);
+  if (owner == i) owner = -1;
+  if (controlled_ == i) controlled_ = -1;  // autoSwitch picks another
+  // pending substitutions of his are void (updateSubstitutions drops them)
+}
+
 void Match::updateLeaving() {
   for (int i = 0; i < static_cast<int>(players.size()); ++i) {
     MatchPlayer& p = players[i];
     if (!p.leaving) continue;
-    p.leaveTime += kDt;
     Body& b = p.body;
+    // a gesture he started (sent off: the reaction to the card) runs its course
+    if (b.act == Act::Celebrate || b.act == Act::React || b.act == Act::Fall || b.act == Act::GetUp) {
+      b.actTime += kDt;
+      if (b.actTime >= b.actDur) {
+        b.act = b.act == Act::Fall ? Act::GetUp : Act::None;
+        b.actTime = 0.0f;
+        b.actDur = 0.6f;
+      }
+    } else if (b.act != Act::None) {
+      b.act = Act::None;
+    }
+    // sent off: he stands there while the card is shown to him (never longer
+    // than the ceremony that keeps him: without it he goes at once)
+    if (p.leaveWait > 0.0f) {
+      bool kept = ceremony_.kind == CeremonyKind::Card && ceremony_.actor == i;
+      p.leaveWait = kept ? p.leaveWait - kDt : 0.0f;
+      b.vel = Vector2{b.vel.x * (1.0f - 6.0f * kDt), b.vel.y * (1.0f - 6.0f * kDt)};
+      b.pos = Vector2{b.pos.x + b.vel.x * kDt, b.pos.y + b.vel.y * kDt};
+      float sp = len(b.vel);
+      b.stride += sp * kDt / (1.05f + 0.10f * sp);
+      b.turn = 0.0f;
+      continue;
+    }
+    p.leaveTime += kDt;
     Vector2 d{p.exitTo.x - b.pos.x, p.exitTo.y - b.pos.y};
     float L = len(d);
     if (L < 0.35f || p.leaveTime > kLeaveTimeout) {
@@ -281,9 +323,10 @@ void Match::updateLeaving() {
       else p.leaving = false;  // off the pitch: no longer drawn
       continue;
     }
-    // a jog, easing off over the last metres
+    // a jog, easing off over the last metres (sent off: a slow walk)
     Vector2 dir{d.x / L, d.y / L};
-    float want = std::min(std::min(kLeaveSpeed, 0.72f * p.maxSpeed()), std::max(1.3f, L * 1.5f));
+    float pace = p.subBench >= 0 ? std::min(kLeaveSpeed, 0.72f * p.maxSpeed()) : std::min(kSentOffSpeed, 0.5f * p.maxSpeed());
+    float want = std::min(pace, std::max(1.3f, L * 1.5f));
     Vector2 dv{dir.x * want - b.vel.x, dir.y * want - b.vel.y};
     float maxDv = 4.5f * kDt, dvl = len(dv);
     if (dvl > maxDv) dv = Vector2{dv.x * maxDv / dvl, dv.y * maxDv / dvl};

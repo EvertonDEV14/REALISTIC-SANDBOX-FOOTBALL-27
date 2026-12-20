@@ -9,24 +9,27 @@ namespace rsf::match {
 namespace {
 
 // `shuffle`: an assistant on the touchline, who side-steps along it square
-// to the play for longer than the referee does.
-void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool shuffle) {
+// to the play for longer than the referee does. `toPlayer`: the player the
+// referee walks straight up to (a card to show him), not kept away from.
+void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool shuffle, int toPlayer = -1) {
   Body& b = o.body;
   // avoid players and the ball
-  for (const auto& p : m.players) {
-    if (!p.active) continue;
+  for (int i = 0; i < static_cast<int>(m.players.size()); ++i) {
+    const MatchPlayer& p = m.players[i];
+    if (!p.active || i == toPlayer) continue;
     Vector2 d{target.x - p.body.pos.x, target.y - p.body.pos.y};
     float l = len(d);
     if (l < 2.5f && l > 0.01f) target = Vector2{target.x + d.x / l * (2.5f - l), target.y + d.y / l * (2.5f - l)};
   }
   Vector2 d{target.x - b.pos.x, target.y - b.pos.y};
   float l = len(d);
-  float want = l < 0.4f ? 0.0f : std::min(o.topSpeed, l * 1.2f);
+  const bool straight = toPlayer >= 0;  // purposeful: a run up to him that stops there
+  float want = l < 0.4f ? 0.0f : std::min(o.topSpeed, l * (straight ? 1.8f : 1.2f));
   if (l > 15.0f) want = o.topSpeed;
-  else if (l < 6.0f) want = std::min(want, 4.0f);
+  else if (l < 6.0f && !straight) want = std::min(want, 4.0f);
   Vector2 dv = l > 0.01f ? Vector2{d.x / l * want - b.vel.x, d.y / l * want - b.vel.y} : Vector2{-b.vel.x, -b.vel.y};
   Vector2 desired = l > 0.01f ? Vector2{d.x / l * want, d.y / l * want} : Vector2{0.0f, 0.0f};
-  float acc = 5.0f * dt;
+  float acc = (straight ? 6.5f : 5.0f) * dt;
   float dl = len(dv);
   if (dl > acc) dv = Vector2{dv.x / dl * acc, dv.y / dl * acc};
   b.vel = Vector2{b.vel.x + dv.x, b.vel.y + dv.y};
@@ -69,8 +72,13 @@ void officialsUpdate(Match& m) {
     tgt = Vector2{m.restart.spot.x - end * 3.0f, -7.0f};
   }
   if (m.phase() == Phase::HalfTime || m.phase() == Phase::FullTime) tgt = Vector2{0.0f, -6.0f};
-  tgt = clampToRect(tgt, kHalfLength - 4.0f, kHalfWidth - 3.0f);
-  moveOfficial(ref, tgt, kDt, m, false);
+  // a goal: back towards the centre circle for the kick-off
+  if (m.phase() == Phase::GoalPause) tgt = Vector2{0.0f, -6.0f};
+  // a card: up to the player, a couple of metres from him, to show it
+  bool showing = m.ceremony().kind == CeremonyKind::Card;
+  if (showing) tgt = m.ceremony().refSpot;
+  else tgt = clampToRect(tgt, kHalfLength - 4.0f, kHalfWidth - 3.0f);
+  moveOfficial(ref, tgt, kDt, m, false, showing ? m.ceremony().actor : -1);
   if (!m.events.empty()) {
     for (const auto& e : m.events) {
       if ((e.type == EventType::Whistle || e.type == EventType::Foul || e.type == EventType::Goal) && ref.body.act == Act::None) {
