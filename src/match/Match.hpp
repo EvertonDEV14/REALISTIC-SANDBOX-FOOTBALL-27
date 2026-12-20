@@ -128,11 +128,18 @@ struct RestartState {
   // How the penalty will be taken: it decides where his run-up starts (a
   // CPU taker makes up his mind as he goes to it; the player chooses).
   PenaltyStyle penStyle = PenaltyStyle::Normal;
+  // A free kick aimed by the player: where his foot will meet the ball
+  // (KickOrder::contact). It decides the angle of his run-up: wide to wrap
+  // the inside of his foot round the ball, straighter to strike it through
+  // the middle or with the outside of the foot. Not set: his natural curl.
+  bool contactSet = false;
+  Vector2 contact{0.0f, 0.0f};
 };
 
 // A penalty: how long the stutter lasts, and the run-up's mark behind the
-// spot for each way of taking it (an angle for a right-footed kicker, as for
-// the other run-ups): a few strides for the normal one, a longer run for the
+// spot for each way of taking it (out to the side of his kicking foot, as for
+// the other run-ups: to the left of a right-footed kicker, to the right of a
+// left-footed one): a few strides for the normal one, a longer run for the
 // stutter (the stop comes half way), a step or two for the quick one.
 inline constexpr float kPenaltyStutter = 0.5f;
 inline constexpr float kKeeperEarlyAt = 0.18f;  // into the stutter: a keeper who bites goes now
@@ -243,6 +250,10 @@ class Match {
   // How the penalty being prepared will be taken (before the kick is
   // ordered): the taker goes to the start of that run-up.
   void setPenaltyStyle(PenaltyStyle s);
+  // Where the human taker of a free kick will strike the ball (as he aims
+  // it, before the kick is ordered): he goes to the start of the run-up
+  // that strike needs (RestartState::contact).
+  void setFreeKickContact(Vector2 contact);
 
   // ---- Tactics (Etapa 3; the screen pauses the match to change them) ----
   Vector2 slotSpot(int team, int slot) const { return teams[team & 1].shape[static_cast<size_t>(slot)]; }
@@ -457,6 +468,8 @@ class Match {
   void updatePrep();
   void takePrepSpare();
   void putPrepBallDown(Vector3 at);
+  // The start of the taker's run-up for the restart (RestartState::mark).
+  void placeRunUpMark();
   void prepTakerCommand();
   void finishPenaltyOrder(KickOrder& o);
 

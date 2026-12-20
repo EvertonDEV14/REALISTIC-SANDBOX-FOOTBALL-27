@@ -1,6 +1,8 @@
 #pragma once
+#include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/Date.hpp"
@@ -10,6 +12,16 @@
 #include "players/Position.hpp"
 
 namespace rsf {
+
+// The foot a player kicks with by choice.
+enum class Foot : uint8_t { Right, Left };
+const char* footKey(Foot f);      // "right", "left" (as saved)
+std::optional<Foot> footFromKey(std::string_view key);
+const char* footNamePt(Foot f);   // "Direito", "Esquerdo"
+// The foot of a player whose preferred foot is not known (the data has no
+// such field): drawn from his id, about one in five left-footed. The 3D
+// model has always kicked with this one, so nothing changes for him.
+Foot generatedFoot(const std::string& id);
 
 struct Player {
   std::string id;           // unique and stable ("agustin-rossi-1995")
@@ -27,6 +39,7 @@ struct Player {
   std::string onLoanFrom;
   std::string miniface;           // imported image (path relative to saves/), empty = generated avatar
   Appearance look;                // 3D look (generated from the id unless customized)
+  std::optional<Foot> foot;       // preferred foot when known (edited, or given by the data)
   std::string source;
   bool custom = false;            // created in the editor
   Json extra = Json::object();    // unknown fields kept for forward compatibility
@@ -43,6 +56,9 @@ struct Player {
   int faceStat(size_t index) const;  // the six headline stats (goalkeeper set for GKs)
   // Saved look, or the deterministic generated one.
   Appearance appearance() const { return look.custom ? look : generatedAppearance(id); }
+  // The known foot, or the generated one.
+  Foot preferredFoot() const { return foot ? *foot : generatedFoot(id); }
+  bool rightFooted() const { return preferredFoot() == Foot::Right; }
 };
 
 bool playerFromJson(const Json& j, Player& out, std::string* err);

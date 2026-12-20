@@ -741,11 +741,15 @@ bool MatchScreen::command(std::string_view c) {
     Vector2 s = GetWorldToScreen(corner, cam_.camera());
     SetMousePosition(static_cast<int>(s.x), static_cast<int>(s.y));
   } else if (c == "free-kick-spin" || c == "free-kick-shoot") {
-    // the free kick being aimed: curl to the right and dip over the wall, as
-    // the keys would set them; then struck (the run-up first)
+    // the free kick being aimed: struck low on the side of the ball the
+    // inside of his foot wraps round (it bends across him and rises over the
+    // wall), as the keys would move the point of contact; then struck (the
+    // run-up first)
     controls::HumanController& hc = session_->human();
     if (hc.freeKickAiming()) {
-      hc.setFreeKickSpin(0.6f, 0.5f);
+      int tk = m.restart.taker;
+      bool rightFoot = tk < 0 || m.players[static_cast<size_t>(tk)].info.rightFooted();
+      if (c == "free-kick-spin") hc.setFreeKickContact(Vector2{rightFoot ? 0.55f : -0.55f, -0.3f});
       if (c == "free-kick-shoot") hc.orderKick(controls::Cmd::Shoot, 0.72f);
     }
   } else if (c == "penalty-stutter" || c == "penalty-shoot") {

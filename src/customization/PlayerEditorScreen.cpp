@@ -270,6 +270,7 @@ class PlayerEditorScreen : public Screen {
     if (out.positions.empty()) out.positions = {Pos::CM};
     std::vector<Player> squad = app.db().squad(clubId_);
     if (isNew_) {
+      out.foot = shownFoot();  // (the one he was shown with, whatever his new id draws)
       out.id = app.db().makePlayerId(out.name);
       out.custom = true;
       if (out.source.empty()) out.source = "Criado no editor do RSF27";
@@ -492,8 +493,14 @@ class PlayerEditorScreen : public Screen {
     y += 32;
     const RatingModel& rm = ratingModel();
     const PositionDef& main = rm.position(p_.mainPos());
-    int d = widgets::selector(wid("pe.pos"), {x, y, 1172, 62}, "Posição principal", main.shortLabel + "  \xC2\xB7  " + main.name);
+    int d = widgets::selector(wid("pe.pos"), {x, y, 700, 62}, "Posição principal", main.shortLabel + "  \xC2\xB7  " + main.name);
     if (d != 0) setMainPos(posAt((static_cast<int>(p_.mainPos()) + d + kPosCount) % kPosCount));
+    // the foot he kicks with: free kicks, penalties, the angle of his run-up
+    // (not chosen: the game draws one, and says so)
+    Foot foot = shownFoot();
+    std::string footText = std::string(footNamePt(foot)) + (p_.foot ? "" : " (gerado)");
+    if (widgets::selector(wid("pe.foot"), {x + 716, y, 456, 62}, "Pé preferido", footText) != 0)
+      p_.foot = foot == Foot::Right ? Foot::Left : Foot::Right;
     y += 74;
     drawTextBox("OUTRAS POSIÇÕES", {x, y, lw - 16, 56}, ts(Face::Label, 20, theme::textSoft), HAlign::Left);
     float cw = (fw - 13 * 6) / 14.0f;
@@ -518,6 +525,10 @@ class PlayerEditorScreen : public Screen {
     drawTextBox("Posição principal em destaque; clique nas outras posições em que ele também joga.", {fx, y, fw, 30},
                 ts(Face::Body, 18, theme::textMuted), HAlign::Left);
   }
+
+  // The preferred foot as the editor shows it: the one chosen, otherwise the
+  // one the game draws for him (a new player: from the id he has until saved).
+  Foot shownFoot() const { return p_.foot ? *p_.foot : generatedFoot(p_.id.empty() ? tempId_ : p_.id); }
 
   void setMainPos(Pos p) {
     if (p_.positions.empty()) p_.positions.push_back(p);

@@ -38,14 +38,20 @@ class HumanController {
   bool pressing() const { return press_; }
 
   // ---- direct free kick within shooting range, the taker at his mark ----
-  // The cursor aims on the goal, the movement keys choose the spin (left /
-  // right: curl, up: dip over the wall, down: a floated ball), the shot
-  // button charges the power; the preview is the kick without its error.
-  // Aiming lasts until the kick: during the run-up nothing changes and there
-  // is no preview.
+  // The cursor aims on the goal, the movement keys move the point where the
+  // foot will meet the ball (the small square in the big one round the
+  // ball: on its right side it bends to the left, on its left side to the
+  // right, under it a rising ball that goes higher, over it a dipping one,
+  // through the middle the straightest and fastest), the shot button
+  // charges the power; the preview is the kick without its error. The taker
+  // goes to the start of the run-up that strike needs. Aiming lasts until
+  // the kick: during the run-up nothing changes and there is no preview.
   bool freeKickAiming() const { return fkAim_; }
-  float freeKickCurl() const { return fkCurl_; }   // -1..1, + bends to the kicker's right
-  float freeKickDip() const { return fkDip_; }     // -1..1, + topspin dip, - backspin float
+  // The point of contact on the ball as the kicker sees it (-1..1 each, the
+  // unit disk: x + its right side, y + its top).
+  Vector2 freeKickContact() const { return fkContact_; }
+  float freeKickCurl() const { return -fkContact_.x; }  // -1..1, + bends to the kicker's right
+  float freeKickDip() const { return fkContact_.y; }    // -1..1, + topspin dip, - backspin float
   Vector3 freeKickTarget() const { return fkTarget_; }  // aim point on the plane of the goal
   const std::vector<Vector3>& freeKickPath() const { return fkPath_; }
   // The shot the taker would strike with `power` (finesse / low: modifiers).
@@ -86,8 +92,11 @@ class HumanController {
   }
   // The circle `t` seconds into its pulse (penaltyRingPeriodNow() / 2: the smallest).
   void setPenaltyRingTime(float t);
-  // The spin of the free kick being aimed (-1..1 each), as the keys set it.
-  void setFreeKickSpin(float curl, float dip);
+  // The point of contact of the free kick being aimed (as the keys move it;
+  // kept on the ball), or the spin it gives (curl + to the right: struck on
+  // the left side of the ball; dip: over or under the middle).
+  void setFreeKickContact(Vector2 contact);
+  void setFreeKickSpin(float curl, float dip) { setFreeKickContact(Vector2{-curl, dip}); }
   // A kick as if its button had been held to `power` and released now (with
   // the modifiers given): taken at the next simulation step it can be.
   void orderKick(Cmd which, float power, bool finesse = false, bool low = false);
@@ -114,7 +123,7 @@ class HumanController {
   bool shield_ = false;
   int preview_ = -1;
   bool fkAim_ = false;
-  float fkCurl_ = 0.0f, fkDip_ = 0.0f;
+  Vector2 fkContact_{0.0f, 0.0f};
   Vector3 fkTarget_{0.0f, 1.3f, 0.0f};
   std::vector<Vector3> fkPath_;
   rsf::match::KickOrder fkPathOrder_{};  // what the preview was worked out for

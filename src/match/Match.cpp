@@ -445,6 +445,8 @@ void Match::applyCommand(int i, const PlayerCommand& c) {
     b.actParam = o.power;
     b.actTime = 0.0f;
     b.actKick = o.type;
+    b.actShaped = o.shaped && (o.type == KickType::Shot || o.type == KickType::Finesse || o.type == KickType::LowShot);
+    b.actContact = b.actShaped ? kickContact(o) : Vector2{0.0f, 0.0f};
     b.actHit = -1.0f;
     if (b.holdingBall && p.keeper) {
       // a throw, or a kick from the hands (the ball is dropped and kicked as it falls)
@@ -788,6 +790,7 @@ std::vector<Vector3> Match::previewKick(int i, const KickOrder& o) const {
   in.attackDir = attackDir(p.team);
   in.sk = &p.sk;
   in.keeper = p.keeper;
+  in.rightFooted = p.info.rightFooted();
   return kickPath(in, physics, 1.0f / 30.0f, 3.2f);
 }
 
@@ -824,6 +827,7 @@ void Match::executeKick(int i, const KickOrder& order) {
   in.pressure = wasRestart ? 0.0f : pressure;
   in.sk = &p.sk;
   in.keeper = p.keeper;
+  in.rightFooted = p.info.rightFooted();
   bool human = cfg_.humanTeam == t && controlled_ == i;
   in.skillScale = human ? 1.0f : teams[t].brain.accuracy;
   if (ball.pos.y > 0.4f && o.type != KickType::Header && o.type != KickType::ThrowShort &&

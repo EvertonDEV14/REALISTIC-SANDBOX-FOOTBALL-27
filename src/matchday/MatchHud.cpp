@@ -88,6 +88,34 @@ GoalCardInfo goalCardInfo(const Match& m, size_t goal) {
   return c;
 }
 
+ContactText freeKickContactText(Vector2 c, bool rightFooted) {
+  ContactText t;
+  bool top = c.y > 0.3f, bottom = c.y < -0.3f, right = c.x > 0.3f, left = c.x < -0.3f;
+  if (!top && !bottom && !right && !left) {
+    t.where = "No meio da bola";
+  } else if (!top && !bottom) {
+    t.where = right ? "No lado direito" : "No lado esquerdo";
+  } else {
+    t.where = top ? "Em cima" : "Embaixo";
+    if (right) t.where += " à direita";
+    if (left) t.where += " à esquerda";
+  }
+  // what the ball does: struck on its right side it bends to the left, under
+  // the middle it rises, over it it dips
+  bool curls = std::fabs(c.x) > 0.15f, lifts = c.y < -0.15f, dips = c.y > 0.15f;
+  if (!curls && !lifts && !dips) {
+    t.effect = "Mais direta e mais forte";
+  } else {
+    t.effect = !curls ? "Sem curva" : (c.x > 0.0f ? "Curva para a esquerda" : "Curva para a direita");
+    if (lifts) t.effect += " · sobe mais (trajetória alta)";
+    if (dips) t.effect += " · cai rápido depois da barreira";
+  }
+  float inside = rightFooted ? c.x : -c.x;
+  t.foot = std::string(rightFooted ? "Pé direito" : "Pé esquerdo") + " · " +
+           (inside > 0.2f ? "parte interna" : inside < -0.2f ? "parte externa (trivela)" : "peito do pé");
+  return t;
+}
+
 SubCardInfo subCardInfo(const Match& m, size_t sub) {
   SubCardInfo c;
   if (sub >= m.stats.subs.size()) return c;
@@ -388,38 +416,81 @@ void MatchHud::drawFreeKickPanel(const Match& m, const controls::HumanController
   Color sc = running || rs.runQueued ? theme::cyan : (ready ? theme::success : theme::warning);
   drawTextBox(status, {r.x + w * 0.5f, r.y + 14 * s, w * 0.5f - 22 * s, 30 * s}, ts(Face::Heading, 22 * s, alphaOf(sc, a)),
               HAlign::Right);
-  // the spin: a bar from -1 to 1 for each, the marker where it is
-  auto gauge = [&](Rectangle g, const char* title, const char* lo, const char* hi, float v) {
-    drawTextBox(title, {g.x, g.y, g.width, 22 * s}, ts(Face::Heading, 19 * s, alphaOf(theme::textSoft, a)), HAlign::Center);
-    Rectangle bar{g.x + 8 * s, g.y + 30 * s, g.width - 16 * s, 12 * s};
-    draw::rounded(bar, 6 * s, alphaOf(Color{255, 255, 255, 64}, a));
-    // ticks at the ends, the halves and the middle
-    for (int k = 0; k <= 4; ++k) {
-      float tx = bar.x + bar.width * 0.25f * static_cast<float>(k);
-      float th = k == 2 ? 10 * s : 5 * s;
-      draw::rect({tx - 1 * s, bar.y - th, 2 * s, bar.height + 2 * th}, alphaOf(Color{255, 255, 255, static_cast<unsigned char>(k == 2 ? 170 : 90)}, a));
-    }
-    float c = bar.x + bar.width * 0.5f, x = c + std::clamp(v, -1.0f, 1.0f) * bar.width * 0.5f;
-    Rectangle fill{std::min(c, x), bar.y, std::fabs(x - c), bar.height};
-    if (fill.width > 0.5f) draw::rounded(fill, 5 * s, alphaOf(theme::cyan, a * 0.9f));
-    draw::circle({x, bar.y + bar.height * 0.5f}, 10 * s, alphaOf(theme::lime, a));
-    drawTextBox(lo, {g.x, g.y + 48 * s, g.width * 0.5f, 22 * s}, ts(Face::Body, 18 * s, alphaOf(theme::textMuted, a)), HAlign::Left);
-    drawTextBox(hi, {g.x + g.width * 0.5f, g.y + 48 * s, g.width * 0.5f, 22 * s}, ts(Face::Body, 18 * s, alphaOf(theme::textMuted, a)),
-                HAlign::Right);
-  };
-  float gw = (w - 22 * s * 3) * 0.5f;
-  gauge({r.x + 22 * s, r.y + 54 * s, gw, 72 * s}, "EFEITO LATERAL", "curva à esquerda", "curva à direita", hc.freeKickCurl());
-  gauge({r.x + 44 * s + gw, r.y + 54 * s, gw, 72 * s}, "ALTURA DO EFEITO", "por baixo (flutua)", "por cima (cai)", hc.freeKickDip());
+  // the point of contact chosen (the small square round the ball): where
+  // on the ball, what the ball will do, the foot and the part of it
+  bool rightFoot = rs.taker < 0 || m.players[static_cast<size_t>(rs.taker)].info.rightFooted();
+  ContactText ct = freeKickContactText(hc.freeKickContact(), rightFoot);
+  float cw = (w - 22 * s * 3) * 0.5f, cx = r.x + 22 * s, fx = cx + cw + 22 * s, cy = r.y + 54 * s;
+  TextStyle cap = ts(Face::Heading, 18 * s, alphaOf(theme::textSoft, a));
+  drawTextBox("PONTO DE CONTATO", {cx, cy, cw, 22 * s}, cap, HAlign::Left);
+  drawTextBox(utf8::upper(ct.where), {cx, cy + 22 * s, cw, 30 * s}, ts(Face::Display, 26 * s, alphaOf(theme::lime, a)), HAlign::Left);
+  drawTextBox(ct.effect, {cx, cy + 52 * s, cw, 22 * s}, ts(Face::Body, 18 * s, alphaOf(theme::text, a)), HAlign::Left,
+              VAlign::Middle, 12 * s);
+  drawTextBox("CHUTE", {fx, cy, cw, 22 * s}, cap, HAlign::Right);
+  drawTextBox(utf8::upper(ct.foot), {fx, cy + 22 * s, cw, 30 * s}, ts(Face::Display, 26 * s, alphaOf(theme::text, a)), HAlign::Right,
+              VAlign::Middle, 12 * s);
+  drawTextBox("com efeito pelo ponto de contato e pela força", {fx, cy + 52 * s, cw, 22 * s},
+              ts(Face::Body, 18 * s, alphaOf(theme::textMuted, a)), HAlign::Right, VAlign::Middle, 12 * s);
   // the keys, in two lines
-  std::string aimKeys = "Mouse: mira no gol   ·   " + key(controls::Cmd::MoveLeft) + " / " + key(controls::Cmd::MoveRight) +
-                        " efeito lateral   ·   " + key(controls::Cmd::MoveUp) + " / " + key(controls::Cmd::MoveDown) +
-                        " altura do efeito";
+  std::string aimKeys = "Mouse: mira no gol   ·   " + key(controls::Cmd::MoveUp) + " " + key(controls::Cmd::MoveLeft) + " " +
+                        key(controls::Cmd::MoveDown) + " " + key(controls::Cmd::MoveRight) + " movem o ponto de contato na bola";
   std::string kickKeys = "Segure " + key(controls::Cmd::Shoot) + " para o chute   ·   " + key(controls::Cmd::FinesseMod) +
                          " colocado   ·   " + key(controls::Cmd::LowShotMod) + " rasteiro   ·   " + key(controls::Cmd::Pass) + " / " +
                          key(controls::Cmd::LoftedPass) + " passe";
   TextStyle kst = ts(Face::Body, 18 * s, alphaOf(theme::textSoft, a));
   drawTextBox(aimKeys, {r.x + 16 * s, r.y + h - 54 * s, w - 32 * s, 24 * s}, kst, HAlign::Center, VAlign::Middle, 12 * s);
   drawTextBox(kickKeys, {r.x + 16 * s, r.y + h - 30 * s, w - 32 * s, 24 * s}, kst, HAlign::Center, VAlign::Middle, 12 * s);
+}
+
+Rectangle MatchHud::contactFrame(Vector2 ball, float s) {
+  float side = 184 * s;
+  // round the ball, kept on the screen and clear of the free-kick panel
+  float x = std::clamp(ball.x, side * 0.5f + 12 * s, canvas::kWidth - side * 0.5f - 12 * s);
+  float y = std::clamp(ball.y, side * 0.5f + 40 * s, canvas::kHeight - 216 * s - side * 0.5f);
+  return Rectangle{x - side * 0.5f, y - side * 0.5f, side, side};
+}
+
+Vector2 MatchHud::contactMarker(Rectangle f, Vector2 c) {
+  float radius = f.width * kContactBall * 0.5f;
+  float l = std::sqrt(c.x * c.x + c.y * c.y);
+  if (l > 1.0f) c = Vector2{c.x / l, c.y / l};
+  return Vector2{f.x + f.width * 0.5f + c.x * radius, f.y + f.height * 0.5f - c.y * radius};
+}
+
+void MatchHud::drawFreeKickContact(const Match& m, const controls::HumanController& hc, const Camera3D& cam, float s, float a) {
+  Vector3 bp = m.ball.pos;
+  Vector3 toBall = Vector3Subtract(bp, cam.position), fwd = Vector3Subtract(cam.target, cam.position);
+  if (Vector3DotProduct(toBall, fwd) <= 0.0f) return;  // (behind the camera)
+  Vector2 at = canvas::toVirtual(GetWorldToScreenEx(bp, cam, GetScreenWidth(), GetScreenHeight()));
+  Rectangle f = contactFrame(at, s);
+  Vector2 c{f.x + f.width * 0.5f, f.y + f.height * 0.5f};
+  float radius = f.width * kContactBall * 0.5f;
+  // the big square: a light veil (the ball shows through it), its edge and
+  // brighter corners
+  draw::rounded(f, 10 * s, alphaOf(Color{12, 15, 26, 70}, a));
+  draw::roundedOutline(f, 10 * s, 2 * s, alphaOf(Color{255, 255, 255, 110}, a));
+  float arm = 26 * s, th = 4 * s;
+  Color corner = alphaOf(theme::cyan, a);
+  for (int k = 0; k < 4; ++k) {
+    float x0 = (k & 1) ? f.x + f.width - arm : f.x, y0 = (k & 2) ? f.y + f.height - th : f.y;
+    draw::rect({x0, y0, arm, th}, corner);
+    float x1 = (k & 1) ? f.x + f.width - th : f.x, y1 = (k & 2) ? f.y + f.height - arm : f.y;
+    draw::rect({x1, y1, th, arm}, corner);
+  }
+  // the ball: its outline and its middle lines
+  draw::circle(c, radius, alphaOf(Color{255, 255, 255, 30}, a));
+  draw::ring(c, radius - 2 * s, radius, alphaOf(Color{255, 255, 255, 190}, a));
+  draw::rect({c.x - radius, c.y - 0.75f * s, 2 * radius, 1.5f * s}, alphaOf(Color{255, 255, 255, 70}, a));
+  draw::rect({c.x - 0.75f * s, c.y - radius, 1.5f * s, 2 * radius}, alphaOf(Color{255, 255, 255, 70}, a));
+  // the small square: where the foot meets the ball
+  Vector2 k = contactMarker(f, hc.freeKickContact());
+  float q = 26 * s;
+  Rectangle sq{k.x - q * 0.5f, k.y - q * 0.5f, q, q};
+  draw::rect(sq, alphaOf(Color{theme::lime.r, theme::lime.g, theme::lime.b, 80}, a));
+  draw::outline(sq, 3 * s, alphaOf(theme::lime, a));
+  draw::circle(k, 3 * s, alphaOf(theme::lime, a));
+  drawTextBox("PONTO DE CONTATO", {f.x - 40 * s, f.y - 30 * s, f.width + 80 * s, 26 * s},
+              ts(Face::Heading, 19 * s, alphaOf(theme::text, a)), HAlign::Center);
 }
 
 void MatchHud::drawPenaltyPanel(const Match& m, const controls::HumanController& hc, const controls::ControlMap& map, float s,
@@ -745,7 +816,12 @@ void MatchHud::draw(const Match& m, const controls::HumanController& hc, const c
   }
   const bool fkAim = hc.freeKickAiming();
   if (prefs.radar && !penaltyView && !fkAim) drawRadar(m, prefs, s, a);
-  if (fkAim) drawFreeKickPanel(m, hc, map, s, a);
+  if (fkAim) {
+    // (the point of contact is chosen until the kick is ordered)
+    const match::RestartState& fr = m.restart;
+    if (fr.stage != match::PrepStage::RunUp && !fr.runQueued) drawFreeKickContact(m, hc, cam, s, a);
+    drawFreeKickPanel(m, hc, map, s, a);
+  }
   if (prefs.messages) {
     drawGoalCard(prefs, s, a);
     drawSubCard(prefs, s, a);

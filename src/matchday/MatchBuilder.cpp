@@ -18,6 +18,7 @@ render::SceneFigure figureFor(const Player& p, const Kit& kit, bool keeper) {
   f.heightCm = p.heightCm > 0 ? p.heightCm : (keeper ? 188 : 180);
   f.role = keeper ? render::FigureRole::Keeper : render::FigureRole::Outfield;
   f.seedKey = p.id;
+  f.rightFooted = p.rightFooted();
   return f;
 }
 

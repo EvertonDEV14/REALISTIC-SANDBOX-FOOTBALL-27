@@ -46,6 +46,17 @@ struct SubCardInfo {
 };
 SubCardInfo subCardInfo(const match::Match& m, size_t sub);
 
+// How a free kick struck at `contact` (the point of the ball the foot meets,
+// as the kicker sees it: x + its right side, y + its top; the unit disk) by
+// a right- or left-footed taker reads on the HUD: where on the ball, what
+// the ball will do, and the foot and the part of it that strikes it.
+struct ContactText {
+  std::string where;   // "Embaixo à direita", "No meio da bola"
+  std::string effect;  // "Curva para a esquerda · sobe mais (trajetória alta)"
+  std::string foot;    // "Pé direito · parte interna"
+};
+ContactText freeKickContactText(Vector2 contact, bool rightFooted);
+
 // Minimalist broadcast-style HUD of the match: scoreboard with clock,
 // competition and added time, the goal card that opens under the scoreboard
 // (GOL! and the club, then the scorer's miniface, name, crest, minute and
@@ -86,6 +97,13 @@ class MatchHud {
   int subCardsShown() const { return subsShown_; }  // changes of the match already taken in
   const GoalCardInfo& goalCard() const { return card_; }
   int goalCardsShown() const { return cardsShown_; }
+  // The free kick's point of contact (while it is aimed): the big square
+  // round the ball where the camera shows it (kept on the screen, above the
+  // free-kick panel), the ball's outline in it (kContactBall of its side
+  // across) and where the small square of the point of contact goes in it.
+  static constexpr float kContactBall = 0.80f;
+  static Rectangle contactFrame(Vector2 ballOnScreen, float scale);
+  static Vector2 contactMarker(Rectangle frame, Vector2 contact);
   size_t messageCount() const { return messages_.size(); }
   std::string lastMessage() const { return messages_.empty() ? std::string() : messages_.back().title; }
   std::string lastDetail() const { return messages_.empty() ? std::string() : messages_.back().detail; }
@@ -112,9 +130,13 @@ class MatchHud {
   void drawPlayerPanel(const match::Match& m, int player, bool right, float power, const char* kickLabel, const HudPrefs& prefs,
                        float scale, float alpha);
   void drawRadar(const match::Match& m, const HudPrefs& prefs, float scale, float alpha);
-  // The free kick the human aims: distance to the goal, the spin chosen and the keys.
+  // The free kick the human aims: distance to the goal, the point of contact
+  // chosen (where on the ball, what it does, the foot) and the keys.
   void drawFreeKickPanel(const match::Match& m, const controls::HumanController& hc, const controls::ControlMap& map,
                          float scale, float alpha);
+  // The big square round the ball and the small one of the point of contact.
+  void drawFreeKickContact(const match::Match& m, const controls::HumanController& hc, const Camera3D& cam, float scale,
+                           float alpha);
   // The penalty the human takes: the style, the circle round the ball and the keys.
   void drawPenaltyPanel(const match::Match& m, const controls::HumanController& hc, const controls::ControlMap& map,
                         float scale, float alpha);

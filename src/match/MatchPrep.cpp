@@ -53,9 +53,9 @@ bool fetchable(Vector3 b, int end) {
 
 constexpr float kPlaceDur = 1.05f;     // Act::PlaceBall (the ball is down at hold::kPlaceRelease of it)
 constexpr float kRunUpBack = 3.3f;     // the run-up starts this far behind the ball...
-constexpr float kRunUpSide = 1.1f;     // ...and this far to the side of the kick (a right-footed angle)
+constexpr float kRunUpSide = 1.1f;     // ...and this far to the side of his kicking foot's angle
 constexpr float kFreeKickBack = 3.6f;  // a free kick: a longer run-up...
-constexpr float kFreeKickSide = 1.7f;  // ...from wider (the angle to curl it)
+constexpr float kFreeKickSide = 1.7f;  // ...from wider (the angle to curl it with the inside of the foot)
 constexpr float kShootingRange = 35.0f;  // a free kick this close to the goal is a chance to shoot
 
 }  // namespace
@@ -100,11 +100,44 @@ void Match::setPenaltyStyle(PenaltyStyle s) {
   RestartState& r = restart;
   if (phase_ != Phase::Restart || r.kind != RestartKind::Penalty || r.runQueued || r.stage == PrepStage::RunUp) return;
   r.penStyle = s;
-  int k = std::clamp(static_cast<int>(s), 0, kPenaltyStyleCount - 1);
-  Vector2 d = r.kickDir;
+  placeRunUpMark();
+}
+
+void Match::setFreeKickContact(Vector2 c) {
+  RestartState& r = restart;
+  if (phase_ != Phase::Restart || r.kind != RestartKind::FreeKick || r.runQueued || r.stage == PrepStage::RunUp) return;
+  float l = std::sqrt(c.x * c.x + c.y * c.y);
+  if (l > 1.0f) c = Vector2{c.x / l, c.y / l};
+  r.contact = c;
+  r.contactSet = true;
+  if (r.placed) placeRunUpMark();
+}
+
+// Behind the ball along the kick, out to the side of the kicking foot: a
+// right-footed kicker comes in from his left, a left-footed one from his
+// right. A free kick: from wider to wrap the inside of the foot round the
+// ball, straighter to strike it through the middle or with the outside of
+// the foot (RestartState::contact; not chosen: the inside of the foot).
+void Match::placeRunUpMark() {
+  RestartState& r = restart;
+  Vector2 s = r.spot, d = r.kickDir;
   Vector2 left{d.y, -d.x};
-  r.mark = Vector2{r.spot.x - d.x * kPenaltyRunBack[k] + left.x * kPenaltyRunSide[k],
-                   r.spot.y - d.y * kPenaltyRunBack[k] + left.y * kPenaltyRunSide[k]};
+  bool rightFoot = r.taker < 0 || players[r.taker].info.rightFooted();
+  float back = kRunUpBack, side = kRunUpSide;
+  if (r.kind == RestartKind::Penalty) {
+    int k = std::clamp(static_cast<int>(r.penStyle), 0, kPenaltyStyleCount - 1);
+    back = kPenaltyRunBack[k];
+    side = kPenaltyRunSide[k];
+  } else if (r.kind == RestartKind::FreeKick) {
+    float inside = r.contactSet ? insideOfFoot(r.contact, rightFoot) : 1.0f;
+    back = kFreeKickBack;
+    side = kFreeKickSide * clampf(0.55f + 0.75f * inside, 0.25f, 1.0f);
+  }
+  if (!rightFoot) side = -side;
+  r.mark = Vector2{s.x - d.x * back + left.x * side, s.y - d.y * back + left.y * side};
+  // the mark stays on the pitch
+  r.mark.x = clampf(r.mark.x, -kHalfLength + 0.3f, kHalfLength - 0.3f);
+  r.mark.y = clampf(r.mark.y, -kHalfWidth + 0.3f, kHalfWidth - 0.3f);
 }
 
 void Match::beginGoalKickFetch() {
@@ -147,13 +180,7 @@ void Match::putPrepBallDown(Vector3 where) {
   restart.placed = true;
   restart.stage = PrepStage::StepBack;
   restart.stageTime = 0.0f;
-  Vector2 d = restart.kickDir;
-  Vector2 left{d.y, -d.x};
-  float back = freeKick ? kFreeKickBack : kRunUpBack, side = freeKick ? kFreeKickSide : kRunUpSide;
-  restart.mark = Vector2{s.x - d.x * back + left.x * side, s.y - d.y * back + left.y * side};
-  // the mark stays on the pitch
-  restart.mark.x = clampf(restart.mark.x, -kHalfLength + 0.3f, kHalfLength - 0.3f);
-  restart.mark.y = clampf(restart.mark.y, -kHalfWidth + 0.3f, kHalfWidth - 0.3f);
+  placeRunUpMark();
 }
 
 void Match::updatePrep() {

@@ -209,6 +209,15 @@ float loftedSpeed(const BallPhysics& physics, float distance, float elevation, f
   return 0.5f * (lo + hi);
 }
 
+Vector2 kickContact(const KickOrder& o) {
+  Vector2 c = o.contactSet ? o.contact : Vector2{-clampf(o.curl, -1.0f, 1.0f), clampf(o.dip, -1.0f, 1.0f)};
+  float l = std::sqrt(c.x * c.x + c.y * c.y);
+  if (l > 1.0f) c = Vector2{c.x / l, c.y / l};
+  return c;
+}
+
+float insideOfFoot(Vector2 contact, bool rightFooted) { return rightFooted ? contact.x : -contact.x; }
+
 KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) {
   KickResult out;
   const Skills& sk = *in.sk;
@@ -248,6 +257,10 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
   // distance together (there is no separate free-kick attribute).
   const bool shaped = o.shaped && (o.type == KickType::Shot || o.type == KickType::Finesse || o.type == KickType::LowShot);
   if (shaped) skill = 0.35f * sk.finishing + 0.35f * sk.crossing + 0.30f * sk.longShots;
+  // where the foot meets the ball, and with which part of the preferred foot
+  const Vector2 contact = shaped ? kickContact(o) : Vector2{0.0f, 0.0f};
+  const float offCentre = std::sqrt(contact.x * contact.x + contact.y * contact.y);
+  const float inside = shaped ? insideOfFoot(contact, in.rightFooted) : 0.0f;
 
   switch (o.type) {
     case KickType::Pass:
@@ -350,15 +363,26 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
       else if (o.type == KickType::Finesse) aimY = 0.45f + power * 1.2f;
       else aimY = 0.35f + power * 1.55f;
       if (shaped) {
-        // the spin the kicker chose: curl round the wall, dip over it (or a
-        // floated ball); a curled or floated ball is struck with less pace
-        float curl = clampf(o.curl, -1.0f, 1.0f), dip = clampf(o.dip, -1.0f, 1.0f);
-        speed *= 1.0f - 0.10f * std::fabs(curl) - 0.06f * std::max(0.0f, -dip);
-        spin = dip >= 0.0f ? topspinFor(yaw, dip * (22.0f + 16.0f * sk.shotPower)) : backspinFor(yaw, -dip * 18.0f);
+        // Where the foot meets the ball decides the spin: struck on its
+        // right it bends to the left (and the other way round), under the
+        // middle it rises with backspin, over it it dips with topspin,
+        // through the middle it flies straightest and fastest. The further
+        // from the middle, the less of the strike drives the ball on; under
+        // it most of it lifts the ball: a softer flight that has to go
+        // higher to get there.
+        float curl = -contact.x, dip = contact.y;
+        speed *= 1.0f + 0.05f * (1.0f - offCentre) - 0.10f * std::fabs(curl) - 0.18f * std::max(0.0f, -dip) +
+                 0.06f * std::max(0.0f, dip);
+        spin = dip >= 0.0f ? topspinFor(yaw, dip * (20.0f + 15.0f * sk.shotPower)) : backspinFor(yaw, -dip * 18.0f);
         Vector2 right{-std::sin(yaw), std::cos(yaw)};  // the kicker's right, looking along the kick
         Vector2 side = curl >= 0.0f ? right : Vector2{-right.x, -right.y};
-        // (a specialist puts 6-7 revolutions a second on it)
-        spin.y = sideSpinTowards(yaw, side, std::fabs(curl) * (22.0f + 24.0f * sk.crossing));
+        // The inside of the preferred foot wraps round the ball (his natural
+        // curl); the outside of it, on the other side of the ball, puts less
+        // spin on it and less pace. (A specialist puts 6-7 revolutions a
+        // second on it.)
+        float sideRate = inside < 0.0f ? 1.0f - 0.38f * std::min(1.0f, -inside / 0.6f) : 1.0f;
+        if (inside < 0.0f) speed *= 1.0f - 0.03f * std::min(1.0f, -inside);
+        spin.y = sideSpinTowards(yaw, side, std::fabs(curl) * sideRate * (22.0f + 24.0f * sk.crossing));
       } else if (o.type == KickType::Finesse) {
         // far-post curler: starts wide and bends back towards the shooter's side
         float sideZ = from.y - to.y;
@@ -411,6 +435,11 @@ KickResult solveKick(const KickInput& in, const BallPhysics& physics, Rng& rng) 
   float incoming = Vector3Length(in.ballVel);
   if (incoming > 4.0f) sigma *= 1.0f + clampf((incoming - 4.0f) / 25.0f, 0.0f, 0.8f) * (1.0f - 0.5f * sk.control);
   if (isShot(o.type) && o.type != KickType::Penalty) sigma *= 1.0f + std::max(0.0f, distance - 16.0f) / 22.0f;
+  if (shaped) {
+    // the outside of the foot is harder to place; so is the very edge of the ball
+    if (inside < 0.0f) sigma *= 1.0f + 0.35f * std::min(1.0f, -inside / 0.6f);
+    sigma *= 1.0f + 0.35f * std::max(0.0f, offCentre - 0.75f) / 0.25f;
+  }
   if (o.type == KickType::Penalty) {
     // struck with the accuracy ring at its smallest (green) or at its largest
     // (red); a stop in the run-up breaks the rhythm, a quick one is rushed

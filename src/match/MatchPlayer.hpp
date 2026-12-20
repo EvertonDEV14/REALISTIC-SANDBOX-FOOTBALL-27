@@ -105,6 +105,16 @@ struct KickOrder {
   bool shaped = false;
   float curl = 0.0f;
   float dip = 0.0f;
+  // Where the foot meets the ball (item 3.4): the point of the ball the
+  // kicker strikes, as he sees it from behind: x -1 its left side .. 1 its
+  // right side, y -1 its bottom .. 1 its top (within the unit circle). Set
+  // for a shaped kick, it decides the spin (the curl and dip above follow
+  // from it): struck on its right the ball bends to the left, under the
+  // middle it rises with backspin, over it it dips with topspin, through
+  // the middle it goes straight and fastest. Not set: the point that gives
+  // `curl` and `dip`.
+  bool contactSet = false;
+  Vector2 contact{0.0f, 0.0f};
   // A penalty: the timing of the strike (the accuracy ring around the ball
   // when the kick was ordered: 0 at its smallest, green, .. 1 at its
   // largest, red; < 0 not timed) and the way it is taken.
@@ -151,6 +161,11 @@ struct Body {
   float actParam = 0.0f;
   float actSpeed = 0.0f;     // keeper dive: speed reached at the end of the push-off
   KickType actKick = KickType::Pass;  // Kick / Header: what kind (how the leg swings)
+  // Kick: a shaped strike (a free kick) and the point of the ball the foot
+  // meets (KickOrder::contact): the inside or the outside of the foot, the
+  // body over the ball or leaning back.
+  bool actShaped = false;
+  Vector2 actContact{0.0f, 0.0f};
   // Kick / Header: actTime when the ball was struck (or when the swing went
   // through without it, the ball never coming); < 0 before. The leg swings
   // through the ball at that moment, however long the ball took to come.

@@ -1,7 +1,9 @@
 // The HUD as drawn (needs a window): the substitution card shows the player
 // coming on on top, with a green arrow pointing up, and the player going off
-// below, with a red arrow pointing down.
+// below, with a red arrow pointing down; the free kick being aimed has the big
+// square round the ball and the small one where the foot will meet it.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <string>
@@ -178,4 +180,94 @@ TEST_CASE("HUD desenhado: cartão de substituição com seta verde para cima (en
     bright += (c.r > 200 && c.g > 200 && c.b > 200);
   }
   CHECK(bright > 10);
+}
+
+TEST_CASE("HUD desenhado: falta — quadrado grande em volta da bola e o quadrado pequeno onde o pé toca a bola") {
+  if (!rsftest::uiWindow()) return;
+  Database& db = drawDb();
+  MatchConfig cfg;
+  const Club* h = db.club("bra-flamengo");
+  const Club* a = db.club("bra-palmeiras");
+  REQUIRE(h && a);
+  cfg.teams[0] = makeTeamSheet(db, *h, "home", autoLineup(db.squad(h->id), formationById("4-3-3"), 9));
+  cfg.teams[1] = makeTeamSheet(db, *a, "away", autoLineup(db.squad(a->id), formationById("4-4-2"), 9));
+  cfg.humanTeam = 0;
+  cfg.halfMinutes = 5.0f;
+  cfg.seed = 33;
+  Match m(cfg);
+  controls::HumanController hc;
+  controls::ControlMap map = controls::defaultControls();
+  controls::AimInfo aim;
+  for (int k = 0; k < 60 * 12 && m.phase() != Phase::Play; ++k) {
+    if (m.phase() == Phase::Kickoff && m.restart.taker >= 0 && m.restart.taker == m.controlled() && m.restart.ready)
+      hc.orderKick(controls::Cmd::Pass, 0.3f);
+    hc.frame(m, map, aim, kDt, true);
+    m.setHumanCommand(hc.commandForStep(m));
+    m.step();
+  }
+  REQUIRE(m.phase() == Phase::Play);
+  Vector2 spot{static_cast<float>(m.attackDir(0)) * (kHalfLength - 23.0f), -3.0f};
+  MatchAccess::startRestart(m, RestartKind::FreeKick, 0, spot);
+  for (int k = 0; k < 3; ++k) {
+    hc.frame(m, map, aim, kDt, true);
+    m.setHumanCommand(hc.commandForStep(m));
+    m.step();
+  }
+  REQUIRE(m.restart.taker == m.controlled());
+  REQUIRE(m.skipRestartPrep());
+  hc.frame(m, map, aim, kDt, true);
+  REQUIRE(hc.freeKickAiming());
+  const Vector2 contact{0.6f, -0.5f};  // bottom right: curls to the left, rises
+  hc.setFreeKickContact(contact);
+  hc.frame(m, map, aim, kDt, true);
+
+  matchday::MatchBundle b;
+  b.config = cfg;
+  b.clubIds = {"bra-flamengo", "bra-palmeiras"};
+  b.names = {"Flamengo", "Palmeiras"};
+  b.shortNames = {"FLA", "PAL"};
+  b.colors = {Rgb{200, 16, 46}, Rgb{0, 104, 56}};
+  b.textColors = {Rgb{255, 255, 255}, Rgb{255, 255, 255}};
+  b.competition = "Amistoso";
+  matchday::MatchHud hud;
+  hud.init(b, db);
+  HudPrefs prefs;
+  prefs.scoreboard = prefs.radar = prefs.playerPanel = prefs.opponentPanel = prefs.powerBar = prefs.passIndicator = false;
+  prefs.playerName = false;
+  prefs.opacity = 1.0f;
+  // the camera behind the ball, looking at the goal
+  Vector3 ball = m.ball.pos;
+  float dir = static_cast<float>(m.attackDir(0));
+  Camera3D cam{};
+  cam.position = {ball.x - dir * 6.0f, 2.4f, ball.z};
+  cam.target = {ball.x + dir * 10.0f, -2.0f, ball.z};  // (the ball a little below the middle, as the free-kick camera has it)
+  cam.up = {0.0f, 1.0f, 0.0f};
+  cam.fovy = 40.0f;
+  cam.projection = CAMERA_PERSPECTIVE;
+  HudShot shot([&] { hud.draw(m, hc, map, cam, prefs, false); });
+  REQUIRE(shot.ok());
+
+  Vector2 at = canvas::toVirtual(GetWorldToScreenEx(ball, cam, GetScreenWidth(), GetScreenHeight()));
+  Rectangle frame = matchday::MatchHud::contactFrame(at, prefs.scale);
+  Vector2 c{frame.x + frame.width * 0.5f, frame.y + frame.height * 0.5f};
+  Vector2 k = matchday::MatchHud::contactMarker(frame, contact);
+  auto lime = [](Color p) { return p.r > 170 && p.g > 190 && p.b < 150; };
+  auto cyan = [](Color p) { return p.b > 170 && p.g > 150 && p.r < 120; };
+  auto count = [&](Vector2 o, float half, auto is) {
+    int n = 0;
+    for (float y = o.y - half; y <= o.y + half; y += 1.0f)
+      for (float x = o.x - half; x <= o.x + half; x += 1.0f) n += is(shot.at(x, y)) ? 1 : 0;
+    return n;
+  };
+  int here = count(k, 15.0f, lime);
+  int mirrored = count(Vector2{2.0f * c.x - k.x, 2.0f * c.y - k.y}, 15.0f, lime);  // top left: nothing there
+  int corners = count(Vector2{frame.x + 6.0f, frame.y + 6.0f}, 6.0f, cyan) + count(Vector2{frame.x + frame.width - 6.0f, frame.y + frame.height - 6.0f}, 6.0f, cyan);
+  std::printf("    bola na tela (%.0f, %.0f); quadrado pequeno em (%.0f, %.0f): %d px verde-limão; no lado oposto %d; cantos do quadrado grande %d px\n",
+              at.x, at.y, k.x, k.y, here, mirrored, corners);
+  CHECK(std::fabs(c.x - at.x) < 1.0f);  // round the ball
+  CHECK(std::fabs(c.y - at.y) < 1.0f);
+  CHECK(k.x > c.x && k.y > c.y);       // bottom right of it
+  CHECK(here > 60);
+  CHECK(mirrored < 5);
+  CHECK(corners > 30);
 }

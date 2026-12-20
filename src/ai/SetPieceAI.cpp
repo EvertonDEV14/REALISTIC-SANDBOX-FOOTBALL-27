@@ -126,7 +126,12 @@ void cpuTake(Match& m) {
       bool central = std::fabs(r.spot.y) < 20.0f;
       if (d < 30.0f && central && chance(rng, 0.75f)) {
         // a shot round or over the wall into the side the keeper leaves
-        // open: curled towards that side, dipping more the closer the goal
+        // open, dipping more the closer the goal: mostly bent with the
+        // inside of his foot (across him: to the left for a right-footed
+        // taker), now and then with the outside of it towards that side.
+        // Where his foot meets the ball (KickOrder::contact): on the side of
+        // it that bends it so, above the middle to dip it, never right at
+        // the edge of the ball (a strike there goes wider).
         int gk = m.keeperOf(other(t));
         float gz = gk >= 0 ? m.players[gk].body.pos.y : 0.0f;
         float side = gz > 0 ? -1.0f : 1.0f;
@@ -136,8 +141,15 @@ void cpuTake(Match& m) {
         Vector2 fwd = norm(Vector2{g.x - r.spot.x, g.y - r.spot.y});
         Vector2 right{-fwd.y, fwd.x};
         float lateral = dot(Vector2{target.x - r.spot.x, target.y - r.spot.y}, right);
-        o.curl = (lateral >= 0.0f ? 1.0f : -1.0f) * frand(rng, 0.45f, 0.9f);
-        o.dip = clampf((32.0f - d) / 12.0f, 0.1f, 0.8f) * frand(rng, 0.6f, 1.0f);
+        float natural = p.info.rightFooted() ? -1.0f : 1.0f;
+        float way = chance(rng, 0.8f) ? natural : (lateral >= 0.0f ? 1.0f : -1.0f);
+        Vector2 contact{-way * frand(rng, 0.45f, 0.75f), clampf((32.0f - d) / 12.0f, 0.15f, 0.85f) * frand(rng, 0.65f, 1.0f)};
+        float cl = len(contact);
+        if (cl > 0.8f) contact = Vector2{contact.x * 0.8f / cl, contact.y * 0.8f / cl};
+        o.contactSet = true;
+        o.contact = contact;
+        o.curl = -contact.x;
+        o.dip = contact.y;
         c.order = o;
         break;
       }

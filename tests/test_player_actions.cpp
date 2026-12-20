@@ -43,6 +43,10 @@ struct ActionRun {
   float kickToe = 1;                // height of the tip of the kicking boot
   float kickSpeed = 0;              // forward speed of the kicking ankle (m/s)
   float bodySpeed = 0;
+  float kickTurn = 0;               // the kicking boot turned out (+, the inside of it to the ball) or in (-), sin of the angle
+  float trunkLean = 0;              // the head ahead of the pelvis along the kick (m): over the ball (+) or back (-)
+  float followAcross = 0;           // the kicking ankle at the top of the follow-through: across the body (+) or out to its side (-), m
+  float followHigh = 0;             // and its height (m)
   // header: frames between the highest head and the frame the ball is met,
   // and how fast the head goes forward then (m/s, the body's speed taken off)
   int headPeakOff = 99;
@@ -58,7 +62,7 @@ struct ActionRun {
 // after the strike, and the body brakes to about half speed (as fast as the
 // match lets a player brake) while kicking or heading.
 ActionRun runAction(Act act, KickType kt, float v, float dur, float param, bool rightFooted = true, float hitDelay = 0.0f,
-                    float etaLate = 0.0f) {
+                    float etaLate = 0.0f, bool shaped = false, Vector2 contact = {0.0f, 0.0f}) {
   FigureStyle st;
   st.seed = 11;
   st.rightFooted = rightFooted;
@@ -88,6 +92,8 @@ ActionRun runAction(Act act, KickType kt, float v, float dur, float param, bool 
       b.actParam = param;
       b.actKick = kt;
       b.actHit = -1.0f;
+      b.actShaped = shaped;
+      b.actContact = contact;
     }
     if (b.act != Act::None) {
       b.actTime += kDt;
@@ -143,6 +149,20 @@ ActionRun runAction(Act act, KickType kt, float v, float dur, float param, bool 
       r.kickToe = solePoint(pose, kick, 0.205f).y;
       r.kickSpeed = (ka.x - lastKickAnkle.x) / kDt;
       r.bodySpeed = b.vel.x;
+      // the boot, heel to toe, on the grass plane (the kick goes along +x;
+      // the kicker's right is +z)
+      Vector3 heel = solePoint(pose, kick, -0.055f), toe = solePoint(pose, kick, 0.205f);
+      float dx = toe.x - heel.x, dz = toe.z - heel.z, l = std::hypot(dx, dz);
+      float out = l > 1e-4f ? dz / l : 0.0f;
+      r.kickTurn = kick == 1 ? out : -out;  // (1: the right foot)
+      Vector3 pelvis = Vector3Transform(Vector3Transform({0.0f, 0.97f, 0.0f}, pose.skin[kPelvis]), pose.model);
+      r.trunkLean = pose.head.x - pelvis.x;
+    }
+    if (act == Act::Kick && b.act == Act::Kick && b.actHit >= 0.0f && ka.y > r.followHigh) {
+      // the top of the follow-through (the right foot crosses the body to
+      // the left: -z; the left foot to the right)
+      r.followAcross = kick == 1 ? -(ka.z - b.pos.y) : (ka.z - b.pos.y);
+      r.followHigh = ka.y;
     }
     lastKickAnkle = ka;
     if (act == Act::Header && b.act == Act::Header && pose.head.y > headBest) {
@@ -200,6 +220,58 @@ TEST_CASE("animação: chutes e carrinho em pé — pé de apoio fixo, nada entr
       CHECK(r.kickSpeed > r.bodySpeed + 1.0f);
     }
   }
+}
+
+TEST_CASE("animação: falta pelo ponto de contato — parte interna com o pé aberto, trivela com o pé fechado, por baixo o corpo para trás") {
+  // a free kick struck from a run-up (5 m/s) with the stronger foot, where
+  // the kicker chose on the ball (x + its right side, y + its top)
+  struct Case {
+    const char* name;
+    bool right;
+    Vector2 contact;
+  };
+  const Case cases[] = {
+      {"destro, parte interna (lado direito da bola)", true, {0.6f, -0.2f}},
+      {"destro, centro da bola", true, {0.0f, 0.0f}},
+      {"destro, trivela (lado esquerdo da bola)", true, {-0.6f, -0.2f}},
+      {"destro, embaixo no centro", true, {0.0f, -0.8f}},
+      {"destro, em cima no centro", true, {0.0f, 0.7f}},
+      {"canhoto, parte interna (lado esquerdo da bola)", false, {-0.6f, -0.2f}},
+      {"canhoto, trivela (lado direito da bola)", false, {0.6f, -0.2f}},
+  };
+  ActionRun got[7];
+  int k = 0;
+  for (const Case& c : cases) {
+    ActionRun r = runAction(Act::Kick, KickType::Shot, 5.0f, 0.26f, 0.75f, c.right, 0.0f, 0.0f, true, c.contact);
+    got[k++] = r;
+    std::printf("    %-46s sola mais baixa %+.4f m; no toque: pé %.2f m à frente, ponta a %.3f m, %.1f m/s; pé aberto %+.2f; "
+                "cabeça %+.2f m à frente da bacia; no alto do movimento o pé está %+.2f m para dentro, a %.2f m de altura\n",
+                c.name, r.lowestSole, r.kickAhead, r.kickToe, r.kickSpeed, r.kickTurn, r.trunkLean, r.followAcross, r.followHigh);
+    CHECK(r.lowestSole > -0.005f);
+    CHECK(r.meanSlip < 0.05f);
+    CHECK(r.kickAhead > 0.08f);
+    CHECK(r.kickToe < 0.07f);
+    CHECK(r.kickSpeed > r.bodySpeed + 1.0f);
+  }
+  // the inside of the foot: the boot turned out, the swing carried across
+  // the body; the outside of it: the boot no more open than through the
+  // middle (the hip turns it in only so far) and the swing out to its side
+  CHECK(got[0].kickTurn > got[1].kickTurn + 0.15f);
+  CHECK(got[2].kickTurn < got[0].kickTurn - 0.25f);
+  CHECK(got[2].kickTurn < got[1].kickTurn + 0.02f);
+  CHECK(got[0].followAcross > got[1].followAcross + 0.03f);
+  CHECK(got[2].followAcross < got[1].followAcross - 0.04f);
+  // the same for a left-footed kicker
+  CHECK(got[5].kickTurn > got[1].kickTurn + 0.15f);
+  CHECK(got[6].kickTurn < got[5].kickTurn - 0.25f);
+  CHECK(got[5].followAcross > got[1].followAcross + 0.03f);
+  CHECK(got[6].followAcross < got[1].followAcross - 0.04f);
+  // under the ball the trunk goes back and the foot follows through high;
+  // over it, the trunk over the ball and the foot through low
+  CHECK(got[3].trunkLean < got[1].trunkLean - 0.03f);
+  CHECK(got[4].trunkLean > got[1].trunkLean + 0.01f);
+  CHECK(got[3].followHigh > got[1].followHigh + 0.08f);
+  CHECK(got[4].followHigh < got[1].followHigh - 0.05f);
 }
 
 TEST_CASE("animação: cabeceio — mais alto no toque na bola, pés saem e voltam ao gramado sem arrastar") {

@@ -19,10 +19,32 @@ std::optional<int> Player::age(const Date& on) const {
 
 int Player::faceStat(size_t index) const { return ratingModel().faceStat(attributes, index, isGoalkeeper()); }
 
+const char* footKey(Foot f) { return f == Foot::Left ? "left" : "right"; }
+
+std::optional<Foot> footFromKey(std::string_view key) {
+  if (key == "right") return Foot::Right;
+  if (key == "left") return Foot::Left;
+  return std::nullopt;
+}
+
+const char* footNamePt(Foot f) { return f == Foot::Left ? "Esquerdo" : "Direito"; }
+
+Foot generatedFoot(const std::string& id) {
+  // the same draw as the 3D model's (FigureStyle::rightFooted from the id)
+  uint32_t h = 2166136261u;
+  for (unsigned char c : id) h = (h ^ c) * 16777619u;
+  h ^= h >> 16;
+  h *= 0x7feb352dU;
+  h ^= h >> 15;
+  h *= 0x846ca68bU;
+  h ^= h >> 16;
+  return (h % 100) >= 22 ? Foot::Right : Foot::Left;
+}
+
 namespace {
 const char* kKnownKeys[] = {"id", "name", "shortName", "fullName", "nationality", "birthDate", "heightCm",
                             "positions", "number", "attributes", "potential", "captainRank", "onLoanFrom",
-                            "miniface", "source", "custom", "appearance"};
+                            "miniface", "source", "custom", "appearance", "preferredFoot"};
 
 bool isKnown(const std::string& k) {
   for (const char* x : kKnownKeys)
@@ -66,6 +88,7 @@ bool playerFromJson(const Json& j, Player& p, std::string* err) {
   p.source = jstr(j, "source");
   p.custom = jbool(j, "custom", false);
   p.look = appearanceFromJson(j.contains("appearance") ? j["appearance"] : Json(), p.id);
+  p.foot = footFromKey(jstr(j, "preferredFoot"));  // absent (older files, the data): generated
   for (auto it = j.begin(); it != j.end(); ++it)
     if (!isKnown(it.key())) p.extra[it.key()] = *it;
   return true;
@@ -94,6 +117,7 @@ Json playerToJson(const Player& p) {
   j["source"] = p.source;
   if (p.custom) j["custom"] = true;
   if (p.look.custom) j["appearance"] = appearanceToJson(p.look);
+  if (p.foot) j["preferredFoot"] = footKey(*p.foot);
   for (auto it = p.extra.begin(); it != p.extra.end(); ++it)
     if (!j.contains(it.key())) j[it.key()] = *it;
   return j;

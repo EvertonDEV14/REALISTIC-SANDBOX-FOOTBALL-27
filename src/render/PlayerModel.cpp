@@ -1250,6 +1250,29 @@ KickStyle kickStyle(match::KickType k, float power) {
   return s;
 }
 
+// A free kick struck where the kicker chose (Body::actShaped, actContact):
+// the swing follows the point of contact. The inside of the foot wrapped
+// round the side of the ball: the foot turned out, flatter, the swing
+// carried across the body; the outside of it on the other side: the foot
+// turned in, the toes down, the swing out away from the body. Under the
+// ball: the trunk back, the toes up under it, a high follow-through; over
+// it: the trunk over the ball, the laces through it and a low follow-
+// through. (`rightLeg`: the leg that kicks.)
+KickStyle kickStyleOf(const Body& b, bool rightLeg) {
+  KickStyle k = kickStyle(b.actKick, b.actParam);
+  if (!b.actShaped) return k;
+  float side = rightLeg ? b.actContact.x : -b.actContact.x;  // + the inside of the foot
+  float in = std::clamp(side, 0.0f, 1.0f), out = std::clamp(-side, 0.0f, 1.0f);
+  float under = std::clamp(-b.actContact.y, 0.0f, 1.0f), over = std::clamp(b.actContact.y, 0.0f, 1.0f);
+  k.turnOut += (0.55f - k.turnOut) * in + (-0.35f - k.turnOut) * out;
+  k.pitch += (0.40f - k.pitch) * 0.9f * in;
+  k.pitch = std::clamp(k.pitch - 0.35f * under + 0.08f * over, 0.05f, 0.95f);
+  k.across += 0.30f * in - 0.40f * out;
+  k.lean += -0.30f * under + 0.15f * over;
+  k.through += 0.22f * under - 0.18f * over;
+  return k;
+}
+
 // The phase along the swing of a kick, from the even one (swingPhase): the
 // leg is drawn back, then whipped through the ball (`whip` times as fast as
 // an even swing, the trunk with it), and after the ball it goes on about as
@@ -1257,7 +1280,7 @@ KickStyle kickStyle(match::KickType k, float power) {
 // stop at the top of the follow-through.
 float whipPhase(const Body& b, float ph) {
   if (b.act != Act::Kick || ph <= 0.0f) return ph;
-  float r = kickStyle(b.actKick, b.actParam).whip;
+  float r = kickStyleOf(b, true).whip;  // (the same for either leg)
   if (ph <= 1.0f) return ph - (r - 1.0f) * ph * ph * ph * (1.0f - ph);
   float follow = match::hold::kFollow + (b.actHit >= 0.0f ? kStep : 0.0f);  // (as swingPhase has it)
   float c = std::clamp(0.85f * r * follow / std::max(0.05f, b.actDur), 0.0f, 3.0f);
@@ -1302,7 +1325,7 @@ SwingPoint pathPoint(const Body& b, const AnimState& s, float ph) {
     out.pitch = keys(ph, {{0.0f, 0.0f}, {0.7f, -0.2f}, {1.3f, -0.2f}, {2.0f, 0.1f}});
     return out;
   }
-  KickStyle k = kickStyle(b.actKick, b.actParam);
+  KickStyle k = kickStyleOf(b, s.plantFoot == 0);
   ph = whipPhase(b, ph);
   // at the ball the ankle is just high enough for the toes to clear the
   // grass with the foot pitched as the kick wants
@@ -1492,8 +1515,8 @@ void plantAndSwing(const Body& b, const FigureStyle& st, const AnimState& s, flo
 float kickPose(const Body& b, const FigureStyle& st, const AnimState& s, Angles& a) {
   const float even = swingPhase(b);
   const float ph = whipPhase(b, even);  // (the trunk and the arms go with the leg)
-  KickStyle k = kickStyle(b.actKick, b.actParam);
   bool rightKicks = s.plantFoot == 0;
+  KickStyle k = kickStyleOf(b, rightKicks);
   float kickSide = rightKicks ? -1.0f : 1.0f;  // figure x of the kicking leg
   a.offset = {0.0f, keys(ph, {{0.0f, -0.02f}, {0.6f, -0.03f}, {1.0f, -0.07f}, {1.5f, -0.05f}, {2.0f, -0.035f}}), 0.0f};
   a.body.z = -kickSide * 0.08f * keys(ph, {{0.0f, 0.0f}, {0.6f, 1.0f}, {1.0f, 1.0f}, {2.0f, 0.3f}});
@@ -3060,8 +3083,10 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
       Vector2 left{std::sin(b.facing), -std::cos(b.facing)};
       float lat = b.actDir.x * left.x + b.actDir.y * left.y;
       float leg = st.rightFooted ? 1.0f : -1.0f;
-      if (lat > 0.5f) leg = -1.0f;  // ball going left: left foot
-      if (lat < -0.5f) leg = 1.0f;
+      // (a free kick or a penalty: always his stronger foot)
+      bool setPiece = b.actShaped || b.actKick == match::KickType::Penalty;
+      if (lat > 0.5f && !setPiece) leg = -1.0f;  // ball going left: left foot
+      if (lat < -0.5f && !setPiece) leg = 1.0f;
       s.kickLeg = leg;
     }
     if (shown == Act::Kick || shown == Act::Tackle) startPlant(b, st, s);

@@ -18,8 +18,18 @@ struct KickInput {
   float skillScale = 1.0f;  // difficulty multiplier on accuracy (CPU)
   const Skills* sk = nullptr;
   bool keeper = false;
+  bool rightFooted = true;  // his preferred foot (a shaped kick is struck with it)
   bool exact = false;  // without the execution error (the aim preview of a free kick)
 };
+
+// The point of the ball a shaped kick strikes (KickOrder::contact, or the
+// point that gives its curl and dip), within the unit circle.
+Vector2 kickContact(const KickOrder& o);
+// How the strike at `contact` meets the ball with the preferred foot: > 0
+// the inside of the foot wrapped round it (his natural curl: a right-footer
+// struck on the right of the ball), < 0 the outside of the foot (a
+// "trivela"), about 0 through the middle with the laces.
+float insideOfFoot(Vector2 contact, bool rightFooted);
 
 struct KickResult {
   Vector3 vel{0.0f, 0.0f, 0.0f};

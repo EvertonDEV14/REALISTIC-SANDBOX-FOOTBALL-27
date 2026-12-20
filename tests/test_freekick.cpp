@@ -1,9 +1,10 @@
 // Free kicks within shooting range (Etapa 3, P2): the taker prepares the kick
 // as a broadcast shows it (the ball brought back to the spot, picked up and
 // put down there, the walk back to an angled run-up, the aim, the run-up and
-// the kick), the spin the kicker chooses (curl round the wall, dip over it)
-// shapes the way the ball goes to where it was aimed, and the aim preview is
-// exactly the kick without its execution error.
+// the kick), the spin the kicker chooses (curl round the wall, dip over it,
+// from where his foot meets the ball and with which part of his foot: see
+// test_freekick_contact.cpp) shapes the way the ball goes to where it was
+// aimed, and the aim preview is exactly the kick without its execution error.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -110,7 +111,8 @@ Skills goodTaker() {
   return s;
 }
 
-KickInput shapedKick(const Skills& sk, Vector2 from, Vector2 target, float aimHeight, float curl, float dip, float power) {
+KickInput shapedKick(const Skills& sk, Vector2 from, Vector2 target, float aimHeight, float curl, float dip, float power,
+                     bool rightFooted = true) {
   KickInput in;
   in.order = KickOrder{KickType::Shot, target, power, -1, aimHeight};
   in.order.shaped = true;
@@ -122,6 +124,7 @@ KickInput shapedKick(const Skills& sk, Vector2 from, Vector2 target, float aimHe
   in.attackDir = target.x > 0.0f ? 1 : -1;
   in.sk = &sk;
   in.exact = true;
+  in.rightFooted = rightFooted;
   return in;
 }
 
@@ -233,30 +236,44 @@ TEST_CASE("falta: com efeito escolhido, o chute sem erro chega ao ponto mirado")
   std::printf("    pior erro no alvo: lateral %.3f m, altura %.3f m\n", worstZ, worstY);
 }
 
-TEST_CASE("falta: o efeito lateral curva a bola para o lado escolhido, mais com mais efeito") {
+TEST_CASE("falta: o efeito lateral curva a bola para o lado escolhido, mais com mais efeito (parte interna do pé mais que a trivela)") {
   BallPhysics physics;
   Skills sk = goodTaker();
   Vector2 from{kHalfLength - 24.0f, -2.0f};
   Vector2 target{kHalfLength, 2.0f};
-  float prev = -1e9f;
-  for (float curl : {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f}) {
-    std::vector<Vector3> path = kickPath(shapedKick(sk, from, target, 0.6f, curl, 0.2f, 0.7f), physics, 1.0f / 60.0f, 3.0f);
-    Vector3 hit;
-    REQUIRE(crossing(path, kHalfLength, &hit));
-    // the bend, measured against the straight line to where it went in: a
-    // ball curled to the right goes out to the left of that line first
-    float s = sideways(path, hit);
-    std::printf("    efeito %+.1f: desvio máximo da reta %+.2f m\n", curl, s);
-    if (curl == 0.0f) CHECK(std::fabs(s) < 0.2f);
-    if (curl > 0.0f) CHECK(s < -0.5f * curl);
-    if (curl < 0.0f) CHECK(s > 0.5f * -curl);
-    // more curl, the ball starts further out the other way
-    CHECK(-s >= prev - 0.05f);
-    prev = -s;
+  for (bool rightFooted : {true, false}) {
+    float prev = -1e9f;
+    float bend[5] = {};
+    int k = 0;
+    for (float curl : {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f}) {
+      std::vector<Vector3> path =
+          kickPath(shapedKick(sk, from, target, 0.6f, curl, 0.2f, 0.7f, rightFooted), physics, 1.0f / 60.0f, 3.0f);
+      Vector3 hit;
+      REQUIRE(crossing(path, kHalfLength, &hit));
+      // the bend, measured against the straight line to where it went in: a
+      // ball curled to the right goes out to the left of that line first
+      float s = sideways(path, hit);
+      bend[k++] = s;
+      // the inside of the foot bends it across him (to the left for a
+      // right-footed taker); the outside of it the other way
+      bool inside = rightFooted ? curl < 0.0f : curl > 0.0f;
+      std::printf("    %s, efeito %+.1f (%s): desvio máximo da reta %+.2f m\n", rightFooted ? "destro" : "canhoto", curl,
+                  curl == 0.0f ? "sem curva" : (inside ? "parte interna" : "trivela"), s);
+      float least = inside ? 0.5f : 0.25f;
+      if (curl == 0.0f) CHECK(std::fabs(s) < 0.2f);
+      if (curl > 0.0f) CHECK(s < -least * curl);
+      if (curl < 0.0f) CHECK(s > least * -curl);
+      // more curl, the ball starts further out the other way
+      CHECK(-s >= prev - 0.05f);
+      prev = -s;
+    }
+    // the same curl bends more off the inside of the foot than off the outside
+    float insideBend = rightFooted ? bend[0] : -bend[4], outsideBend = rightFooted ? -bend[4] : bend[0];
+    CHECK(insideBend > outsideBend + 0.1f);
   }
 }
 
-TEST_CASE("falta: com efeito por cima a bola sobe mais e cai mais rápido; por baixo, plana") {
+TEST_CASE("falta: tocada embaixo a trajetória é a mais alta; em cima sobe e cai mais rápido; no centro, a mais direta") {
   BallPhysics physics;
   Skills sk = goodTaker();
   Vector2 from{kHalfLength - 22.0f, 0.0f};
@@ -277,12 +294,13 @@ TEST_CASE("falta: com efeito por cima a bola sobe mais e cai mais rápido; por b
     return top;
   };
   float fallDip, fallFlat, fallFloat;
-  float topDip = apex(0.8f, &fallDip), topFlat = apex(0.0f, &fallFlat), topFloat = apex(-0.6f, &fallFloat);
-  std::printf("    ápice: por cima %.2f m, sem efeito %.2f m, por baixo %.2f m | queda %.1f / %.1f / %.1f m/s\n", topDip,
+  float topDip = apex(0.8f, &fallDip), topFlat = apex(0.0f, &fallFlat), topFloat = apex(-0.8f, &fallFloat);
+  std::printf("    ápice: por cima %.2f m, no centro %.2f m, por baixo %.2f m | queda %.1f / %.1f / %.1f m/s\n", topDip,
               topFlat, topFloat, fallDip, fallFlat, fallFloat);
-  CHECK(topDip > topFlat + 0.15f);   // over the wall
-  CHECK(fallDip > fallFlat + 0.5f);  // and down under the bar
-  CHECK(topFloat < topFlat + 0.05f);
+  CHECK(topDip > topFlat + 0.15f);    // over the wall
+  CHECK(fallDip > fallFlat + 0.5f);   // and down under the bar
+  CHECK(topFloat > topFlat + 0.25f);  // under the ball: the highest of the three
+  CHECK(topFloat > topDip + 0.1f);
 }
 
 TEST_CASE("falta: a prévia da mira é o chute sem erro, e o chute real fica perto dela") {
@@ -312,6 +330,7 @@ TEST_CASE("falta: a prévia da mira é o chute sem erro, e o chute real fica per
   in.playerFacing = m.players[taker].body.facing;
   in.attackDir = m.attackDir(0);
   in.sk = &m.players[taker].sk;
+  in.rightFooted = m.players[taker].info.rightFooted();
   std::vector<Vector3> direct = kickPath(in, m.physics, 1.0f / 30.0f, 3.2f);
   REQUIRE(direct.size() == preview.size());
   for (size_t k = 0; k < direct.size(); ++k) CHECK(Vector3Distance(direct[k], preview[k]) < 1e-4f);

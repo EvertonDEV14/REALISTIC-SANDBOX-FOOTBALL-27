@@ -108,8 +108,8 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
   bool fkRun = fkFree && (m.restart.stage == PrepStage::RunUp || m.restart.runQueued);  // the kick is ordered
   bool fkNow = fkFree && (m.restart.stage == PrepStage::StepBack || m.restart.stage == PrepStage::Set || fkRun);
   if (fkNow && !fkAim_) {
-    // a new free kick: no spin chosen yet, aimed at the middle of the goal
-    fkCurl_ = fkDip_ = 0.0f;
+    // a new free kick: struck through the middle of the ball, aimed at the middle of the goal
+    fkContact_ = Vector2{0.0f, 0.0f};
     fkTarget_ = Vector3{goalLineX(m.attackDir(team)), 1.3f, 0.0f};
     fkPathValid_ = false;
   }
@@ -119,10 +119,11 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
     sprint_ = false;
   }
   if (fkAim_ && !fkRun) {
-    // left / right: curl; up: dip over the wall; down: a floated ball
+    // the point of contact, moved round the ball by the movement keys (the
+    // taker goes to the start of the run-up it needs)
     float rate = 1.3f * dt;
-    fkCurl_ = clampf(fkCurl_ + ix * rate, -1.0f, 1.0f);
-    fkDip_ = clampf(fkDip_ + iy * rate, -1.0f, 1.0f);
+    setFreeKickContact(Vector2{fkContact_.x + ix * rate, fkContact_.y + iy * rate});
+    m.setFreeKickContact(fkContact_);
     if (aim.goalValid) {
       float goalX = goalLineX(m.attackDir(team));
       fkTarget_ = Vector3{goalX, clampf(aim.goalPlane.y, 0.1f, kGoalHeight + 1.2f),
@@ -239,8 +240,8 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
   if (fkAim_ && !fkRun) {
     bool shooting = !charging_ || chargeCmd_ == Cmd::Shoot;
     KickOrder o = freeKickOrder(m, charging_ ? power() : 0.7f, down(map, Cmd::FinesseMod), down(map, Cmd::LowShotMod));
-    bool same = fkPathValid_ && o.type == fkPathOrder_.type && std::fabs(o.curl - fkPathOrder_.curl) < 0.004f &&
-                std::fabs(o.dip - fkPathOrder_.dip) < 0.004f && std::fabs(o.power - fkPathOrder_.power) < 0.01f &&
+    bool same = fkPathValid_ && o.type == fkPathOrder_.type && std::fabs(o.contact.x - fkPathOrder_.contact.x) < 0.004f &&
+                std::fabs(o.contact.y - fkPathOrder_.contact.y) < 0.004f && std::fabs(o.power - fkPathOrder_.power) < 0.01f &&
                 dist(o.target, fkPathOrder_.target) < 0.02f && std::fabs(o.aimHeight - fkPathOrder_.aimHeight) < 0.004f &&
                 Vector3Distance(m.ball.pos, fkPathBall_) < 0.01f;
     if (!shooting) {
@@ -255,9 +256,9 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
   }
 }
 
-void HumanController::setFreeKickSpin(float curl, float dip) {
-  fkCurl_ = clampf(curl, -1.0f, 1.0f);
-  fkDip_ = clampf(dip, -1.0f, 1.0f);
+void HumanController::setFreeKickContact(Vector2 c) {
+  float l = std::sqrt(c.x * c.x + c.y * c.y);
+  fkContact_ = l > 1.0f ? Vector2{c.x / l, c.y / l} : c;
 }
 
 void HumanController::orderKick(Cmd which, float power, bool finesse, bool low) {
@@ -278,8 +279,10 @@ KickOrder HumanController::freeKickOrder(const Match& m, float power, bool fines
   o.type = low ? KickType::LowShot : (finesse ? KickType::Finesse : KickType::Shot);
   o.power = clampf(power, 0.0f, 1.0f);
   o.shaped = true;
-  o.curl = fkCurl_;
-  o.dip = fkDip_;
+  o.contactSet = true;
+  o.contact = fkContact_;
+  o.curl = -fkContact_.x;
+  o.dip = fkContact_.y;
   o.target = Vector2{goalLineX(m.attackDir(team)), fkTarget_.z};
   // driven low under the wall, or at the height the cursor points at
   o.aimHeight = low ? 0.0f : clampf((fkTarget_.y - 0.15f) / (kGoalHeight - 0.35f), 0.0f, 1.0f);

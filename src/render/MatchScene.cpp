@@ -213,6 +213,7 @@ void MatchScene::buildFigure(int slot, const SceneFigure& f) {
   auto idx = static_cast<size_t>(slot);
   releaseFigureStyle(styles_[idx]);
   styles_[idx] = makeFigureStyle(f.kit, f.look, f.number, f.heightCm, f.role, f.seedKey);
+  if (f.rightFooted) styles_[idx].rightFooted = *f.rightFooted;  // the foot the match kicks with
   if (bootFit_[idx] >= 0) styles_[idx].slots[kSlotBoots].w = 0.0f;  // hidden: the imported boots are drawn
   // imported kit texture wrapped around the shirt (shared by the team)
   if (!f.kit.texture.empty()) {
@@ -335,22 +336,79 @@ void MatchScene::drawFreeKickAim(const SceneFrame& f, const Camera3D& cam) const
     groundQuad(dotTex_, mid, seg * 0.5f + 0.04f, 0.045f, std::atan2(dz, dx), Color{150, 235, 255, static_cast<unsigned char>(190 * fade)},
                0.036f);
   }
-  // the flight: dots every ~0.7 m, fading out towards the end of what is shown
-  float next = 0.9f;
-  float travelled = 0.0f;
-  for (int k = 1; k < n; ++k) {
-    Vector3 a = f.aimPath[k - 1], b = f.aimPath[k];
-    float seg = Vector3Distance(a, b);
-    while (seg > 1e-4f && travelled + seg >= next) {
-      Vector3 p = Vector3Lerp(a, b, (next - travelled) / seg);
-      float along = std::fabs(p.x - from.x);
-      if (along > shown) return;
-      float fade = 1.0f - std::clamp((along - 0.6f * shown) / (0.4f * shown), 0.0f, 1.0f);
-      billboard(dotTex_, p, 0.075f, right, up, Color{170, 240, 255, static_cast<unsigned char>(235 * fade)});
-      next += 0.7f;
+  // The flight: one continuous line, a strip turned to the camera (soft
+  // across its width: the middle row of the round dot), smoothed between
+  // the points of the path, coming out of the ball and fading out towards
+  // the end of what is shown.
+  std::vector<Vector3> line = flightLine(f.aimPath.data(), n, shown);
+  if (line.size() < 2) return;
+  (void)right;
+  (void)up;
+  rlSetTexture(dotTex_.id);
+  rlBegin(RL_QUADS);
+  Vector3 prevL{}, prevR{};
+  float prevA = 0.0f;
+  for (size_t k = 0; k < line.size(); ++k) {
+    Vector3 p = line[k];
+    Vector3 t = Vector3Subtract(line[std::min(k + 1, line.size() - 1)], line[k > 0 ? k - 1 : 0]);
+    Vector3 view = Vector3Subtract(p, cam.position);
+    Vector3 side = Vector3CrossProduct(t, view);
+    float sl = Vector3Length(side);
+    side = sl > 1e-5f ? Vector3Scale(side, 1.0f / sl) : right;
+    // a little wider further from the camera: it stays a line all the way
+    float half = 0.03f + 0.0025f * Vector3Length(view);
+    Vector3 L = Vector3Add(p, Vector3Scale(side, half)), R = Vector3Subtract(p, Vector3Scale(side, half));
+    float along = std::fabs(p.x - from.x), fromBall = Vector3Distance(p, from);
+    float alpha = (1.0f - std::clamp((along - 0.6f * shown) / (0.4f * shown), 0.0f, 1.0f)) * std::clamp(fromBall / 0.35f, 0.0f, 1.0f);
+    if (k > 0) {
+      unsigned char a0 = static_cast<unsigned char>(235.0f * prevA), a1 = static_cast<unsigned char>(235.0f * alpha);
+      rlColor4ub(170, 240, 255, a0);
+      rlTexCoord2f(0.5f, 0.0f);
+      rlVertex3f(prevL.x, prevL.y, prevL.z);
+      rlTexCoord2f(0.5f, 1.0f);
+      rlVertex3f(prevR.x, prevR.y, prevR.z);
+      rlColor4ub(170, 240, 255, a1);
+      rlTexCoord2f(0.5f, 1.0f);
+      rlVertex3f(R.x, R.y, R.z);
+      rlTexCoord2f(0.5f, 0.0f);
+      rlVertex3f(L.x, L.y, L.z);
     }
-    travelled += seg;
+    prevL = L, prevR = R, prevA = alpha;
   }
+  rlEnd();
+  rlSetTexture(0);
+}
+
+// The flight of a free kick as the aim line shows it: the path (n points
+// along the flight) smoothed through its points (Catmull-Rom, four pieces
+// between two), up to `shown` metres along the pitch from the ball.
+std::vector<Vector3> MatchScene::flightLine(const Vector3* path, int n, float shown) {
+  std::vector<Vector3> out;
+  if (n < 2) return out;
+  const Vector3 from = path[0];
+  auto P = [&](int k) { return path[std::clamp(k, 0, n - 1)]; };
+  auto along = [&](Vector3 p) { return std::fabs(p.x - from.x); };
+  out.push_back(from);
+  for (int k = 0; k + 1 < n; ++k) {
+    Vector3 p0 = P(k - 1), p1 = P(k), p2 = P(k + 1), p3 = P(k + 2);
+    for (int j = 1; j <= 4; ++j) {
+      float t = static_cast<float>(j) / 4.0f, t2 = t * t, t3 = t2 * t;
+      auto cr = [&](float a, float b, float c, float d) {
+        return 0.5f * (2.0f * b + (-a + c) * t + (2.0f * a - 5.0f * b + 4.0f * c - d) * t2 + (-a + 3.0f * b - 3.0f * c + d) * t3);
+      };
+      Vector3 q{cr(p0.x, p1.x, p2.x, p3.x), cr(p0.y, p1.y, p2.y, p3.y), cr(p0.z, p1.z, p2.z, p3.z)};
+      if (along(q) > shown) {
+        // cut exactly where what is shown ends
+        Vector3 last = out.back();
+        float la = along(last), lq = along(q);
+        float u = lq - la > 1e-5f ? std::clamp((shown - la) / (lq - la), 0.0f, 1.0f) : 0.0f;
+        out.push_back(Vector3Lerp(last, q, u));
+        return out;
+      }
+      out.push_back(q);
+    }
+  }
+  return out;
 }
 
 void MatchScene::drawGoalReticle(const Camera3D& cam, Vector3 p, Color col) const {

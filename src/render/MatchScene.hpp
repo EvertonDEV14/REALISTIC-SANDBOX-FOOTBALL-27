@@ -1,6 +1,8 @@
 #pragma once
 #include <array>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "match/Ball.hpp"
 #include "match/MatchEvents.hpp"
@@ -37,6 +39,9 @@ struct SceneFigure {
   FigureRole role = FigureRole::Outfield;
   std::string seedKey;
   BootSpec boots;  // imported boots (model empty = built-in boots)
+  // The foot he kicks with (a player's preferred foot); unset: drawn from
+  // the seed key (officials).
+  std::optional<bool> rightFooted;
 };
 
 // Everything the 3D scene of a match is built from (prepared by the match
@@ -128,6 +133,11 @@ class MatchScene {
   void renderInto(RenderTexture2D& target, const Camera3D& cam, const SceneFrame& frame, const CrowdMood& mood,
                   const std::array<bool, kSectionCount>& visible);
 
+  // The flight of a free kick as its aim line draws it: the path (`n`
+  // points along it) smoothed through its points, up to `shown` metres
+  // along the pitch from the ball: one continuous line, no gaps in it.
+  static std::vector<Vector3> flightLine(const Vector3* path, int n, float shown);
+
   const StadiumModel& stadium() const { return stadium_; }
   const PitchRenderer& pitch() const { return pitch_; }
   const QualityProfile& profile() const { return profile_; }
@@ -141,7 +151,8 @@ class MatchScene {
                  const std::array<bool, kSectionCount>& visible);
   void drawDecals(const SceneFrame& frame, const Camera3D& cam) const;
   // The free kick being aimed: its direction on the grass, the first part of
-  // its flight and the point aimed at on the goal.
+  // its flight (one continuous line, flightLine) and the point aimed at on
+  // the goal.
   void drawFreeKickAim(const SceneFrame& frame, const Camera3D& cam) const;
   // A ring and a dot facing the camera at `p` (the point aimed at on a goal).
   void drawGoalReticle(const Camera3D& cam, Vector3 p, Color col) const;

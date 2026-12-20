@@ -1,8 +1,9 @@
-// The free kick as the player takes it (Etapa 3, P2): the camera behind the
-// ball (the taker, the wall and the goal in the picture), the aim on the goal
-// with the spin the keys choose, the preview of the trajectory, the kick kept
-// until it can be taken, the run-up and the ball followed after the kick;
-// skipping the preparation builds the wall at once.
+// The free kick as the player takes it (Etapa 3, P2 and 3.4): the camera
+// behind the ball (the taker, the wall and the goal in the picture), the aim
+// on the goal with the point of contact on the ball the keys move (the spin
+// it gives), the preview of the trajectory, the kick kept until it can be
+// taken, the run-up and the ball followed after the kick; skipping the
+// preparation builds the wall at once.
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -116,7 +117,7 @@ bool onScreen(Vector3 s, float margin) {
 
 }  // namespace
 
-TEST_CASE("falta (jogador): mira no gol, efeito pelas teclas, prévia exata e o chute guardado até a cobrança") {
+TEST_CASE("falta (jogador): mira no gol, ponto de contato pelas teclas, prévia exata e o chute guardado até a cobrança") {
   FreeKickScreen s(31, 0);
   Match& m = s.m;
   REQUIRE(m.phase() == Phase::Play);
@@ -137,11 +138,14 @@ TEST_CASE("falta (jogador): mira no gol, efeito pelas teclas, prévia exata e o 
   s.frame();
   REQUIRE(s.hc.freeKickAiming());
   CHECK(Vector3Distance(s.hc.freeKickTarget(), corner) < 1e-4f);
-  CHECK(s.hc.freeKickCurl() == 0.0f);
+  CHECK(s.hc.freeKickCurl() == 0.0f);  // a new free kick: through the middle of the ball
   CHECK(s.hc.freeKickDip() == 0.0f);
-  // the order: a shot shaped with the spin chosen, at the point aimed
+  CHECK(s.hc.freeKickContact().x == 0.0f);
+  CHECK(s.hc.freeKickContact().y == 0.0f);
+  // the order: a shot shaped with the point of contact chosen, at the point aimed
   KickOrder o = s.hc.freeKickOrder(m, 0.7f, false, false);
   CHECK(o.shaped);
+  CHECK(o.contactSet);
   CHECK(o.type == KickType::Shot);
   CHECK(std::fabs(o.target.x - g.x) < 1e-4f);
   CHECK(std::fabs(o.target.y - corner.z) < 1e-4f);
@@ -159,14 +163,30 @@ TEST_CASE("falta (jogador): mira no gol, efeito pelas teclas, prévia exata e o 
   CHECK(std::fabs(hit.z - corner.z) < 0.15f);
   CHECK(std::fabs(hit.y - corner.y) < 0.15f);
 
-  // spin from the keys: curl and dip; the preview follows, still on target
+  // the point of contact from the keys (struck on the left of the ball, over
+  // the middle: it curls to the right and dips); the preview follows, still
+  // on target, and the taker goes to the start of the run-up that needs
+  float before = dist(m.restart.mark, m.restart.spot);
   s.hc.setFreeKickSpin(0.6f, 0.5f);
   s.frame();
   CHECK(s.hc.freeKickCurl() == 0.6f);
   CHECK(s.hc.freeKickDip() == 0.5f);
+  CHECK(s.hc.freeKickContact().x == -0.6f);
+  CHECK(s.hc.freeKickContact().y == 0.5f);
+  CHECK(m.restart.contactSet);
+  CHECK(dist(m.restart.contact, s.hc.freeKickContact()) < 1e-6f);
+  CHECK(std::fabs(dist(m.restart.mark, m.restart.spot) - before) > 0.05f);
   o = s.hc.freeKickOrder(m, 0.7f, false, false);
   CHECK(o.curl == 0.6f);
   CHECK(o.dip == 0.5f);
+  CHECK(o.contactSet);
+  CHECK(dist(o.contact, Vector2{-0.6f, 0.5f}) < 1e-6f);
+  // the small square stays on the ball (the unit disk)
+  s.hc.setFreeKickContact(Vector2{2.0f, 2.0f});
+  CHECK(std::fabs(len(s.hc.freeKickContact()) - 1.0f) < 1e-5f);
+  CHECK(std::fabs(s.hc.freeKickContact().x - s.hc.freeKickContact().y) < 1e-5f);
+  s.hc.setFreeKickSpin(0.6f, 0.5f);
+  s.frame();
   std::vector<Vector3> curled = s.hc.freeKickPath();
   REQUIRE(crossingX(curled, g.x, &hit));
   CHECK(std::fabs(hit.z - corner.z) < 0.15f);
