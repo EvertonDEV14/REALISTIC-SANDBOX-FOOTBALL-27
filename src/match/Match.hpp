@@ -27,6 +27,9 @@ struct TeamSheet {
   Kit kit;
   Kit keeperKit;
   std::string formationId = "4-3-3";
+  // The formation's slots as dragged before the match (item 3.2; empty: the
+  // formation's own): the match starts with that shape.
+  std::vector<FormationSlot> shape;
   std::vector<Player> starters;  // 11 players in formation slot order (slot 0 = goalkeeper)
   std::vector<Player> bench;
 };
@@ -274,6 +277,15 @@ class Match {
   void setFormation(int team, const Formation& f);
   // Two players of the team exchange their places (not the goalkeeper).
   bool swapSlots(int team, int slotA, int slotB);
+  // The outfield player of `slot` goes in goal and the goalkeeper takes his
+  // place in the shape (item 3.2: dragged to the team's own goal, or the
+  // keeper dropped on him); he wears the keeper's kit from then on. Not
+  // while either of them has the ball in his hands or takes the restart.
+  bool swapKeeper(int team, int slot);
+  // The formation as it stands now: the lines of the slots in use and its
+  // name ("4-3-3"; "5-2-3" once a midfielder is taken to the back line).
+  ShapeLines shapeLines(int team) const { return ::rsf::match::shapeLines(teams[team & 1].shape, usedSlots(team & 1)); }
+  std::string formationName(int team) const { return ::rsf::match::formationName(shapeLines(team)); }
 
   // ---- Substitutions ----
   SubCheck checkSubstitution(int team, int out, int bench) const;

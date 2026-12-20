@@ -141,13 +141,27 @@ cair antes.
 Na pausa (**Esc** → **Tática e substituições**) e no intervalo (botão
 **Táticas**) abre-se o campo do seu time:
 
-- **Arraste um jogador** para mudar o lugar dele na formação. A posição
-  final é sempre válida: dentro do campo, longe dos companheiros (sem dois
-  jogadores no mesmo ponto) e com o goleiro no gol. Levado para outra zona
-  do campo, o jogador passa a jogar na posição dela (um meio-campista
-  levado ao ataque vira atacante). **Restaurar** volta à formação original
-  e as setas de **Formação** trocam o esquema; cada jogador vai para o lugar
-  em que rende mais.
+- **Arraste qualquer jogador para qualquer lugar do campo** (formação
+  livre). Enquanto ele é arrastado, o campo mostra as zonas e a posição de
+  cada uma — perto da área adversária, atacante; pelos lados no ataque,
+  ponta; no meio, meio-campista (volante mais atrás, meia mais à frente);
+  no centro da defesa, zagueiro; pelos lados na defesa, lateral (ala um
+  pouco mais à frente); no próprio gol, goleiro —, com a zona embaixo dele
+  acesa, a posição que ele vai ganhar e a formação que vai ficar
+  ("4-3-3 » 5-2-3"). Ao soltar, a posição é identificada ("Posição
+  identificada: ZAG (Zagueiro)") e a formação passa a ter o nome das suas
+  linhas: um meio-campista levado à zaga faz do 4-3-3 um 5-2-3, e na
+  partida ele joga na linha dos zagueiros, com a função natural da nova
+  posição. O lugar final é sempre válido: dentro do campo, longe dos
+  companheiros (sem dois jogadores no mesmo ponto). Solto no próprio gol,
+  ele vai para o gol e o goleiro assume o lugar dele (com o uniforme
+  trocado); o goleiro solto sobre um companheiro troca de lugar com ele — o
+  time nunca fica sem goleiro. O topo do campo mostra a formação, as linhas
+  (defesa, volantes, meio-campo, meias, ataque) e um aviso quando a
+  formação deixa o time exposto (ninguém na defesa, um só defensor,
+  ninguém no ataque). **Restaurar** volta à formação original e as setas de
+  **Formação** trocam o esquema; cada jogador vai para o lugar em que rende
+  mais.
 - **Clique em um jogador** para escolher a **função** da posição dele. Cada
   posição tem as suas; no meio-campo central, por exemplo: **volante**
   (fica à frente da defesa e quase não chuta), **meio-campista central**
@@ -165,6 +179,14 @@ Na pausa (**Esc** → **Tática e substituições**) e no intervalo (botão
   intervalo não contam parada) e quem saiu não volta. No intervalo a troca é
   feita na hora. O computador também substitui, a partir dos 58 minutos, os
   jogadores mais cansados ou pendurados com cartão.
+
+A mesma formação livre existe na **escalação** antes da partida (Partida
+Rápida → Escalações): arraste os titulares no campo, com as mesmas zonas,
+posições identificadas e nome da formação; as notas de ataque, meio e
+defesa já contam cada um na posição nova, **Escalação automática** escolhe
+os melhores para os lugares como estão e **Restaurar** volta à formação. A
+partida começa com essa formação (também no quadro de escalação da
+abertura).
 
 Ao fim de cada tempo, com os acréscimos esgotados, o árbitro só apita quando
 a jogada termina: um ataque perigoso segue até acabar; escanteio, pênalti e

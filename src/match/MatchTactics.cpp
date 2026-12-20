@@ -149,6 +149,26 @@ bool Match::swapSlots(int team, int a, int b) {
   return true;
 }
 
+bool Match::swapKeeper(int team, int slot) {
+  team &= 1;
+  if (slot < 1 || slot >= 11) return false;
+  int k = keeperOf(team), o = playerInSlot(team, slot);
+  if (k < 0 || o < 0 || o == k) return false;
+  MatchPlayer& kp = players[k];
+  MatchPlayer& op = players[o];
+  if (!op.active || op.leaving || op.keeper) return false;
+  // the ball in his hands, or a restart one of them is taking: not now
+  if (kp.body.holdingBall || op.body.holdingBall) return false;
+  if ((phase_ == Phase::Restart || phase_ == Phase::Kickoff) && (restart.taker == k || restart.taker == o)) return false;
+  kp.keeper = false;
+  kp.slot = slot;
+  op.keeper = true;
+  op.slot = 0;
+  if (kp.body.act == Act::GkHold) kp.body.act = Act::None;
+  syncRoles(team);
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Substitutions
 // ---------------------------------------------------------------------------

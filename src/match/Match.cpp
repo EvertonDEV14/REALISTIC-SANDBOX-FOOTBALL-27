@@ -121,6 +121,21 @@ void Match::setupTeams() {
     teams[t].bench = sheet.bench;
     teams[t].benchUsed.assign(sheet.bench.size(), false);
     initTactics(t);
+    if (sheet.shape.size() == 11) {
+      // the shape dragged before the match (item 3.2): kept inside the area
+      // outfield slots may use; the goalkeeper's slot stays the formation's
+      TeamState& ts = teams[t];
+      for (size_t s = 1; s < 11; ++s) {
+        const FormationSlot& fs = sheet.shape[s];
+        Vector2 spot = clampSpot(Vector2{fs.x, fs.y});
+        Vector2 was = ts.shape[s];
+        ts.shape[s] = spot;
+        ts.slotPos[s] = fs.pos == Pos::GK ? posForSpot(spot) : fs.pos;
+        ts.roles[s] = naturalRole(ts.slotPos[s]);
+        if (std::fabs(spot.x - was.x) > 1e-4f || std::fabs(spot.y - was.y) > 1e-4f || ts.slotPos[s] != ts.formation->slots[s].pos)
+          ts.shapeEdited = true;
+      }
+    }
     syncRoles(t);
   }
 }

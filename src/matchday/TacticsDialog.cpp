@@ -13,6 +13,7 @@
 #include "graphics/Text.hpp"
 #include "graphics/Theme.hpp"
 #include "players/RatingModel.hpp"
+#include "ui/FormationBoard.hpp"
 #include "ui/GameViews.hpp"
 #include "ui/Widgets.hpp"
 
@@ -23,8 +24,8 @@ using namespace rsf::match;
 namespace {
 
 constexpr float kToken = 50.0f;      // shirt size on the board
-constexpr float kPickRadius = 34.0f; // a press this close to a shirt takes it
-constexpr float kDragStart = 8.0f;   // pixels before a press becomes a drag
+using board::kDragStart;
+using board::kPickRadius;
 
 std::string shortPos(Pos p) { return ratingModel().position(p).shortLabel; }
 std::string longPos(Pos p) { return ratingModel().position(p).name; }
@@ -67,7 +68,8 @@ bool TacticsDialog::frame(App& app) {
     Color col = noteGood_ ? theme::success : theme::warning;
     drawTextBox(note_, {c.x, fy, c.width - 300, 64}, ts(Face::BodySemi, 24, col), HAlign::Left, VAlign::Middle, 16);
   } else {
-    drawTextBox("Arraste um jogador no campo para mudar a formação; clique nele para escolher a função ou substituí-lo.",
+    drawTextBox("Arraste qualquer jogador para qualquer lugar do campo: ao soltar, a posição e a formação são identificadas (no gol, ele "
+                "troca com o goleiro). Clique nele para a função ou a substituição.",
                 {c.x, fy, c.width - 300, 64}, ts(Face::Body, 22, theme::textSoft), HAlign::Left, VAlign::Middle, 15);
   }
   widgets::ButtonOpts done;
@@ -85,16 +87,18 @@ bool TacticsDialog::frame(App& app) {
 // ---------------------------------------------------------------------------
 // The board
 // ---------------------------------------------------------------------------
-void TacticsDialog::drawBoard(Rectangle board) {
-  Ui& u = ui();
-  Input& in = u.in();
-  views::pitch(board);
-  const TeamSheet& sheet = m_.config().teams[static_cast<size_t>(team_)];
-  const TeamState& ts = m_.teams[static_cast<size_t>(team_)];
-  std::string form = ts.formation ? ts.formation->name : std::string();
-  drawTextBox(form + (ts.shapeEdited ? "  ·  AJUSTADA" : ""), {board.x + 26, board.y + 22, board.width - 52, 30},
-              ts.shapeEdited ? ::rsf::ts(Face::Heading, 22, theme::cyan) : ::rsf::ts(Face::Heading, 22, theme::limeText), HAlign::Left);
+void TacticsDialog::holdDrag(int slot, Vector2 spot) {
+  if (slot < 0 || slot >= 11) return;
+  press_ = slot;
+  selected_ = slot;
+  dragging_ = true;
+  swapMode_ = false;
+  scripted_ = true;
+  scriptedDrop_ = false;
+  scriptedAt_ = spot;
+}
 
+std::vector<TacticsDialog::Token> TacticsDialog::tokensOn(Rectangle board) const {
   // who stands where: the keeper in goal, the others at their slots
   std::vector<Token> tokens;
   for (int k = 0; k < kPlayersPerTeam; ++k) {
@@ -105,9 +109,125 @@ void TacticsDialog::drawBoard(Rectangle board) {
     int slot = p.keeper && p.active ? 0 : p.slot;
     tokens.push_back({i, slot, boardPoint(m_.slotSpot(team_, slot), board)});
   }
+  return tokens;
+}
+
+board::BoardSlots TacticsDialog::slotsOn(const std::vector<Token>& tokens) const {
+  board::BoardSlots b;
+  const TeamState& st = m_.teams[static_cast<size_t>(team_)];
+  b.shape = st.shape;
+  b.pos = st.slotPos;
+  b.used = m_.usedSlots(team_);
+  for (const Token& t : tokens) {
+    const MatchPlayer& p = m_.players[t.player];
+    b.at[static_cast<size_t>(t.slot)] = t.at;
+    b.swappable[static_cast<size_t>(t.slot)] = t.slot > 0 && p.active && !p.leaving;
+  }
+  return b;
+}
+
+board::DropPlan TacticsDialog::planDrop(Vector2 pointer, Rectangle board, const std::vector<Token>& tokens) const {
+  return board::planDrop(slotsOn(tokens), press_, pointer, board);
+}
+
+void TacticsDialog::keeperSwap(int slot) {
+  int gk = m_.keeperOf(team_), out = m_.playerInSlot(team_, slot);
+  if (gk < 0 || out < 0 || !m_.swapKeeper(team_, slot)) {
+    ui().cue(Cue::Back);
+    flash("Agora não dá para trocar o goleiro: um dos dois está com a bola nas mãos, vai cobrar a reposição ou está saindo.", false);
+    return;
+  }
+  ui().cue(Cue::Confirm);
+  selected_ = 0;
+  flash("Posição identificada: " + shortPos(Pos::GK) + "  ·  " + nameOf(m_.players[out].info) + " vai para o gol e " +
+            nameOf(m_.players[gk].info) + " joga como " + longPos(m_.slotPos(team_, slot)) + ".",
+        true);
+}
+
+void TacticsDialog::drop(const board::DropPlan& d) {
+  switch (d.kind) {
+    case board::DropKind::None: return;
+    case board::DropKind::Move: {
+      std::string before = m_.formationName(team_);
+      if (!m_.moveSlot(team_, press_, d.want)) {
+        flash("Sem espaço livre ali: a posição não mudou.", false);
+        return;
+      }
+      ui().cue(Cue::Confirm);
+      Pos pos = m_.slotPos(team_, press_);
+      std::string after = m_.formationName(team_);
+      flash("Posição identificada: " + shortPos(pos) + " (" + longPos(pos) + ")  ·  formação " +
+                (after != before ? before + " » " + after : after) + ".",
+            true);
+      return;
+    }
+    case board::DropKind::NoRoom: flash("Sem espaço livre ali: a posição não mudou.", false); return;
+    case board::DropKind::ToGoal:
+    case board::DropKind::KeeperSwap: keeperSwap(d.target); return;
+    case board::DropKind::KeeperNowhere:
+      flash("O time precisa de um goleiro: solte o goleiro sobre um jogador para os dois trocarem de lugar.", false);
+      return;
+  }
+}
+
+// The formation as it stands (or as the drop would leave it) and its lines.
+void TacticsDialog::drawHeader(Rectangle board, const board::DropPlan& d, const std::vector<Token>& tokens) {
+  const TeamState& st = m_.teams[static_cast<size_t>(team_)];
+  std::string now = m_.formationName(team_);
+  std::string base = st.formation ? st.formation->id : std::string();
+  ShapeLines lines = board::planLines(slotsOn(tokens), d);
+  if (d.kind == board::DropKind::Move && d.formation != now) {
+    board::header(board, now + "  »  " + d.formation, theme::cyan, lines);
+  } else {
+    std::string tag;
+    if (st.shapeEdited) tag = now == base ? "  ·  AJUSTADA" : "  ·  PERSONALIZADA (BASE " + base + ")";
+    board::header(board, now + tag, st.shapeEdited ? theme::cyan : theme::limeText, lines);
+  }
+}
+
+// While a player is dragged: the zones of the pitch, the position each one
+// makes (the one under him lit) and the team's goal.
+void TacticsDialog::drawZones(Rectangle board, const board::DropPlan& d) {
+  board::ZoneLight light;
+  light.zone = d.kind == board::DropKind::Move || d.kind == board::DropKind::NoRoom;
+  light.pos = posForSpot(d.kind == board::DropKind::Move ? d.spot : clampSpot(d.want));
+  light.warn = d.kind == board::DropKind::NoRoom;
+  light.goal = d.kind == board::DropKind::ToGoal;
+  board::zones(board, light);
+}
+
+// The lines of the shape (as the drop would leave it): the players of each
+// line joined across the pitch.
+void TacticsDialog::drawLines(const std::vector<Token>& tokens, const board::DropPlan& d) {
+  bool moving = d.kind == board::DropKind::Move;
+  std::array<Vector2, 11> at{};
+  std::array<bool, 11> show{};
+  for (const Token& t : tokens) {
+    if (t.slot < 1) continue;
+    at[static_cast<size_t>(t.slot)] = moving && t.slot == press_ ? d.ghost : t.at;
+    show[static_cast<size_t>(t.slot)] = true;
+  }
+  board::lines(board::planLines(slotsOn(tokens), d), at, show,
+               theme::withAlpha(moving ? theme::cyan : WHITE, moving ? 0.34f : 0.22f));
+}
+
+void TacticsDialog::drawBoard(Rectangle board) {
+  Ui& u = ui();
+  Input& in = u.in();
+  views::pitch(board);
+  const TeamSheet& sheet = m_.config().teams[static_cast<size_t>(team_)];
+
+  // the tour's drag, dropped
+  if (scriptedDrop_) {
+    drop(planDrop(boardPoint(scriptedAt_, board), board, tokensOn(board)));
+    scripted_ = scriptedDrop_ = false;
+    press_ = -1;
+    dragging_ = false;
+  }
+  std::vector<Token> tokens = tokensOn(board);
 
   // press, drag, release
-  if (u.interactive()) {
+  if (u.interactive() && !scripted_) {
     Vector2 mouse = in.mouse();
     if (in.mousePressed() && draw::inside(mouse, board)) {
       press_ = -1;
@@ -126,27 +246,18 @@ void TacticsDialog::drawBoard(Rectangle board) {
       }
     }
     if (press_ >= 0 && in.mouseDown() && !dragging_ && std::hypot(mouse.x - pressAt_.x, mouse.y - pressAt_.y) > kDragStart) {
-      if (press_ == 0) {
-        flash("O goleiro fica no gol.", false);
-        press_ = -1;
-      } else {
-        dragging_ = true;
-        selected_ = press_;
-      }
+      dragging_ = true;
+      selected_ = press_;
+      swapMode_ = false;
     }
     if (press_ >= 0 && !in.mouseDown()) {
       if (dragging_) {
-        Vector2 want = views::slotFromPosition(mouse, board);
-        Pos before = m_.slotPos(team_, press_);
-        if (m_.moveSlot(team_, press_, want)) {
-          u.cue(Cue::Confirm);
-          Pos after = m_.slotPos(team_, press_);
-          if (after != before) flash("Agora joga como " + longPos(after) + " (" + roleName(m_.slotRole(team_, press_)) + ").", true);
-        } else {
-          flash("Sem espaço livre ali: a posição não mudou.", false);
-        }
-      } else if (swapMode_ && selected_ >= 1 && press_ >= 1 && press_ != selected_) {
-        if (m_.swapSlots(team_, selected_, press_)) {
+        drop(planDrop(mouse, board, tokens));
+      } else if (swapMode_ && selected_ >= 0 && press_ != selected_) {
+        // two players swap places (with the goalkeeper: the other goes in goal)
+        if (selected_ == 0 || press_ == 0) {
+          keeperSwap(selected_ == 0 ? press_ : selected_);
+        } else if (m_.swapSlots(team_, selected_, press_)) {
           flash("Os dois trocaram de posição.", true);
           u.cue(Cue::Confirm);
           selected_ = press_;
@@ -160,8 +271,15 @@ void TacticsDialog::drawBoard(Rectangle board) {
       press_ = -1;
       dragging_ = false;
       in.consumeMouse();
+      tokens = tokensOn(board);
     }
   }
+  const bool held = dragging_ && press_ >= 0;
+  board::DropPlan plan = held ? planDrop(scripted_ ? boardPoint(scriptedAt_, board) : in.mouse(), board, tokens) : board::DropPlan{};
+
+  drawHeader(board, plan, tokens);
+  if (held && press_ >= 1) drawZones(board, plan);
+  drawLines(tokens, plan);
 
   // shirts (the one being dragged last, at the spot it would get)
   int pendingOut[22];
@@ -170,20 +288,30 @@ void TacticsDialog::drawBoard(Rectangle board) {
     if (s.out >= 0 && s.out < 22) pendingOut[s.out] = 1;
   for (int pass = 0; pass < 2; ++pass) {
     for (const Token& t : tokens) {
-      bool dragged = dragging_ && t.slot == press_;
+      bool dragged = held && t.slot == press_;
       if ((pass == 1) != dragged) continue;
       const MatchPlayer& p = m_.players[t.player];
       Vector2 at = t.at;
+      // the goalkeeper's place for the one dropped in goal; the place the
+      // goalkeeper would take, for the one he is dropped on
+      bool swapTarget = (plan.kind == board::DropKind::ToGoal && t.slot == 0) || (plan.kind == board::DropKind::KeeperSwap && t.slot == plan.target);
+      if (swapTarget) {
+        draw::ring(at, kToken * 0.5f + 4.0f, kToken * 0.5f + 8.0f, theme::withAlpha(theme::cyan, 0.9f));
+        Pos goes = plan.kind == board::DropKind::ToGoal ? m_.slotPos(team_, press_) : Pos::GK;
+        drawTextBox("» " + shortPos(goes), {at.x + kToken * 0.5f + 6, at.y - 14, 90, 28}, ::rsf::ts(Face::Heading, 22, theme::cyan),
+                    HAlign::Left);
+      }
       if (dragged) {
-        Vector2 spot;
-        m_.resolveSlotSpot(team_, t.slot, views::slotFromPosition(in.mouse(), board), &spot);
-        at = boardPoint(spot, board);
-        draw::glowLine(t.at, at, 2.0f, theme::withAlpha(theme::cyan, 0.7f));
-        draw::ring(t.at, kToken * 0.5f, kToken * 0.5f + 2.0f, theme::withAlpha(theme::cyan, 0.5f));
-        // the position the spot would make him
-        Pos now = posForSpot(m_.slotSpot(team_, t.slot)), then = posForSpot(spot);
-        if (then != now)
-          drawTextBox(shortPos(then), {at.x - 60, at.y - kToken - 30, 120, 26}, ::rsf::ts(Face::Heading, 22, theme::cyan), HAlign::Center);
+        at = plan.ghost;
+        Color col = plan.kind == board::DropKind::NoRoom || plan.kind == board::DropKind::KeeperNowhere ? theme::warning : theme::cyan;
+        draw::glowLine(t.at, at, 2.0f, theme::withAlpha(col, 0.7f));
+        draw::ring(t.at, kToken * 0.5f, kToken * 0.5f + 2.0f, theme::withAlpha(col, 0.5f));
+        // the position the drop makes him
+        board::dragLabel(at, kToken,
+                         plan.kind == board::DropKind::NoRoom          ? "SEM ESPAÇO"
+                         : plan.kind == board::DropKind::KeeperNowhere ? "FICA NO GOL"
+                                                                : shortPos(plan.pos),
+                         col);
       }
       Pos pos = t.slot == 0 ? Pos::GK : m_.slotPos(team_, t.slot);
       int rating = ratingInSlot(p.info, pos);
@@ -192,8 +320,14 @@ void TacticsDialog::drawBoard(Rectangle board) {
       bool foc = u.focusable(id, hit);
       if (!dragging_ && u.isFocused(id) && u.interactive() && in.pressed(Action::Confirm)) {
         in.consume(Action::Confirm);
-        selected_ = t.slot;
-        swapMode_ = false;
+        if (swapMode_ && selected_ >= 0 && t.slot != selected_) {
+          if (selected_ == 0 || t.slot == 0) keeperSwap(selected_ == 0 ? t.slot : selected_);
+          else if (m_.swapSlots(team_, selected_, t.slot)) flash("Os dois trocaram de posição.", true), selected_ = t.slot;
+          swapMode_ = false;
+        } else {
+          selected_ = t.slot;
+          swapMode_ = false;
+        }
       }
       const Kit& kit = p.keeper ? sheet.keeperKit : sheet.kit;
       views::pitchToken(p.info, kit, at, kToken, rating, rating < p.info.overall(), foc && !dragged, t.slot == selected_);
@@ -210,8 +344,9 @@ void TacticsDialog::drawBoard(Rectangle board) {
     }
   }
   if (swapMode_)
-    drawTextBox("Clique no jogador que vai trocar de posição com ele", {board.x + 20, board.y + board.height - 54, board.width - 40, 30},
-                ::rsf::ts(Face::Heading, 22, theme::cyan), HAlign::Center);
+    drawTextBox(selected_ == 0 ? "Clique no jogador que vai para o gol no lugar dele" : "Clique no jogador que vai trocar de posição com ele",
+                {board.x + 20, board.y + board.height - 54, board.width - 40, 30}, ::rsf::ts(Face::Heading, 22, theme::cyan),
+                HAlign::Center);
 }
 
 // ---------------------------------------------------------------------------
@@ -278,7 +413,7 @@ void TacticsDialog::drawPlayerCard(Rectangle r, int i, int slot) {
   int rating = ratingInSlot(p.info, pos);
   widgets::ratingBox({r.x + r.width - 160, r.y + 18, 140, 112}, rating, "NA POSIÇÃO", rating >= p.info.overall());
   // swap places with another player
-  if (slot >= 1 && !p.leaving) {
+  if (slot >= 0 && !p.leaving) {
     widgets::ButtonOpts so;
     so.icon = Icon::Swap;
     so.textSize = 20;

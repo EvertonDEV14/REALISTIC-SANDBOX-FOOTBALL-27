@@ -123,7 +123,8 @@ class MatchHud {
     const Club* club = nullptr;
     Kit kit, keeperKit;
     std::vector<Player> starters;
-    std::string formation;
+    std::string formation;                  // as it stands: "4-3-3", "5-2-3" (a shape dragged before the match)
+    std::array<FormationSlot, 11> slots{};  // where each one plays
   };
 
   void push(std::string title, std::string detail, Color accent, float duration = 2.6f);

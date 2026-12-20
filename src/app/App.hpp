@@ -82,6 +82,7 @@ class App {
   void toast(std::string text, ToastKind kind = ToastKind::Info);
   bool hasDialog() const { return !dialogs_.empty(); }
   void closeDialogs() { dialogs_.clear(); }  // between frames only (screenshot tour)
+  Dialog* topDialog() const { return dialogs_.empty() ? nullptr : dialogs_.back().get(); }  // (screenshot tour)
 
   void requestQuit() { quit_ = true; }
   void setDriver(std::unique_ptr<AppDriver> d) { driver_ = std::move(d); }

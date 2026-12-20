@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <optional>
+#include <string_view>
 
 #include "app/App.hpp"
 #include "core/Strings.hpp"
@@ -74,6 +75,20 @@ class LineupScreen : public Screen {
         app.pop();
       }
     }
+  }
+
+  // (screenshot tour) a starter of the home side dragged to the middle of
+  // the back line, then dropped there
+  bool tourCommand(std::string_view name, int value) override {
+    if (name == "drag-to-back-line") {
+      editor_.holdDrag(value, Vector2{0.50f, 0.21f});
+      return true;
+    }
+    if (name == "drop") {
+      editor_.dropHeld();
+      return true;
+    }
+    return false;
   }
 
  private:

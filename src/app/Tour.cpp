@@ -158,6 +158,10 @@ class ScreenshotTour : public AppDriver {
         {"09-pr-clubes", [](App& a) { a.resetTo(makeTeamSelectScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras"))); }, 0.8f},
         {"10-pr-uniformes", [](App& a) { a.resetTo(makeKitSelectScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras"))); }, 0.8f},
         {"11-pr-escalacao", [](App& a) { a.resetTo(makeLineupScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras"))); }, 0.8f},
+        // (item 3.2) a midfielder dragged to the middle of the back line:
+        // the zones, "4-3-3 » 5-2-3"; dropped: "Posição identificada: ZAG"
+        {"11b-pr-escalacao-arrastando", [](App& a) { tourCommand(a, "drag-to-back-line", 5); }, 0.5f},
+        {"11c-pr-escalacao-posicao-identificada", [](App& a) { tourCommand(a, "drop", 0); }, 0.6f},
         {"12-pr-prejogo", [](App& a) { a.resetTo(makePreMatchScreen(sampleMatch(a, "bra-flamengo", "bra-palmeiras"))); }, 0.8f},
         {"13-carreira-menu", [this](App& a) { careerId_ = sampleCareer(a); a.resetTo(makeCareerMenuScreen()); }, 0.8f},
         {"14-carreira-nova-liga", [](App& a) { a.resetTo(makeNewCareerScreen(0)); }, 0.8f},
@@ -306,6 +310,11 @@ class ScreenshotTour : public AppDriver {
            matchScreenCommand(a.top(), "tactics");
          },
          0.6f},
+        // (item 3.2) the midfielder dragged to the middle of the back line:
+        // the zones of the pitch, the one under him lit, "4-3-3 » 5-2-3";
+        // dropped there: "Posição identificada: ZAG"
+        {"31c2-partida-tatica-arrastando", [](App& a) { matchScreenCommand(a.top(), "tactics-zones"); }, 0.4f},
+        {"31c3-partida-tatica-posicao-identificada", [](App& a) { matchScreenCommand(a.top(), "tactics-drop"); }, 0.4f},
         {"31d-partida-tatica-ajustada", [](App& a) { matchScreenCommand(a.top(), "tactics-drag"); }, 0.4f},
         {"31e-partida-substituicao-pedida", [](App& a) { matchScreenCommand(a.top(), "tactics-sub"); }, 0.4f},
         {"31f-partida-substituicao-saida",

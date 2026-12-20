@@ -26,6 +26,7 @@ TeamSheet makeTeamSheet(const Database& db, const Club& club, const std::string&
   for (int idx : lineup.starters) valid = valid && idx >= 0 && idx < static_cast<int>(squad.size());
   if (!valid) lineup = autoLineup(squad, formationById(lineup.formationId), 9);
   s.formationId = lineup.formationId;
+  if (lineup.shape.size() == 11) s.shape = lineup.shape;
   for (int idx : lineup.starters) {
     if (idx >= 0 && idx < static_cast<int>(squad.size())) s.starters.push_back(squad[idx]);
   }

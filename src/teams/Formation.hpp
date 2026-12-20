@@ -32,7 +32,14 @@ struct Lineup {
   std::array<int, 11> starters{};  // indices into the squad (-1 = empty)
   std::vector<int> bench;          // substitutes
   std::vector<int> reserves;       // not in the match-day squad
+  // The formation's slots as dragged on the board (item 3.2): where each
+  // one plays and the position that spot is. Empty: the formation's own.
+  // Slot 0, the goalkeeper's, never moves.
+  std::vector<FormationSlot> shape;
 };
+
+// The slots a lineup plays: the dragged shape, or its formation's.
+std::array<FormationSlot, 11> lineupSlots(const Lineup& l);
 
 // Best XI for the formation (optimal assignment), then the bench (a backup
 // goalkeeper first, then the highest rated players).

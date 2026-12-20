@@ -6,6 +6,8 @@
 // (right), y 0 (own goal) .. 1 (opponents' goal), seen by the team itself.
 #include <array>
 #include <span>
+#include <string>
+#include <vector>
 
 #include "match/MatchTypes.hpp"
 #include "players/Position.hpp"
@@ -77,6 +79,56 @@ Vector2 clampSpot(Vector2 spot);
 // goalkeeper's slot 0 never moves). Returns false, and the slot's current
 // spot, when there is no room near `want`.
 bool resolveSpot(const Shape& shape, const std::array<bool, 11>& used, int slot, Vector2 want, Vector2* out);
+
+// The zones of the pitch and the position each one makes (item 3.2: the
+// board shows them while a player is dragged): a grid over the area outfield
+// slots may use, its column edges `xs` (left to right) and row edges `ys`
+// (own goal up), from the very edges posForSpot uses; each cell is one
+// position. A position may take more than one cell (the wing-back's runs
+// up the touchline), never cells apart.
+struct PositionZones {
+  std::vector<float> xs, ys;
+  std::vector<Pos> cells;  // row by row from the own goal, left to right
+  int cols() const { return static_cast<int>(xs.size()) - 1; }
+  int rows() const { return static_cast<int>(ys.size()) - 1; }
+  Pos at(int col, int row) const { return cells[static_cast<size_t>(row * cols() + col)]; }
+};
+const PositionZones& positionZones();
+
+// The goal of the team itself (item 3.2: "perto do próprio gol: goleiro"):
+// an outfield player dropped there goes in goal and the goalkeeper takes
+// his place. Shape coordinates as dropped, before they are kept inside the
+// outfield area (which ends at kShapeMinY, short of it).
+inline constexpr Vector2 kKeeperSpot{0.50f, 0.06f};
+inline constexpr float kKeeperZoneTop = 0.095f;
+inline constexpr float kKeeperZoneHalfWidth = 0.22f;
+bool inKeeperZone(Vector2 spot);
+
+// ---- Lines and the name of the formation ----
+// The lines of a shape, back to front: the defence (with the wing-backs of
+// a back five, wide and deep), the holding midfield, the midfield (with the
+// wing-backs of a back three), the attacking midfield and the attack. The
+// bands are the ones of posForSpot.
+enum class ShapeLine : uint8_t { Defence, Holding, Midfield, Attacking, Attack };
+inline constexpr int kShapeLineCount = 5;
+ShapeLine lineForSpot(Vector2 spot);
+const char* shapeLineName(ShapeLine l);  // "Defesa", "Volantes", "Meio-campo", "Meias", "Ataque"
+struct ShapeLines {
+  std::array<int, kShapeLineCount> count{};  // outfield players in each line
+  std::array<int, 11> line{};                // each slot's line; -1: the goalkeeper's slot or a slot not in use
+};
+// How the slots in use (`used`; the goalkeeper's slot 0 is not counted)
+// stand in lines. The lines of the midfield standing close together are one
+// (a holding player just behind the others: "4-3-3", as it is said, rather
+// than "4-1-2-3"), and so is a single holding midfielder, or a midfield of
+// one, with no attacking midfield.
+ShapeLines shapeLines(const Shape& shape, const std::array<bool, 11>& used);
+// The formation as it stands, the players of each line back to front:
+// "4-3-3", "5-2-3" (a midfielder taken to the back line), "4-2-3-1".
+std::string formationName(const ShapeLines& lines);
+inline std::string formationName(const Shape& shape, const std::array<bool, 11>& used) {
+  return formationName(shapeLines(shape, used));
+}
 
 // ---- Substitutions (Law 3, as in most competitions) ----
 inline constexpr int kMaxSubstitutions = 5;

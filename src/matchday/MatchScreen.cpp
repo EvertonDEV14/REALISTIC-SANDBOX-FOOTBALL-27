@@ -190,6 +190,8 @@ class MatchScreen : public Screen {
   bool paused_ = false;
   bool openViewOptions_ = false;  // tour: open the Câmera e HUD dialog on the next frame
   int openTactics_ = -1;          // tour: open the tactics dialog on the next frame, this slot chosen
+  std::string tourTactics_;       // tour: "hold" (a player dragged on the tactics board) or "drop"
+  Vector2 tourDragAt_{0, 0};      // ... where (shape coordinates)
   int tourSlot_ = -1;             // tour: the slot the tactics commands work on
   bool diagnostics_ = false;
   bool snapCamera_ = true;
@@ -648,6 +650,13 @@ void MatchScreen::frame(App& app) {
       hud_.drawSkipHint(("[" + controls::bindingLabel(skipKey) + "] pular a preparação").c_str());
     if (paused_ && !app.hasDialog()) drawPause(app);
     else if (paused_) draw::rect(canvas::visibleArea(), Color{2, 4, 12, 150});
+    if (!tourTactics_.empty()) {
+      if (auto* d = dynamic_cast<matchday::TacticsDialog*>(app.topDialog())) {
+        if (tourTactics_ == "hold") d->holdDrag(tourSlot_, tourDragAt_);
+        else d->dropHeld();
+      }
+      tourTactics_.clear();
+    }
   } else {
     bool full = stage_ == Stage::FullTime;
     Rectangle panel = hud_.drawSummary(m, full);
@@ -777,10 +786,14 @@ bool MatchScreen::command(std::string_view c) {
       match::MatchAccess::scoreGoal(m, m.first(team) + match::kPlayersPerTeam - 1);
   } else if (c == "pause") {
     paused_ = true;
-  } else if (c == "tactics" || c == "tactics-drag" || c == "tactics-sub" || c == "sub-stoppage") {
-    // the tactics of the player's team with a central midfielder chosen; his
-    // place dragged forward and a role picked; a substitute asked for him;
-    // then a stoppage (a throw-in by his touchline) for the change
+  } else if (c == "tactics" || c == "tactics-zones" || c == "tactics-drop" || c == "tactics-drag" || c == "tactics-sub" ||
+             c == "sub-stoppage") {
+    // the tactics of the player's team with a central midfielder chosen; he
+    // is dragged to the middle of the back line (the zones shown, the
+    // formation it would make) and dropped there (his position identified);
+    // his place taken forward from the formation's and a role picked; a
+    // substitute asked for him; then a stoppage (a throw-in by his
+    // touchline) for the change
     int team = tacticsTeam();
     if (c == "tactics" || tourSlot_ < 1) {
       tourSlot_ = 6;
@@ -792,8 +805,15 @@ bool MatchScreen::command(std::string_view c) {
     if (c == "tactics") {
       paused_ = true;
       openTactics_ = slot;
+    } else if (c == "tactics-zones") {
+      tourTactics_ = "hold";
+      tourDragAt_ = Vector2{0.50f, 0.21f};
+    } else if (c == "tactics-drop") {
+      tourTactics_ = "drop";
     } else if (c == "tactics-drag") {
-      Vector2 at = m.slotSpot(team, slot);
+      const match::TeamState& ts = m.teams[static_cast<size_t>(team)];
+      Vector2 at = ts.formation ? Vector2{ts.formation->slots[static_cast<size_t>(slot)].x, ts.formation->slots[static_cast<size_t>(slot)].y}
+                                : m.slotSpot(team, slot);
       m.moveSlot(team, slot, Vector2{at.x, at.y + 0.14f});
       m.setSlotRole(team, slot, match::PlayerRole::CentralMidfielder);
     } else if (c == "tactics-sub" && who >= 0) {

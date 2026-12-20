@@ -141,7 +141,16 @@ void MatchHud::init(const MatchBundle& b, const Database& db) {
     ti.kit = sh.kit;
     ti.keeperKit = sh.keeperKit;
     ti.starters = sh.starters;
-    ti.formation = sh.formationId;
+    ti.slots = formationById(sh.formationId).slots;
+    if (sh.shape.size() == ti.slots.size())
+      for (size_t s = 1; s < ti.slots.size(); ++s) ti.slots[s] = sh.shape[s];
+    match::Shape shape{};
+    std::array<bool, 11> used{};
+    for (size_t s = 0; s < shape.size(); ++s) {
+      shape[s] = Vector2{ti.slots[s].x, ti.slots[s].y};
+      used[s] = s > 0 && s < sh.starters.size();
+    }
+    ti.formation = match::formationName(shape, used);
   }
   competition_ = b.competition;
   stadium_ = b.stadiumName;
@@ -871,9 +880,8 @@ void MatchHud::drawLineupCard(int team, float t) {
   Rectangle pitch{r.x + 24, r.y + 140, r.width - 48, 250};
   draw::rounded(pitch, 8, alphaOf(Color{24, 84, 44, 220}, k));
   draw::roundedOutline(pitch, 8, 2, alphaOf(Color{255, 255, 255, 90}, k));
-  const Formation& f = formationById(ti.formation);
-  for (size_t i = 0; i < ti.starters.size() && i < f.slots.size(); ++i) {
-    const FormationSlot& sl = f.slots[i];
+  for (size_t i = 0; i < ti.starters.size() && i < ti.slots.size(); ++i) {
+    const FormationSlot& sl = ti.slots[i];
     // slot coordinates: x 0 (left) .. 1 (right), y 0 (own goal) .. 1 (opponent goal); drawn attacking to the right
     Vector2 c{pitch.x + 22 + sl.y * (pitch.width - 44), pitch.y + 22 + sl.x * (pitch.height - 44)};
     draw::circle(c, 15, alphaOf(theme::fromRgb(i == 0 ? ti.keeperKit.primary : ti.kit.primary), k));

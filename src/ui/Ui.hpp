@@ -51,6 +51,7 @@ class Ui {
   bool clicked(WidgetId id, Rectangle r);     // released on r after pressing on it
   bool activated(WidgetId id, Rectangle r);   // click or Confirm while focused
   bool dragging(WidgetId id) const { return dragId_ == id && input_->mouseDown(); }
+  void cancelPress() { pressedId_ = dragId_ = 0; }  // the press became a drag handled by the screen
 
   // Clipping (mirrors canvas clipping for hit testing)
   void pushClip(Rectangle r);

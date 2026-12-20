@@ -107,6 +107,13 @@ const Formation& formationById(std::string_view id) {
   return formations().front();
 }
 
+std::array<FormationSlot, 11> lineupSlots(const Lineup& l) {
+  std::array<FormationSlot, 11> slots = formationById(l.formationId).slots;
+  if (l.shape.size() == slots.size())
+    for (size_t s = 1; s < slots.size(); ++s) slots[s] = l.shape[s];
+  return slots;
+}
+
 int ratingInSlot(const Player& p, Pos slot) {
   int base = p.overallAt(slot);
   if (p.playsAt(slot)) return base;
@@ -174,6 +181,7 @@ Lineup autoLineup(const std::vector<Player>& squad, const Formation& f, int benc
 Lineup changeFormation(const std::vector<Player>& squad, const Lineup& current, const Formation& f) {
   Lineup l = current;
   l.formationId = f.id;
+  l.shape.clear();  // (the new formation's own slots)
   std::vector<int> players;
   for (int idx : current.starters)
     if (idx >= 0 && idx < static_cast<int>(squad.size())) players.push_back(idx);
@@ -214,14 +222,14 @@ float starsForOverall(int ovr) {
 }
 
 TeamRatings teamRatings(const std::vector<Player>& squad, const Lineup& l) {
-  const Formation& f = formationById(l.formationId);
+  const std::array<FormationSlot, 11> slots = lineupSlots(l);
   int sum[4] = {0, 0, 0, 0}, cnt[4] = {0, 0, 0, 0};
   int total = 0, filled = 0;
   for (int i = 0; i < 11; ++i) {
     int idx = l.starters[i];
     if (idx < 0 || idx >= static_cast<int>(squad.size())) continue;
-    int r = ratingInSlot(squad[idx], f.slots[i].pos);
-    int line = static_cast<int>(posLine(f.slots[i].pos));
+    int r = ratingInSlot(squad[idx], slots[static_cast<size_t>(i)].pos);
+    int line = static_cast<int>(posLine(slots[static_cast<size_t>(i)].pos));
     sum[line] += r;
     cnt[line] += 1;
     total += r;
