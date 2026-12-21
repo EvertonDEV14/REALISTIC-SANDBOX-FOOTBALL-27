@@ -40,6 +40,56 @@ struct MatchAccess {
   // `i` takes the ball as if it had just come to him: under control, or with
   // a heavy touch that knocks it on.
   static void giveBall(Match& m, int i, bool clean) { m.giveBall(i, clean); }
+  // `i` strikes the ball at his feet towards `target` (a point on the goal
+  // line), the shot ordered the way a player orders one: the swing, then the
+  // ball off his foot and the shot recorded (its kick event, its flight).
+  static void shoot(Match& m, int i, Vector2 target, float power, float aimHeight) {
+    PlayerCommand c;
+    c.kick = true;
+    c.order.type = KickType::Shot;
+    c.order.target = target;
+    c.order.power = power;
+    c.order.aimHeight = aimHeight;
+    m.applyCommand(i, c);
+  }
+  // A strike set up to score, in play: `striker` with the ball at his feet
+  // `out` metres from the goal line to the left of the goal, the keeper
+  // caught at his near post, the defenders near him moved away; he shoots
+  // into the far corner (the ball flies and goes in as any shot would, with
+  // its kick and its goal events). False when it cannot be set (not in play,
+  // or his shot already on its way).
+  static bool strikeToScore(Match& m, int striker, float out = 15.0f) {
+    MatchPlayer& sp = m.players[static_cast<size_t>(striker)];
+    if (m.phase() != Phase::Play || m.shotInFlight || sp.kickPending || !sp.active) return false;
+    const int team = sp.team;
+    const float fe = static_cast<float>(m.attackDir(team));
+    const Vector2 at{fe * (kHalfLength - out), -5.0f};
+    const Vector2 target{fe * kHalfLength, 2.6f};
+    Body& sb = sp.body;
+    sp.recover = 0.0f;
+    sp.touchCooldown = 0.0f;
+    sb.act = Act::None;
+    sb.pos = at;
+    sb.vel = Vector2{0.0f, 0.0f};
+    sb.facing = angleOf(Vector2{target.x - at.x, target.y - at.y});
+    for (int i = 0; i < static_cast<int>(m.players.size()); ++i) {
+      MatchPlayer& q = m.players[static_cast<size_t>(i)];
+      if (i == striker || !q.active) continue;
+      if (q.keeper && q.team != team) {
+        q.body.pos = Vector2{fe * (kHalfLength - 1.2f), -2.9f};
+        q.body.vel = Vector2{0.0f, 0.0f};
+      } else if (!q.keeper && dist(q.body.pos, at) < 14.0f) {
+        q.body.pos = Vector2{fe * (kHalfLength - 32.0f), q.body.pos.y};
+      }
+    }
+    const Vector2 f = fromAngle(sb.facing);
+    m.ball = BallState{};
+    m.ball.pos = Vector3{at.x + f.x * 0.45f, kBallRadius, at.y + f.y * 0.45f};
+    m.offsideArmed = false;
+    m.giveBall(striker, true);
+    shoot(m, striker, target, 0.85f, 0.3f);
+    return true;
+  }
   // Goal scored by `scorer` (match index): the ball is put in the net as if
   // his shot had just crossed the line, and the rules record it as usual.
   static void scoreGoal(Match& m, int scorer) {

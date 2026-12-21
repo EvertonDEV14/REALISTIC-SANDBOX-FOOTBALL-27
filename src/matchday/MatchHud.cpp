@@ -994,7 +994,7 @@ void MatchHud::drawSkipHint(const char* text, bool bottom) {
   drawTextBox(text, r, st, HAlign::Center);
 }
 
-void MatchHud::drawCinematic(const CineView& v, const std::string& skipKey) {
+void MatchHud::drawCinematicBars(const CineView& v) {
   const Rectangle area = canvas::visibleArea();
   // darkened edges (the dramatic shots)
   if (v.vignette > 0.01f) {
@@ -1011,6 +1011,10 @@ void MatchHud::drawCinematic(const CineView& v, const std::string& skipKey) {
     draw::rect({area.x, area.y, area.width, h}, BLACK);
     draw::rect({area.x, area.y + area.height - h, area.width, h}, BLACK);
   }
+}
+
+void MatchHud::drawCinematic(const CineView& v, const std::string& skipKey) {
+  const Rectangle area = canvas::visibleArea();
   // the replay's tag: what camera, slow motion, how far it has gone
   if (v.replay && v.wipe < 0.98f) {
     const char* angle = cineShotLabel(v.shot);

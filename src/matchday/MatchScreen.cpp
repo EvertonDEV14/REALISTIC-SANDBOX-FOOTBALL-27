@@ -3,6 +3,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdlib>
+#include <string>
+#include <vector>
 
 #include "app/App.hpp"
 #include "audio/MatchAudio.hpp"
@@ -41,6 +45,7 @@ using matchday::CinematicDirector;
 using matchday::CinematicPrefs;
 using matchday::CineView;
 using matchday::Handback;
+using matchday::SceneKind;
 using matchday::cinematicLevelFromKey;
 using matchday::CameraInputs;
 using matchday::IntroStage;
@@ -164,9 +169,29 @@ class MatchScreen : public Screen {
   void drawWorld(App& app) override;
   void frame(App& app) override;
   bool command(std::string_view c);
+  bool commandImpl(std::string_view c);
   bool query(std::string_view what) const {
     if (what == "sub-card") return hud_.subCardActive();
     if (what == "sub-card-open") return hud_.subCardActive() && !hud_.goalCardActive() && hud_.subCardAge() >= 1.4f;
+    // the cinematic scenes (the screenshot tour): "cine:<shot>" the shot on
+    // screen ("cine:goal-crowd@1.5": for at least 1.5 s), the logo of the
+    // replays' transition, a replay past its first camera, no scene at all
+    std::string_view at;
+    float after = 0.0f;
+    if (size_t k = what.find('@'); k != std::string_view::npos) {
+      at = what.substr(k + 1);
+      what = what.substr(0, k);
+      after = std::strtof(std::string(at).c_str(), nullptr);
+    }
+    if (what.substr(0, 5) == "cine:")
+      return what.substr(5) == matchday::cineShotKey(cine_.view().shot) && cine_.shotTime() >= after;
+    if (what == "cine-logo")
+      return cine_.view().wipe > 0.97f && (cine_.scene() == SceneKind::GoalReplay || cine_.scene() == SceneKind::FoulReplay);
+    if (what == "cine-replay-seg1") return cine_.replaySegment() >= 1 && cine_.shotTime() >= after;
+    if (what == "cine-idle") return !cine_.active();
+    if (!session_) return false;
+    if (what == "phase-play") return session_->match().phase() == Phase::Play;
+    if (what == "penalty-ring") return session_->human().penaltyRingLive();
     return false;
   }
 
@@ -185,6 +210,9 @@ class MatchScreen : public Screen {
   // the team whose tactics the player changes (the home side when the
   // computer plays both)
   int tacticsTeam() const { return std::max(0, session_->match().config().humanTeam); }
+  // The match's events to everything that shows or plays them; `crowd`: also
+  // to the stands (the session gives them its own steps' events itself).
+  void deliverEvents(const std::vector<match::MatchEvent>& events, bool crowd);
   void measurePerformance(App& app, float dt, bool live);
 
   std::shared_ptr<MatchSetup> setup_;
@@ -477,12 +505,7 @@ void MatchScreen::updatePlay(App& app, float dt) {
   // takes the controls away (they are relative to the camera)
   const CineView& cv = cine_.view();
   session_->frame(dt, !paused_ && !dialog && !cv.freeze, map, aim, live && !cv.camera);
-  for (const match::MatchEvent& e : session_->frameEvents()) {
-    hud_.onEvent(e, m);
-    audio_.onEvent(e);
-    scene_.onEvent(e);
-  }
-  cine_.onEvents(session_->frameEvents(), m);
+  deliverEvents(session_->frameEvents(), false);
   syncFigures(app, m);
   hud_.update(m, paused_ ? 0.0f : dt);
 
@@ -696,6 +719,7 @@ void MatchScreen::frame(App& app) {
   } else if (stage_ == Stage::Play) {
     const CineView& cv = cine_.view();
     const bool cinematic = cine_.active() && (cv.camera || cv.wipe > 0.0f);
+    if (cine_.active()) hud_.drawCinematicBars(cv);
     hud_.draw(m, session_->human(), prefs.bindings, cam_.camera(), prefs.hud, penaltyCam_, cinematic);
     const controls::Binding& skipKey = prefs.bindings.get(controls::Cmd::SkipScene, 0);
     if (cine_.active()) {
@@ -770,8 +794,30 @@ void MatchScreen::frame(App& app) {
   if (diagnostics_) drawDiagnostics(app);
 }
 
+void MatchScreen::deliverEvents(const std::vector<match::MatchEvent>& events, bool crowd) {
+  match::Match& m = session_->match();
+  for (const match::MatchEvent& e : events) {
+    hud_.onEvent(e, m);
+    audio_.onEvent(e);
+    scene_.onEvent(e);
+    if (crowd) session_->crowd().onEvent(e, m);
+  }
+  cine_.onEvents(events, m);
+}
+
 bool MatchScreen::command(std::string_view c) {
   if (!session_) return false;
+  match::Match& m = session_->match();
+  // what the rules emit for a command (a goal, a foul, a whistle) reaches
+  // the screen, the sound and the stands as it would in play
+  const size_t eventsBefore = m.events.size();
+  if (!commandImpl(c)) return false;
+  if (m.events.size() > eventsBefore)
+    deliverEvents(std::vector<match::MatchEvent>(m.events.begin() + static_cast<std::ptrdiff_t>(eventsBefore), m.events.end()), true);
+  return true;
+}
+
+bool MatchScreen::commandImpl(std::string_view c) {
   match::Match& m = session_->match();
   if (c == "skip-intro") {
     if (stage_ == Stage::Intro) {
@@ -846,6 +892,12 @@ bool MatchScreen::command(std::string_view c) {
     int team = std::max(0, m.config().humanTeam);
     if (m.phase() == Phase::Play || m.phase() == Phase::Kickoff || m.phase() == Phase::Restart)
       match::MatchAccess::scoreGoal(m, m.first(team) + match::kPlayersPerTeam - 1);
+  } else if (c == "goal-strike") {
+    // a goal from a real strike (so its replay has one to show): the striker
+    // of the player's team shoots into the far corner from 15 m out (once:
+    // not again while his shot is on its way, as it can be asked every frame)
+    int team = std::max(0, m.config().humanTeam);
+    match::MatchAccess::strikeToScore(m, m.first(team) + match::kPlayersPerTeam - 1);
   } else if (c == "pause") {
     paused_ = true;
   } else if (c == "tactics" || c == "tactics-zones" || c == "tactics-drop" || c == "tactics-drag" || c == "tactics-sub" ||
@@ -900,6 +952,60 @@ bool MatchScreen::command(std::string_view c) {
         match::MatchAccess::startRestart(m, RestartKind::ThrowIn, 1 - team, spot);
       }
     }
+  } else if (c == "foul-card" || c == "foul-red") {
+    // a foul by the player's team in midfield, a yellow card or a red (the
+    // opponents' free kick: the computer takes it once the scenes are over)
+    const int team = std::max(0, m.config().humanTeam);
+    if (m.phase() == Phase::Play) {
+      int off = -1, vic = -1;
+      float best = 1e9f;
+      for (int k = 0; k < match::kPlayersPerTeam; ++k) {
+        int i = m.first(team) + k;
+        const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
+        if (!p.active || p.keeper || p.yellows > 0 || std::fabs(p.body.pos.x) > 20.0f) continue;
+        float d = std::fabs(p.body.pos.y) + 0.3f * std::fabs(p.body.pos.x);
+        if (d < best) best = d, off = i;
+      }
+      best = 1e9f;
+      for (int k = 0; k < match::kPlayersPerTeam && off >= 0; ++k) {
+        int i = m.first(1 - team) + k;
+        const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
+        if (!p.active || p.keeper) continue;
+        float d = match::dist(p.body.pos, m.players[static_cast<size_t>(off)].body.pos);
+        if (d < best) best = d, vic = i;
+      }
+      if (off >= 0 && vic >= 0) {
+        // the opponent he brings down, just in front of him
+        match::Body& vb = m.players[static_cast<size_t>(vic)].body;
+        const match::Body& ob = m.players[static_cast<size_t>(off)].body;
+        Vector2 ahead = match::fromAngle(ob.facing);
+        vb.pos = match::clampToRect(Vector2{ob.pos.x + ahead.x * 0.9f, ob.pos.y + ahead.y * 0.9f}, 50.0f, 32.0f);
+        vb.vel = Vector2{0.0f, 0.0f};
+        match::MatchAccess::foul(m, off, vic, c == "foul-red" ? 1.3f : 0.9f);
+      }
+    }
+  } else if (c == "miss-decisive") {
+    // the player's striker misses the chance of the match from the edge of
+    // the box: wide, a goal kick (the decisive miss and its reaction)
+    const int team = std::max(0, m.config().humanTeam);
+    const int shooter = m.first(team) + match::kPlayersPerTeam - 1;
+    const float end = static_cast<float>(m.attackDir(team));
+    if ((m.phase() == Phase::Play || m.phase() == Phase::Restart) && m.players[static_cast<size_t>(shooter)].active) {
+      match::Body& b = m.players[static_cast<size_t>(shooter)].body;
+      b.pos = Vector2{end * (52.5f - 13.0f), 5.0f};
+      b.vel = Vector2{0.0f, 0.0f};
+      b.facing = match::angleOf(Vector2{end, 0.0f});
+      match::MatchAccess::startRestart(m, RestartKind::GoalKick, 1 - team, Vector2{end * (52.5f - 5.0f), 5.5f});
+      match::MatchAccess::missCeremony(m, shooter, true);
+    }
+  } else if (c == "kick-off") {
+    // the player's kick-off (or another restart of his) taken with a short
+    // pass, as its key would, once it can be
+    if ((m.phase() == Phase::Kickoff || m.phase() == Phase::Restart) && m.restart.ready && m.restart.taker >= 0 &&
+        m.restart.taker == m.controlled())
+      session_->human().orderKick(controls::Cmd::Pass, 0.35f);
+  } else if (c == "cine-present-next") {
+    cine_.presentNext();
   } else if (c == "cine-off" || c == "cine-essential" || c == "cine-full") {
     // the cinematic scenes as Configurações > Partida would set them (this match only)
     CinematicPrefs p = cine_.prefs();

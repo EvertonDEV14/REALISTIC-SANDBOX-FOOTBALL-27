@@ -171,7 +171,10 @@ void CrowdMoodTracker::update(float dt, const match::Match& m) {
     }
     tension_[t] += (target - tension_[t]) * std::min(1.0f, dt * 1.4f);
     pulse_[t] *= std::exp(-1.3f * dt);
-    cheer_[t] = std::max(0.0f, cheer_[t] - dt / 9.0f);
+    // the scorer's fans stay on their feet while the players celebrate (the
+    // goal pause, the crowd shot of the goal scene in it); with the ball
+    // back on the spot they sit down
+    cheer_[t] = std::max(0.0f, cheer_[t] - dt / (ph == match::Phase::GoalPause ? 30.0f : 9.0f));
     dejected_[t] = std::max(0.0f, dejected_[t] - dt / 7.0f);
   }
 }

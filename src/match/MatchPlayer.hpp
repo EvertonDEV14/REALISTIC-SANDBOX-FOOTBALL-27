@@ -51,6 +51,7 @@ enum class Gesture : uint8_t {
   KneelHead,   // on the knees, hands on the head (the decisive miss)
   Sit,         // sitting on the grass (a keeper after conceding)
   Calm,        // arms out in front: a teammate holding someone back
+  Despair,     // the decisive miss: down on the knees, face down on the grass, back on the knees, hands on the head
   Count
 };
 inline float gestureParam(Gesture g) { return static_cast<float>(g); }
@@ -59,7 +60,9 @@ inline Gesture gestureOf(float actParam) {
   return k >= 0 && k < static_cast<int>(Gesture::Count) ? static_cast<Gesture>(k) : Gesture::ArmsUp;
 }
 // Gestures with the body down on the grass (the legs follow the pose, not the feet).
-inline bool groundGesture(Gesture g) { return g == Gesture::KneeSlide || g == Gesture::KneelHead || g == Gesture::Sit; }
+inline bool groundGesture(Gesture g) {
+  return g == Gesture::KneeSlide || g == Gesture::KneelHead || g == Gesture::Sit || g == Gesture::Despair;
+}
 
 enum class KickType : uint8_t {
   Pass,       // ground pass (short or long by power)

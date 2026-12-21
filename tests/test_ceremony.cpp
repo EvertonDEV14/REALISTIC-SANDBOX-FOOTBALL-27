@@ -355,9 +355,9 @@ TEST_CASE("cerimônia: chance decisiva perdida segura a cobrança; a comum não 
   CHECK(m.ceremony().decisive);
   CHECK(m.ceremonyHolds());
   bool kneel = false, readyDuring = false;
-  for (float t = 0.0f; t < 6.0f && m.ceremony().kind == CeremonyKind::Miss; t += kDt) {
+  for (float t = 0.0f; t < 8.0f && m.ceremony().kind == CeremonyKind::Miss; t += kDt) {
     m.step();
-    kneel = kneel || (m.players[i].body.act == Act::React && gestureOf(m.players[i].body.actParam) == match::Gesture::KneelHead);
+    kneel = kneel || (m.players[i].body.act == Act::React && gestureOf(m.players[i].body.actParam) == match::Gesture::Despair);
     readyDuring = readyDuring || m.restart.ready;
   }
   CHECK(kneel);

@@ -11,6 +11,7 @@
 #include "audio/CrowdDirector.hpp"
 #include "leagues/Database.hpp"
 #include "match/Match.hpp"
+#include "match/MatchAccess.hpp"
 #include "match/TeamSheetBuilder.hpp"
 #include "render/CrowdMood.hpp"
 
@@ -332,4 +333,32 @@ TEST_CASE("torcida: olé numa sequência de passes e festa num pênalti marcado"
   pen.extra = static_cast<int>(match::RestartKind::FreeKick);
   t.onEvent(pen, m);
   CHECK(t.takeReactions().empty());
+}
+
+TEST_CASE("torcida: a festa do gol dura enquanto os jogadores comemoram") {
+  match::Match play = moodMatch();
+  match::Match celebrating = moodMatch();
+  match::MatchAccess::scoreGoal(celebrating, celebrating.first(0) + match::kPlayersPerTeam - 1);
+  REQUIRE(celebrating.phase() == match::Phase::GoalPause);
+  REQUIRE(play.phase() != match::Phase::GoalPause);
+  match::MatchEvent goal{};
+  goal.type = match::EventType::Goal;
+  goal.team = 0;
+  render::CrowdMoodTracker during, after;
+  during.onEvent(goal, celebrating);
+  after.onEvent(goal, play);
+  CHECK(during.joy(0) == 1.0f);
+  for (int k = 0; k < 7 * 60; ++k) {
+    during.update(kDt, celebrating);
+    after.update(kDt, play);
+  }
+  // seven seconds on (the crowd shot of the goal scene): the scorer's fans
+  // still up with their arms raised, the others not celebrating at all
+  CHECK(during.joy(0) > 0.7f);
+  CHECK(during.joy(1) == 0.0f);
+  CHECK(during.mood().cheer.x > 0.7f);
+  // with the ball back in play the celebration fades as it always did
+  CHECK(after.joy(0) < 0.3f);
+  for (int k = 0; k < 25 * 60; ++k) during.update(kDt, celebrating);
+  CHECK(during.joy(0) < 0.2f);  // even a long pause (a replay) ends it
 }

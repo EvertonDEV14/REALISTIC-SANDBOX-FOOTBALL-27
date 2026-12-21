@@ -300,7 +300,8 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
   const Case cases[] = {{Gesture::KneeSlide, 2.6f, 7.0f}, {Gesture::KneelHead, 3.6f, 0.0f}, {Gesture::Sit, 2.4f, 0.0f},
                         {Gesture::Crouch, 2.2f, 0.0f},    {Gesture::Jump, 1.1f, 0.0f},     {Gesture::HandsOnHead, 2.2f, 0.0f},
                         {Gesture::HandsOnHips, 2.4f, 0.0f}, {Gesture::ArmsUp, 2.2f, 3.0f}, {Gesture::ArmsOpen, 3.0f, 6.0f},
-                        {Gesture::Hug, 2.4f, 0.0f},       {Gesture::Point, 2.4f, 2.0f},    {Gesture::Protest, 2.2f, 0.0f}};
+                        {Gesture::Hug, 2.4f, 0.0f},       {Gesture::Point, 2.4f, 2.0f},    {Gesture::Protest, 2.2f, 0.0f},
+                        {Gesture::Despair, 5.4f, 0.0f}};
   for (const Case& cs : cases) {
     FigureStyle st;
     st.seed = 9;
@@ -358,7 +359,8 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
     CHECK(lowest > -0.006f);
     CHECK(maxLift < 0.08f);  // the poses keep themselves out of the grass (little to lift)
     CHECK(pelvisEnd > 0.85f);  // standing again at the end
-    if (cs.g == Gesture::KneeSlide || cs.g == Gesture::KneelHead) CHECK(kneeLow < 0.13f);  // on the knees, not above them
+    if (cs.g == Gesture::KneeSlide || cs.g == Gesture::KneelHead || cs.g == Gesture::Despair) CHECK(kneeLow < 0.13f);  // on the knees, not above them
+    if (cs.g == Gesture::Despair) CHECK(pelvisLow < 0.4f);  // face down on the grass for a while
     if (cs.g == Gesture::Sit) CHECK(seatLow < 0.08f);                                     // sitting on the grass
     if (cs.g == Gesture::Crouch) CHECK(pelvisLow < 0.72f);
     if (cs.g == Gesture::HandsOnHead || cs.g == Gesture::KneelHead || cs.g == Gesture::Crouch) CHECK(handsHead < 0.2f);

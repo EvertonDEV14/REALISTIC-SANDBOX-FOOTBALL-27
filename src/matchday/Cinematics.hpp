@@ -91,6 +91,7 @@ enum class CineShot : uint8_t {
   PrepPickUp,       // a throw-in: the ball picked up
 };
 const char* cineShotLabel(CineShot s);  // "Câmera atrás do gol"...
+const char* cineShotKey(CineShot s);    // "replay-behind"... (the screenshot tour's names)
 
 // What the screen does in this frame.
 struct CineView {
@@ -161,6 +162,11 @@ class CinematicDirector {
   // The replays waiting for their moment.
   bool goalReplayPending() const { return goalReplayNext_; }
   bool foulReplayPending() const { return foulReplayNext_; }
+  // The replay's camera on screen (0 the first), -1 when none is playing.
+  int replaySegment() const;
+  // The screenshot tour: the next set piece (a corner, a throw-in, a goal
+  // kick) is presented whatever the match's seed would choose.
+  void presentNext() { presentNext_ = true; }
 
  private:
   struct Segment {
@@ -230,6 +236,7 @@ class CinematicDirector {
   bool restartSeen_ = false;   // the current one has been looked at
   bool restartWanted_ = false;     // ... and is to be presented
   bool restartPresented_ = false;  // ... and was
+  bool presentNext_ = false;       // the tour asked for the next one
   match::RestartKind restartKind_ = match::RestartKind::None;
   Vector2 restartSpot_{0.0f, 0.0f};
   float missSeen_ = -100.0f;   // the simulation time the last miss looked at began
@@ -252,6 +259,8 @@ class CinematicDirector {
   float replayKickT_ = 0.0f;
   Vector2 replayAnchor_{0.0f, 0.0f};  // the strike (the foul): the close cameras are set round it
   Vector3 smoothSubject_{0.0f, 0.0f, 0.0f};
+  Vector3 lastSubject_{0.0f, 0.0f, 0.0f};  // the replay's subject at the frame before (a jump: a cut)
+  static constexpr float kReplayJump = 5.0f;  // m between two frames
 
   // the frame
   const ReplayRecorder* rec_ = nullptr;

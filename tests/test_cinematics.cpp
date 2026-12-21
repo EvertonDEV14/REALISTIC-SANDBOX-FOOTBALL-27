@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <initializer_list>
 #include <vector>
 
@@ -582,6 +583,109 @@ TEST_CASE("cinemáticas: pular a comemoração vai ao replay; pular o replay vol
   for (int k = 0; k < 60 * 15 && q.m().phase() != Phase::Play; ++k) tick(q);
   CHECK(q.m().phase() == Phase::Play);
   CHECK_EQ(countEvents(q, EventType::Goal), 1);
+}
+
+// A goal from a real strike `out` metres out by `striker`; its replay
+// watched: per angle, the frames with its subject on screen (a little room at
+// the edges for the camera catching up with a hard shot): the wide angles the
+// ball all the way into the net, the close ones the striker (within 10 m of
+// the camera) and the ball while it is at his feet. False when the shot did
+// not go in.
+struct AngleLog {
+  std::vector<CineShot> shots;
+  std::vector<int> frames, inView;
+};
+bool replayOfStrike(Rig& r, int striker, float out, AngleLog& log) {
+  Match& m = r.m();
+  bool struck = false;
+  for (int k = 0; k < 60 * 6 && m.phase() == Phase::Play; ++k) {
+    if (!struck) struck = MatchAccess::strikeToScore(m, striker, out);
+    tick(r);
+  }
+  if (!struck || m.phase() != Phase::GoalPause || m.stats.goals.empty() || m.stats.goals.back().scorer != striker) return false;
+  for (int k = 0; k < 60 && r.cine.scene() != SceneKind::Goal; ++k) tick(r);
+  if (r.cine.scene() != SceneKind::Goal) return false;
+  skipScene(r);  // straight to the replay
+  for (int k = 0; k < 60 * 3 && r.cine.replaySegment() < 0; ++k) tick(r);
+  if (r.cine.scene() != SceneKind::GoalReplay) return false;
+  auto onScreen = [&](Vector3 at) {
+    Vector3 p = render::screenPoint(r.cam.camera(), at, 16.0f / 9.0f);
+    return p.z > 0.5f && p.x > -0.05f && p.x < 1.05f && p.y > -0.05f && p.y < 1.05f;
+  };
+  for (int k = 0; k < 60 * 40 && r.cine.scene() == SceneKind::GoalReplay; ++k) {
+    tick(r);
+    const int seg = r.cine.replaySegment();
+    if (seg < 0 || !r.cine.view().replay) continue;
+    const size_t i = static_cast<size_t>(seg);
+    if (log.shots.size() <= i) {
+      log.shots.resize(i + 1, CineShot::None);
+      log.frames.resize(i + 1, 0);
+      log.inView.resize(i + 1, 0);
+    }
+    const CineShot shot = r.cine.view().shot;
+    log.shots[i] = shot;
+    const Vector3 ball = r.frame.ball.pos;
+    const Vector2 who = r.frame.players[static_cast<size_t>(striker)].pos;
+    const bool close = shot == CineShot::ReplayCloseUp || shot == CineShot::ReplayCinematic;
+    // (the set-up put him at the strike spot a moment before the strike: the
+    // close angles are judged from there on, the way a real striker is there)
+    const float fe = static_cast<float>(m.attackDir(m.teamOf(striker)));
+    if (close && match::dist(who, Vector2{fe * (kHalfLength - out), -5.0f}) > 4.0f) continue;
+    const Vector3 cp = r.cam.camera().position;
+    const float camDist = match::dist(Vector2{cp.x, cp.z}, who);
+    // a close angle is close: the striker large in the image, not far off
+    bool ok = close ? onScreen(Vector3{who.x, 1.0f, who.y}) && camDist < 10.0f &&
+                          (match::dist(who, Vector2{ball.x, ball.z}) > 2.0f || onScreen(ball))
+                    : onScreen(ball);
+    if (close && std::getenv("RSF_DEBUG_REPLAY") != nullptr && log.frames[i] % 40 == 0)
+      std::printf("    perto: ângulo %d quadro %d câmera a %.1f m do jogador (%.1f %.1f), câmera (%.1f %.1f %.1f)\n", seg, log.frames[i],
+                  camDist, who.x, who.y, cp.x, cp.y, cp.z);
+    ++log.frames[i];
+    if (ok) ++log.inView[i];
+    else if (std::getenv("RSF_DEBUG_REPLAY") != nullptr)
+      std::printf("    fora: ângulo %d quadro %d bola (%.1f %.1f %.1f) jogador (%.1f %.1f) cam (%.1f %.1f %.1f)->(%.1f %.1f %.1f)\n", seg,
+                  log.frames[i], ball.x, ball.y, ball.z, who.x, who.y, r.cam.camera().position.x, r.cam.camera().position.y,
+                  r.cam.camera().position.z, r.cam.camera().target.x, r.cam.camera().target.y, r.cam.camera().target.z);
+  }
+  return true;
+}
+
+TEST_CASE("cinemáticas: o replay de um gol de chute mostra a bola em todos os ângulos (o chute, o voo, a rede)") {
+  int checked = 0;
+  bool seen[16] = {};
+  for (uint64_t seed : {31u, 32u, 33u}) {
+    Rig r(seed);
+    runToPlay(r);
+    run(r, 3.0f);
+    const int striker = r.m().first(0) + kPlayersPerTeam - 1;
+    // the first goal from 15 m (the close-up and the cinematic camera), the
+    // second from 21 m (behind the goal and the side camera)
+    for (float out : {15.0f, 21.0f}) {
+      AngleLog log;
+      if (!replayOfStrike(r, striker, out, log)) {
+        std::printf("  semente %llu, %.0f m: o chute não entrou (fase %d)\n", static_cast<unsigned long long>(seed), out,
+                    static_cast<int>(r.m().phase()));
+        break;
+      }
+      CHECK(log.shots.size() >= 3);
+      for (size_t i = 0; i < log.shots.size(); ++i) {
+        if (log.frames[i] == 0) continue;
+        seen[static_cast<int>(log.shots[i]) & 15] = true;
+        float share = static_cast<float>(log.inView[i]) / static_cast<float>(log.frames[i]);
+        std::printf("  semente %llu, %.0f m, ângulo %d (%s): o assunto na imagem em %.0f%% de %d quadros\n",
+                    static_cast<unsigned long long>(seed), out, static_cast<int>(i), matchday::cineShotKey(log.shots[i]),
+                    100.0f * share, log.frames[i]);
+        CHECK(share > 0.95f);
+      }
+      ++checked;
+      runToPlay(r);  // the kick-off after the replay
+      run(r, 2.0f);
+    }
+  }
+  CHECK(checked >= 4);  // the strikes score (the keeper caught at his near post)
+  for (CineShot s : {CineShot::ReplayBroadcast, CineShot::ReplayBehindGoal, CineShot::ReplaySide, CineShot::ReplayCloseUp,
+                     CineShot::ReplayCinematic})
+    CHECK(seen[static_cast<int>(s) & 15]);  // every angle of a goal replay was watched
 }
 
 TEST_CASE("cinemáticas: sem cenas, o replay do gol espera a comemoração (a câmera da partida segue sob a transição)") {

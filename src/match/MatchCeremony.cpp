@@ -57,6 +57,8 @@ namespace {
 
 constexpr float kWalk = 0.3f, kJog = 0.7f, kRun = 1.0f;
 constexpr float kCardWalkMax = 4.0f;  // the referee shows the card by then wherever he is
+// the decisive miss: down on the knees, face down on the grass, back on the knees (Gesture::Despair)
+constexpr float kDespairLength = 5.4f;
 
 // Command towards a point at a pace (0..1, `sprint` for full speed), easing
 // off over the last metres; facing `face` once there.
@@ -336,7 +338,7 @@ void Match::startMissCeremony(int shooter, bool decisive) {
   else if (restart.kind == RestartKind::GoalKick && phase_ == Phase::Restart && std::fabs(ball.pos.z) < kGoalHalfWidth + 1.5f)
     c.miss = MissReaction::Disbelief;  // just over or just wide
   else c.miss = MissReaction::HandsOnHead;
-  c.length = decisive ? 4.2f : 2.8f;
+  c.length = decisive ? 0.3f + kDespairLength + 0.2f : 2.8f;
   c.team = teamOf(shooter);
   ceremony_ = c;
 }
@@ -573,11 +575,11 @@ void Match::updateCeremony() {
         case MissReaction::Crouch: g = Gesture::Crouch; break;
         case MissReaction::LookUp: g = Gesture::LookUp; break;
         case MissReaction::Disbelief: g = Gesture::Protest; break;
-        case MissReaction::Kneel: g = Gesture::KneelHead; break;
+        case MissReaction::Kneel: g = Gesture::Despair; break;
         default: break;
       }
       bool playing = phase_ == Phase::Play && c.actor == controlled_;
-      if (!playing) gesture(c.actor, g, c.decisive ? 3.6f : 2.2f);
+      if (!playing) gesture(c.actor, g, c.decisive ? kDespairLength : 2.2f);
       // a teammate or two feel it too
       int shown = 0;
       for (int k = 0; k < kPlayersPerTeam && shown < 2; ++k) {

@@ -2052,6 +2052,22 @@ void smotherPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
 // Kneeling upright on both knees, the shins flat on the grass behind them,
 // the body leaning `lean` (+ forward, - back): the knee slide, the knees after
 // a chance missed. The thighs keep the shins level whatever the lean.
+// Face down on the grass, as a fall leaves him (the legs by their angles).
+void lyingFaceDown(Angles& a) {
+  a.body.x = 1.42f;
+  a.offset = {0.0f, -0.80f, -0.25f};
+  a.clamp = 0.0f;
+  a.shL = {2.4f, 0.0f, 0.5f};
+  a.shR = {2.4f, 0.0f, 0.5f};
+  a.elL = a.elR = 0.7f;
+  a.hipL = {-0.15f, 0.0f, 0.12f};
+  a.hipR = {-0.05f, 0.0f, 0.08f};
+  a.knL = 0.5f;
+  a.knR = 0.8f;
+  a.anL = a.anR = 0.6f;
+  a.head.x = -0.6f;
+}
+
 void kneelPose(Angles& a, float lean) {
   a.body = {lean, 0.0f, 0.0f};
   // (knee joints about 7 cm over the grass, the thighs 0.42 m long)
@@ -2205,6 +2221,25 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
       a.shL = a.shR = {2.3f, 0.0f, 1.0f};
       a.elL = a.elR = 2.3f;
       return keys(t, {{0.0f, 0.0f}, {0.14f, 1.0f}, {0.86f, 1.0f}, {1.0f, 0.0f}});
+    case Gesture::Despair: {
+      // the chance of the match gone (item 13.1): he sinks to his knees,
+      // falls forward face down on the grass and stays there, then comes
+      // back up onto his knees with his hands on his head, and stands
+      Angles kneel = a, lie = a;
+      kneelPose(kneel, 0.15f);
+      kneel.spine = {0.45f, 0.0f, 0.0f};
+      kneel.head = {0.5f, 0.0f, 0.0f};
+      kneel.shL = kneel.shR = {2.3f, 0.0f, 1.0f};
+      kneel.elL = kneel.elR = 2.3f;
+      lyingFaceDown(lie);
+      lie.pelvis = {0.0f, 0.0f, 0.0f};
+      lie.spine = {0.0f, 0.0f, 0.0f};
+      lie.arL = lie.arR = 0.0f;
+      lie.ik = 0.0f;
+      float down = smooth01(keys(t, {{0.0f, 0.0f}, {0.10f, 0.0f}, {0.24f, 1.0f}, {0.60f, 1.0f}, {0.74f, 0.0f}, {1.0f, 0.0f}}));
+      a = blend(kneel, lie, down);
+      return keys(t, {{0.0f, 0.0f}, {0.08f, 1.0f}, {0.94f, 1.0f}, {1.0f, 0.0f}});
+    }
     case Gesture::Sit: {
       // on the grass, leaning back, knees up and the feet flat in front, the
       // hands behind on the grass
@@ -2332,18 +2367,7 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
         a.spine.x = 0.35f * kneel;
         return w;
       }
-      a.body.x = 1.42f;
-      a.offset = {0.0f, -0.80f, -0.25f};
-      a.clamp = 0.0f;
-      a.shL = {2.4f, 0.0f, 0.5f};
-      a.shR = {2.4f, 0.0f, 0.5f};
-      a.elL = a.elR = 0.7f;
-      a.hipL = {-0.15f, 0.0f, 0.12f};
-      a.hipR = {-0.05f, 0.0f, 0.08f};
-      a.knL = 0.5f;
-      a.knR = 0.8f;
-      a.anL = a.anR = 0.6f;
-      a.head.x = -0.6f;
+      lyingFaceDown(a);
       return w;
     }
     case Act::ThrowIn: {

@@ -77,6 +77,34 @@ const char* cineShotLabel(CineShot s) {
   }
 }
 
+const char* cineShotKey(CineShot s) {
+  switch (s) {
+    case CineShot::CardTwoShot: return "card-two";
+    case CineShot::CardShown: return "card-shown";
+    case CineShot::CardReaction: return "card-reaction";
+    case CineShot::CardWalkAway: return "card-walk";
+    case CineShot::CardSentOff: return "card-sentoff";
+    case CineShot::GoalScorer: return "goal-scorer";
+    case CineShot::GoalTeammates: return "goal-mates";
+    case CineShot::GoalCrowd: return "goal-crowd";
+    case CineShot::ReplayBroadcast: return "replay-broadcast";
+    case CineShot::ReplayBehindGoal: return "replay-behind";
+    case CineShot::ReplaySide: return "replay-side";
+    case CineShot::ReplayCloseUp: return "replay-close";
+    case CineShot::ReplayCinematic: return "replay-cinematic";
+    case CineShot::ReplayReverse: return "replay-reverse";
+    case CineShot::MissReaction: return "miss";
+    case CineShot::MissDecisive: return "miss-decisive";
+    case CineShot::PrepTaker: return "prep-taker";
+    case CineShot::PrepPlacing: return "prep-placing";
+    case CineShot::PrepStepBack: return "prep-stepback";
+    case CineShot::PrepKeeper: return "prep-keeper";
+    case CineShot::PrepBall: return "prep-ball";
+    case CineShot::PrepPickUp: return "prep-pickup";
+    default: return "";
+  }
+}
+
 namespace {
 
 // the replays' transition: rising over the screen, holding it (the logo),
@@ -117,6 +145,13 @@ Vector2 roomySide(Vector2 centre, Vector2 along, float want) {
   Vector2 n = sideOf(along);
   Vector2 a = insideBoards(add(centre, mul(n, want))), b = insideBoards(sub(centre, mul(n, want)));
   return match::dist(a, centre) + 1.0f >= match::dist(b, centre) ? a : b;
+}
+// A camera ahead of someone walking to `to` (the ball), a little to the side
+// with more room: him coming towards it, at most `want` metres away.
+Vector2 aheadOf(Vector2 who, Vector2 to, float want) {
+  Vector2 dir = unit(sub(to, who), Vector2{1.0f, 0.0f});
+  float d = match::dist(who, to);
+  return roomySide(add(who, mul(dir, std::min(want, d * 0.8f))), dir, 2.5f);
 }
 // Vertical field of view (degrees) that shows `halfWidth` metres either side
 // of a subject `distance` away on a screen `aspect` wide.
@@ -482,6 +517,11 @@ void CinematicDirector::pollNewScenes(Match& m) {
       restartPresented_ = false;
       float depth = r.team >= 0 ? r.spot.x * static_cast<float>(m.attackDir(r.team)) / kHalfLength : 0.0f;
       restartWanted_ = presents(r.kind, restartSerial_, depth);
+      if (presentNext_ && prefs_.scenes != CinematicLevel::Off &&
+          (r.kind == RestartKind::Corner || r.kind == RestartKind::ThrowIn || r.kind == RestartKind::GoalKick)) {
+        restartWanted_ = true;
+        presentNext_ = false;
+      }
     }
   } else {
     restartSeen_ = false;
@@ -973,22 +1013,28 @@ void CinematicDirector::updateReplay(Match& m) {
         stageT_ = 0.0f;
         return;
       }
-      const Segment& s = segments_[seg_];
-      view_.replaySpeed = s.speed;
-      if (shot_ != s.shot) setShot(s.shot);
-      replayCamera(s);
-      playT_ += dt_ * s.speed;
-      if (playT_ >= s.to) {
+      // the clip moves on first, so the camera frames the moment this frame
+      // shows (a new angle starts with its own camera, not one frame of the last)
+      playT_ += dt_ * segments_[seg_].speed;
+      bool last = false;
+      if (playT_ >= segments_[seg_].to) {
         if (seg_ + 1 < segments_.size()) {
           ++seg_;
           playT_ = segments_[seg_].from;
           setShot(segments_[seg_].shot);
           smoothSubject_ = clip_.ballAt(playT_);
         } else {
-          playT_ = s.to;
-          stage_ = ReplayStage::WipeOut;
-          stageT_ = 0.0f;
+          playT_ = segments_[seg_].to;
+          last = true;
         }
+      }
+      const Segment& s = segments_[seg_];
+      view_.replaySpeed = s.speed;
+      if (shot_ != s.shot) setShot(s.shot);
+      replayCamera(s);
+      if (last) {
+        stage_ = ReplayStage::WipeOut;
+        stageT_ = 0.0f;
       }
       return;
     }
@@ -1025,6 +1071,11 @@ void CinematicDirector::replayCamera(const Segment& s) {
     Vector2 b = replayOther_ >= 0 ? clip_.playerAt(replayOther_, playT_) : a;
     subject = v3(mid(a, b), 0.9f);
   }
+  // the subject put somewhere else between two moments of the clip (the
+  // ball placed for a restart inside the window): a cut, not a pan across
+  // the pitch (a ball in flight moves well under a metre a frame)
+  if (!cut_ && Vector3Distance(subject, lastSubject_) > kReplayJump) cut_ = true;
+  lastSubject_ = subject;
   float k = cut_ ? 1.0f : 1.0f - std::exp(-6.0f * dt_);
   smoothSubject_ = Vector3Lerp(smoothSubject_, subject, k);
   const Vector3 sub3 = smoothSubject_;
@@ -1086,6 +1137,11 @@ void CinematicDirector::replayCamera(const Segment& s) {
   }
 }
 
+int CinematicDirector::replaySegment() const {
+  if (scene_ != SceneKind::FoulReplay && scene_ != SceneKind::GoalReplay) return -1;
+  return stage_ == ReplayStage::Play ? static_cast<int>(seg_) : -1;
+}
+
 void CinematicDirector::fillReplay(render::SceneFrame& f) const {
   if (clip_.empty()) return;
   clip_.sample(playT_, f);
@@ -1098,7 +1154,7 @@ void CinematicDirector::fillReplay(render::SceneFrame& f) const {
 void CinematicDirector::updateMiss(Match& m, const render::SceneFrame& live) {
   const Ceremony& c = m.ceremony();
   const bool on = c.kind == CeremonyKind::Miss && c.actor == actor_;
-  const float length = decisive_ ? std::max(4.2f, on ? c.length + 0.3f : 4.2f) : 2.6f;
+  const float length = decisive_ ? std::max(4.2f, on ? c.length + 0.3f : 4.2f) : 2.6f;  // (decisive: as long as his reaction)
   if (actor_ < 0 || actor_ >= render::kScenePlayers || sceneT_ >= length || (!on && sceneT_ > 1.2f) ||
       (m.phase() != Phase::Restart && m.phase() != Phase::Kickoff)) {
     end(Handback::Smooth);
@@ -1113,12 +1169,13 @@ void CinematicDirector::updateMiss(Match& m, const render::SceneFrame& live) {
   const Vector2 toGoal = unit(sub(goal, S), Vector2{1.0f, 0.0f});
   const Vector2 n = sideOf(toGoal);
   if (decisive_) {
-    // low, slowly closer: him on the grass, the chance gone
+    // low, slowly closer: him on his knees, face down on the grass, up on
+    // his knees again (the frame holds him kneeling or lying)
     float k = match::smooth01(sceneT_ / length);
     float d = match::lerpf(7.5f, 4.0f, k);
     Vector2 cp = insideBoards(add(add(S, mul(toGoal, d * 0.85f)), mul(n, d * 0.5f)));
-    aim(v3(cp, match::lerpf(0.9f, 1.1f, k)), v3(S, 0.8f), 24.0f, 4.0f);
-    focusOn(v3(S, 0.8f), 0.7f, 1.0f);
+    aim(v3(cp, match::lerpf(1.0f, 0.8f, k)), v3(S, 0.6f), 24.0f, 4.0f);
+    focusOn(v3(S, 0.6f), 0.9f, 1.0f);
   } else {
     // his face: from between him and the goal
     Vector2 cp = insideBoards(add(add(S, mul(toGoal, 4.2f)), mul(n, 2.2f)));
@@ -1211,7 +1268,10 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
       const Vector2 along = sideOf(in);
       const Vector3 shake = handheld(sceneT_ * 1.6f, 0.05f);
       if (shot_ == CineShot::PrepTaker) {
-        Vector2 cp = insideBoards(add(add(B, mul(in, 9.0f)), mul(along, 2.0f)));
+        // still far from the flag: ahead of him on his way there; near it,
+        // from the pitch with the flag and the stand behind him
+        Vector2 cp = match::dist(T, B) > 10.0f ? insideBoards(aheadOf(T, B, 7.0f))
+                                               : insideBoards(add(add(B, mul(in, 9.0f)), mul(along, 2.0f)));
         aim(Vector3Add(v3(cp, 1.7f), shake), v3(T, 1.3f), 28.0f, 4.0f);
         focusOn(v3(T, 1.3f), 1.2f, 0.9f);
       } else if (shot_ == CineShot::PrepPlacing) {
@@ -1245,6 +1305,7 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
       const Vector2 along = attack;
       if (shot_ == CineShot::PrepTaker) {
         Vector2 cp{match::clampf(B.x + along.x * 7.0f, -kHalfLength, kHalfLength), sz * (kHalfWidth + 1.5f)};
+        if (match::dist(T, B) > 10.0f) cp = insideBoards(aheadOf(T, B, 7.0f));  // still on his way to the ball
         aim(v3(cp, 1.2f), v3(T, 1.2f), 26.0f, 4.0f);
         focusOn(v3(T, 1.2f), 1.0f, 0.9f);
       } else {
