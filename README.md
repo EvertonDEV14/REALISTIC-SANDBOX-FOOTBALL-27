@@ -207,7 +207,9 @@ Em **Personalização** (menu principal):
 
 - **Clubes**: criar e editar nome, sigla, escudo (desenhado ou importado),
   cores, uniformes (cores, padrões, textura importada), estádio, torcida
-  (bandeiras, faixas, densidade), sons (hino, canto da torcida, som de gol) e o
+  (bandeiras, densidade e faixas com texto, imagem ou os dois; a imagem nunca
+  é esticada e, com texto, fica à esquerda dele), sons (hino, canto da
+  torcida, som de gol) e o
   **elenco** (criar, editar, remover jogadores criados e completar o elenco
   com jogadores genéricos fictícios identificados como tal).
 - **Jogadores**: dados (nome, nacionalidade, nascimento, altura, número,

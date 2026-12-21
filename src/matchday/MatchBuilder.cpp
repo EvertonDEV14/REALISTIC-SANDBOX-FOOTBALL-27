@@ -46,7 +46,7 @@ int starOf(const match::TeamSheet& t) {
 
 }  // namespace
 
-render::CrowdSide crowdSideFor(const Club& c, const Kit& kit) {
+render::CrowdSide crowdSideFor(const Club& c, const Kit& kit, const AppPaths* paths) {
   render::CrowdSide s;
   s.name = c.name;
   const CrowdLook& look = c.matchday.crowd;
@@ -61,8 +61,11 @@ render::CrowdSide crowdSideFor(const Club& c, const Kit& kit) {
   s.clubShare = std::clamp(look.clubShare, 0.0f, 1.0f);
   s.flags = std::clamp(look.flags, 0.0f, 0.2f);
   s.flagPattern = std::clamp(c.matchday.flagPattern, 0, kFlagPatternCount - 1);
-  for (const BannerSpec& b : c.matchday.banners)
-    if (!str::trim(b.text).empty()) s.banners.push_back({b.text, b.background, b.color});
+  for (const BannerSpec& b : c.matchday.banners) {
+    std::string image = paths ? pathOrEmpty(*paths, b.image) : std::string();
+    if (str::trim(b.text).empty() && image.empty()) continue;
+    s.banners.push_back({b.text, b.background, b.color, image});
+  }
   return s;
 }
 
@@ -113,8 +116,8 @@ void fillVenue(render::SceneSetup& sc, const Stadium* st, const Club& home, cons
   sc.pitch.pattern = render::pitchPatternFromKey(layout.pitchPattern);
   sc.boards = boardsFor(ads, adMatchFor(st, home, away, competition, competitionId), paths);
   render::CrowdSetup& cr = sc.crowd;
-  cr.home = crowdSideFor(home, homeKit);
-  cr.away = crowdSideFor(away, awayKit);
+  cr.home = crowdSideFor(home, homeKit, &paths);
+  cr.away = crowdSideFor(away, awayKit, &paths);
   bool friendly = competition == "Amistoso";
   cr.fill = friendly ? 0.74f : 0.9f;
   cr.awayFill = friendly ? 0.55f : 0.8f;

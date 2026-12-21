@@ -117,6 +117,8 @@ TourSamples prepareSamples(App& app) {
   auto ball = importSample(app, dir / "bola.obj", MediaKind::BallModel, "Bola de gomos (exemplo)");
   auto adStrip = importSample(app, dir / "anuncio-faixa.tga", MediaKind::AdBoard, "Faixa de anúncio (exemplo)");
   auto adEmblem = importSample(app, dir / "anuncio-emblema.bmp", MediaKind::AdBoard, "Emblema de anúncio (exemplo)");
+  // the same emblem as a supporters' banner picture (club editor, crowd tab)
+  importSample(app, dir / "anuncio-emblema.bmp", MediaKind::BannerImage, "Emblema da torcida (exemplo)");
   out.adStrip = file(adStrip);
   out.adEmblem = file(adEmblem);
   out.texture = id(tex);
@@ -276,6 +278,7 @@ class ScreenshotTour : public AppDriver {
            tourCommand(a, "tab", 3);
            tourCommand(a, "add-banner", 0);
            tourCommand(a, "add-banner", 0);
+           tourCommand(a, "banner-image", 0);  // picture and text: the emblem beside the club name
          },
          3.0f},
         {"22s-clube-sons", [](App& a) { tourCommand(a, "tab", 4); }, 0.8f},

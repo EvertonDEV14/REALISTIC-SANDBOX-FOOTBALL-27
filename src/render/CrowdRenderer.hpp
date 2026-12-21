@@ -18,7 +18,26 @@ struct CrowdBanner {
   std::string text;
   Rgb background{20, 40, 120};
   Rgb color{255, 255, 255};
+  std::string image;  // picture file (absolute UTF-8 path); "" = text only
 };
+
+// One cell of the banners texture: a banner and the size of the cloth it
+// hangs on (metres), so its picture keeps its proportions in 3D.
+struct BannerCell {
+  CrowdBanner banner;
+  float width = 8.0f, height = 1.0f;
+};
+inline constexpr int kBannerCellPixels = 512, kBannerCellHeightPixels = 64;
+
+// The banners texture, one 512×64 cell per banner from the top (the height
+// padded to a power of two by repeating the last row). A text
+// banner: its background, a stripe near each edge and the text. A picture
+// alone is the whole banner: shown entire and undistorted, centred, with
+// bands of the background colour. Picture and text: the stripes, the
+// picture as a logo at the left and the text beside it. A picture that
+// cannot be read leaves the text (or the plain cloth). Pictures are decoded
+// once per file. Needs no GPU; the text needs a loaded font.
+Image paintBannerAtlas(const std::vector<BannerCell>& cells, const SceneFont& font);
 
 // Supporters of one club (from the club's match-day identity).
 struct CrowdSide {

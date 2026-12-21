@@ -2,10 +2,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <utility>
 
+#include "core/Strings.hpp"
 #include "core/Utf8.hpp"
 #include "render/PlayerModel.hpp"
+#include "render/SignArt.hpp"
 #include "rlgl.h"
 
 namespace rsf::render {
@@ -618,6 +621,53 @@ void CrowdRenderer::buildFlags(const CrowdSetup& setup) {
   flagVerts_.assign(static_cast<size_t>(flagMesh_.vertexCount) * 3, 0.0f);
 }
 
+Image paintBannerAtlas(const std::vector<BannerCell>& cells, const SceneFont& font) {
+  const int cw = kBannerCellPixels, ch = kBannerCellHeightPixels;
+  const int used = ch * static_cast<int>(cells.size());
+  int h = ch;
+  while (h < used) h *= 2;  // a power of two: WebGL 1 gives no mipmaps to other sizes
+  Image img = GenImageColor(cw, h, BLANK);
+  std::map<std::string, Image> pictures;  // decoded once per file
+  for (size_t k = 0; k < cells.size(); ++k) {
+    const CrowdBanner& bn = cells[k].banner;
+    const float y = static_cast<float>(k * ch);
+    Color fg{bn.color.r, bn.color.g, bn.color.b, 255};
+    const Image* pic = nullptr;
+    if (!bn.image.empty()) {
+      auto it = pictures.find(bn.image);
+      if (it == pictures.end()) it = pictures.emplace(bn.image, loadPicture(bn.image, 1024)).first;
+      if (it->second.data) pic = &it->second;
+    }
+    // world size of one texel across / down this cloth
+    float texelAspect = cells[k].height > 0.0f ? (cells[k].width / cw) / (cells[k].height / ch) : 1.0f;
+    Sign sign{bn.text, bn.background, bn.color, false};
+    bool hasText = !str::trim(bn.text).empty();
+    if (pic && !hasText) {
+      // the picture is the banner
+      paintSign(img, {0.0f, y, static_cast<float>(cw), static_cast<float>(ch)}, sign, *pic, font, 50.0f, texelAspect);
+      continue;
+    }
+    ImageDrawRectangle(&img, 0, static_cast<int>(y), cw, ch, Color{bn.background.r, bn.background.g, bn.background.b, 255});
+    ImageDrawRectangle(&img, 0, static_cast<int>(y) + 2, cw, 3, fg);
+    ImageDrawRectangle(&img, 0, static_cast<int>(y) + ch - 5, cw, 3, fg);
+    if (pic)  // between the stripes: the picture as a logo, then the text
+      paintSign(img, {0.0f, y + 7.0f, static_cast<float>(cw), ch - 14.0f}, sign, *pic, font, 50.0f, texelAspect);
+    else
+      font.drawFit(img, bn.text, {14.0f, y + 7.0f, cw - 28.0f, ch - 14.0f}, 50.0f, fg, 1.0f);
+  }
+  for (auto& [file, picture] : pictures)
+    if (picture.data) UnloadImage(picture);
+  if (used > 0 && used < h) {
+    // the padding repeats the last row, so the last banner's edge does not
+    // fade into transparent texels in the small mipmaps
+    Image row = ImageFromImage(img, {0.0f, static_cast<float>(used - 1), static_cast<float>(cw), 1.0f});
+    ImageDraw(&img, row, {0.0f, 0.0f, static_cast<float>(cw), 1.0f},
+              {0.0f, static_cast<float>(used), static_cast<float>(cw), static_cast<float>(h - used)}, WHITE);
+    UnloadImage(row);
+  }
+  return img;
+}
+
 void CrowdRenderer::buildBanners(const StadiumModel& stadium, const CrowdSetup& setup, const SceneFont& font) {
   const auto& slots = stadium.bannerSlots();
   if (slots.empty()) return;
@@ -658,27 +708,19 @@ void CrowdRenderer::buildBanners(const StadiumModel& stadium, const CrowdSetup& 
     ++idx;
   }
   if (placed.empty()) return;
-  const int cw = 512, ch = 64;
-  Image img = GenImageColor(cw, ch * static_cast<int>(placed.size()), BLANK);
-  for (size_t k = 0; k < placed.size(); ++k) {
-    const CrowdBanner& bn = placed[k].banner;
-    int y = static_cast<int>(k) * ch;
-    Color bg{bn.background.r, bn.background.g, bn.background.b, 255};
-    Color fg{bn.color.r, bn.color.g, bn.color.b, 255};
-    ImageDrawRectangle(&img, 0, y, cw, ch, bg);
-    ImageDrawRectangle(&img, 0, y + 2, cw, 3, fg);
-    ImageDrawRectangle(&img, 0, y + ch - 5, cw, 3, fg);
-    font.drawFit(img, bn.text, {14.0f, y + 7.0f, cw - 28.0f, ch - 14.0f}, 50.0f, fg, 1.0f);
-  }
+  std::vector<BannerCell> painted;
+  painted.reserve(placed.size());
+  for (const Placed& pl : placed) painted.push_back({pl.banner, pl.slot->width, pl.slot->height});
+  Image img = paintBannerAtlas(painted, font);
+  const float rows = static_cast<float>(img.height) / kBannerCellHeightPixels;  // cells the texture could hold
   bannerTex_ = gfx::textureFromImage(img, true, false, true);
   UnloadImage(img);
   gfx::MeshBuilder b;
-  float cells = static_cast<float>(placed.size());
   for (size_t k = 0; k < placed.size(); ++k) {
     const BannerSlot& s = *placed[k].slot;
     Vector3 c = Vector3Add(s.center, Vector3Scale(s.normal, 0.05f));
     Vector3 al = Vector3Scale(s.along, s.width * 0.5f), up{0.0f, s.height * 0.5f, 0.0f};
-    float v0 = k / cells, v1 = (k + 1) / cells;
+    float v0 = k / rows, v1 = (k + 1) / rows;
     // bottom-left, bottom-right, top-right, top-left as seen from the pitch
     Vector3 bl = Vector3Subtract(Vector3Subtract(c, al), up), br = Vector3Subtract(Vector3Add(c, al), up);
     Vector3 tr = Vector3Add(Vector3Add(c, al), up), tl = Vector3Add(Vector3Subtract(c, al), up);

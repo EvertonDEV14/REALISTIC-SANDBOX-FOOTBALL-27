@@ -22,7 +22,8 @@ namespace rsf {
 namespace {
 const char* kTips[] = {
     "Use Q e E (LB e RB no controle) para trocar de aba ou de liga.",
-    "Na Personalização você pode importar escudos, uniformes, fotos, músicas e hinos (PNG, JPG, WAV, OGG, MP3).",
+    "Na Personalização você importa escudos, uniformes, fotos, músicas e hinos: imagens PNG, JPG, BMP, TGA, GIF, QOI, PSD e sons WAV, OGG, MP3, FLAC.",
+    "Em Personalização, Placas de publicidade: anúncios com texto ou imagem por competição, clube e estádio.",
     "Todas as avaliações do RSF27 são estimativas próprias calculadas a partir de atributos.",
     "Arraste um arquivo de imagem ou áudio para a janela para importá-lo nas telas de mídia.",
     "F11 alterna entre janela e tela cheia. F12 salva uma captura de tela.",

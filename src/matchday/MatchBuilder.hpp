@@ -70,8 +70,12 @@ void fillVenue(render::SceneSetup& sc, const Stadium* st, const Club& home, cons
                const std::string& competitionId = kFriendlyCompetitionId);
 // The LED board slots of a match (see resolveAds), pictures as absolute paths.
 render::BoardContent boardsFor(const AdCatalog* ads, const AdMatch& match, const AppPaths& paths);
-// Supporters of one club as the crowd renderer needs them.
-render::CrowdSide crowdSideFor(const Club& c, const Kit& kitWorn);
+// Supporters of one club as the crowd renderer needs them. With `paths`,
+// banner pictures become absolute paths (a missing file is dropped, so its
+// banner keeps only its text); without, pictures are left out. Banners with
+// neither text nor picture are skipped (none left: the renderer makes them
+// from the club name).
+render::CrowdSide crowdSideFor(const Club& c, const Kit& kitWorn, const AppPaths* paths = nullptr);
 // Venue scene of the editors' 3D previews: `home` at `st` (null = default
 // venue), visiting fans in neutral colours, afternoon or night light, the
 // graphics level of the settings (at most Alta: the preview shares the

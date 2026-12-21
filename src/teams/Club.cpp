@@ -200,7 +200,8 @@ bool clubFromJson(const Json& j, Club& c, std::string* err) {
         spec.text = jstr(b, "text");
         spec.background = Rgb::hex(jstr(b, "background"), c.primary);
         spec.color = Rgb::hex(jstr(b, "color"), c.secondary);
-        if (!spec.text.empty()) c.matchday.banners.push_back(spec);
+        spec.image = jstr(b, "image");  // absent in older saves: text only
+        if (!spec.text.empty() || !spec.image.empty()) c.matchday.banners.push_back(spec);
       }
     c.matchday.flagPattern = std::clamp(jint(*md, "flagPattern", 0), 0, kFlagPatternCount - 1);
   }
@@ -241,8 +242,11 @@ Json clubToJson(const Club& c) {
                     {"goal", nullableString(c.audio.goal)}};
   if (!c.matchday.isDefault()) {
     Json banners = Json::array();
-    for (const auto& b : c.matchday.banners)
-      banners.push_back(Json{{"text", b.text}, {"background", b.background.toHex()}, {"color", b.color.toHex()}});
+    for (const auto& b : c.matchday.banners) {
+      Json jb{{"text", b.text}, {"background", b.background.toHex()}, {"color", b.color.toHex()}};
+      if (!b.image.empty()) jb["image"] = b.image;  // only when set: text banners keep the old format
+      banners.push_back(jb);
+    }
     j["matchday"] = Json{{"crowd",
                           {{"clubShare", c.matchday.crowd.clubShare},
                            {"customColors", c.matchday.crowd.customColors},

@@ -32,10 +32,14 @@ struct CrowdLook {
   float flags = 0.035f;    // share of fans waving flags (0..0.2)
 };
 
+// A supporters' banner: a text, a picture or both (a banner with neither is
+// dropped when saved). The picture is a media file, stored like crestImage
+// (relative to the game folder); older saves have no picture.
 struct BannerSpec {
   std::string text;  // up to 28 characters
   Rgb background{20, 40, 120};
   Rgb color{255, 255, 255};
+  std::string image;  // optional picture ("" = text only)
 };
 
 // Match-day identity: crowd, banners and the flag waved in the stands.

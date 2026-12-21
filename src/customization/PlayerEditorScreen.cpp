@@ -760,7 +760,7 @@ class PlayerEditorScreen : public Screen {
     Appearance& a = p_.look;
     float y = 330;
     std::string before = a.face.file;
-    if (mediaField(app, "pe.photo", {64, y, 1172, 88}, "IMAGEM DO ROSTO (PNG OU JPG)", a.face.file, {MediaKind::PlayerPhoto},
+    if (mediaField(app, "pe.photo", {64, y, 1172, 88}, "IMAGEM DO ROSTO", a.face.file, {MediaKind::PlayerPhoto},
                    "Nenhuma imagem escolhida") &&
         a.face.file != before) {
       a.face.source = "import";

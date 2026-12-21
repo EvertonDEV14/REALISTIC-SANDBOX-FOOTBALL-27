@@ -55,6 +55,7 @@ class ClubEditorScreen : public Screen {
   Backdrop backdrop() const override { return Backdrop::Hub; }
 
   void onEnter(App& app) override {
+    app_ = &app;
     if (!loaded_) {
       loaded_ = true;
       load(app);
@@ -77,6 +78,7 @@ class ClubEditorScreen : public Screen {
     else if (name == "night") night_ = value != 0;
     else if (name == "view") (tab_ == 3 ? crowdView_ : stadiumView_) = std::clamp(value, 0, render::kVenueViewCount - 1);
     else if (name == "add-banner") addBanner();
+    else if (name == "banner-image") return tourBannerPicture(value);
     else return false;
     return true;
   }
@@ -151,8 +153,9 @@ class ClubEditorScreen : public Screen {
     club_.city = str::trim(club_.city);
     for (Kit& k : club_.kits) k.name = str::trim(k.name).empty() ? std::string(kitTypeLabel(k.type)) : str::trim(k.name);
     for (BannerSpec& b : club_.matchday.banners) b.text = str::trim(b.text);
+    // a banner needs a text or a picture
     club_.matchday.banners.erase(std::remove_if(club_.matchday.banners.begin(), club_.matchday.banners.end(),
-                                                [](const BannerSpec& b) { return b.text.empty(); }),
+                                                [](const BannerSpec& b) { return b.text.empty() && b.image.empty(); }),
                                  club_.matchday.banners.end());
     if (club_.name.empty()) {
       app.toast("O clube precisa de um nome.", ToastKind::Warning);
@@ -239,7 +242,7 @@ class ClubEditorScreen : public Screen {
     Rectangle preview{cx, 244, 240, 240};
     draw::rounded(preview, 10, Color{0, 0, 0, 70});
     drawClubCrest(club_, draw::shrink(preview, 16));
-    mediaField(app, "ce.crestimg", {cx + 264, 244, cw - 264, 90}, "Escudo importado (PNG ou JPG)", club_.crestImage, {MediaKind::Crest},
+    mediaField(app, "ce.crestimg", {cx + 264, 244, cw - 264, 90}, "Escudo importado", club_.crestImage, {MediaKind::Crest},
                "Nenhum (escudo provisório)");
     drawWrapped(club_.crestImage.empty() ? "Sem imagem, o jogo desenha um escudo provisório com as opções abaixo."
                                          : "A imagem importada substitui o escudo provisório em todas as telas.",
@@ -567,15 +570,19 @@ class ClubEditorScreen : public Screen {
     if (widgets::button(wid("ce.bnadd"), {x + w - 184, y - 4, 184, 54}, "Adicionar", add)) addBanner();
     y += 58;
     if (banners.empty()) {
-      drawWrapped("Sem faixas próprias: o jogo pendura faixas com o nome do clube nas cores dele.", {x, y + 4, w, 60},
-                  ts(Face::Body, 20, theme::textMuted), 1.3f);
+      drawWrapped("Sem faixas próprias: o jogo pendura faixas com o nome do clube nas cores dele. Uma faixa pode ter texto, "
+                  "imagem ou os dois.",
+                  {x, y + 4, w, 90}, ts(Face::Body, 20, theme::textMuted), 1.3f);
     }
     int remove = -1;
     for (size_t i = 0; i < banners.size(); ++i) {
       BannerSpec& b = banners[i];
       float rowY = y + static_cast<float>(i) * 62;
       if (rowY + 56 > 1004) break;
-      widgets::textField(wid("ce.bntext", static_cast<int>(i)), {x, rowY, w - 236, 56}, b.text, "Texto da faixa", 28);
+      widgets::textField(wid("ce.bntext", static_cast<int>(i)), {x, rowY, w - 304, 56}, b.text,
+                         b.image.empty() ? "Texto da faixa" : "Texto (opcional)", 28);
+      if (pictureButton(wid("ce.bnimg", static_cast<int>(i)), {x + w - 296, rowY, 60, 56}, b.image))
+        pickBannerPicture(app, static_cast<int>(i));
       if (swatchButton(wid("ce.bnbg", static_cast<int>(i)), {x + w - 228, rowY, 76, 56}, b.background)) openColor(app, "Fundo da faixa", &b.background);
       if (swatchButton(wid("ce.bnfg", static_cast<int>(i)), {x + w - 144, rowY, 76, 56}, b.color)) openColor(app, "Texto da faixa", &b.color);
       widgets::ButtonOpts rm;
@@ -585,6 +592,49 @@ class ClubEditorScreen : public Screen {
     if (remove >= 0) banners.erase(banners.begin() + remove);
     drawWrapped("Cores, bandeiras e faixas valem para a torcida deste clube em todas as partidas (em casa e fora).",
                 {64, 892, 1000, 60}, ts(Face::Body, 19, theme::textMuted), 1.25f);
+  }
+
+  // Picture button of a banner row: the picture itself when there is one
+  // (whole, centred), else the image icon.
+  bool pictureButton(WidgetId id, Rectangle r, const std::string& file) {
+    widgets::ButtonOpts o;
+    o.icon = file.empty() ? Icon::Image : Icon::None;
+    bool hit = widgets::button(id, r, "", o);
+    if (!file.empty()) {
+      Rectangle box = draw::shrink(r, 8);
+      if (const Texture2D* t = textures().get(file, 256)) {
+        float s = std::min(box.width / static_cast<float>(t->width), box.height / static_cast<float>(t->height));
+        Rectangle dst{box.x + (box.width - t->width * s) / 2, box.y + (box.height - t->height * s) / 2, t->width * s, t->height * s};
+        DrawTexturePro(*t, {0, 0, static_cast<float>(t->width), static_cast<float>(t->height)}, dst, {0, 0}, 0, WHITE);
+      } else {
+        drawIcon(Icon::Warning, draw::shrink(r, 14), theme::warning);  // the file is gone: the banner shows its text only
+      }
+    }
+    return hit;
+  }
+
+  // Picture of banner `index` from the media library ("Nenhum" removes it).
+  // The callback finds the banner again by position (the picker is modal).
+  void pickBannerPicture(App& app, int index) {
+    auto& banners = club_.matchday.banners;
+    if (index < 0 || index >= static_cast<int>(banners.size())) return;
+    pickMedia(app, "Imagem da faixa", {MediaKind::BannerImage, MediaKind::Crest, MediaKind::AdBoard, MediaKind::LeagueLogo,
+                                       MediaKind::Background, MediaKind::StadiumPhoto},
+              banners[static_cast<size_t>(index)].image, true, [this, index](const MediaItem* m) {
+                auto& list = club_.matchday.banners;
+                if (index >= static_cast<int>(list.size())) return;
+                list[static_cast<size_t>(index)].image = m ? m->file : std::string();
+              });
+  }
+
+  // Tour: the first banner picture of the library on banner `index`.
+  bool tourBannerPicture(int index) {
+    auto& banners = club_.matchday.banners;
+    if (!app_ || index < 0 || index >= static_cast<int>(banners.size())) return false;
+    std::vector<const MediaItem*> items = app_->media().items(MediaKind::BannerImage);
+    if (items.empty()) return false;
+    banners[static_cast<size_t>(index)].image = items.front()->file;
+    return true;
   }
 
   // New banner with the club name in its colours (alternating with the
@@ -792,6 +842,7 @@ class ClubEditorScreen : public Screen {
   std::string clubId_;
   int tab_ = 0;
   bool loaded_ = false;
+  App* app_ = nullptr;  // set on enter (tour commands)
   bool isNew_ = false;
   Club club_;
   std::string saved_;
