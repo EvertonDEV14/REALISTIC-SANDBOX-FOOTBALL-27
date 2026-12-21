@@ -3,7 +3,8 @@
 // below, with a red arrow pointing down; the free kick being aimed has the big
 // square round the ball and the small one where the foot will meet it; the
 // player's penalty has a slim bar at the bottom (the taker's style, what is
-// happening, the keys) and no side panel.
+// happening, the keys) and no side panel; a replay has nothing of the match
+// HUD over it, not even the scoreboard (a scene keeps the scoreboard).
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -360,4 +361,84 @@ TEST_CASE("HUD desenhado: pênalti do jogador — faixa embaixo com o estilo do 
   CHECK(line > static_cast<int>(bar.width * 0.4f));
   CHECK(style > 40);
   CHECK(side == 0);
+}
+
+TEST_CASE("HUD desenhado: no replay nada do HUD da partida, nem o placar nem o painel do gol; numa cena o placar fica") {
+  if (!rsftest::uiWindow()) return;
+  Database& db = drawDb();
+  MatchConfig cfg;
+  const Club* h = db.club("bra-flamengo");
+  const Club* a = db.club("bra-palmeiras");
+  REQUIRE(h && a);
+  cfg.teams[0] = makeTeamSheet(db, *h, "home", autoLineup(db.squad(h->id), formationById("4-3-3"), 9));
+  cfg.teams[1] = makeTeamSheet(db, *a, "away", autoLineup(db.squad(a->id), formationById("4-4-2"), 9));
+  cfg.humanTeam = -1;
+  cfg.cpuSubstitutions = false;
+  cfg.halfMinutes = 5.0f;
+  cfg.seed = 37;
+  Match m(cfg);
+  matchday::MatchBundle b;
+  b.config = cfg;
+  b.clubIds = {"bra-flamengo", "bra-palmeiras"};
+  b.names = {"Flamengo", "Palmeiras"};
+  b.shortNames = {"FLA", "PAL"};
+  b.colors = {Rgb{200, 16, 46}, Rgb{0, 104, 56}};
+  b.textColors = {Rgb{255, 255, 255}, Rgb{255, 255, 255}};
+  b.competition = "Amistoso";
+  matchday::MatchHud hud;
+  hud.init(b, db);
+  // a goal (recorded as Match::onGoal does): its card open under the scoreboard
+  GoalRecord g;
+  g.team = 0;
+  g.scorer = 9;
+  g.minute = 12;
+  const Player& scorer = m.players[9].info;
+  g.scorerName = scorer.shortName.empty() ? scorer.name : scorer.shortName;
+  m.teams[0].score++;
+  m.stats.goals.push_back(g);
+  for (int k = 0; k < 90; ++k) hud.update(m, 1.0f / 60.0f);  // 1.5 s: fully open
+  REQUIRE(hud.goalCardActive());
+
+  HudPrefs prefs;  // everything on
+  prefs.opacity = 1.0f;
+  controls::HumanController hc;
+  controls::ControlMap map;
+  Camera3D cam{};
+  cam.position = {0.0f, 30.0f, 40.0f};
+  cam.up = {0.0f, 1.0f, 0.0f};
+  cam.fovy = 30.0f;
+  HudShot live([&] { hud.draw(m, hc, map, cam, prefs, false); });
+  HudShot scene([&] { hud.draw(m, hc, map, cam, prefs, false, matchday::HudMode::Scene); });
+  HudShot replay([&] { hud.draw(m, hc, map, cam, prefs, false, matchday::HudMode::Replay); });
+  REQUIRE(live.ok());
+  REQUIRE(scene.ok());
+  REQUIRE(replay.ok());
+
+  auto lit = [](Color p) { return p.r + p.g + p.b > 90; };
+  auto drawn = [](Color p) { return p.r != 0 || p.g != 0 || p.b != 0; };  // anything over the black background
+  auto count = [](const HudShot& shot, Rectangle r, bool (*is)(Color)) {
+    int n = 0;
+    for (float y = r.y; y < r.y + r.height; y += 2.0f)
+      for (float x = r.x; x < r.x + r.width; x += 2.0f) n += is(shot.at(x, y)) ? 1 : 0;
+    return n;
+  };
+  const Rectangle board = matchday::hudScoreboardBox(prefs), card = matchday::hudEventArea(prefs);
+  const Rectangle screen{0.0f, 0.0f, 1920.0f, 1080.0f};
+  const int boardLive = count(live, board, lit), boardScene = count(scene, board, lit), boardReplay = count(replay, board, lit);
+  const int cardScene = count(scene, card, lit), cardReplay = count(replay, card, lit);
+  const int allLive = count(live, screen, drawn), allScene = count(scene, screen, drawn), allReplay = count(replay, screen, drawn);
+  std::printf("    placar: %d px acesos ao vivo, %d na cena, %d no replay; painel do gol: %d na cena, %d no replay\n", boardLive,
+              boardScene, boardReplay, cardScene, cardReplay);
+  std::printf("    tela toda: %d px desenhados ao vivo, %d na cena, %d no replay\n", allLive, allScene, allReplay);
+  // live play and a scene: the scoreboard (the clock, the teams, the score)
+  // and the goal card under it
+  CHECK(boardLive > 300);
+  CHECK(boardScene > 300);
+  CHECK(cardScene > 300);
+  // a scene: only those (no panels or radar)
+  CHECK(allScene < allLive);
+  // a replay: nothing at all of the match HUD
+  CHECK(boardReplay == 0);
+  CHECK(cardReplay == 0);
+  CHECK(allReplay == 0);
 }

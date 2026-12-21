@@ -226,6 +226,13 @@ em segundos reais enquanto o árbitro espera a jogada terminar. Como as paradas
 não são aceleradas, cada tempo leva um pouco mais de tempo real do que a
 duração escolhida.
 
+Durante os replays (do gol e da falta) o placar sai da tela junto com o resto
+do HUD da partida: ficam só a etiqueta REPLAY (o ângulo, a câmera lenta e o
+andamento), a transição com o logo da competição e a tecla de pular. O placar
+some e volta enquanto a transição cobre a tela. O painel do gol, o cartão de
+substituição e os avisos do árbitro que estavam na tela esperam o replay
+acabar e continuam de onde pararam.
+
 Em **Configurações → Partida**, "Rede do gol" escolhe a rede **firme** (cede
 menos e volta rápido) ou **solta** (a bola entra mais fundo e a rede balança
 mais). Em **Configurações → Gráficos**, a textura do gramado acompanha o nível

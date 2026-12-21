@@ -718,9 +718,14 @@ void MatchScreen::frame(App& app) {
     hud_.drawSkipHint("Enter / Espaço / clique: pular apresentação");
   } else if (stage_ == Stage::Play) {
     const CineView& cv = cine_.view();
-    const bool cinematic = cine_.active() && (cv.camera || cv.wipe > 0.0f);
+    // a replay hides the whole match HUD, the scoreboard too (it goes and
+    // comes back while the transition covers the screen); a scene keeps the
+    // scoreboard and its cards
+    matchday::HudMode hudMode = matchday::HudMode::Live;
+    if (cv.replay) hudMode = matchday::HudMode::Replay;
+    else if (cine_.active() && (cv.camera || cv.wipe > 0.0f)) hudMode = matchday::HudMode::Scene;
     if (cine_.active()) hud_.drawCinematicBars(cv);
-    hud_.draw(m, session_->human(), prefs.bindings, cam_.camera(), prefs.hud, penaltyCam_, cinematic);
+    hud_.draw(m, session_->human(), prefs.bindings, cam_.camera(), prefs.hud, penaltyCam_, hudMode);
     const controls::Binding& skipKey = prefs.bindings.get(controls::Cmd::SkipScene, 0);
     if (cine_.active()) {
       // the scene's bars, tag and transition, and its skip key

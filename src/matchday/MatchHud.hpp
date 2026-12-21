@@ -58,6 +58,13 @@ struct ContactText {
 };
 ContactText freeKickContactText(Vector2 contact, bool rightFooted);
 
+// What is on screen under the match HUD (matchday/Cinematics): live play
+// gets all of it; a scene of the presentation only the scoreboard and its
+// cards (no marker, panels, radar or aim); a replay none of it, not even the
+// scoreboard: the frame shows the past (the replay's own tag, transition and
+// skip key are drawCinematic's).
+enum class HudMode : uint8_t { Live, Scene, Replay };
+
 // Minimalist broadcast-style HUD of the match: scoreboard with clock,
 // competition and added time, the goal card that opens under the scoreboard
 // (GOL! and the club, then the scorer's miniface, name, crest, minute and
@@ -75,10 +82,11 @@ class MatchHud {
   void onEvent(const match::MatchEvent& e, const match::Match& m);
   void update(const match::Match& m, float dt);
 
-  // `cinematic`: a scene of the presentation is on screen (only the
-  // scoreboard and the cards stay: no marker, panels, radar or aim).
+  // `mode`: what is on screen (HudMode). While a replay hides the scoreboard,
+  // its cards and the referee's notes wait (update) and go on from where
+  // they were when the match is back on screen.
   void draw(const match::Match& m, const controls::HumanController& hc, const controls::ControlMap& map, const Camera3D& cam,
-            const HudPrefs& prefs, bool penaltyView, bool cinematic = false);
+            const HudPrefs& prefs, bool penaltyView, HudMode mode = HudMode::Live);
   // The presentation's overlays (matchday/Cinematics): the black bars and
   // darkened edges of the cinematic shots, the replay's tag (the camera, the
   // slow motion, how far it has gone), the transition with the competition's

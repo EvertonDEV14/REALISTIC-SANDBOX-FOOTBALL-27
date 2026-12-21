@@ -273,6 +273,10 @@ void MatchHud::update(const Match& m, float dt) {
   presentGoals(m);  // also when the goal event was not seen (the records always are)
   presentSubs(m);
   time_ += dt;
+  // A replay hides the scoreboard (draw): the goal card, the substitution
+  // card, the referee's notes and the added time's highlight wait under it
+  // and go on from where they were when the match is back on screen.
+  if (m.presentation() == match::Presentation::Replay) dt = 0.0f;
   if (card_.goal >= 0 && cardAge_ < kGoalCardLength) cardAge_ = std::min(kGoalCardLength, cardAge_ + dt);
   addedFlash_ = std::min(addedFlash_ + dt, 10.0f);
   // The substitution card waits for the goal card (same place under the
@@ -763,10 +767,13 @@ void MatchHud::drawMarker(const Match& m, const Camera3D& cam, int i, float a) {
 }
 
 void MatchHud::draw(const Match& m, const controls::HumanController& hc, const controls::ControlMap& map, const Camera3D& cam,
-                    const HudPrefs& prefs, bool penaltyView, bool cinematic) {
+                    const HudPrefs& prefs, bool penaltyView, HudMode mode) {
+  // a replay: the frame shows the past, nothing of the match HUD over it
+  // (the scoreboard comes back with the match, under the transition)
+  if (mode == HudMode::Replay) return;
   float s = prefs.scale, a = prefs.opacity;
   int controlled = m.config().humanTeam >= 0 ? m.controlled() : -1;
-  if (cinematic) {
+  if (mode == HudMode::Scene) {
     // a scene of the presentation: the scoreboard and the cards only
     if (prefs.scoreboard) drawScoreboard(m, prefs, s, a);
     if (prefs.messages) {

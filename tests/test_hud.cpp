@@ -403,6 +403,72 @@ TEST_CASE("HUD: o cartão de substituição espera o painel do gol e encurta qua
   CHECK(!hud.subCardActive());
 }
 
+TEST_CASE("HUD: durante o replay (placar oculto) o painel do gol, a substituição e os avisos esperam e seguem depois") {
+  MatchConfig cfg = hudConfig(29);
+  cfg.cpuSubstitutions = false;
+  Match m(cfg);
+  matchday::MatchHud hud;
+  hud.init(hudBundle(cfg), hudDb());
+  const float goalCard = matchday::MatchHud::kGoalCardLength, subCard = matchday::MatchHud::kSubCardLength;
+
+  // the goal card, 2 s in, then a replay longer than all of it: it waits
+  hud.onEvent(addGoal(m, 0, 9, 12), m);
+  hud.update(m, kDt);
+  REQUIRE(hud.goalCardActive());
+  advance(hud, m, 2.0f);
+  m.setPresentation(Presentation::Replay);
+  advance(hud, m, goalCard + 4.0f);
+  CHECK(hud.goalCardActive());
+  // back on screen it has the rest of its time, no more
+  m.setPresentation(Presentation::Live);
+  advance(hud, m, goalCard - 2.0f - 0.3f);
+  CHECK(hud.goalCardActive());
+  advance(hud, m, 0.5f);
+  CHECK(!hud.goalCardActive());
+
+  // a note of the referee
+  MatchEvent off;
+  off.type = EventType::Offside;
+  off.team = 1;
+  off.player = kPlayersPerTeam + 9;
+  hud.onEvent(off, m);
+  REQUIRE(hud.messageCount() == 1u);
+  advance(hud, m, 1.0f);
+  m.setPresentation(Presentation::Replay);
+  advance(hud, m, 10.0f);
+  CHECK_EQ(hud.messageCount(), static_cast<size_t>(1));
+  m.setPresentation(Presentation::Live);
+  advance(hud, m, 1.4f);
+  CHECK_EQ(hud.messageCount(), static_cast<size_t>(1));  // 2.6 s on screen in all
+  advance(hud, m, 0.4f);
+  CHECK_EQ(hud.messageCount(), static_cast<size_t>(0));
+
+  // a substitution card
+  MatchAccess::endHalf(m);
+  REQUIRE(m.requestSubstitution(0, 8, 0) == SubCheck::Ok);
+  m.continueAfterBreak();
+  hud.update(m, kDt);
+  REQUIRE(hud.subCardActive());
+  advance(hud, m, 1.0f);
+  const float age = hud.subCardAge();
+  m.setPresentation(Presentation::Replay);
+  advance(hud, m, subCard + 4.0f);
+  CHECK(hud.subCardActive());
+  CHECK(hud.subCardAge() == age);
+  m.setPresentation(Presentation::Live);
+  advance(hud, m, subCard - age - 0.2f);
+  CHECK(hud.subCardActive());
+  advance(hud, m, 0.4f);
+  CHECK(!hud.subCardActive());
+
+  // a scene (not a replay) shows the scoreboard: nothing waits for it
+  hud.onEvent(off, m);
+  REQUIRE(hud.messageCount() == 1u);
+  m.setPresentation(Presentation::Scene);
+  advance(hud, m, 3.0f);
+  CHECK_EQ(hud.messageCount(), static_cast<size_t>(0));
+}
+
 TEST_CASE("HUD: painel do gol e avisos ficam sob o placar, fora do centro da tela") {
   HudPrefs h;
   for (float scale : {0.75f, 1.0f, 1.3f})
