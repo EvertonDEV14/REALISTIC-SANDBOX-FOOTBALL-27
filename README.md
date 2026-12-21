@@ -5,12 +5,18 @@ Simulador de futebol em estilo *sandbox*, feito em **C++20** com **raylib**,
 2026**, a **Premier League 2026/27** e **La Liga 2026/27**, com 60 clubes e cerca
 de 1.700 jogadores reais. Todas as avaliações são estimativas próprias do jogo.
 
-> Status: **Etapa 2.5 — Refinamento das partidas** (sobre a Etapa 2 — Sistema
-> de partidas). Prontos: partida jogável em 3D pela Partida Rápida (física da
-> bola, controles, IA, regras, árbitro, estádios, torcida, apresentação e
-> resumo), editores de clubes, estádios, jogadores, rostos, cabelo, bolas,
-> chuteiras e sons, e o que é editado vale automaticamente nas partidas. A
-> Etapa 2.5 refinou gramado, passes, bola nas mãos, animações, modelos dos
+> Status: **Etapa 3 — Expansão de gameplay, cenas cinematográficas e sistemas
+> táticos** (em andamento, sobre as Etapas 2 e 2.5). Prontos: partida jogável
+> em 3D pela Partida Rápida (física da bola, controles, IA, regras, árbitro,
+> estádios, torcida, apresentação e resumo), editores de clubes, estádios,
+> jogadores, rostos, cabelo, bolas, chuteiras, placas de publicidade e sons, e
+> o que é editado vale automaticamente nas partidas. A Etapa 3 trouxe a falta
+> com mira e efeito, o pênalti com estilos por jogador, a tática na pausa
+> (formação livre, funções e substituições), as cenas cinematográficas, os
+> replays do gol e da falta e o relógio a 1 segundo de jogo por segundo real
+> nas paradas mostradas por inteiro; ainda faltam a confusão entre jogadores
+> nas cenas de cartão e o cobrador do escanteio buscando a bola. A Etapa 2.5
+> refinou gramado, passes, bola nas mãos, animações, modelos dos
 > jogadores e da torcida, goleiros, reinícios, câmeras, HUD, rede do gol,
 > áudio da torcida e o fim dos acréscimos — veja
 > [`docs/RELATORIO-ETAPA2.5.md`](docs/RELATORIO-ETAPA2.5.md). O Modo Carreira
@@ -67,7 +73,7 @@ Partida (teclado e mouse; todos os comandos podem ser trocados em
 | Pressão do companheiro / saída do goleiro | C / Q |
 | Pausar | Esc ou P |
 | Radar / câmera aberta ou próxima | Tab / V |
-| Pular a preparação de uma bola parada (falta, pênalti) | Enter |
+| Pular a cena ou o replay na tela, ou a preparação de uma bola parada | Enter |
 | Estilo do pênalti só nesta cobrança (o de cada jogador fica no editor) | T |
 | Diagnóstico de desempenho | F3 |
 

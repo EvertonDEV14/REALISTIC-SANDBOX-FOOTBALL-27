@@ -36,6 +36,9 @@ CONTROLES DA PARTIDA (padrão; troque em Configurações > Controles)
 - E: trocar de jogador. Sem a bola: botão esquerdo pressiona, botão direito
   contém, C chama a pressão de um companheiro, Q faz o goleiro sair.
 - Esc ou P: pausa. Tab: radar. V: câmera aberta ou próxima.
+- Enter: pula a cena ou o replay na tela (o cartão, só depois de 2,5 s) ou a
+  preparação de uma bola parada (o cobrador vai direto para a marca).
+- T: troca o estilo do pênalti só nesta cobrança.
 - Cobranças do seu time (saída de bola, lateral, escanteio, tiro de meta,
   falta e pênalti): você controla o cobrador e a partida espera a cobrança;
   a tela mostra quais teclas usar.
@@ -43,6 +46,16 @@ CONTROLES DA PARTIDA (padrão; troque em Configurações > Controles)
   (9,15 m na falta e no escanteio, 2 m no lateral, fora da área no tiro de
   meta e no pênalti) e se afasta sozinho se estiver perto da bola. Ninguém
   disputa a bola com o goleiro que a segura nas mãos.
+- Falta direta perto da área: a câmera fica atrás da bola; o cursor mira no
+  gol e as teclas de movimento escolhem onde o pé toca a bola (o efeito);
+  uma linha mostra a trajetória. Segure o chute para a força.
+- Pênalti a favor: um círculo em volta da bola cresce e diminui; o tamanho
+  dele quando você solta o chute decide a precisão. Mire com o mouse ou com
+  W A S D. Pênalti contra: as teclas de movimento escolhem o salto do goleiro.
+- Esc > Tática e substituições (no intervalo, botão Táticas): arraste os
+  jogadores para qualquer lugar do campo (a posição é identificada pela
+  zona), escolha a função de cada um e faça substituições (5 em até 3
+  paradas; a troca é feita na parada seguinte).
 - Escanteio: a câmera mostra o cobrador, a bola e a área e acompanha o
   cruzamento. Pênalti: a câmera fica atrás do cobrador, acompanha a bola até
   o lance terminar (gol, defesa ou bola fora) e volta suavemente ao jogo.
@@ -51,6 +64,14 @@ CONTROLES DA PARTIDA (padrão; troque em Configurações > Controles)
   ataque são concluídos; com a bola no meio-campo o apito é imediato).
 - Configurações > Partida > Rede do gol: firme (cede menos e volta rápido)
   ou solta (a bola entra mais fundo e a rede balança mais).
+- Configurações > Partida > Cenas cinematográficas (Completas, Essenciais ou
+  Desligadas) e Replays (Gols e faltas, Só gols ou Desligados).
+- Relógio: com a bola em jogo ele corre na velocidade da duração escolhida.
+  Nas paradas mostradas por inteiro (comemoração do gol, cartão, chance
+  decisiva perdida, preparação e cobrança de pênalti, falta e escanteio, e
+  qualquer cena na tela) corre a 1 segundo de jogo por segundo real e volta
+  sozinho ao normal depois. No replay ele fica congelado e o placar sai da
+  tela (volta quando o replay termina).
 - F3: diagnóstico de desempenho (FPS, tempo de quadro, triângulos, níveis de
   detalhe, torcida e sombras).
 
@@ -67,13 +88,37 @@ Configurações, carreiras, clubes editados e arquivos importados ficam na pasta
 "saves", ao lado do executável. Se essa pasta não puder ser gravada, o jogo usa
 %APPDATA%\RealisticSandboxFootball27. Para levar seu progresso para outro PC, copie a pasta "saves".
 
-ETAPA ATUAL (Etapa 2.5 — refinamento do sistema de partidas)
+ETAPA ATUAL (Etapa 3 — expansão de gameplay, cenas cinematográficas e
+sistemas táticos; em andamento)
 Disponível: Partida Rápida com a partida jogável em 3D (bola com física,
 controles, IA, regras, árbitro, cartões, estádio, torcida, apresentação, HUD,
 intervalo e resumo), Personalização (clubes, elencos, jogadores, rostos,
-cabelo, estádios, bolas, chuteiras, sons e arquivos importados, usados
-automaticamente nas partidas) e Configurações de vídeo, gráficos, áudio,
-controles, partida, câmera e HUD.
+cabelo, estádios, bolas, chuteiras, placas de publicidade, sons e arquivos
+importados, usados automaticamente nas partidas) e Configurações de vídeo,
+gráficos, áudio, controles, partida, câmera e HUD.
+Novidades desde a Etapa 2.5:
+- Falta: o cobrador busca e ajeita a bola; mira no gol, ponto de contato na
+  bola (efeito), pé preferido e linha da trajetória.
+- Pênalti: seis estilos (cada jogador tem o seu, escolhido no editor de
+  jogadores), círculo de precisão, mira que pode ser escondida e goleiro que
+  pode cair antes.
+- Tática na pausa e no intervalo: formação livre, funções por posição e
+  substituições, com o cartão de substituição no estilo de transmissão.
+- Cenas cinematográficas: cartões (o expulso sai andando), comemoração do gol
+  e torcida, chances perdidas e preparação de faltas, escanteios, laterais,
+  tiros de meta e pênaltis.
+- Replays do gol e da falta que valeu cartão, com a transição do logo da
+  competição (marca própria RSF 27 nos amistosos) e câmera lenta.
+- Relógio das paradas a 1 segundo de jogo por segundo real (veja acima).
+- Placas de publicidade personalizáveis e faixas da torcida com imagem.
+- Correções: movimentação sem bola, bola que não desliza nem acelera sozinha,
+  bola que não congela no ar no fim do tempo, tiro de meta com o goleiro
+  buscando a bola, bola nas mãos do goleiro sem saltos, minifaces dos
+  goleiros e arquibancadas nos planos distantes.
+Ainda em andamento na Etapa 3: a confusão entre jogadores nas cenas de cartão
+(empurrão e o árbitro separando) e o cobrador do escanteio buscando e
+ajeitando a bola (hoje a bola já está no arco quando ele chega). Detalhes de
+tudo no README.md, incluído no pacote.
 A Etapa 2.5 refinou gramado, passes, bola nas mãos do goleiro e no lateral,
 animações (sem pés deslizando), modelos dos jogadores e da torcida, goleiros,
 reinícios, câmeras de escanteio e pênalti, apresentação dos gols, rede do
