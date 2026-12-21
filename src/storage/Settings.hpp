@@ -51,6 +51,12 @@ struct Settings {
   bool offside = true;
   std::string introLength = "normal";  // off | short | normal | long
   std::string netTension = "loose";    // firm | loose: how the goal nets are hung
+  // The cinematic scenes of the stoppages (matchday/Cinematics): full (cards,
+  // goals, missed chances, the preparation of set pieces), essential (cards,
+  // goals, decisive misses and penalties) or off; and the replays: all
+  // (goals and the fouls that drew a card), goals or off.
+  std::string cinematics = "full";  // full | essential | off
+  std::string replays = "all";      // all | goals | off
 
   // Graphics of the match (schema 2)
   std::string quality = "auto";  // auto | minimal | low | medium | high | ultra
@@ -85,6 +91,8 @@ const char* weatherLabel(const std::string& key);
 const char* timeOfDayLabel(const std::string& key);
 const char* introLengthLabel(const std::string& key);
 const char* netTensionLabel(const std::string& key);  // "Firme" / "Solta"
+const char* cinematicsLabel(const std::string& key);  // "Completas" / "Essenciais" / "Desligadas"
+const char* replaysLabel(const std::string& key);     // "Gols e faltas" / "Só gols" / "Desligados"
 float introSeconds(const std::string& key);  // 0 = no presentation
 
 Json settingsToJson(const Settings& s);

@@ -37,6 +37,7 @@ struct MatchBundle {
   std::array<Rgb, 2> textColors;
   std::array<int, 2> starPlayer{0, 0}; // starter slot of the "jogador em destaque"
   std::string competition;             // "Amistoso" or the league
+  std::string competitionId;           // the league's id, or kFriendlyCompetitionId (the replays' transition shows its logo)
   std::string stadiumName;
   std::string stadiumCity;
   MatchSounds sounds;

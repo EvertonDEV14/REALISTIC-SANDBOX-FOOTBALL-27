@@ -153,6 +153,14 @@ void MatchHud::init(const MatchBundle& b, const Database& db) {
     ti.formation = match::formationName(shape, used);
   }
   competition_ = b.competition;
+  leagueBadge_ = false;
+  if (const League* lg = db.league(b.competitionId)) {
+    leagueBadge_ = true;
+    leagueShort_ = lg->shortName.empty() ? lg->name : lg->shortName;
+    leagueImage_ = lg->logoImage;
+    leaguePrimary_ = theme::fromRgb(lg->primary);
+    leagueSecondary_ = theme::fromRgb(lg->secondary);
+  }
   stadium_ = b.stadiumName;
   city_ = b.stadiumCity;
   star_ = b.starPlayer;
@@ -755,9 +763,19 @@ void MatchHud::drawMarker(const Match& m, const Camera3D& cam, int i, float a) {
 }
 
 void MatchHud::draw(const Match& m, const controls::HumanController& hc, const controls::ControlMap& map, const Camera3D& cam,
-                    const HudPrefs& prefs, bool penaltyView) {
+                    const HudPrefs& prefs, bool penaltyView, bool cinematic) {
   float s = prefs.scale, a = prefs.opacity;
   int controlled = m.config().humanTeam >= 0 ? m.controlled() : -1;
+  if (cinematic) {
+    // a scene of the presentation: the scoreboard and the cards only
+    if (prefs.scoreboard) drawScoreboard(m, prefs, s, a);
+    if (prefs.messages) {
+      drawGoalCard(prefs, s, a);
+      drawSubCard(prefs, s, a);
+      drawMessages(prefs, s, a);
+    }
+    return;
+  }
   if (prefs.playerName && controlled >= 0 && !penaltyView) drawMarker(m, cam, controlled, a);
   if (prefs.scoreboard) drawScoreboard(m, prefs, s, a);
   // kick label from the command being charged and the modifiers held
@@ -968,12 +986,90 @@ void MatchHud::drawIntro(const MatchIntro& intro) {
   }
 }
 
-void MatchHud::drawSkipHint(const char* text) {
+void MatchHud::drawSkipHint(const char* text, bool bottom) {
   TextStyle st = ts(Face::Heading, 24, theme::textSoft);
   float w = textWidth(text, st) + 36;
-  Rectangle r{canvas::kWidth - w - 40, 40, w, 42};
+  Rectangle r{canvas::kWidth - w - 40, bottom ? canvas::kHeight - 40.0f - 42.0f - 118.0f : 40.0f, w, 42};
   draw::rounded(r, 8, Color{12, 15, 26, 200});
   drawTextBox(text, r, st, HAlign::Center);
+}
+
+void MatchHud::drawCinematic(const CineView& v, const std::string& skipKey) {
+  const Rectangle area = canvas::visibleArea();
+  // darkened edges (the dramatic shots)
+  if (v.vignette > 0.01f) {
+    auto alpha = [&](float k) { return static_cast<unsigned char>(std::clamp(k * v.vignette, 0.0f, 1.0f) * 255.0f); };
+    const float side = area.width * 0.22f, top = area.height * 0.24f;
+    draw::gradientH({area.x, area.y, side, area.height}, Color{0, 0, 0, alpha(0.85f)}, Color{0, 0, 0, 0});
+    draw::gradientH({area.x + area.width - side, area.y, side, area.height}, Color{0, 0, 0, 0}, Color{0, 0, 0, alpha(0.85f)});
+    draw::gradientV({area.x, area.y, area.width, top}, Color{0, 0, 0, alpha(0.6f)}, Color{0, 0, 0, 0});
+    draw::gradientV({area.x, area.y + area.height - top, area.width, top}, Color{0, 0, 0, 0}, Color{0, 0, 0, alpha(0.6f)});
+  }
+  // the black bars of the cinematic shots
+  if (v.letterbox > 0.01f) {
+    const float h = area.height * 0.085f * std::clamp(v.letterbox, 0.0f, 1.0f);
+    draw::rect({area.x, area.y, area.width, h}, BLACK);
+    draw::rect({area.x, area.y + area.height - h, area.width, h}, BLACK);
+  }
+  // the replay's tag: what camera, slow motion, how far it has gone
+  if (v.replay && v.wipe < 0.98f) {
+    const char* angle = cineShotLabel(v.shot);
+    TextStyle big = ts(Face::Display, 40, WHITE), small = ts(Face::BodyMedium, 22, theme::textSoft);
+    float w = std::max(260.0f, textWidth(angle, small) + 60.0f);
+    Rectangle r{area.x + area.width - w - 40.0f, area.y + 40.0f, w, 96.0f};
+    draw::shadow(r, 10, 16, Color{0, 0, 0, 120});
+    draw::slanted(r, 14.0f, Color{10, 13, 24, 225});
+    draw::slanted({r.x, r.y, 12.0f, r.height}, 4.0f, theme::lime);
+    drawTextBox("REPLAY", {r.x + 26, r.y + 6, r.width - 40, 48}, big, HAlign::Left);
+    drawTextBox(angle, {r.x + 28, r.y + 52, r.width - 40, 28}, small, HAlign::Left);
+    if (v.replaySpeed < 0.9f) {
+      TextStyle chip = ts(Face::Heading, 18, theme::textOnLime);
+      const char* slow = "CÂMERA LENTA";
+      float cw = textWidth(slow, chip) + 22.0f;
+      Rectangle c{r.x + r.width - cw - 18.0f, r.y + 14.0f, cw, 28.0f};
+      draw::rounded(c, 6, theme::lime);
+      drawTextBox(slow, c, chip, HAlign::Center);
+    }
+    Rectangle bar{r.x + 26, r.y + r.height - 10, r.width - 52, 4};
+    draw::rect(bar, Color{255, 255, 255, 50});
+    draw::rect({bar.x, bar.y, bar.width * std::clamp(v.replayProgress, 0.0f, 1.0f), bar.height}, theme::lime);
+  }
+  // the transition: two bands in the competition's colours sweep over the
+  // screen, the competition's logo in the middle while it is covered
+  if (v.wipe > 0.001f) {
+    const float f = std::clamp(v.wipe, 0.0f, 1.0f);
+    const float k = f * f * (3.0f - 2.0f * f);
+    const Color main = leagueBadge_ ? leaguePrimary_ : Color{12, 18, 34, 255};
+    const Color edge = leagueBadge_ ? leagueSecondary_ : theme::lime;
+    const float slant = area.height * 0.35f;
+    const float span = area.width + slant * 2.0f;
+    const float x1 = area.x - slant + span * k;  // the leading edge of the band
+    draw::Poly band{{area.x - slant, area.y}, {x1 + slant, area.y}, {x1, area.y + area.height}, {area.x - slant, area.y + area.height}};
+    draw::poly(band, main);
+    const float lead = 26.0f * (1.0f - k) + 6.0f;
+    draw::Poly stripe{{x1 + slant, area.y}, {x1 + slant + lead, area.y}, {x1 + lead, area.y + area.height}, {x1, area.y + area.height}};
+    if (k < 0.999f) draw::poly(stripe, edge);
+    if (k > 0.72f) {
+      const float t = std::clamp((k - 0.72f) / 0.28f, 0.0f, 1.0f);
+      const float size = 220.0f * (0.85f + 0.15f * t);
+      Rectangle box = draw::center(area, size, size);
+      if (leagueBadge_) {
+        drawLeagueBadge(leagueShort_, leaguePrimary_, leagueSecondary_, leagueImage_, box);
+      } else {
+        // an original mark for friendlies: no third-party logo
+        Vector2 c{box.x + box.width * 0.5f, box.y + box.height * 0.5f};
+        draw::circle(c, size * 0.5f, edge);
+        draw::circle(c, size * 0.44f, main);
+        drawTextBox("RSF", {box.x, c.y - size * 0.26f, box.width, size * 0.32f}, ts(Face::Display, size * 0.3f, WHITE), HAlign::Center);
+        drawTextBox("27", {box.x, c.y + size * 0.02f, box.width, size * 0.26f}, ts(Face::Display, size * 0.24f, edge), HAlign::Center);
+      }
+      drawTextBox(utf8::upper(competition_), {area.x, box.y + box.height + 18.0f, area.width, 40.0f}, ts(Face::Heading, 30, WHITE),
+                  HAlign::Center);
+    }
+  }
+  // the skip key, once the scene can be skipped
+  if (v.skippable && v.scene != SceneKind::None && !skipKey.empty() && v.wipe < 0.5f && v.camera)
+    drawSkipHint(("[" + skipKey + "] " + v.skipLabel).c_str(), true);
 }
 
 Rectangle MatchHud::drawSummary(const Match& m, bool fullTime) {

@@ -35,6 +35,15 @@ class CameraDirector {
  public:
   // Picks the shot for this frame and moves the camera.
   void update(const match::Match& m, render::MatchCamera& cam, const CameraInputs& in, float dt);
+  // Back to the main camera's shot with nothing pending: a scene of the
+  // presentation (matchday/Cinematics) had the camera, what it was showing
+  // is over; the next update picks the shot again from the match.
+  void reset() {
+    shot_ = CameraShot::Play;
+    time_ = 0.0f;
+    frozen_ = false;
+    cut_ = false;
+  }
   CameraShot shot() const { return shot_; }
   bool penaltyView() const {
     return shot_ == CameraShot::PenaltyAim || shot_ == CameraShot::PenaltyFlight || shot_ == CameraShot::PenaltyResult;

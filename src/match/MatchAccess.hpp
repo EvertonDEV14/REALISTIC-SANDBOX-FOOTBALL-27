@@ -22,6 +22,14 @@ struct MatchAccess {
     m.giveCard(player, kind);
     m.startRestart(RestartKind::FreeKick, team, spot);
   }
+  // A foul by `offender` on `victim` where the victim is, with the ball loose
+  // (no advantage): the referee's decision as in play (severity > 0.74 a
+  // yellow, > 1.18 a red; the free kick or the penalty).
+  static void foul(Match& m, int offender, int victim, float severity) {
+    m.owner = -1;
+    m.lastTeam = m.teamOf(offender);
+    m.callFoul(offender, victim, severity, false, m.players[static_cast<size_t>(victim)].body.pos);
+  }
   static void setScore(Match& m, int home, int away) {
     m.teams[0].score = home;
     m.teams[1].score = away;

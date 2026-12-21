@@ -20,6 +20,8 @@ void Settings::clamp() {
   if (timeOfDay != "day" && timeOfDay != "afternoon" && timeOfDay != "evening" && timeOfDay != "night") timeOfDay = "night";
   if (introLength != "off" && introLength != "short" && introLength != "normal" && introLength != "long") introLength = "normal";
   if (netTension != "firm" && netTension != "loose") netTension = "loose";
+  if (cinematics != "full" && cinematics != "essential" && cinematics != "off") cinematics = "full";
+  if (replays != "all" && replays != "goals" && replays != "off") replays = "all";
   if (quality != "auto" && quality != "minimal" && quality != "low" && quality != "medium" && quality != "high" && quality != "ultra")
     quality = "auto";
   if (autoQualityCap != "minimal" && autoQualityCap != "low" && autoQualityCap != "medium" && autoQualityCap != "high") {
@@ -89,6 +91,18 @@ const char* timeOfDayLabel(const std::string& k) {
 
 const char* netTensionLabel(const std::string& k) { return k == "firm" ? "Firme" : "Solta"; }
 
+const char* cinematicsLabel(const std::string& k) {
+  if (k == "essential") return "Essenciais";
+  if (k == "off") return "Desligadas";
+  return "Completas";
+}
+
+const char* replaysLabel(const std::string& k) {
+  if (k == "goals") return "Só gols";
+  if (k == "off") return "Desligados";
+  return "Gols e faltas";
+}
+
 const char* introLengthLabel(const std::string& k) {
   if (k == "off") return "Desligada";
   if (k == "short") return "Curta";
@@ -155,7 +169,9 @@ Json settingsToJson(const Settings& s) {
                 {"timeOfDay", s.timeOfDay},
                 {"offside", s.offside},
                 {"introLength", s.introLength},
-                {"netTension", s.netTension}}},
+                {"netTension", s.netTension},
+                {"cinematics", s.cinematics},
+                {"replays", s.replays}}},
               {"graphics",
                {{"quality", s.quality},
                 {"renderScale", s.renderScale},
@@ -200,6 +216,8 @@ Settings settingsFromJson(const Json& j, const Settings& base) {
     s.offside = jbool(*m, "offside", s.offside);
     s.introLength = jstr(*m, "introLength", s.introLength);
     s.netTension = jstr(*m, "netTension", s.netTension);
+    s.cinematics = jstr(*m, "cinematics", s.cinematics);
+    s.replays = jstr(*m, "replays", s.replays);
   }
   if (const Json* g = jobj(j, "graphics")) {
     s.quality = jstr(*g, "quality", s.quality);

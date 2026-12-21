@@ -1,0 +1,1295 @@
+#include "matchday/Cinematics.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "raymath.h"
+
+namespace rsf::matchday {
+
+using match::Body;
+using match::Ceremony;
+using match::CeremonyKind;
+using match::EventType;
+using match::KickType;
+using match::Match;
+using match::MatchEvent;
+using match::Phase;
+using match::PrepStage;
+using match::RestartKind;
+using match::RestartState;
+using match::kGoalHalfWidth;
+using match::kHalfLength;
+using match::kHalfWidth;
+
+CinematicLevel cinematicLevelFromKey(const std::string& key) {
+  if (key == "off") return CinematicLevel::Off;
+  if (key == "essential") return CinematicLevel::Essential;
+  return CinematicLevel::Full;
+}
+
+ReplayLevel replayLevelFromKey(const std::string& key) {
+  if (key == "off") return ReplayLevel::Off;
+  if (key == "goals") return ReplayLevel::Goals;
+  return ReplayLevel::GoalsAndFouls;
+}
+
+const char* sceneKindLabel(SceneKind k) {
+  switch (k) {
+    case SceneKind::Card: return "Cartão";
+    case SceneKind::FoulReplay: return "Replay da falta";
+    case SceneKind::Goal: return "Comemoração do gol";
+    case SceneKind::GoalReplay: return "Replay do gol";
+    case SceneKind::Miss: return "Chance perdida";
+    case SceneKind::CornerPrep: return "Preparação do escanteio";
+    case SceneKind::ThrowInPrep: return "Preparação do lateral";
+    case SceneKind::GoalKickPrep: return "Preparação do tiro de meta";
+    case SceneKind::PenaltyPrep: return "Preparação do pênalti";
+    default: return "Jogo";
+  }
+}
+
+const char* cineShotLabel(CineShot s) {
+  switch (s) {
+    case CineShot::CardTwoShot: return "Árbitro e jogador";
+    case CineShot::CardShown: return "O cartão";
+    case CineShot::CardReaction: return "A reação";
+    case CineShot::CardWalkAway: return "De volta ao lugar";
+    case CineShot::CardSentOff: return "Expulso: deixando o campo";
+    case CineShot::GoalScorer: return "O autor do gol";
+    case CineShot::GoalTeammates: return "Os companheiros";
+    case CineShot::GoalCrowd: return "A torcida";
+    case CineShot::ReplayBroadcast: return "Câmera principal";
+    case CineShot::ReplayBehindGoal: return "Câmera atrás do gol";
+    case CineShot::ReplaySide: return "Câmera lateral";
+    case CineShot::ReplayCloseUp: return "Close na finalização";
+    case CineShot::ReplayCinematic: return "Câmera cinematográfica";
+    case CineShot::ReplayReverse: return "Ângulo invertido";
+    case CineShot::MissReaction: return "A reação";
+    case CineShot::MissDecisive: return "A chance decisiva";
+    case CineShot::PrepTaker: return "O cobrador";
+    case CineShot::PrepPlacing: return "Ajeitando a bola";
+    case CineShot::PrepStepBack: return "Voltando para a corrida";
+    case CineShot::PrepKeeper: return "O goleiro";
+    case CineShot::PrepBall: return "A bola na marca";
+    case CineShot::PrepPickUp: return "A bola nas mãos";
+    default: return "";
+  }
+}
+
+namespace {
+
+// the replays' transition: rising over the screen, holding it (the logo),
+// clearing; the way back is the same
+constexpr float kWipeIn = 0.45f;
+constexpr float kWipeHold = 0.4f;
+constexpr float kWipeClear = 0.4f;
+constexpr float kSettleMax = 0.6f;  // the kick-off is set behind the transition within this
+// the moments kept for the replays (seconds of match before and after)
+constexpr float kFoulBefore = 2.6f, kFoulAfter = 1.0f;
+constexpr float kGoalBefore = 7.0f, kGoalAfter = 1.8f;
+// a card is replayed only if it was given for this foul (not long after it)
+constexpr float kFoulCardWindow = 25.0f;
+// the cameras stay inside the advertising boards
+constexpr float kInsideX = kHalfLength + 3.7f, kInsideZ = kHalfWidth + 3.7f;
+
+Vector3 v3(Vector2 g, float h) { return Vector3{g.x, h, g.y}; }
+Vector2 g2(Vector3 p) { return Vector2{p.x, p.z}; }
+Vector2 add(Vector2 a, Vector2 b) { return Vector2{a.x + b.x, a.y + b.y}; }
+Vector2 sub(Vector2 a, Vector2 b) { return Vector2{a.x - b.x, a.y - b.y}; }
+Vector2 mul(Vector2 a, float k) { return Vector2{a.x * k, a.y * k}; }
+Vector2 mid(Vector2 a, Vector2 b) { return Vector2{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}; }
+Vector2 unit(Vector2 v, Vector2 fallback) {
+  float l = match::len(v);
+  return l > 1e-3f ? Vector2{v.x / l, v.y / l} : fallback;
+}
+// perpendicular to d, on the side of the main camera (+Z) when it is not along the pitch
+Vector2 sideOf(Vector2 d) {
+  Vector2 n{-d.y, d.x};
+  if (n.y < 0.0f || (std::fabs(n.y) < 1e-3f && n.x < 0.0f)) n = Vector2{-n.x, -n.y};
+  return n;
+}
+Vector2 insideBoards(Vector2 p) { return Vector2{match::clampf(p.x, -kInsideX, kInsideX), match::clampf(p.y, -kInsideZ, kInsideZ)}; }
+bool onPitch(Vector2 p) { return std::fabs(p.x) < kHalfLength + 0.4f && std::fabs(p.y) < kHalfWidth + 0.4f; }
+// The camera at `want` metres from `centre`, square to `along`, on the side
+// with more room inside the boards (the main camera's side when equal).
+Vector2 roomySide(Vector2 centre, Vector2 along, float want) {
+  Vector2 n = sideOf(along);
+  Vector2 a = insideBoards(add(centre, mul(n, want))), b = insideBoards(sub(centre, mul(n, want)));
+  return match::dist(a, centre) + 1.0f >= match::dist(b, centre) ? a : b;
+}
+// Vertical field of view (degrees) that shows `halfWidth` metres either side
+// of a subject `distance` away on a screen `aspect` wide.
+float fovToFit(float halfWidth, float distance, float aspect, float lo, float hi) {
+  float v = 2.0f * std::atan(halfWidth / (std::max(0.5f, distance) * std::max(0.5f, aspect))) * RAD2DEG;
+  return match::clampf(v, lo, hi);
+}
+// ... that shows `halfHeight` metres above and below it.
+float fovForHeight(float halfHeight, float distance, float lo, float hi) {
+  return match::clampf(2.0f * std::atan(halfHeight / std::max(0.5f, distance)) * RAD2DEG, lo, hi);
+}
+
+uint32_t mix(uint32_t h) {
+  h ^= h >> 16;
+  h *= 0x7feb352dU;
+  h ^= h >> 15;
+  h *= 0x846ca68bU;
+  h ^= h >> 16;
+  return h;
+}
+float hash01(uint32_t a, uint32_t b, uint32_t c) {
+  uint32_t h = mix(a * 0x9E3779B9U ^ mix(b + 0x632BE5ABU) ^ mix(c * 0x85EBCA6BU + 1U));
+  return static_cast<float>(h >> 8) * (1.0f / 16777216.0f);
+}
+// a hand-held camera: a small, slow wander (metres)
+Vector3 handheld(float t, float amount) {
+  return Vector3{amount * (std::sin(t * 1.7f) * 0.6f + std::sin(t * 4.3f + 1.0f) * 0.25f),
+                 amount * (std::sin(t * 2.3f + 0.5f) * 0.4f + std::sin(t * 5.1f) * 0.15f),
+                 amount * (std::cos(t * 1.3f + 2.0f) * 0.6f + std::sin(t * 3.7f) * 0.2f)};
+}
+
+bool prepStage(PrepStage s) {
+  return s == PrepStage::Fetch || s == PrepStage::Carry || s == PrepStage::Place || s == PrepStage::StepBack;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// Setup, events, skip
+// ---------------------------------------------------------------------------
+
+void CinematicDirector::setup(const render::StandVolumes& stands, uint32_t seed) {
+  CinematicPrefs prefs = prefs_;
+  *this = CinematicDirector{};
+  prefs_ = prefs;
+  stands_ = stands;
+  seed_ = seed != 0 ? seed : 1U;
+}
+
+void CinematicDirector::onEvents(const std::vector<MatchEvent>& events, const Match& m) {
+  for (const MatchEvent& e : events) {
+    if (e.type != EventType::Foul) continue;
+    foul_ = Memo{};
+    foul_.time = eventTime(EventType::Foul, e.player, m.simTime());
+    foul_.player = e.player;
+    foul_.other = e.other;
+    foul_.team = e.team;
+    foul_.penalty = e.extra == 1;
+  }
+}
+
+float CinematicDirector::eventTime(EventType type, int player, float fallback) const {
+  // when it happened, to the step (the replay recorder kept it)
+  if (rec_ != nullptr) {
+    const std::vector<TimedEvent>& ev = rec_->events();
+    for (size_t k = ev.size(); k-- > 0;) {
+      if (ev[k].time < fallback - 1.0f) break;
+      if (ev[k].event.type == type && (player < 0 || ev[k].event.player == player)) return ev[k].time;
+    }
+  }
+  return fallback;
+}
+
+void CinematicDirector::onGoal(const Match& m, const match::GoalRecord& g) {
+  goal_ = Memo{};
+  goal_.time = eventTime(EventType::Goal, g.scorer, m.simTime());
+  goal_.player = g.scorer;
+  goal_.other = g.assist;
+  goal_.team = g.team;
+  goal_.end = m.attackDir(g.team);
+  goal_.penalty = g.penalty;
+  ++goals_;
+  goalReplayNext_ = prefs_.replays != ReplayLevel::Off;
+  foulReplayNext_ = false;
+  const Ceremony& c = m.ceremony();
+  if (prefs_.scenes != CinematicLevel::Off && c.kind == CeremonyKind::Goal && m.phase() == Phase::GoalPause) {
+    start(SceneKind::Goal);
+    actor_ = c.actor;
+    team_ = c.team;
+    from_ = c.actor >= 0 ? m.players[static_cast<size_t>(c.actor)].body.pos : Vector2{0.0f, 0.0f};
+    settling_ = false;
+  } else if (active()) {
+    end(Handback::Cut);  // whatever was shown gives way (the replay follows when it can)
+  }
+}
+
+void CinematicDirector::onCard(const Match& m, const match::CardRecord& r) {
+  // the foul again after the card given for it
+  foulReplayNext_ = prefs_.replays == ReplayLevel::GoalsAndFouls && foul_.time >= 0.0f && foul_.player == r.player &&
+                    m.simTime() - foul_.time < kFoulCardWindow && m.phase() != Phase::GoalPause;
+  const Ceremony& c = m.ceremony();
+  const bool shown = c.kind == CeremonyKind::Card && c.actor == r.player;
+  if (prefs_.scenes == CinematicLevel::Off || !shown || scene_ == SceneKind::Goal || scene_ == SceneKind::GoalReplay) return;
+  start(SceneKind::Card);
+  actor_ = r.player;
+  other_ = c.confrontation ? c.other : -1;
+  team_ = c.team;
+  cardKind_ = c.cardKind;
+  endedAt_ = -1.0f;
+}
+
+bool CinematicDirector::skip(Match& m) {
+  if (!active() || !view_.skippable) return false;
+  switch (scene_) {
+    case SceneKind::Card:
+      // the card shown at once, the one sent off already off the pitch; then the foul again
+      if (m.ceremony().kind == CeremonyKind::Card) m.skipCeremony();
+      if (!startFoulReplay(m)) end(Handback::Cut);
+      break;
+    case SceneKind::FoulReplay:
+    case SceneKind::GoalReplay:
+      // back to the game: a goal's kick-off set (if the transition had not set it yet)
+      if (scene_ == SceneKind::GoalReplay && m.phase() == Phase::GoalPause) m.skipCeremony();
+      foulReplayNext_ = goalReplayNext_ = false;
+      end(stage_ == ReplayStage::Reveal ? Handback::None : Handback::Cut);
+      break;
+    case SceneKind::Goal:
+      // the celebration skipped: straight to the replay (or the kick-off)
+      if (!startGoalReplay(m)) {
+        if (m.ceremony().kind == CeremonyKind::Goal || m.phase() == Phase::GoalPause) m.skipCeremony();
+        end(Handback::Cut);
+      }
+      break;
+    case SceneKind::Miss:
+      if (m.ceremony().kind == CeremonyKind::Miss) m.skipCeremony();
+      end(Handback::Smooth);
+      break;
+    case SceneKind::CornerPrep:
+    case SceneKind::GoalKickPrep:
+    case SceneKind::PenaltyPrep:
+      // the taker at his mark, the ball on the spot (people moved: a cut)
+      m.skipRestartPrep();
+      end(Handback::Cut);
+      break;
+    case SceneKind::ThrowInPrep: end(Handback::Smooth); break;
+    default: end(Handback::Smooth); break;
+  }
+  m.setPresentationHold(active() && view_.holdRestart);
+  return true;
+}
+
+void CinematicDirector::stop(Match& m) {
+  foulReplayNext_ = goalReplayNext_ = false;
+  if (active()) end(Handback::Cut);
+  m.setPresentationHold(false);
+}
+
+bool CinematicDirector::presents(RestartKind kind, int serial, float attackDepth) const {
+  if (prefs_.scenes == CinematicLevel::Off) return false;
+  if (kind == RestartKind::Penalty) return true;  // always (item 10.3)
+  if (prefs_.scenes != CinematicLevel::Full) return false;
+  float p = 0.0f;
+  switch (kind) {
+    case RestartKind::Corner: p = 0.75f; break;
+    case RestartKind::GoalKick: p = 0.40f; break;
+    case RestartKind::ThrowIn: p = attackDepth > 1.0f / 3.0f ? 0.35f : 0.22f; break;
+    default: return false;
+  }
+  return hash01(seed_, static_cast<uint32_t>(serial), static_cast<uint32_t>(kind)) < p;
+}
+
+// ---------------------------------------------------------------------------
+// Scenes: start, end, the shot
+// ---------------------------------------------------------------------------
+
+void CinematicDirector::start(SceneKind k) {
+  scene_ = k;
+  sceneT_ = shotT_ = 0.0f;
+  shot_ = CineShot::None;
+  beat_ = 0;
+  cut_ = true;
+  handback_ = Handback::None;  // a scene follows another: the match camera does not come back in between
+  actor_ = other_ = team_ = -1;
+  decisive_ = false;
+  view_ = CineView{};
+  view_.scene = k;
+}
+
+void CinematicDirector::end(Handback h) {
+  scene_ = SceneKind::None;
+  shot_ = CineShot::None;
+  view_ = CineView{};
+  segments_.clear();
+  clip_ = ReplayClip{};
+  settling_ = false;
+  handback_ = h;
+}
+
+void CinematicDirector::setShot(CineShot s) {
+  shot_ = s;
+  shotT_ = 0.0f;
+  beat_ = 0;
+  cut_ = true;
+}
+
+void CinematicDirector::aim(Vector3 pos, Vector3 target, float fov, float rate, bool xray) {
+  if (cam_ == nullptr) return;
+  if (cut_) {
+    cam_->shot(pos, target, fov, 0.0f, dt_, xray);
+    cam_->snap();
+    cut_ = false;
+  } else {
+    cam_->shot(pos, target, fov, rate, dt_, xray);
+  }
+}
+
+void CinematicDirector::focusOn(Vector3 subject, float range, float strength) {
+  if (cam_ == nullptr) return;
+  const Camera3D& c = cam_->camera();
+  Vector3 f = Vector3Normalize(Vector3Subtract(c.target, c.position));
+  float d = Vector3DotProduct(Vector3Subtract(subject, c.position), f);
+  view_.dof.on = d > 0.5f;
+  view_.dof.focus = std::max(0.5f, d);
+  view_.dof.range = range;
+  view_.dof.ramp = std::max(2.5f, d * 0.6f);
+  view_.dof.strength = strength;
+}
+
+int CinematicDirector::crowdSection(int team) const {
+  // home: the organised supporters behind the left goal; away: their block
+  // at the right end; otherwise any stand there is
+  int want = team == 1 ? render::kRight : render::kLeft;
+  if (stands_.present[static_cast<size_t>(want)]) return want;
+  static constexpr int kOrder[4] = {render::kNear, render::kFar, render::kLeft, render::kRight};
+  for (int s : kOrder)
+    if (stands_.present[static_cast<size_t>(s)]) return s;
+  return -1;
+}
+
+void CinematicDirector::defaultsFor(SceneKind k) {
+  CineView v;
+  v.scene = k;
+  v.shot = shot_;
+  v.camera = true;
+  v.skippable = true;
+  switch (k) {
+    case SceneKind::Card:
+      v.holdRestart = true;
+      v.letterbox = 1.0f;
+      v.vignette = cardKind_ >= 2 ? 0.45f : 0.2f;
+      v.skippable = sceneT_ >= kCardLock;
+      v.lockLeft = std::max(0.0f, kCardLock - sceneT_);
+      v.skipLabel = "pular o cartão";
+      break;
+    case SceneKind::Goal:
+      v.holdRestart = true;
+      v.skipLabel = goalReplayNext_ ? "ir para o replay" : "pular a comemoração";
+      break;
+    case SceneKind::FoulReplay:
+    case SceneKind::GoalReplay:
+      v.holdRestart = true;
+      v.skipLabel = "pular o replay";
+      break;
+    case SceneKind::Miss:
+      v.holdRestart = true;
+      v.letterbox = decisive_ ? 1.0f : 0.0f;
+      v.vignette = decisive_ ? 0.6f : 0.0f;
+      v.skipLabel = "pular a cena";
+      break;
+    case SceneKind::PenaltyPrep:
+      v.holdRestart = true;  // its presentation always comes before the kick (item 10.3)
+      v.letterbox = 1.0f;
+      v.skipLabel = "pular a preparação";
+      break;
+    case SceneKind::CornerPrep:
+    case SceneKind::ThrowInPrep:
+    case SceneKind::GoalKickPrep:
+      v.skipLabel = "pular a preparação";
+      break;
+    default: v.camera = false; break;
+  }
+  view_ = v;
+}
+
+// ---------------------------------------------------------------------------
+// Each frame
+// ---------------------------------------------------------------------------
+
+void CinematicDirector::capture(const Match& m, bool force) {
+  if (rec_ == nullptr || rec_->empty()) return;
+  const float now = m.simTime();
+  auto grab = [&](Memo& memo, float before, float after) {
+    if (memo.time < 0.0f || memo.captured) return;
+    if (now < memo.time + after && !force) return;
+    memo.clip = rec_->clip(memo.time - before, std::min(now, memo.time + after));
+    memo.captured = true;
+  };
+  grab(foul_, kFoulBefore, kFoulAfter);
+  grab(goal_, kGoalBefore, kGoalAfter);
+}
+
+void CinematicDirector::update(Match& m, const ReplayRecorder& rec, const render::SceneFrame& live, render::MatchCamera& cam,
+                               float dt, float aspect) {
+  rec_ = &rec;
+  cam_ = &cam;
+  dt_ = std::max(0.0f, dt);
+  aspect_ = std::max(0.5f, aspect);
+  // the goals and cards the match has just recorded (in play, or given by the tour)
+  if (!primed_) {
+    primed_ = true;
+    goalsSeen_ = m.stats.goals.size();
+    cardsSeen_ = m.stats.cards.size();
+  }
+  while (goalsSeen_ < m.stats.goals.size()) onGoal(m, m.stats.goals[goalsSeen_++]);
+  while (cardsSeen_ < m.stats.cards.size()) onCard(m, m.stats.cards[cardsSeen_++]);
+  capture(m, false);
+  if (m.phase() == Phase::HalfTime || m.phase() == Phase::FullTime) {
+    // the half is over: nothing more is shown, nothing waits
+    stop(m);
+    return;
+  }
+  sceneT_ += dt_;
+  shotT_ += dt_;
+  // a scene that ends may give way to another in the same frame (the card
+  // to its replay, a miss to the corner's preparation): the match camera
+  // does not come back for one frame in between
+  for (int pass = 0; pass < 3; ++pass) {
+    if (!active()) pollNewScenes(m);
+    if (!active()) break;
+    SceneKind before = scene_;
+    updateScene(m, live);
+    if (scene_ == before) break;
+  }
+  if (!active()) view_ = CineView{};
+  else view_.shot = shot_;
+  m.setPresentationHold(active() && view_.holdRestart);
+}
+
+void CinematicDirector::updateScene(Match& m, const render::SceneFrame& live) {
+  switch (scene_) {
+    case SceneKind::Card: updateCard(m, live); break;
+    case SceneKind::Goal: updateGoal(m, live); break;
+    case SceneKind::Miss: updateMiss(m, live); break;
+    case SceneKind::CornerPrep:
+    case SceneKind::ThrowInPrep:
+    case SceneKind::GoalKickPrep:
+    case SceneKind::PenaltyPrep: updatePrep(m, live); break;
+    case SceneKind::FoulReplay:
+    case SceneKind::GoalReplay: updateReplay(m); break;
+    default: break;
+  }
+}
+
+void CinematicDirector::pollNewScenes(Match& m) {
+  const RestartState& r = m.restart;
+  // the restart under way, noted once: its number decides whether it is shown
+  if (m.phase() == Phase::Restart) {
+    if (!restartSeen_ || r.kind != restartKind_ || match::dist(r.spot, restartSpot_) > 0.5f) {
+      restartSeen_ = true;
+      ++restartSerial_;
+      restartKind_ = r.kind;
+      restartSpot_ = r.spot;
+      restartPresented_ = false;
+      float depth = r.team >= 0 ? r.spot.x * static_cast<float>(m.attackDir(r.team)) / kHalfLength : 0.0f;
+      restartWanted_ = presents(r.kind, restartSerial_, depth);
+    }
+  } else {
+    restartSeen_ = false;
+  }
+  // 1. a replay waiting for its clip (a card or a goal shown without its
+  //    scene); a goal's, once the celebration (shown by the match camera)
+  //    is nearly over: the transition covers the screen as it ends
+  if (goalReplayNext_ && goal_.time >= 0.0f && m.simTime() >= goal_.time + kGoalAfter &&
+      (m.phase() != Phase::GoalPause || m.goalPauseLeft() <= kWipeIn + 0.15f) && startGoalReplay(m))
+    return;
+  if (foulReplayNext_ && foul_.time >= 0.0f && m.simTime() >= foul_.time + kFoulAfter && m.ceremony().kind != CeremonyKind::Card) {
+    if (m.phase() == Phase::Restart || m.phase() == Phase::Kickoff) {
+      if (startFoulReplay(m)) return;
+    } else {
+      foulReplayNext_ = false;  // play went on: too late for it
+    }
+  }
+  if (prefs_.scenes == CinematicLevel::Off) return;
+  // 2. a big chance missed, the ball out of play (never over live play)
+  const Ceremony& c = m.ceremony();
+  if (c.kind == CeremonyKind::Miss && c.actor >= 0 && m.phase() == Phase::Restart) {
+    float began = m.simTime() - c.time;
+    if (std::fabs(began - missSeen_) > 0.5f) {
+      missSeen_ = began;
+      if (c.decisive || prefs_.scenes == CinematicLevel::Full) {
+        start(SceneKind::Miss);
+        actor_ = c.actor;
+        team_ = c.team;
+        decisive_ = c.decisive;
+        return;
+      }
+    }
+  }
+  // 3. a set piece being prepared
+  if (m.phase() != Phase::Restart || !restartWanted_ || restartPresented_) return;
+  bool early = false;
+  SceneKind k = SceneKind::None;
+  switch (r.kind) {
+    case RestartKind::Corner:
+      k = SceneKind::CornerPrep;
+      early = !r.ready && (r.stage == PrepStage::None || prepStage(r.stage));
+      break;
+    case RestartKind::ThrowIn:
+      k = SceneKind::ThrowInPrep;
+      early = !r.ready;
+      break;
+    case RestartKind::GoalKick:
+      k = SceneKind::GoalKickPrep;
+      early = r.stage == PrepStage::Fetch || r.stage == PrepStage::Carry || r.stage == PrepStage::Place;
+      break;
+    case RestartKind::Penalty:
+      k = SceneKind::PenaltyPrep;
+      early = !r.ready;
+      break;
+    default: break;
+  }
+  if (k == SceneKind::None) return;
+  restartPresented_ = true;
+  if (!early) return;
+  start(k);
+  actor_ = r.taker;
+  team_ = r.team;
+  humanTaker_ = m.config().humanTeam >= 0 && r.team == m.config().humanTeam;
+  readyAt_ = -1.0f;
+}
+
+// ---------------------------------------------------------------------------
+// The card (items 2.1 to 2.5)
+// ---------------------------------------------------------------------------
+
+void CinematicDirector::updateCard(Match& m, const render::SceneFrame& live) {
+  const Ceremony& c = m.ceremony();
+  const int p = actor_;
+  if (p < 0 || p >= render::kScenePlayers) {
+    end(Handback::Smooth);
+    return;
+  }
+  const bool on = c.kind == CeremonyKind::Card && c.actor == p;
+  const bool sentOff = cardKind_ >= 2;
+  const match::MatchPlayer& mp = m.players[static_cast<size_t>(p)];
+  CineShot want = shot_;
+  if (on) {
+    const float react = cardKind_ == 3 ? 1.55f : 0.35f;
+    if (c.cardAt < 0.0f) {
+      want = CineShot::CardTwoShot;
+    } else {
+      const float t = c.time - c.cardAt;
+      if (t < react + 0.15f) want = CineShot::CardShown;
+      else if (t < react + 2.1f) want = CineShot::CardReaction;
+      else want = sentOff ? CineShot::CardSentOff : CineShot::CardWalkAway;
+    }
+  } else {
+    // the ceremony is over: the one sent off is followed until he is off the pitch
+    if (endedAt_ < 0.0f) endedAt_ = sceneT_;
+    if (sentOff && mp.leaving && onPitch(mp.body.pos) && sceneT_ - endedAt_ < 7.0f) {
+      want = CineShot::CardSentOff;
+    } else {
+      finishCard(m);
+      return;
+    }
+  }
+  if (want != shot_) setShot(want);
+  defaultsFor(SceneKind::Card);
+
+  const Body& pb = live.players[static_cast<size_t>(p)];
+  const Body& rb = live.officials[0];
+  const Vector2 P = pb.pos, R = rb.pos;
+  const float gap = match::dist(P, R);
+  const Vector2 u = unit(sub(P, R), match::fromAngle(pb.facing + PI));  // from the referee to the player
+  const Vector2 n = sideOf(u);
+  switch (shot_) {
+    case CineShot::CardTwoShot: {
+      // the referee walking up to him, both in the picture
+      Vector2 c2 = mid(P, R);
+      Vector2 cp = roomySide(c2, u, 8.5f + 0.6f * gap);
+      float d = match::dist(cp, c2);
+      aim(v3(cp, 1.75f), v3(c2, 1.35f), fovToFit(0.5f * gap + 1.4f, d, aspect_, 18.0f, 40.0f), 4.0f);
+      focusOn(v3(c2, 1.3f), 0.5f * gap + 1.0f, 0.6f);
+      break;
+    }
+    case CineShot::CardShown: {
+      // over the player's shoulder: the referee and the card held up
+      Vector2 cp = insideBoards(add(add(P, mul(u, 2.6f)), mul(n, 0.9f)));
+      aim(v3(cp, 1.8f), v3(R, 1.85f), 30.0f, 6.0f);
+      focusOn(v3(R, 1.6f), 0.7f, 1.0f);
+      break;
+    }
+    case CineShot::CardReaction: {
+      if (other_ >= 0 && other_ < render::kScenePlayers && live.active[static_cast<size_t>(other_)]) {
+        // a teammate steps in: both of them
+        Vector2 O = live.players[static_cast<size_t>(other_)].pos;
+        Vector2 c2 = mid(P, O);
+        Vector2 cp = insideBoards(add(sub(c2, mul(u, 3.6f)), mul(n, 2.2f)));
+        float half = 0.5f * match::dist(P, O) + 0.9f;
+        aim(v3(cp, 1.6f), v3(c2, 1.45f), fovToFit(half, match::dist(cp, c2), aspect_, 22.0f, 40.0f), 5.0f);
+        focusOn(v3(c2, 1.4f), half, 1.0f);
+      } else {
+        // close on his face
+        Vector2 cp = insideBoards(add(sub(P, mul(u, 2.4f)), mul(n, 1.7f)));
+        aim(v3(cp, 1.65f), v3(P, 1.62f), 24.0f, 5.0f);
+        focusOn(v3(P, 1.5f), 0.8f, 1.0f);
+      }
+      break;
+    }
+    case CineShot::CardWalkAway: {
+      // walking back to his place (or standing there, still protesting)
+      Vector2 face = match::fromAngle(pb.facing);
+      Vector2 cp = insideBoards(add(sub(P, mul(face, 5.5f)), mul(sideOf(face), 2.5f)));
+      aim(v3(cp, 1.7f), v3(P, 1.3f), 28.0f, 3.0f);
+      focusOn(v3(P, 1.3f), 1.0f, 0.8f);
+      break;
+    }
+    case CineShot::CardSentOff: {
+      // sent off (more dramatic): a long lens from ahead of him as he walks
+      // off, then wide from behind, the pitch he leaves in the picture
+      view_.vignette = 0.6f;
+      Vector2 to = unit(sub(mp.exitTo, P), match::fromAngle(pb.facing));
+      if (beat_ == 0 && shotT_ > 3.0f) {
+        beat_ = 1;
+        cut_ = true;
+      }
+      if (beat_ == 0) {
+        Vector2 cp = insideBoards(add(add(P, mul(to, 14.0f)), mul(sideOf(to), 3.0f)));
+        float d = match::dist(cp, P);
+        aim(v3(cp, 1.3f), v3(P, 1.3f), fovForHeight(1.4f, d, 9.0f, 30.0f), 3.0f);
+      } else {
+        Vector2 cp = insideBoards(add(sub(P, mul(to, 8.0f)), mul(sideOf(to), 2.0f)));
+        aim(v3(cp, 2.4f), v3(add(P, mul(to, 3.0f)), 1.0f), 34.0f, 2.5f);
+      }
+      focusOn(v3(P, 1.3f), 1.2f, 1.0f);
+      break;
+    }
+    default: break;
+  }
+}
+
+void CinematicDirector::finishCard(Match& m) {
+  if (startFoulReplay(m)) return;
+  foulReplayNext_ = false;
+  end(Handback::Smooth);
+}
+
+bool CinematicDirector::startFoulReplay(const Match& m) {
+  if (!foulReplayNext_ || foul_.time < 0.0f) return false;
+  capture(m, true);
+  foulReplayNext_ = false;
+  if (foul_.clip.empty() || foul_.clip.length() < 1.0f) return false;
+  std::vector<Segment> segs;
+  foulSegments(segs);
+  if (segs.empty()) return false;
+  replayActor_ = foul_.player;
+  replayOther_ = foul_.other;
+  replayEnd_ = 1;
+  replayKickT_ = foul_.time;
+  Vector2 a = foul_.player >= 0 ? foul_.clip.playerAt(foul_.player, foul_.time) : g2(foul_.clip.ballAt(foul_.time));
+  Vector2 b = foul_.other >= 0 ? foul_.clip.playerAt(foul_.other, foul_.time) : a;
+  replayAnchor_ = mid(a, b);
+  startReplay(SceneKind::FoulReplay, foul_.clip, std::move(segs));
+  return true;
+}
+
+void CinematicDirector::foulSegments(std::vector<Segment>& out) const {
+  const ReplayClip& c = foul_.clip;
+  const float t = foul_.time;
+  auto seg = [&](CineShot s, float a, float b, float speed) {
+    a = std::max(a, c.start());
+    b = std::min(b, c.end());
+    if (b - a > 0.3f) out.push_back(Segment{s, a, b, speed});
+  };
+  seg(CineShot::ReplayBroadcast, t - 2.0f, t + 0.6f, 1.0f);
+  seg(CineShot::ReplayReverse, t - 0.9f, t + 0.5f, 0.5f);
+  seg(CineShot::ReplayCloseUp, t - 0.5f, t + 0.4f, 0.35f);
+}
+
+// ---------------------------------------------------------------------------
+// The goal (items 3, 4 and 7)
+// ---------------------------------------------------------------------------
+
+void CinematicDirector::updateGoal(Match& m, const render::SceneFrame& live) {
+  const Ceremony& c = m.ceremony();
+  defaultsFor(SceneKind::Goal);
+  if (settling_) {
+    // no replay: the kick-off is set behind the crowd shot, then a cut to it
+    view_.holdRestart = false;
+    if (m.phase() != Phase::GoalPause || sceneT_ > 30.0f) {
+      end(Handback::Cut);
+      return;
+    }
+    if (m.ceremony().kind == CeremonyKind::Goal) m.skipCeremony();
+  } else if (c.kind != CeremonyKind::Goal || m.phase() != Phase::GoalPause) {
+    // the celebration is gone (cut short): the replay, or back to the game
+    finishGoal(m);
+    return;
+  }
+  const int s = c.kind == CeremonyKind::Goal ? c.actor : actor_;
+  if (s < 0 || s >= render::kScenePlayers) {
+    finishGoal(m);
+    return;
+  }
+  const int crowd = crowdSection(team_);
+  if (!settling_) {
+    CineShot want = shot_;
+    if (shot_ == CineShot::None) want = CineShot::GoalScorer;
+    else if (shot_ == CineShot::GoalScorer && ((c.arrived >= 0.0f && c.time - c.arrived > 1.8f) || shotT_ > 6.4f))
+      want = c.mateCount > 0 ? CineShot::GoalTeammates : CineShot::GoalCrowd;
+    else if (shot_ == CineShot::GoalTeammates && shotT_ > 2.8f) want = CineShot::GoalCrowd;
+    if (want == CineShot::GoalCrowd && crowd < 0) {
+      finishGoal(m);
+      return;
+    }
+    if (shot_ == CineShot::GoalCrowd && shotT_ > 3.0f) {
+      finishGoal(m);
+      if (scene_ != SceneKind::Goal || settling_) return;
+    }
+    if (want != shot_) setShot(want);
+  }
+  view_.shot = shot_;
+
+  const Body& sb = live.players[static_cast<size_t>(s)];
+  const Vector2 S = sb.pos;
+  const Vector2 spot = c.kind == CeremonyKind::Goal ? c.spot : S;
+  switch (shot_) {
+    case CineShot::GoalScorer: {
+      // from beyond the spot he runs to: him coming at the camera, the
+      // framing keeping his size as he comes
+      Vector2 run = unit(sub(spot, from_), unit(spot, Vector2{1.0f, 0.0f}));
+      if (match::dist(spot, from_) < 3.0f) run = unit(spot, Vector2{1.0f, 0.0f});
+      Vector2 cp = insideBoards(add(spot, mul(run, 7.5f)));
+      float d = std::max(2.0f, match::dist(cp, S));
+      aim(v3(cp, 1.4f), v3(S, 1.25f), fovForHeight(1.9f, d, 14.0f, 40.0f), 6.0f);
+      focusOn(v3(S, 1.2f), 1.2f, 0.9f);
+      break;
+    }
+    case CineShot::GoalTeammates: {
+      // round the group, the crowd behind them
+      if (shotT_ <= dt_ + 1e-4f) {
+        orbit0_ = match::angleOf(Vector2{-spot.x, -spot.y});
+        orbitDir_ = spot.y >= 0.0f ? -1.0f : 1.0f;
+      }
+      Vector2 centre = S;
+      int n = 1;
+      for (int k = 0; k < c.mateCount && k < 6; ++k) {
+        int j = c.mates[k];
+        if (j < 0 || j >= render::kScenePlayers || !live.active[static_cast<size_t>(j)]) continue;
+        Vector2 q = live.players[static_cast<size_t>(j)].pos;
+        if (match::dist(q, S) > 4.0f) continue;
+        centre = add(centre, q);
+        ++n;
+      }
+      centre = mul(centre, 1.0f / static_cast<float>(n));
+      float a = orbit0_ + orbitDir_ * 10.0f * DEG2RAD * shotT_;
+      Vector2 cp = insideBoards(add(centre, mul(match::fromAngle(a), 6.5f)));
+      aim(v3(cp, 2.0f), v3(centre, 1.2f), 34.0f, 8.0f);
+      focusOn(v3(centre, 1.2f), 1.6f, 0.8f);
+      break;
+    }
+    case CineShot::GoalCrowd: {
+      // the scoring team's fans: shouting, jumping, flags (item 7)
+      const BoundingBox& b = stands_.box[static_cast<size_t>(crowd)];
+      Vector3 target{(b.min.x + b.max.x) * 0.5f, 0.0f, (b.min.z + b.max.z) * 0.5f};
+      Vector2 into{0.0f, 0.0f};  // from the pitch into the stand
+      switch (crowd) {
+        case render::kLeft: into = Vector2{-1.0f, 0.0f}; target.x = b.max.x - 4.0f; break;
+        case render::kRight:
+          into = Vector2{1.0f, 0.0f};
+          target.x = b.min.x + 4.0f;
+          if (team_ == 1) target.z = match::clampf((std::max(b.min.z, -30.0f) + 6.0f) * 0.5f, b.min.z + 3.0f, 4.0f);  // the away block
+          break;
+        case render::kNear: into = Vector2{0.0f, 1.0f}; target.z = b.min.z + 4.0f; break;
+        default: into = Vector2{0.0f, -1.0f}; target.z = b.max.z - 4.0f; break;
+      }
+      target.y = std::min(b.max.y - 1.0f, 3.6f);
+      Vector2 t2 = g2(target);
+      // on the pitch, diagonal to the stand and clear of the goal
+      Vector2 across{-into.y, into.x};
+      Vector2 base = sub(t2, mul(into, 22.0f));
+      Vector2 a = add(base, mul(across, 13.0f)), bb = sub(base, mul(across, 13.0f));
+      auto goalClear = [&](Vector2 cp) {  // how far the line of sight passes from the goal mouth
+        if (std::fabs(into.x) < 0.5f) return 99.0f;
+        float gx = into.x > 0.0f ? kHalfLength : -kHalfLength;
+        float f = (gx - cp.x) / (t2.x - cp.x);
+        float z = cp.y + (t2.y - cp.y) * match::clampf(f, 0.0f, 1.0f);
+        return std::fabs(z) - kGoalHalfWidth;
+      };
+      Vector2 cp = goalClear(a) >= goalClear(bb) ? a : bb;
+      cp = insideBoards(cp);
+      if (std::fabs(into.x) > 0.5f) cp.x = match::clampf(cp.x, -(kHalfLength - 6.0f), kHalfLength - 6.0f);
+      else cp.y = match::clampf(cp.y, -(kHalfWidth - 6.0f), kHalfWidth - 6.0f);
+      Vector3 pos = Vector3Add(v3(cp, 1.9f), handheld(sceneT_, 0.12f));
+      float fov = 28.0f - 6.0f * match::smooth01(shotT_ / 3.0f);  // a slow push in
+      aim(pos, Vector3Add(target, handheld(sceneT_ + 7.0f, 0.25f)), fov, 5.0f);
+      focusOn(target, 8.0f, 0.35f);
+      break;
+    }
+    default: break;
+  }
+}
+
+void CinematicDirector::finishGoal(Match& m) {
+  if (startGoalReplay(m)) return;
+  goalReplayNext_ = false;
+  if (m.phase() != Phase::GoalPause) {
+    end(Handback::Cut);
+    return;
+  }
+  // no replay: the kick-off is set behind the last shot, then a cut to it
+  settling_ = true;
+  if (m.ceremony().kind == CeremonyKind::Goal) m.skipCeremony();
+  view_.holdRestart = false;
+}
+
+bool CinematicDirector::startGoalReplay(const Match& m) {
+  if (!goalReplayNext_ || goal_.time < 0.0f) return false;
+  capture(m, true);
+  goalReplayNext_ = false;
+  if (goal_.clip.empty() || goal_.clip.length() < 1.0f) return false;
+  std::vector<Segment> segs;
+  goalSegments(segs);
+  if (segs.empty()) return false;
+  startReplay(SceneKind::GoalReplay, goal_.clip, std::move(segs));
+  return true;
+}
+
+void CinematicDirector::goalSegments(std::vector<Segment>& out) const {
+  const ReplayClip& c = goal_.clip;
+  const float goalT = goal_.time;
+  // the strike: the scorer's last kick (or header) before the goal; an own
+  // goal, the last one by anybody
+  const TimedEvent* k = goal_.player >= 0 ? c.findLast(EventType::Kick, goal_.player, goalT + 1e-3f) : nullptr;
+  if (k == nullptr) k = c.findLast(EventType::Kick, -1, goalT + 1e-3f);
+  const float kickT = match::clampf(k != nullptr ? k->time : goalT - 1.0f, c.start(), goalT);
+  const int kicker = k != nullptr ? k->event.player : -1;
+  const Vector2 kickAt = kicker >= 0 ? c.playerAt(kicker, kickT) : g2(c.ballAt(kickT));
+  const Vector2 goalAt{static_cast<float>(goal_.end) * kHalfLength, 0.0f};
+  const float shotDist = match::dist(kickAt, goalAt);
+  const bool header = k != nullptr && static_cast<KickType>(k->event.extra) == KickType::Header;
+  auto seg = [&](CineShot s, float a, float b, float speed) {
+    a = std::max(a, c.start());
+    b = std::min(b, c.end());
+    if (b - a > 0.3f) out.push_back(Segment{s, a, b, speed});
+  };
+  // chosen by the situation, never at random (item 11.1)
+  if (goal_.penalty) {
+    seg(CineShot::ReplayBehindGoal, kickT - 1.2f, goalT + 0.8f, 0.6f);
+    seg(CineShot::ReplayCloseUp, kickT - 0.8f, kickT + 0.6f, 0.35f);
+    return;
+  }
+  seg(CineShot::ReplayBroadcast, kickT - 2.5f, goalT + 1.0f, 1.0f);
+  if (shotDist >= 16.0f || header) seg(CineShot::ReplayBehindGoal, kickT - 0.6f, goalT + 0.6f, 0.6f);
+  else seg(CineShot::ReplayCloseUp, kickT - 0.9f, kickT + 0.7f, 0.35f);
+  if (goals_ % 2 == 0) seg(CineShot::ReplaySide, kickT - 1.2f, goalT + 0.4f, 0.65f);
+  else seg(CineShot::ReplayCinematic, kickT - 1.0f, kickT + 0.6f, 0.3f);
+}
+
+// ---------------------------------------------------------------------------
+// The replays (items 2.5 and 11)
+// ---------------------------------------------------------------------------
+
+void CinematicDirector::startReplay(SceneKind k, const ReplayClip& clip, std::vector<Segment> segments) {
+  liveUnder_ = !(active() && view_.camera);  // no scene before it: the match camera stays until the screen is covered
+  start(k);
+  clip_ = clip;
+  segments_ = std::move(segments);
+  seg_ = 0;
+  playT_ = segments_.empty() ? clip_.start() : segments_[0].from;
+  stage_ = ReplayStage::WipeIn;
+  stageT_ = 0.0f;
+  settleAsked_ = false;
+  if (k == SceneKind::GoalReplay) {
+    // the strike: the close cameras are set round where it was struck
+    const TimedEvent* kick = goal_.player >= 0 ? clip_.findLast(EventType::Kick, goal_.player, goal_.time + 1e-3f) : nullptr;
+    if (kick == nullptr) kick = clip_.findLast(EventType::Kick, -1, goal_.time + 1e-3f);
+    replayActor_ = kick != nullptr ? kick->event.player : goal_.player;
+    replayOther_ = -1;
+    replayEnd_ = goal_.end;
+    replayKickT_ = kick != nullptr ? kick->time : goal_.time - 1.0f;
+    replayAnchor_ = replayActor_ >= 0 ? clip_.playerAt(replayActor_, replayKickT_) : g2(clip_.ballAt(replayKickT_));
+  }
+  smoothSubject_ = clip_.ballAt(playT_);
+  actor_ = replayActor_;
+}
+
+void CinematicDirector::updateReplay(Match& m) {
+  defaultsFor(scene_);
+  stageT_ += dt_;
+  // the wall time of the cameras (the progress bar)
+  float total = 0.0f, done = 0.0f;
+  for (size_t i = 0; i < segments_.size(); ++i) {
+    const Segment& s = segments_[i];
+    float w = (s.to - s.from) / std::max(0.05f, s.speed);
+    total += w;
+    if (i < seg_) done += w;
+    else if (i == seg_ && stage_ == ReplayStage::Play) done += (playT_ - s.from) / std::max(0.05f, s.speed);
+  }
+  if (stage_ == ReplayStage::WipeOut || stage_ == ReplayStage::Reveal) done = total;
+  view_.replayProgress = total > 0.0f ? match::clampf(done / total, 0.0f, 1.0f) : 0.0f;
+
+  switch (stage_) {
+    case ReplayStage::WipeIn:
+      // the transition rises over the shot on screen (the match goes on behind it)
+      view_.wipe = match::clampf(stageT_ / kWipeIn, 0.0f, 1.0f);
+      if (liveUnder_) view_.camera = false;
+      if (stageT_ >= kWipeIn) {
+        stage_ = scene_ == SceneKind::GoalReplay ? ReplayStage::Settle : ReplayStage::Cover;
+        stageT_ = 0.0f;
+      }
+      return;
+    case ReplayStage::Settle:
+      // a goal: the kick-off set while the screen is covered (a goal at the
+      // end of the half: the half ends after the replay)
+      view_.wipe = 1.0f;
+      view_.holdRestart = false;
+      if (liveUnder_) view_.camera = false;
+      if (m.phase() == Phase::GoalPause && !m.timeUp()) {
+        if (!settleAsked_) {
+          settleAsked_ = true;
+          if (m.ceremony().kind == CeremonyKind::Goal) m.skipCeremony();
+        }
+        if (stageT_ < kSettleMax) return;
+      }
+      view_.holdRestart = true;
+      stage_ = ReplayStage::Cover;
+      stageT_ = 0.0f;
+      return;
+    case ReplayStage::Cover:
+      // the logo; the replay waits at its first moment behind it
+      view_.wipe = 1.0f;
+      view_.freeze = true;
+      view_.replay = true;
+      view_.camera = true;
+      if (!segments_.empty()) {
+        cut_ = true;
+        setShot(segments_[0].shot);
+        replayCamera(segments_[0]);
+      }
+      if (stageT_ >= kWipeHold) {
+        stage_ = ReplayStage::Play;
+        stageT_ = 0.0f;
+        seg_ = 0;
+        if (!segments_.empty()) playT_ = segments_[0].from;
+      }
+      return;
+    case ReplayStage::Play: {
+      view_.freeze = true;
+      view_.replay = true;
+      view_.wipe = 1.0f - match::clampf(stageT_ / kWipeClear, 0.0f, 1.0f);
+      if (seg_ >= segments_.size()) {
+        stage_ = ReplayStage::WipeOut;
+        stageT_ = 0.0f;
+        return;
+      }
+      const Segment& s = segments_[seg_];
+      view_.replaySpeed = s.speed;
+      if (shot_ != s.shot) setShot(s.shot);
+      replayCamera(s);
+      playT_ += dt_ * s.speed;
+      if (playT_ >= s.to) {
+        if (seg_ + 1 < segments_.size()) {
+          ++seg_;
+          playT_ = segments_[seg_].from;
+          setShot(segments_[seg_].shot);
+          smoothSubject_ = clip_.ballAt(playT_);
+        } else {
+          playT_ = s.to;
+          stage_ = ReplayStage::WipeOut;
+          stageT_ = 0.0f;
+        }
+      }
+      return;
+    }
+    case ReplayStage::WipeOut:
+      // the transition back over the last moment of the replay
+      view_.freeze = true;
+      view_.replay = true;
+      view_.wipe = match::clampf(stageT_ / kWipeIn, 0.0f, 1.0f);
+      if (!segments_.empty()) replayCamera(segments_[std::min(seg_, segments_.size() - 1)]);
+      if (stageT_ >= kWipeIn) {
+        // covered: the match camera takes over with a cut, the game goes on behind
+        stage_ = ReplayStage::Reveal;
+        stageT_ = 0.0f;
+        handback_ = Handback::Cut;
+      }
+      return;
+    case ReplayStage::Reveal:
+      view_.camera = false;
+      view_.wipe = 1.0f - match::clampf(stageT_ / kWipeClear, 0.0f, 1.0f);
+      if (stageT_ >= kWipeClear) end(Handback::None);
+      return;
+  }
+}
+
+void CinematicDirector::replayCamera(const Segment& s) {
+  const bool goal = scene_ == SceneKind::GoalReplay;
+  // the subject: the ball (a goal), the two players of the foul
+  Vector3 subject;
+  if (goal) {
+    subject = clip_.ballAt(playT_);
+    subject.y = match::clampf(subject.y, 0.3f, 3.0f);
+  } else {
+    Vector2 a = replayActor_ >= 0 ? clip_.playerAt(replayActor_, playT_) : replayAnchor_;
+    Vector2 b = replayOther_ >= 0 ? clip_.playerAt(replayOther_, playT_) : a;
+    subject = v3(mid(a, b), 0.9f);
+  }
+  float k = cut_ ? 1.0f : 1.0f - std::exp(-6.0f * dt_);
+  smoothSubject_ = Vector3Lerp(smoothSubject_, subject, k);
+  const Vector3 sub3 = smoothSubject_;
+  const Vector2 sg = g2(sub3);
+  const float endX = static_cast<float>(replayEnd_) * kHalfLength;
+  switch (s.shot) {
+    case CineShot::ReplayBroadcast: {
+      // the main camera's view (from over the near stand), tighter on a foul
+      if (goal) aim(Vector3{sg.x * 0.85f, 21.0f, sg.y + 46.0f}, Vector3{sg.x, 0.8f, sg.y}, 24.0f, 4.0f, true);
+      else aim(Vector3{sg.x * 0.9f, 14.0f, sg.y + 30.0f}, Vector3{sg.x, 0.9f, sg.y}, 16.0f, 4.0f, true);
+      break;
+    }
+    case CineShot::ReplayBehindGoal: {
+      float x = static_cast<float>(replayEnd_) * std::min(kHalfLength + stands_.front - 1.0f, kHalfLength + 7.0f);
+      Vector3 pos{x, 3.4f, match::clampf(replayAnchor_.y * 0.2f, -3.0f, 3.0f)};
+      Vector3 tgt{sg.x, match::clampf(sub3.y, 0.5f, 2.5f), sg.y};
+      if (std::fabs(tgt.x) > std::fabs(endX) - 1.0f) tgt.x = endX - static_cast<float>(replayEnd_) * 1.0f;  // never behind the camera
+      aim(pos, tgt, 30.0f, 6.0f);
+      break;
+    }
+    case CineShot::ReplaySide: {
+      // low on the near touchline, turning with the ball
+      float x = match::clampf((replayAnchor_.x + endX) * 0.5f, -48.0f, 48.0f);
+      aim(Vector3{x, 1.7f, kHalfWidth + 3.4f}, Vector3{sg.x, sub3.y * 0.6f + 0.4f, sg.y}, 26.0f, 5.0f);
+      break;
+    }
+    case CineShot::ReplayCloseUp: {
+      // close on the strike (on the foul), slow motion
+      Vector2 at = replayAnchor_;
+      Vector2 dir = goal ? unit(sub(Vector2{endX, 0.0f}, at), Vector2{1.0f, 0.0f})
+                         : unit(sub(replayOther_ >= 0 ? clip_.playerAt(replayOther_, replayKickT_) : at,
+                                    replayActor_ >= 0 ? clip_.playerAt(replayActor_, replayKickT_) : at),
+                                Vector2{1.0f, 0.0f});
+      Vector2 cp = insideBoards(sub(add(at, mul(sideOf(dir), 4.2f)), mul(dir, 1.6f)));
+      Vector2 who = replayActor_ >= 0 ? clip_.playerAt(replayActor_, playT_) : at;
+      Vector3 tgt = v3(goal ? mid(who, g2(clip_.ballAt(playT_))) : sg, 0.8f);
+      aim(v3(cp, 1.0f), tgt, 30.0f, 4.0f);
+      focusOn(v3(who, 0.9f), 0.9f, 1.0f);
+      break;
+    }
+    case CineShot::ReplayCinematic: {
+      // round the scorer as he strikes it, very slow
+      if (shotT_ <= dt_ + 1e-4f) orbit0_ = match::angleOf(sub(Vector2{0.0f, kHalfWidth + 10.0f}, replayAnchor_));
+      Vector2 who = replayActor_ >= 0 ? clip_.playerAt(replayActor_, playT_) : replayAnchor_;
+      float a = orbit0_ + 0.35f * shotT_;
+      Vector2 cp = insideBoards(add(replayAnchor_, mul(match::fromAngle(a), 5.0f)));
+      aim(v3(cp, 0.9f + 0.3f * match::smooth01(shotT_ / 4.0f)), v3(who, 0.9f), 30.0f, 5.0f);
+      focusOn(v3(who, 0.9f), 0.9f, 1.0f);
+      break;
+    }
+    case CineShot::ReplayReverse: {
+      // the foul from the far side
+      Vector2 cp = insideBoards(Vector2{replayAnchor_.x + 3.0f, replayAnchor_.y - 13.0f});
+      aim(v3(cp, 2.2f), Vector3{sg.x, 0.8f, sg.y}, 24.0f, 5.0f);
+      focusOn(Vector3{sg.x, 0.8f, sg.y}, 2.0f, 0.7f);
+      break;
+    }
+    default: aim(Vector3{sg.x * 0.85f, 21.0f, sg.y + 46.0f}, sub3, 24.0f, 4.0f, true); break;
+  }
+}
+
+void CinematicDirector::fillReplay(render::SceneFrame& f) const {
+  if (clip_.empty()) return;
+  clip_.sample(playT_, f);
+}
+
+// ---------------------------------------------------------------------------
+// A big chance missed (item 13)
+// ---------------------------------------------------------------------------
+
+void CinematicDirector::updateMiss(Match& m, const render::SceneFrame& live) {
+  const Ceremony& c = m.ceremony();
+  const bool on = c.kind == CeremonyKind::Miss && c.actor == actor_;
+  const float length = decisive_ ? std::max(4.2f, on ? c.length + 0.3f : 4.2f) : 2.6f;
+  if (actor_ < 0 || actor_ >= render::kScenePlayers || sceneT_ >= length || (!on && sceneT_ > 1.2f) ||
+      (m.phase() != Phase::Restart && m.phase() != Phase::Kickoff)) {
+    end(Handback::Smooth);
+    return;
+  }
+  if (shot_ == CineShot::None) setShot(decisive_ ? CineShot::MissDecisive : CineShot::MissReaction);
+  defaultsFor(SceneKind::Miss);
+  const Body& b = live.players[static_cast<size_t>(actor_)];
+  const Vector2 S = b.pos;
+  const int t = team_ >= 0 ? team_ : m.teamOf(actor_);
+  const Vector2 goal{static_cast<float>(m.attackDir(t)) * kHalfLength, 0.0f};
+  const Vector2 toGoal = unit(sub(goal, S), Vector2{1.0f, 0.0f});
+  const Vector2 n = sideOf(toGoal);
+  if (decisive_) {
+    // low, slowly closer: him on the grass, the chance gone
+    float k = match::smooth01(sceneT_ / length);
+    float d = match::lerpf(7.5f, 4.0f, k);
+    Vector2 cp = insideBoards(add(add(S, mul(toGoal, d * 0.85f)), mul(n, d * 0.5f)));
+    aim(v3(cp, match::lerpf(0.9f, 1.1f, k)), v3(S, 0.8f), 24.0f, 4.0f);
+    focusOn(v3(S, 0.8f), 0.7f, 1.0f);
+  } else {
+    // his face: from between him and the goal
+    Vector2 cp = insideBoards(add(add(S, mul(toGoal, 4.2f)), mul(n, 2.2f)));
+    aim(v3(cp, 1.6f), v3(S, 1.45f), 26.0f, 5.0f);
+    focusOn(v3(S, 1.4f), 0.9f, 0.9f);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The preparation of set pieces (item 10)
+// ---------------------------------------------------------------------------
+
+void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
+  const RestartState& r = m.restart;
+  const bool same = m.phase() == Phase::Restart && r.kind == restartKind_ && match::dist(r.spot, restartSpot_) < 0.5f;
+  if (!same) {
+    end(Handback::Smooth);  // taken (or replaced by another restart)
+    return;
+  }
+  if (r.taker >= 0) actor_ = r.taker;
+  if (actor_ < 0 || actor_ >= render::kScenePlayers) {
+    end(Handback::Smooth);
+    return;
+  }
+  const Body& tb = live.players[static_cast<size_t>(actor_)];
+  const Vector2 T = tb.pos, B = r.spot;
+  const Vector2 attack{static_cast<float>(m.attackDir(r.team)), 0.0f};
+  CineShot want = shot_;
+
+  switch (scene_) {
+    case SceneKind::GoalKickPrep: {
+      // the keeper fetching the ball, putting it down, walking back
+      if (r.stage == PrepStage::Fetch || r.stage == PrepStage::Carry) want = CineShot::PrepTaker;
+      else if (r.stage == PrepStage::Place) want = CineShot::PrepPlacing;
+      else if (r.stage == PrepStage::StepBack) want = CineShot::PrepStepBack;
+      else {
+        end(Handback::Smooth);
+        return;
+      }
+      if (want != shot_) setShot(want);
+      defaultsFor(scene_);
+      const float endX = B.x >= 0.0f ? kHalfLength : -kHalfLength;
+      const float sz = T.y >= 0.0f ? 1.0f : -1.0f;
+      const Vector2 kick = unit(r.kickDir, Vector2{-endX / kHalfLength, 0.0f});
+      if (shot_ == CineShot::PrepTaker) {
+        // a long lens from the corner of the box
+        Vector2 cp{endX - (endX > 0.0f ? 1.0f : -1.0f) * 18.0f, sz * (match::kPenaltyAreaHalfWidth + 6.0f)};
+        float d = match::dist(cp, T);
+        aim(v3(cp, 2.4f), v3(T, 1.15f), fovForHeight(2.2f, d, 10.0f, 30.0f), 5.0f);
+        focusOn(v3(T, 1.1f), 1.5f, 0.8f);
+      } else if (shot_ == CineShot::PrepPlacing) {
+        Vector2 cp = insideBoards(add(add(B, mul(kick, 3.0f)), mul(sideOf(kick), 1.2f)));
+        aim(v3(cp, 0.65f), v3(B, 0.35f), 34.0f, 6.0f);
+        focusOn(v3(B, 0.3f), 0.6f, 1.0f);
+      } else {
+        Vector2 cp = insideBoards(add(add(B, mul(kick, 5.5f)), mul(sideOf(kick), 1.8f)));
+        aim(v3(cp, 1.4f), v3(T, 1.3f), 30.0f, 4.0f);
+        focusOn(v3(T, 1.2f), 1.0f, 0.9f);
+      }
+      break;
+    }
+    case SceneKind::CornerPrep: {
+      // a hand-held camera on the taker, the ball put down in the arc, the
+      // walk back (item 10.2)
+      const bool staged = r.stage != PrepStage::None;
+      if (r.ready || r.stage == PrepStage::Set || r.stage == PrepStage::RunUp) {
+        end(Handback::Smooth);
+        return;
+      }
+      if (staged) {
+        if (r.stage == PrepStage::Fetch || r.stage == PrepStage::Carry) want = CineShot::PrepTaker;
+        else if (r.stage == PrepStage::Place) want = CineShot::PrepPlacing;
+        else want = CineShot::PrepStepBack;
+      } else {
+        // (no preparation of its own: walking up to the ball, then over it)
+        bool there = r.placed && match::dist(T, B) < 1.6f;
+        if (shot_ == CineShot::None || shot_ == CineShot::PrepTaker) want = there && shotT_ > 1.0f ? CineShot::PrepPlacing : CineShot::PrepTaker;
+        if (shot_ == CineShot::PrepPlacing && shotT_ > 1.8f) {
+          end(Handback::Smooth);
+          return;
+        }
+      }
+      if (sceneT_ > 12.0f) {
+        end(Handback::Smooth);
+        return;
+      }
+      if (want != shot_) setShot(want);
+      defaultsFor(scene_);
+      const Vector2 in = unit(Vector2{-B.x * 0.25f, -B.y}, Vector2{0.0f, -1.0f});  // from the flag into the pitch
+      const Vector2 along = sideOf(in);
+      const Vector3 shake = handheld(sceneT_ * 1.6f, 0.05f);
+      if (shot_ == CineShot::PrepTaker) {
+        Vector2 cp = insideBoards(add(add(B, mul(in, 9.0f)), mul(along, 2.0f)));
+        aim(Vector3Add(v3(cp, 1.7f), shake), v3(T, 1.3f), 28.0f, 4.0f);
+        focusOn(v3(T, 1.3f), 1.2f, 0.9f);
+      } else if (shot_ == CineShot::PrepPlacing) {
+        Vector2 cp = insideBoards(add(add(B, mul(in, 2.6f)), mul(along, 0.8f)));
+        aim(Vector3Add(v3(cp, 0.6f), Vector3Scale(shake, 0.5f)), v3(B, 0.3f), 34.0f, 6.0f);
+        focusOn(v3(B, 0.3f), 0.6f, 1.0f);
+      } else {
+        Vector2 cp = insideBoards(add(add(B, mul(in, 6.0f)), mul(along, -1.5f)));
+        aim(Vector3Add(v3(cp, 1.5f), shake), v3(T, 1.3f), 30.0f, 4.0f);
+        focusOn(v3(T, 1.3f), 1.0f, 0.9f);
+      }
+      break;
+    }
+    case SceneKind::ThrowInPrep: {
+      // now and then: the taker walking up, the ball picked up and held
+      // overhead (item 10.1); a human taker gets the game back at once
+      if (r.ready && readyAt_ < 0.0f) readyAt_ = sceneT_;
+      if (r.ready && (humanTaker_ || sceneT_ - readyAt_ > 0.9f)) {
+        end(Handback::Smooth);
+        return;
+      }
+      if (sceneT_ > 9.0f) {
+        end(Handback::Smooth);
+        return;
+      }
+      want = r.ready ? CineShot::PrepPickUp : CineShot::PrepTaker;
+      if (want != shot_) setShot(want);
+      defaultsFor(scene_);
+      const float sz = B.y >= 0.0f ? 1.0f : -1.0f;
+      const Vector2 in{0.0f, -sz};
+      const Vector2 along = attack;
+      if (shot_ == CineShot::PrepTaker) {
+        Vector2 cp{match::clampf(B.x + along.x * 7.0f, -kHalfLength, kHalfLength), sz * (kHalfWidth + 1.5f)};
+        aim(v3(cp, 1.2f), v3(T, 1.2f), 26.0f, 4.0f);
+        focusOn(v3(T, 1.2f), 1.0f, 0.9f);
+      } else {
+        Vector2 cp = insideBoards(add(add(T, mul(in, 3.4f)), mul(along, 1.2f)));
+        aim(v3(cp, 1.5f), v3(T, 1.65f), 30.0f, 5.0f);
+        focusOn(v3(T, 1.6f), 0.8f, 1.0f);
+      }
+      break;
+    }
+    case SceneKind::PenaltyPrep: {
+      // always (item 10.3): the taker walking to his mark, the ball on the
+      // spot, the keeper on his line; then the penalty camera
+      const Vector2 goal{static_cast<float>(m.attackDir(r.team)) * kHalfLength, 0.0f};
+      const Vector2 toGoal = unit(sub(goal, B), attack);
+      const Vector2 n = sideOf(toGoal);
+      const int keeper = m.keeperOf(1 - r.team);
+      if (shot_ == CineShot::None) want = CineShot::PrepTaker;
+      else if (shot_ == CineShot::PrepTaker && shotT_ > 1.2f && (match::dist(T, r.mark) < 0.7f || shotT_ > 6.0f || r.ready))
+        want = CineShot::PrepBall;
+      else if (shot_ == CineShot::PrepBall && shotT_ > 1.4f) want = keeper >= 0 ? CineShot::PrepKeeper : CineShot::None;
+      else if (shot_ == CineShot::PrepKeeper && shotT_ > 1.5f) want = CineShot::None;
+      if (want == CineShot::None) {
+        end(Handback::Cut);  // the penalty camera cuts in
+        return;
+      }
+      if (want != shot_) setShot(want);
+      defaultsFor(scene_);
+      if (shot_ == CineShot::PrepTaker) {
+        Vector2 cp = insideBoards(add(sub(T, mul(toGoal, 3.5f)), mul(n, 0.8f)));
+        aim(v3(cp, 1.7f), v3(add(T, mul(toGoal, 2.0f)), 1.2f), 30.0f, 4.0f);
+        focusOn(v3(T, 1.3f), 1.0f, 0.9f);
+      } else if (shot_ == CineShot::PrepBall) {
+        Vector2 cp = sub(add(B, mul(n, 0.9f)), mul(toGoal, 1.8f));
+        aim(v3(cp, 0.45f), v3(B, 0.15f), 30.0f, 6.0f);
+        focusOn(v3(B, 0.12f), 0.4f, 1.0f);
+      } else {
+        Vector2 K = live.players[static_cast<size_t>(keeper)].pos;
+        Vector2 cp = sub(add(B, mul(n, 0.5f)), mul(toGoal, 2.0f));
+        aim(v3(cp, 1.6f), v3(K, 1.35f), fovForHeight(2.0f, match::dist(cp, K), 10.0f, 30.0f), 5.0f);
+        focusOn(v3(K, 1.3f), 1.0f, 1.0f);
+      }
+      break;
+    }
+    default: end(Handback::Smooth); return;
+  }
+}
+
+}  // namespace rsf::matchday

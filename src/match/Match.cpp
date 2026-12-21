@@ -312,6 +312,7 @@ void Match::step() {
   simTime_ += kDt;
   phaseTime_ += kDt;
   restartJustTaken = false;
+  if (presentationHold_) presentationHeld_ += kDt;
 
   if (phase_ == Phase::HalfTime || phase_ == Phase::FullTime) {
     // Players walk freely. The ball goes on as physics takes it (a ball in
@@ -404,7 +405,7 @@ void Match::step() {
   updateCeremony();
   officialsUpdate(*this);
 
-  if (phase_ == Phase::GoalPause && phaseTime_ > goalPauseLength()) {
+  if (phase_ == Phase::GoalPause && phaseTime_ > goalPauseLength() && !presentationHold()) {
     // a goal scored once the time was up is the last thing in the half
     if (timeUp()) endHalf();
     else setupKickoff(pendingGoalEnd_ != 0 ? (attackDir(0) == pendingGoalEnd_ ? 1 : 0) : kickoffTeam_, true);

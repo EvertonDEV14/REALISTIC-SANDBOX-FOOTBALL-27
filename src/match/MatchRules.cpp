@@ -395,7 +395,7 @@ void Match::updateRestart() {
   // Everybody must respect the distances before the ball can be played; a
   // player who cannot get clear does not hold the game up for ever.
   if (phase_ == Phase::Kickoff) {
-    if (!restart.ready && restart.timer > 1.0f && !substitutionUnderway() && !ceremonyHolds() &&
+    if (!restart.ready && restart.timer > 1.0f && !substitutionUnderway() && !ceremonyHolds() && !presentationHold() &&
         (zones::allClear(*this, kZoneTolerance) || restart.timer > kZoneWait)) {
       restart.ready = true;
       restart.readyTime = restart.timer;
@@ -422,7 +422,7 @@ void Match::updateRestart() {
     // ready at the start of his run-up, once the others have cleared the area
     bool set = restart.stage == PrepStage::Set;
     bool clearNow = zones::allClear(*this, kZoneTolerance) || restart.stageTime >= kZoneWait;
-    if (set && clearNow && !substitutionUnderway() && !ceremonyHolds()) {
+    if (set && clearNow && !substitutionUnderway() && !ceremonyHolds() && !presentationHold()) {
       restart.ready = true;
       restart.readyTime = restart.timer;
     }
@@ -457,7 +457,7 @@ void Match::updateRestart() {
     atBall = true;
   }
   bool clear = zones::allClear(*this, kZoneTolerance) || restart.timer >= minTime + kZoneWait;
-  if (atBall && restart.timer >= minTime && clear && !substitutionUnderway() && !ceremonyHolds()) {
+  if (atBall && restart.timer >= minTime && clear && !substitutionUnderway() && !ceremonyHolds() && !presentationHold()) {
     restart.ready = true;
     restart.readyTime = restart.timer;
     // a penalty: the kick, once ordered, is struck at the end of the run-up

@@ -7,6 +7,7 @@
 #include "controls/HumanController.hpp"
 #include "leagues/Database.hpp"
 #include "match/Match.hpp"
+#include "matchday/Cinematics.hpp"
 #include "matchday/MatchBuilder.hpp"
 #include "matchday/MatchIntro.hpp"
 #include "raylib.h"
@@ -74,12 +75,20 @@ class MatchHud {
   void onEvent(const match::MatchEvent& e, const match::Match& m);
   void update(const match::Match& m, float dt);
 
+  // `cinematic`: a scene of the presentation is on screen (only the
+  // scoreboard and the cards stay: no marker, panels, radar or aim).
   void draw(const match::Match& m, const controls::HumanController& hc, const controls::ControlMap& map, const Camera3D& cam,
-            const HudPrefs& prefs, bool penaltyView);
+            const HudPrefs& prefs, bool penaltyView, bool cinematic = false);
+  // The presentation's overlays (matchday/Cinematics): the black bars and
+  // darkened edges of the cinematic shots, the replay's tag (the camera, the
+  // slow motion, how far it has gone), the transition with the competition's
+  // logo (an original "RSF 27" mark for a friendly) and, when the scene can
+  // be skipped, the key that skips it.
+  void drawCinematic(const CineView& v, const std::string& skipKey);
   void drawIntro(const MatchIntro& intro);
   // Summary panel for half time / full time (content only, buttons are the screen's).
   Rectangle drawSummary(const match::Match& m, bool fullTime);
-  void drawSkipHint(const char* text);
+  void drawSkipHint(const char* text, bool bottom = false);
   void clearMessages();
 
   // Goal card and referee notes (read by the tests).
@@ -154,6 +163,10 @@ class MatchHud {
 
   std::array<TeamInfo, 2> teams_;
   std::string competition_, stadium_, city_;
+  // the competition's badge (the replays' transition)
+  bool leagueBadge_ = false;
+  std::string leagueShort_, leagueImage_;
+  Color leaguePrimary_{40, 60, 160, 255}, leagueSecondary_{255, 255, 255, 255};
   std::array<int, 2> star_{0, 0};
   std::deque<Message> messages_;
   match::RestartKind lastRestart_ = match::RestartKind::None;

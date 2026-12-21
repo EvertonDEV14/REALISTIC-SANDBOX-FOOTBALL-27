@@ -17,6 +17,7 @@
 #include "graphics/Text.hpp"
 #include "graphics/Theme.hpp"
 #include "matchday/CameraDirector.hpp"
+#include "matchday/Cinematics.hpp"
 #include "matchday/MatchBuilder.hpp"
 #include "matchday/MatchHud.hpp"
 #include "matchday/MatchIntro.hpp"
@@ -36,6 +37,11 @@ namespace rsf {
 namespace {
 
 using matchday::CameraDirector;
+using matchday::CinematicDirector;
+using matchday::CinematicPrefs;
+using matchday::CineView;
+using matchday::Handback;
+using matchday::cinematicLevelFromKey;
 using matchday::CameraInputs;
 using matchday::IntroStage;
 using matchday::MatchBundle;
@@ -47,6 +53,13 @@ using match::RestartKind;
 using Clock = std::chrono::steady_clock;
 
 float msSince(Clock::time_point t0) { return std::chrono::duration<float, std::milli>(Clock::now() - t0).count(); }
+
+matchday::CinematicPrefs cinematicPrefs(const Settings& s) {
+  matchday::CinematicPrefs p;
+  p.scenes = matchday::cinematicLevelFromKey(s.cinematics);
+  p.replays = matchday::replayLevelFromKey(s.replays);
+  return p;
+}
 
 render::CameraPrefs cameraPrefs(const Settings& s) {
   return render::CameraPrefs{s.cameraStyle, s.cameraHeight, s.cameraZoom, s.cameraSpeed};
@@ -202,6 +215,8 @@ class MatchScreen : public Screen {
   size_t subsShown_ = 0;  // substitutions whose player already has his own figure
   // shots of the match camera: the main one, corners and penalties (item 10)
   CameraDirector director_;
+  // the cinematic scenes of the stoppages and the replays (Etapa 3)
+  CinematicDirector cine_;
   Vector2 lastMouse_{-1.0f, -1.0f};  // the pointer last frame (AimInfo::pointerMoved)
   bool penaltyCam_ = false;  // a penalty shot is on screen (aim at its goal, penalty HUD)
   int penaltyDir_ = 1;
@@ -253,6 +268,8 @@ void MatchScreen::load(App& app) {
   audio_.init(as, &warnings_);
 
   cam_.setPrefs(cameraPrefs(prefs));
+  cine_.setPrefs(cinematicPrefs(prefs));
+  cine_.setup(scene_.stadium().standVolumes(), static_cast<uint32_t>(bundle_.config.seed ^ (bundle_.config.seed >> 32)));
   diagnostics_ = prefs.diagnostics;
   float secs = introSeconds(prefs.introLength);
   if (secs > 0.0f) {
@@ -303,7 +320,26 @@ controls::AimInfo MatchScreen::aimInfo() const {
 }
 
 void MatchScreen::updateCamera(float dt) {
-  const match::Match& m = session_->match();
+  match::Match& m = session_->match();
+  // a scene of the presentation has the camera while it is on screen; when
+  // it ends the match camera comes back (eased, or a cut after a transition)
+  const float aspect = static_cast<float>(GetScreenWidth()) / static_cast<float>(std::max(1, GetScreenHeight()));
+  cine_.update(m, session_->replay(), frame_, cam_, paused_ ? 0.0f : dt, aspect);
+  switch (cine_.takeHandback()) {
+    case Handback::Smooth:
+      director_.reset();
+      cam_.smoothNextChange(1.2f);
+      break;
+    case Handback::Cut:
+      director_.reset();
+      snapCamera_ = true;
+      break;
+    default: break;
+  }
+  if (cine_.view().camera) {
+    penaltyCam_ = false;
+    return;
+  }
   // the main camera, or the corner and penalty cameras with their states
   // (preparation, the kick, the ball, the outcome, back to play)
   CameraInputs in;
@@ -422,8 +458,13 @@ void MatchScreen::updatePlay(App& app, float dt) {
   bool live = stage_ == Stage::Play && !paused_ && !dialog;
   if (live && controls::pressed(map, controls::Cmd::ToggleRadar)) prefs.hud.radar = !prefs.hud.radar;
   if (live && controls::pressed(map, controls::Cmd::CameraZoom)) cam_.setZoomToggle(!cam_.zoomToggle());
-  // the preparation of a set piece, skipped: nothing else changes (Match::skipRestartPrep)
-  if (live && controls::pressed(map, controls::Cmd::SkipScene)) m.skipRestartPrep();
+  // The skip key: the scene on screen (a card only after its first 2.5 s;
+  // the match finishes what it showed), otherwise the preparation of a set
+  // piece (Match::skipRestartPrep). Nothing else changes.
+  if (live && controls::pressed(map, controls::Cmd::SkipScene)) {
+    if (cine_.active()) cine_.skip(m);
+    else m.skipRestartPrep();
+  }
   audio_.setPaused(paused_ || dialog);
 
   controls::AimInfo aim = aimInfo();
@@ -432,12 +473,16 @@ void MatchScreen::updatePlay(App& app, float dt) {
   Vector2 mouse = GetMousePosition();
   aim.pointerMoved = mouse.x != lastMouse_.x || mouse.y != lastMouse_.y;
   lastMouse_ = mouse;
-  session_->frame(dt, !paused_ && !dialog, map, aim, live);
+  // a replay holds the match still (it shows the past); a cinematic shot
+  // takes the controls away (they are relative to the camera)
+  const CineView& cv = cine_.view();
+  session_->frame(dt, !paused_ && !dialog && !cv.freeze, map, aim, live && !cv.camera);
   for (const match::MatchEvent& e : session_->frameEvents()) {
     hud_.onEvent(e, m);
     audio_.onEvent(e);
     scene_.onEvent(e);
   }
+  cine_.onEvents(session_->frameEvents(), m);
   syncFigures(app, m);
   hud_.update(m, paused_ ? 0.0f : dt);
 
@@ -449,14 +494,21 @@ void MatchScreen::updatePlay(App& app, float dt) {
   if (stage_ == Stage::Play && m.phase() == Phase::HalfTime && m.phaseTime() > 2.5f) stage_ = Stage::HalfTime;
   if (stage_ == Stage::Play && m.phase() == Phase::FullTime && m.phaseTime() > 3.0f) stage_ = Stage::FullTime;
 
+  session_->setPenaltyAimShown(prefs.hud.penaltyAim);  // (hidden, the aim still follows the mouse and the keys)
+  session_->fillFrame(frame_, time_);
   updateCamera(dt);
   audio_.setListener(cam_.camera());
   reactions_ = session_->crowd().takeReactions();
   audio_.update(dt, session_->crowd(), reactions_);
-  session_->setPenaltyAimShown(prefs.hud.penaltyAim);  // (hidden, the aim still follows the mouse and the keys)
-  session_->fillFrame(frame_, time_);
+  if (cine_.view().replay) cine_.fillReplay(frame_);  // the moment the replay shows
   if (!prefs.hud.passIndicator) frame_.passTarget = -1;
   if (paused_ || stage_ != Stage::Play) frame_.showAim = frame_.freeKickAim = false;
+  if (cine_.view().camera) {
+    // no ring under the controlled player, no aim, in a cinematic shot
+    frame_.controlled = frame_.passTarget = -1;
+    frame_.showAim = frame_.freeKickAim = frame_.penaltyRing = frame_.penaltyAim = false;
+    frame_.aimPathCount = 0;
+  }
   scene_.update(frame_, session_->crowd().mood(), paused_ ? 0.0f : dt);
   measurePerformance(app, GetFrameTime(), live);  // real frame time, not the capped dt
 }
@@ -500,7 +552,10 @@ void MatchScreen::drawWorld(App& app) {
   (void)app;
   float scale = std::clamp(bundle_.renderScale, 0.5f, 1.0f);
   float aspect = static_cast<float>(GetRenderWidth()) / static_cast<float>(std::max(1, GetRenderHeight()));
-  scene_.render(cam_.camera(), frame_, session_->crowd().mood(), cam_.visibleSections(aspect, scene_.stadium().standVolumes()), scale);
+  const CineView& cv = cine_.view();
+  const render::DofParams* dof = cv.camera && cv.dof.on ? &cv.dof : nullptr;
+  scene_.render(cam_.camera(), frame_, session_->crowd().mood(), cam_.visibleSections(aspect, scene_.stadium().standVolumes()), scale,
+                dof);
   renderMs_ = renderMs_ * 0.9f + msSince(t0) * 0.1f;
 }
 
@@ -639,15 +694,22 @@ void MatchScreen::frame(App& app) {
     hud_.drawIntro(intro_);
     hud_.drawSkipHint("Enter / Espaço / clique: pular apresentação");
   } else if (stage_ == Stage::Play) {
-    hud_.draw(m, session_->human(), prefs.bindings, cam_.camera(), prefs.hud, penaltyCam_);
-    // a set piece being prepared (the ball fetched, put down, the walk back)
-    // can be skipped: the taker is then at his mark
-    const match::PrepStage st = m.restart.stage;
-    bool preparing = m.phase() == Phase::Restart && (st == match::PrepStage::Fetch || st == match::PrepStage::Carry ||
-                                                     st == match::PrepStage::Place || st == match::PrepStage::StepBack);
+    const CineView& cv = cine_.view();
+    const bool cinematic = cine_.active() && (cv.camera || cv.wipe > 0.0f);
+    hud_.draw(m, session_->human(), prefs.bindings, cam_.camera(), prefs.hud, penaltyCam_, cinematic);
     const controls::Binding& skipKey = prefs.bindings.get(controls::Cmd::SkipScene, 0);
-    if (preparing && !paused_ && !skipKey.empty())
-      hud_.drawSkipHint(("[" + controls::bindingLabel(skipKey) + "] pular a preparação").c_str());
+    if (cine_.active()) {
+      // the scene's bars, tag and transition, and its skip key
+      hud_.drawCinematic(cv, paused_ || skipKey.empty() ? std::string() : controls::bindingLabel(skipKey));
+    } else {
+      // a set piece being prepared (the ball fetched, put down, the walk back)
+      // can be skipped: the taker is then at his mark
+      const match::PrepStage st = m.restart.stage;
+      bool preparing = m.phase() == Phase::Restart && (st == match::PrepStage::Fetch || st == match::PrepStage::Carry ||
+                                                       st == match::PrepStage::Place || st == match::PrepStage::StepBack);
+      if (preparing && !paused_ && !skipKey.empty())
+        hud_.drawSkipHint(("[" + controls::bindingLabel(skipKey) + "] pular a preparação").c_str());
+    }
     if (paused_ && !app.hasDialog()) drawPause(app);
     else if (paused_) draw::rect(canvas::visibleArea(), Color{2, 4, 12, 150});
     if (!tourTactics_.empty()) {
@@ -827,7 +889,9 @@ bool MatchScreen::command(std::string_view c) {
       if (best >= 0) m.requestSubstitution(team, who, best);
     } else if (c == "sub-stoppage" && who >= 0) {
       if (m.phase() == Phase::GoalPause) {
-        // after a goal the kick-off is the stoppage: the celebration is cut short
+        // after a goal the kick-off is the stoppage: the celebration (and its
+        // replay) cut short
+        cine_.stop(m);
         m.skipCeremony();
       } else if (m.phase() == Phase::Play) {
         Vector2 at = m.players[static_cast<size_t>(who)].body.pos;
@@ -836,6 +900,17 @@ bool MatchScreen::command(std::string_view c) {
         match::MatchAccess::startRestart(m, RestartKind::ThrowIn, 1 - team, spot);
       }
     }
+  } else if (c == "cine-off" || c == "cine-essential" || c == "cine-full") {
+    // the cinematic scenes as Configurações > Partida would set them (this match only)
+    CinematicPrefs p = cine_.prefs();
+    p.scenes = cinematicLevelFromKey(std::string(c.substr(5)));
+    cine_.setPrefs(p);
+  } else if (c == "cine-skip") {
+    // the skip key
+    if (cine_.active()) cine_.skip(m);
+    else m.skipRestartPrep();
+  } else if (c == "cine-stop") {
+    cine_.stop(m);
   } else if (c == "view-options") {
     paused_ = true;
     openViewOptions_ = true;

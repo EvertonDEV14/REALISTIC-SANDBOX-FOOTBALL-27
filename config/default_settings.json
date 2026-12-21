@@ -25,7 +25,9 @@
     "timeOfDay": "night",
     "offside": true,
     "introLength": "normal",
-    "netTension": "loose"
+    "netTension": "loose",
+    "cinematics": "full",
+    "replays": "all"
   },
   "graphics": {
     "quality": "auto",

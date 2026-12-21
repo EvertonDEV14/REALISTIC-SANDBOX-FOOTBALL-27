@@ -215,6 +215,7 @@ MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settin
   cfg.netTension = prefs.netTension == "firm" ? match::NetTension::Firm : match::NetTension::Loose;
   cfg.seed = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()) | 1u;
   b.competition = competitionLabel(db, setup);
+  b.competitionId = competitionId(db, setup);
 
   // ---- scene ----
   render::SceneSetup& sc = b.scene;

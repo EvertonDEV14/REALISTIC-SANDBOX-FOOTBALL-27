@@ -30,6 +30,8 @@ const int kFpsOptions[] = {30, 60, 120, 144, 240, 0};
 const char* kWeathers[] = {"clear", "cloudy", "rain"};
 const char* kTimes[] = {"day", "afternoon", "evening", "night"};
 const char* kIntros[] = {"off", "short", "normal", "long"};
+const char* kCinematics[] = {"off", "essential", "full"};
+const char* kReplays[] = {"off", "goals", "all"};
 
 enum Tab { kVideo, kGraphics, kAudio, kControls, kMatch, kViewTab, kAbout, kTabCount };
 
@@ -411,11 +413,32 @@ class SettingsScreen : public Screen {
              "Como as redes estão presas. Firme: a rede cede pouco, volta rápido e quase não balança. Solta: a bola entra mais "
              "fundo, a rede balança mais e volta devagar. Vale para a bola dentro do gol e para o movimento da rede em todas "
              "as partidas.");
+    WidgetId idCine = wid("set.cine");
+    if (int d = widgets::selector(idCine, nextRow(list), "Cenas cinematográficas", cinematicsLabel(s.cinematics))) {
+      int i = (indexOfStr(kCinematics, 3, s.cinematics) + d + 3) % 3;
+      s.cinematics = kCinematics[i];
+      app.saveSettings();
+    }
+    describe(idCine, "Cenas cinematográficas",
+             "Câmeras de transmissão nas paradas do jogo. Completas: cartões (o árbitro, a reação, a saída do expulso), a "
+             "comemoração do gol e a torcida, as chances perdidas e a preparação de escanteios, laterais, tiros de meta e "
+             "pênaltis. Essenciais: só cartões, gols, chances decisivas e pênaltis. Desligadas: a câmera da partida mostra tudo. "
+             "Pule uma cena com a tecla Pular cena (o cartão, só depois de 2,5 s); a partida continua do ponto certo.");
+    WidgetId idReplays = wid("set.replays");
+    if (int d = widgets::selector(idReplays, nextRow(list), "Replays", replaysLabel(s.replays))) {
+      int i = (indexOfStr(kReplays, 3, s.replays) + d + 3) % 3;
+      s.replays = kReplays[i];
+      app.saveSettings();
+    }
+    describe(idReplays, "Replays",
+             "Depois de um gol: a transição com o logotipo da competição e o lance de novo por câmeras escolhidas pela jogada "
+             "(principal, atrás do gol, lateral, close na finalização, cinematográfica), com câmera lenta. Gols e faltas: também "
+             "a falta que valeu cartão. A partida fica parada durante o replay e volta exatamente de onde estava.");
     Rectangle note = nextRow(list, 96);
     widgets::card(note, Color{30, 40, 70, 200});
     drawIcon(Icon::Info, {note.x + 20, note.y + 30, 34, 34}, theme::info);
     drawWrapped("Duração, dificuldade, clima e horário são o padrão do pré-jogo de cada Partida Rápida, onde ainda podem ser "
-                "trocados. Impedimento, apresentação e rede do gol valem para todas as partidas.",
+                "trocados. Impedimento, apresentação, rede do gol, cenas e replays valem para todas as partidas.",
                 {note.x + 72, note.y + 12, note.width - 92, 76}, ts(Face::BodyMedium, 23, theme::textSoft), 1.3f);
   }
 

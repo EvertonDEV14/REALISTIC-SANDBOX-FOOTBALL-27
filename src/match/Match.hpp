@@ -310,6 +310,22 @@ class Match {
   // was one.
   bool skipCeremony();
 
+  // ---- Presentation (matchday/Cinematics) ----
+  // While a scene of the presentation is on screen (a card, a celebration,
+  // a replay, the preparation of a penalty) the restart waits for it: the
+  // kick-off or the set piece cannot be taken and a goal's pause does not
+  // end. The hold lasts at most kPresentationHoldMax of match time in one
+  // go, so that nothing is ever left waiting for good.
+  static constexpr float kPresentationHoldMax = 40.0f;
+  void setPresentationHold(bool on) {
+    presentationHold_ = on;
+    if (!on) presentationHeld_ = 0.0f;
+  }
+  bool presentationHold() const { return presentationHold_ && presentationHeld_ < kPresentationHoldMax; }
+  // A goal's pause: the seconds of it still to go (the celebration), <= 0
+  // when it would end now (0 in any other phase).
+  float goalPauseLeft() const { return phase_ == Phase::GoalPause ? goalPauseLength() - phaseTime_ : 0.0f; }
+
   // ---- State ----
   const MatchConfig& config() const { return cfg_; }
   Phase phase() const { return phase_; }
@@ -512,6 +528,8 @@ class Match {
   int pendingGoalEnd_ = 0;
   std::vector<PendingSub> pendingSubs_;
   Ceremony ceremony_;
+  bool presentationHold_ = false;   // setPresentationHold
+  float presentationHeld_ = 0.0f;   // match time it has held the restart
   // the last shot, watched until it is settled (a missed chance gets a reaction)
   struct ShotWatch {
     int shooter = -1;
