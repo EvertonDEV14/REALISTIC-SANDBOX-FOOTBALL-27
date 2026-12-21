@@ -8,6 +8,8 @@
 #include "core/Strings.hpp"
 #include "core/Utf8.hpp"
 #include "core/Version.hpp"
+#include "imports/MediaValidator.hpp"
+#include "raylib.h"
 #include "storage/Migrations.hpp"
 
 namespace rsf {
@@ -38,6 +40,8 @@ const KindInfo kKinds[kMediaKindCount] = {
     {"stadiumModel", "Modelo de estádio", "models/stadiums", MediaGroup::Model},
     {"ballModel", "Modelo de bola", "models/balls", MediaGroup::Model},
     {"bootModel", "Modelo de chuteira", "models/boots", MediaGroup::Model},
+    {"adBoard", "Placa de publicidade", "ads", MediaGroup::Image},
+    {"bannerImage", "Imagem de faixa", "banners", MediaGroup::Image},
 };
 
 constexpr long long kMaxModelExtraBytes = 200ll * 1024 * 1024;
@@ -123,7 +127,10 @@ std::optional<MediaKind> mediaKindFromKey(std::string_view key) {
   return std::nullopt;
 }
 
-bool isSupportedImageExtension(std::string_view ext) { return ext == ".png" || ext == ".jpg" || ext == ".jpeg"; }
+bool isSupportedImageExtension(std::string_view ext) {
+  return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".gif" || ext == ".qoi" ||
+         ext == ".psd";
+}
 bool isSupportedAudioExtension(std::string_view ext) {
   return ext == ".wav" || ext == ".ogg" || ext == ".mp3" || ext == ".flac";
 }
@@ -136,7 +143,7 @@ bool isSupportedExtension(MediaKind kind, std::string_view ext) {
   }
   return false;
 }
-std::string supportedImageFormatsLabel() { return "PNG, JPG"; }
+std::string supportedImageFormatsLabel() { return "PNG, JPG, BMP, TGA, GIF, QOI, PSD"; }
 std::string supportedAudioFormatsLabel() { return "WAV, OGG, MP3, FLAC"; }
 std::string supportedModelFormatsLabel() { return "GLB, GLTF, OBJ"; }
 std::string supportedFormatsLabel(MediaKind kind) {
@@ -204,6 +211,21 @@ std::optional<MediaItem> MediaLibrary::prepareImport(const AppPaths& paths, cons
     return std::nullopt;
   }
   if (ext == ".jpeg") ext = ".jpg";
+  std::vector<unsigned char> bytes;
+  std::string ioErr;
+  if (!readFileBytes(source, bytes, &ioErr)) {
+    if (err) *err = "Não foi possível copiar o arquivo: " + ioErr;
+    return std::nullopt;
+  }
+  // Images are kept as PNG or JPG, the formats every part of the game reads:
+  // BMP, TGA, GIF (first frame), QOI and PSD are converted to PNG here.
+  if (isImageKind(kind)) {
+    std::string convErr;
+    if (!normalizeImageBytes(bytes, ext, &convErr)) {
+      if (err) *err = convErr;
+      return std::nullopt;
+    }
+  }
   MediaItem m;
   m.id = id;
   m.kind = kind;
@@ -232,10 +254,7 @@ std::optional<MediaItem> MediaLibrary::prepareImport(const AppPaths& paths, cons
     else fs::remove(dest, ec);
     return std::nullopt;
   };
-  std::vector<unsigned char> bytes;
-  std::string ioErr;
-  if (!readFileBytes(source, bytes, &ioErr) || !writeFileBytes(dest, bytes.data(), bytes.size(), &ioErr))
-    return fail("Não foi possível copiar o arquivo: " + ioErr);
+  if (!writeFileBytes(dest, bytes.data(), bytes.size(), &ioErr)) return fail("Não foi possível copiar o arquivo: " + ioErr);
   m.sizeBytes = static_cast<long long>(bytes.size());
   if (model) {
     long long extra = 0;

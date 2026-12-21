@@ -144,6 +144,91 @@ bool writeStripesPng(const fs::path& file, std::string* err) {
   return ok;
 }
 
+namespace {
+// Uncompressed 32-bit TGA (top-left origin) of an RGBA image.
+bool writeTga(const fs::path& file, const Image& img, std::string* err) {
+  std::vector<unsigned char> out(18, 0);
+  out[2] = 2;  // true colour
+  out[12] = static_cast<unsigned char>(img.width & 0xFF);
+  out[13] = static_cast<unsigned char>(img.width >> 8);
+  out[14] = static_cast<unsigned char>(img.height & 0xFF);
+  out[15] = static_cast<unsigned char>(img.height >> 8);
+  out[16] = 32;
+  out[17] = 0x28;  // 8 alpha bits, rows from the top
+  for (int y = 0; y < img.height; ++y)
+    for (int x = 0; x < img.width; ++x) {
+      Color c = GetImageColor(img, x, y);
+      out.insert(out.end(), {c.b, c.g, c.r, c.a});
+    }
+  return writeFileBytes(file, out.data(), out.size(), err);
+}
+
+// 24-bit BMP (rows from the bottom, padded to 4 bytes) of an image.
+bool writeBmp(const fs::path& file, const Image& img, std::string* err) {
+  int row = (img.width * 3 + 3) & ~3;
+  uint32_t dataSize = static_cast<uint32_t>(row * img.height), fileSize = 54 + dataSize;
+  std::vector<unsigned char> out(54, 0);
+  auto put32 = [&](size_t o, uint32_t v) {
+    for (int i = 0; i < 4; ++i) out[o + static_cast<size_t>(i)] = static_cast<unsigned char>(v >> (8 * i));
+  };
+  out[0] = 'B';
+  out[1] = 'M';
+  put32(2, fileSize);
+  put32(10, 54);
+  put32(14, 40);
+  put32(18, static_cast<uint32_t>(img.width));
+  put32(22, static_cast<uint32_t>(img.height));
+  out[26] = 1;
+  out[28] = 24;
+  put32(34, dataSize);
+  put32(38, 2835);
+  put32(42, 2835);
+  for (int y = img.height - 1; y >= 0; --y) {
+    size_t start = out.size();
+    for (int x = 0; x < img.width; ++x) {
+      Color c = GetImageColor(img, x, y);
+      out.insert(out.end(), {c.b, c.g, c.r});
+    }
+    out.resize(start + static_cast<size_t>(row), 0);
+  }
+  return writeFileBytes(file, out.data(), out.size(), err);
+}
+}  // namespace
+
+bool writeAdStripTga(const fs::path& file, std::string* err) {
+  // navy strip with lime chevrons and a white band: reads as an ad from afar
+  Image img = GenImageColor(1024, 128, Color{14, 28, 74, 255});
+  for (int k = 0; k < 6; ++k) {
+    int x0 = 40 + k * 54;
+    for (int y = 0; y < 128; ++y) {
+      int off = y < 64 ? y : 127 - y;
+      ImageDrawRectangle(&img, x0 + off / 2, y, 22, 1, k % 2 ? Color{225, 242, 92, 255} : Color{72, 215, 234, 255});
+    }
+  }
+  ImageDrawRectangle(&img, 420, 52, 560, 24, Color{245, 245, 245, 255});
+  ImageDrawRectangle(&img, 420, 86, 380, 10, Color{225, 242, 92, 255});
+  ImageDrawCircle(&img, 990, 64, 22, Color{225, 242, 92, 255});
+  bool ok = writeTga(file, img, err);
+  UnloadImage(img);
+  return ok;
+}
+
+bool writeAdEmblemBmp(const fs::path& file, std::string* err) {
+  // round emblem: red disc, white ring, blue diamond, white centre
+  Image img = GenImageColor(256, 256, Color{250, 250, 250, 255});
+  ImageDrawCircle(&img, 128, 128, 118, Color{206, 32, 46, 255});
+  ImageDrawCircle(&img, 128, 128, 96, Color{250, 250, 250, 255});
+  ImageDrawCircle(&img, 128, 128, 88, Color{206, 32, 46, 255});
+  for (int y = -64; y <= 64; ++y) {
+    int half = 64 - (y < 0 ? -y : y);
+    ImageDrawRectangle(&img, 128 - half, 128 + y, 2 * half + 1, 1, Color{24, 56, 150, 255});
+  }
+  ImageDrawCircle(&img, 128, 128, 18, Color{250, 250, 250, 255});
+  bool ok = writeBmp(file, img, err);
+  UnloadImage(img);
+  return ok;
+}
+
 bool writeWhistleWav(const fs::path& file, std::string* err) {
   std::vector<unsigned char> wav = sfx::encodeWav(sfx::synthesizeShot(sfx::MatchShot::WhistleShort, 2027));
   return writeFileBytes(file, wav.data(), wav.size(), err);

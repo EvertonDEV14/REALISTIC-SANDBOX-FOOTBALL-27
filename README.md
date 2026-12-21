@@ -212,7 +212,7 @@ Em **Personalização** (menu principal):
   com jogadores genéricos fictícios identificados como tal).
 - **Jogadores**: dados (nome, nacionalidade, nascimento, altura, número,
   posições, pé preferido e estilo de pênalti), 28 atributos com geral calculado por posição, rosto desenhado pelo
-  jogo, foto PNG/JPG importada (tamanho, posição, proporção e opacidade) ou
+  jogo, foto importada (tamanho, posição, proporção e opacidade) ou
   rosto feito por IA, cabelo e barba com camadas pintadas, corpo e chuteiras.
   Cada jogador tem uma miniface 3D gerada da própria aparência.
 - **Estádios**: a partir de modelos-base (lugares, tamanho, distância do campo,
@@ -220,7 +220,25 @@ Em **Personalização** (menu principal):
   (GLB, GLTF ou OBJ).
 - **Bolas** (cores, textura, modelo 3D importado) e **chuteiras** (cor, modelo
   3D importado).
+- **Placas de publicidade**: listas de anúncios para as placas de LED em volta
+  do campo, por **competição** (ou amistosos), **clube** (nos jogos em casa) e
+  **estádio**, mais uma **lista padrão**. São 8 posições que trocam a cada 7
+  segundos; as listas da partida se alternam e a padrão completa as posições
+  livres (sem lista própria, o jogo usa a dele: nomes dos clubes, estádio,
+  competição, FAIR PLAY, RESPEITO). Uma lista marcada como **exclusiva**
+  substitui as outras. Cada anúncio tem texto, imagem ou os dois, com cores
+  próprias ou as do mandante/visitante. A imagem **nunca é esticada**: cabe
+  inteira (faixas na cor de fundo) ou preenche a placa cortando as bordas; com
+  texto, vira um logotipo à esquerda. Os textos aceitam `{casa}`, `{visitante}`,
+  `{estadio}` e `{competicao}`. Ficam em
+  `saves/universes/<universo>/ads.json`; saves antigos, sem esse arquivo,
+  continuam funcionando com a lista do jogo.
 - **Sons** e **biblioteca de mídia** (imagens, áudios e modelos importados).
+
+Imagens importadas podem ser **PNG, JPG, BMP, TGA, GIF** (o primeiro quadro),
+**QOI** ou **PSD** (salvo com "maximizar compatibilidade"). As que não são PNG
+ou JPG são convertidas para PNG na importação. WebP, AVIF e SVG não são lidos:
+converta-os para PNG antes.
 
 Tudo é gravado na pasta `saves` e usado automaticamente na próxima partida.
 Rostos por IA só funcionam com um provedor configurado pelo usuário — o jogo
@@ -296,7 +314,10 @@ src/
   career/         Modo Carreira (dados, calendário, saves, menu, criação, hub)
   customization/  Personalização: editores de clubes, estádios, jogadores,
                   equipamentos, sons e biblioteca de mídia; IA facial
-  imports/        validação, cópia e catálogo de imagens, áudios e modelos 3D
+  imports/        validação, conversão, cópia e catálogo de imagens, áudios e
+                  modelos 3D
+  ads/            catálogo das placas de publicidade e escolha dos anúncios
+                  de cada partida
   equipment/      bolas e chuteiras
   leagues/ teams/ players/ storage/ core/   modelo de dados e persistência
 data/             universo 2026/27 (ligas, clubes, jogadores, estádios, regras)

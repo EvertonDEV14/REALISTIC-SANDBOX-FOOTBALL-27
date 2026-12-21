@@ -21,7 +21,8 @@ namespace {
 const std::vector<MediaKind>& groupKinds(int tab) {
   static const std::vector<MediaKind> images{MediaKind::Crest,      MediaKind::Miniface,     MediaKind::PlayerPhoto,
                                              MediaKind::KitImage,   MediaKind::Texture,      MediaKind::Background,
-                                             MediaKind::StadiumPhoto, MediaKind::LeagueLogo};
+                                             MediaKind::StadiumPhoto, MediaKind::LeagueLogo, MediaKind::AdBoard,
+                                             MediaKind::BannerImage};
   static const std::vector<MediaKind> audio{MediaKind::Music, MediaKind::Anthem, MediaKind::Chant, MediaKind::Crowd, MediaKind::Effect};
   static const std::vector<MediaKind> models{MediaKind::StadiumModel, MediaKind::BallModel, MediaKind::BootModel};
   return tab == 0 ? images : tab == 1 ? audio : models;

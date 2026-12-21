@@ -465,9 +465,13 @@ TEST_CASE("estádio da partida: torcida, faixas, cadeiras e placas vêm do clube
   CHECK_EQ(sc.stadium.roof, 0);
   CHECK_EQ(sc.stadium.size, 2);
   CHECK(sc.stadium.accent == home.primary);
-  REQUIRE(sc.boards.messages.size() >= 3);
-  CHECK_EQ(sc.boards.messages[0], std::string("FLAMENGO"));
-  CHECK_EQ(sc.boards.messages[2], std::string("MARACANÃ"));
+  // boards: the built-in default list (no ads saved), without the visitor's
+  // name or a competition the preview does not have
+  REQUIRE(sc.boards.ads.size() == static_cast<size_t>(kAdSlots));
+  CHECK_EQ(sc.boards.ads[0].text, std::string("FLAMENGO"));
+  CHECK_EQ(sc.boards.ads[2].text, std::string("MARACANÃ"));
+  CHECK(sc.boards.ads[0].background == home.primary);
+  for (const render::BoardAd& a : sc.boards.ads) CHECK(a.text != std::string("VISITANTES"));
   CHECK(sc.boards.homeA == home.primary);
 
   // the same club gives the same crowd on every rebuild; another club another one
@@ -491,5 +495,5 @@ TEST_CASE("estádio da partida: torcida, faixas, cadeiras e placas vêm do clube
   // no stadium: a default 30.000-seat venue
   render::SceneSetup none = matchday::venuePreviewScene(nullptr, plain, false, render::Quality::Medium, paths);
   CHECK_EQ(none.stadium.size, 1);
-  CHECK_EQ(none.boards.messages[2], std::string("ESTÁDIO"));
+  CHECK_EQ(none.boards.ads[2].text, std::string("ESTÁDIO"));
 }

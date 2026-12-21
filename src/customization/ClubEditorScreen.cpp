@@ -431,7 +431,7 @@ class ClubEditorScreen : public Screen {
                       std::to_string(static_cast<int>(quality_));
     if (key != venueKey_) {
       venueKey_ = key;
-      venue_.request(matchday::venuePreviewScene(st, club_, night_, quality_, app.paths()), key);
+      venue_.request(matchday::venuePreviewScene(st, club_, night_, quality_, app.paths(), &app.db().ads()), key);
     }
     bool crowd = tab_ == 3;
     int view = crowd ? crowdView_ : stadiumView_;

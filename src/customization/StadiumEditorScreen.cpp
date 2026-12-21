@@ -107,7 +107,7 @@ class StadiumEditorScreen : public Screen {
                       std::to_string(static_cast<int>(quality_));
     if (key != requestedKey_) {
       requestedKey_ = key;
-      preview_.request(matchday::venuePreviewScene(&st_, *home, night_, quality_, app.paths()), key);
+      preview_.request(matchday::venuePreviewScene(&st_, *home, night_, quality_, app.paths(), &app.db().ads()), key);
     }
     preview_.render(kPreviewW, kPreviewH, static_cast<render::VenueView>(view_), app.time(), GetFrameTime());
   }

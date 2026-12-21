@@ -88,6 +88,17 @@ bool Database::begin(const AppPaths& paths, std::string* err) {
   queueDir(TaskKind::OverrideStadium, overrideDir("stadiums"));
   queueDir(TaskKind::OverrideClub, overrideDir("clubs"));
   queueDir(TaskKind::OverrideSquad, overrideDir("players"));
+
+  std::string aerr;
+  if (!ads_.load(adsFile(), &aerr)) warn("Placas de publicidade (ads.json ignorado até ser salvo de novo): " + aerr);
+  return true;
+}
+
+fs::path Database::adsFile() const { return paths_.universeOverrides(universe_.id) / "ads.json"; }
+
+bool Database::saveAds(const AdCatalog& ads, std::string* err) {
+  if (!ads.save(adsFile(), err)) return false;
+  ads_ = ads;
   return true;
 }
 

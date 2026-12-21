@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "ads/AdCatalog.hpp"
 #include "core/Paths.hpp"
 #include "leagues/Country.hpp"
 #include "leagues/League.hpp"
@@ -76,6 +77,12 @@ class Database {
   // Removes a stadium created in the editor that no club uses.
   bool deleteCustomStadium(const std::string& stadiumId, std::string* err);
 
+  // Advertising on the LED boards (saves/universes/<id>/ads.json, optional:
+  // without it the built-in default list is used).
+  const AdCatalog& ads() const { return ads_; }
+  bool saveAds(const AdCatalog& ads, std::string* err);
+  std::filesystem::path adsFile() const;
+
   std::string makeClubId(const std::string& name) const;
   std::string makePlayerId(const std::string& name) const;
   std::string makeStadiumId(const std::string& name) const;
@@ -105,6 +112,7 @@ class Database {
   std::map<std::string, std::vector<Player>> squads_;
   std::map<std::string, std::string> squadSeasons_;
   std::map<std::string, Stadium> stadiums_;
+  AdCatalog ads_;
   std::map<std::string, std::filesystem::path> baseClubFiles_, baseSquadFiles_, baseStadiumFiles_;
   std::set<std::string> modifiedClubs_, modifiedSquads_, modifiedStadiums_;
   std::map<std::string, std::pair<std::string, size_t>> playerIndex_;

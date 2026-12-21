@@ -31,6 +31,13 @@ std::string competitionLabel(const Database& db, const MatchSetup& m) {
   return "Amistoso";
 }
 
+std::string competitionId(const Database& db, const MatchSetup& m) {
+  const Club* h = db.club(m.home.clubId);
+  const Club* a = db.club(m.away.clubId);
+  if (h && a && !h->leagueId.empty() && h->leagueId == a->leagueId && db.league(h->leagueId)) return h->leagueId;
+  return kFriendlyCompetitionId;
+}
+
 std::vector<const Kit*> selectableKits(const Club& c) {
   auto kits = c.outfieldKits();
   if (kits.empty()) kits.push_back(&c.homeKit());

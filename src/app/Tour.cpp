@@ -1,6 +1,7 @@
 #include "app/Tour.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
@@ -11,6 +12,7 @@
 #include "career/Career.hpp"
 #include "career/CareerMenuScreen.hpp"
 #include "core/Log.hpp"
+#include "customization/AdBoardsScreen.hpp"
 #include "customization/ClubEditorScreen.hpp"
 #include "customization/CustomizeMenuScreen.hpp"
 #include "customization/EquipmentScreen.hpp"
@@ -63,6 +65,7 @@ std::string sampleCareer(App& app) {
 struct TourSamples {
   std::string texture, whistle, ballModel, bootModel;   // media ids
   std::string classicBall, textureBall, modelBall, boots;  // equipment ids
+  std::string adStrip, adEmblem;                         // board ad pictures (files, from TGA and BMP)
 };
 
 // Returns a copy: pointers into the library do not survive the next import.
@@ -103,7 +106,8 @@ TourSamples prepareSamples(App& app) {
   fs::create_directories(dir, ec);
   std::string err;
   bool files = samples::writeStripesPng(dir / "textura-listras.png", &err) && samples::writeWhistleWav(dir / "apito.wav", &err) &&
-               samples::writeBallObj(dir, "bola", &err) && samples::writeBootObj(dir, "chuteira", &err);
+               samples::writeBallObj(dir, "bola", &err) && samples::writeBootObj(dir, "chuteira", &err) &&
+               samples::writeAdStripTga(dir / "anuncio-faixa.tga", &err) && samples::writeAdEmblemBmp(dir / "anuncio-emblema.bmp", &err);
   if (!files) log::error("Tour: arquivos de exemplo: %s", err.c_str());
   auto id = [](const std::optional<MediaItem>& m) { return m ? m->id : std::string(); };
   auto file = [](const std::optional<MediaItem>& m) { return m ? m->file : std::string(); };
@@ -111,6 +115,10 @@ TourSamples prepareSamples(App& app) {
   auto whistle = importSample(app, dir / "apito.wav", MediaKind::Effect, "Apito sintetizado (exemplo)");
   auto boot = importSample(app, dir / "chuteira.obj", MediaKind::BootModel, "Chuteira laranja (exemplo)");
   auto ball = importSample(app, dir / "bola.obj", MediaKind::BallModel, "Bola de gomos (exemplo)");
+  auto adStrip = importSample(app, dir / "anuncio-faixa.tga", MediaKind::AdBoard, "Faixa de anúncio (exemplo)");
+  auto adEmblem = importSample(app, dir / "anuncio-emblema.bmp", MediaKind::AdBoard, "Emblema de anúncio (exemplo)");
+  out.adStrip = file(adStrip);
+  out.adEmblem = file(adEmblem);
   out.texture = id(tex);
   out.whistle = id(whistle);
   out.bootModel = id(boot);
@@ -135,6 +143,49 @@ TourSamples prepareSamples(App& app) {
   }
   fs::remove_all(dir, ec);  // the library keeps its own copies
   return out;
+}
+
+// Board ads of the match screenshots (Flamengo x Palmeiras at the Maracanã):
+// a list for their league (the strip picture and the competition's name),
+// one for the stadium (the emblem as a logo beside a text) and one for the
+// home club (a text in its colours, then the strip filling the board).
+AdCatalog sampleAds(App& app, const TourSamples& s, AdCatalog ads) {
+  const Club* fla = app.db().club("bra-flamengo");
+  auto text = [](const char* t, AdColors colors = AdColors::Custom) {
+    AdSpec a;
+    a.text = t;
+    a.colors = colors;
+    return a;
+  };
+  auto picture = [](const std::string& file, AdFit fit, const char* t = "") {
+    AdSpec a;
+    a.image = file;
+    a.fit = fit;
+    a.text = t;
+    a.background = Rgb{14, 28, 74};
+    return a;
+  };
+  if (fla && !fla->leagueId.empty()) {
+    AdList league;
+    league.scope = AdScope::Competition;
+    league.id = fla->leagueId;
+    league.ads = {picture(s.adStrip, AdFit::Contain), text("{competicao}")};
+    ads.put(league);
+  }
+  AdList stadium;
+  stadium.scope = AdScope::Stadium;
+  stadium.id = "bra-maracana";
+  AdSpec emblem = picture(s.adEmblem, AdFit::Contain, "SUA MARCA AQUI");
+  emblem.background = Rgb{245, 245, 245};
+  emblem.color = Rgb{20, 24, 34};
+  stadium.ads = {emblem};
+  ads.put(stadium);
+  AdList club;
+  club.scope = AdScope::Club;
+  club.id = "bra-flamengo";
+  club.ads = {text("SÓCIO {casa}", AdColors::Home), picture(s.adStrip, AdFit::Cover)};
+  ads.put(club);
+  return ads;
 }
 
 void tourCommand(App& app, std::string_view name, int value) {
@@ -183,6 +234,20 @@ class ScreenshotTour : public AppDriver {
              equipmentSaved_ = true;
            }
            std::string err;
+           // the board ads of the editors' previews and of the match; the
+           // player's own ads.json comes back exactly as it was at the end
+           if (!adsSaved_) {
+             adsBefore_ = a.db().ads();
+             adsFile_ = a.db().adsFile();
+             for (int k = 0; k < 2; ++k) {
+               std::filesystem::path f = k == 0 ? adsFile_ : std::filesystem::path(adsFile_.string() + ".bak");
+               std::vector<unsigned char>& bytes = adsBytes_[static_cast<size_t>(k)];
+               bytes.clear();
+               hadAdsFile_[static_cast<size_t>(k)] = std::filesystem::exists(f) && readFileBytes(f, bytes);
+             }
+             adsSaved_ = true;
+           }
+           if (!a.db().saveAds(sampleAds(a, samples_, adsBefore_), &err)) log::error("Tour: placas de exemplo: %s", err.c_str());
            a.equipment().setMatchBall(samples_.classicBall, &err);
            a.equipment().setDefaultBoots(samples_.boots, &err);
            if (const MediaItem* w = a.media().find(samples_.whistle)) a.media().assignSlot(slots::kSfxWhistle, w->file, &err);
@@ -248,6 +313,20 @@ class ScreenshotTour : public AppDriver {
          },
          1.0f},
         {"22ze-elenco-com-novo", [](App& a) { a.resetTo(makeClubEditorScreen("bra-palmeiras", ClubEditorTab::Squad)); }, 1.5f},
+        // board ads (Etapa 3, item 8): the league's list with the strip
+        // picture (imported from a TGA), the stadium's with the emblem (from
+        // a BMP) beside a text, the 8 slots of an example match; the default
+        // list empty (the game's own list fills the free slots)
+        {"22zf-placas-competicao",
+         [](App& a) {
+           const Club* fla = a.db().club("bra-flamengo");
+           a.resetTo(makeAdBoardsScreen(1, fla ? fla->leagueId : std::string()));
+         },
+         1.2f},
+        {"22zg-placas-estadio", [](App& a) { a.resetTo(makeAdBoardsScreen(3, "bra-maracana")); }, 1.2f},
+        {"22zh-placas-clube", [](App& a) { a.resetTo(makeAdBoardsScreen(2, "bra-flamengo")); }, 1.2f},
+        {"22zi-placas-clube-imagem", [](App& a) { tourCommand(a, "slot", 1); }, 0.8f},
+        {"22zj-placas-padrao", [](App& a) { a.resetTo(makeAdBoardsScreen(0)); }, 1.0f},
         // Match: presentation (normal length), play, penalty, pause, half time, full time.
         {"23-partida-estadio",
          [this](App& a) {
@@ -373,6 +452,7 @@ class ScreenshotTour : public AppDriver {
     if (index_ >= steps_.size()) {
       if (introSaved_) restoreSettings(app);
       if (equipmentSaved_) restoreEquipment(app);
+      if (adsSaved_) restoreAds(app);
       return false;
     }
     Step& s = steps_[index_];
@@ -416,6 +496,18 @@ class ScreenshotTour : public AppDriver {
     else app.media().assignSlot(slots::kSfxWhistle, whistleBefore_, &err);
     equipmentSaved_ = false;
   }
+  void restoreAds(App& app) {
+    std::string err;
+    app.db().saveAds(adsBefore_, &err);
+    for (int k = 0; k < 2; ++k) {
+      std::filesystem::path f = k == 0 ? adsFile_ : std::filesystem::path(adsFile_.string() + ".bak");
+      std::error_code ec;
+      const std::vector<unsigned char>& bytes = adsBytes_[static_cast<size_t>(k)];
+      if (hadAdsFile_[static_cast<size_t>(k)]) writeFileBytes(f, bytes.data(), bytes.size(), &err);
+      else std::filesystem::remove(f, ec);
+    }
+    adsSaved_ = false;
+  }
   void capture(App& app, const std::string& name) {
     std::string err;
     auto file = dir_ / (name + ".png");
@@ -430,6 +522,11 @@ class ScreenshotTour : public AppDriver {
   TourSamples samples_;
   std::string ballBefore_, bootsBefore_, whistleBefore_;
   bool equipmentSaved_ = false;
+  AdCatalog adsBefore_;
+  std::filesystem::path adsFile_;
+  std::array<std::vector<unsigned char>, 2> adsBytes_;
+  std::array<bool, 2> hadAdsFile_{false, false};
+  bool adsSaved_ = false;
   std::vector<Step> steps_;
   size_t index_ = 0;
   bool started_ = false, loadingShot_ = false;

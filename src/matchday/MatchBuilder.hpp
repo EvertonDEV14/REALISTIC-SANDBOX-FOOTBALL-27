@@ -63,16 +63,22 @@ render::SceneFigure figureFor(const Player& p, const Kit& kit, bool keeper);
 // LED boards and the supporters of both clubs (the kits worn give the fans'
 // fallback colours). Used by buildMatch and by the 3D previews of the club
 // and stadium editors, so the editors show exactly what the match draws.
+// `ads` (optional) gives the LED board ads of the competition, stadium and
+// home club (null = the built-in default list).
 void fillVenue(render::SceneSetup& sc, const Stadium* st, const Club& home, const Kit& homeKit, const Club& away,
-               const Kit& awayKit, const std::string& competition, const AppPaths& paths);
+               const Kit& awayKit, const std::string& competition, const AppPaths& paths, const AdCatalog* ads = nullptr,
+               const std::string& competitionId = kFriendlyCompetitionId);
+// The LED board slots of a match (see resolveAds), pictures as absolute paths.
+render::BoardContent boardsFor(const AdCatalog* ads, const AdMatch& match, const AppPaths& paths);
 // Supporters of one club as the crowd renderer needs them.
 render::CrowdSide crowdSideFor(const Club& c, const Kit& kitWorn);
 // Venue scene of the editors' 3D previews: `home` at `st` (null = default
 // venue), visiting fans in neutral colours, afternoon or night light, the
 // graphics level of the settings (at most Alta: the preview shares the
 // screen with the editor).
+// The boards show the ads of the club's league, the stadium and the club.
 render::SceneSetup venuePreviewScene(const Stadium* st, const Club& home, bool night, render::Quality quality,
-                                     const AppPaths& paths);
+                                     const AppPaths& paths, const AdCatalog* ads = nullptr);
 
 // Ball and boots from the equipment library: the chosen match ball, and for
 // every player the boots picked in the player editor, else the default boots.

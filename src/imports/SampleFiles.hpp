@@ -17,5 +17,10 @@ bool writeBootObj(const std::filesystem::path& folder, const std::string& base, 
 bool writeStripesPng(const std::filesystem::path& file, std::string* err);
 // The game's own synthesized whistle as a 16-bit PCM WAV.
 bool writeWhistleWav(const std::filesystem::path& file, std::string* err);
+// Board ad pictures (geometric, no text, no brand), in formats that the
+// import converts to PNG: a wide 1024x128 strip as an uncompressed 32-bit
+// TGA, and a square 256x256 emblem as a 24-bit BMP.
+bool writeAdStripTga(const std::filesystem::path& file, std::string* err);
+bool writeAdEmblemBmp(const std::filesystem::path& file, std::string* err);
 
 }  // namespace rsf::samples

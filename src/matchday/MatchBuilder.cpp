@@ -66,19 +66,52 @@ render::CrowdSide crowdSideFor(const Club& c, const Kit& kit) {
   return s;
 }
 
+render::BoardContent boardsFor(const AdCatalog* ads, const AdMatch& match, const AppPaths& paths) {
+  static const AdCatalog kNoAds;
+  render::BoardContent bc;
+  bc.homeA = match.homeA;
+  bc.homeB = match.homeB;
+  bc.awayA = match.awayA;
+  bc.awayB = match.awayB;
+  for (const ResolvedAd& r : resolveAds(ads ? *ads : kNoAds, match)) {
+    render::BoardAd a;
+    a.text = r.ad.text;
+    a.image = pathOrEmpty(paths, r.ad.image);
+    a.background = r.ad.background;
+    a.color = r.ad.color;
+    a.cover = r.ad.fit == AdFit::Cover;
+    bc.ads.push_back(std::move(a));
+  }
+  return bc;
+}
+
+namespace {
+AdMatch adMatchFor(const Stadium* st, const Club& home, const Club& away, const std::string& competition,
+                   const std::string& competitionId) {
+  AdMatch m;
+  m.competitionId = competitionId.empty() ? std::string(kFriendlyCompetitionId) : competitionId;
+  m.homeClubId = home.id;
+  m.stadiumId = st ? st->id : std::string();
+  m.homeName = home.name;
+  m.awayName = away.name;
+  m.stadiumName = st ? st->name : std::string("Estádio");
+  m.competitionName = competition;
+  m.homeA = home.primary;
+  m.homeB = home.secondary;
+  m.awayA = away.primary;
+  m.awayB = away.secondary;
+  return m;
+}
+}  // namespace
+
 void fillVenue(render::SceneSetup& sc, const Stadium* st, const Club& home, const Kit& homeKit, const Club& away,
-               const Kit& awayKit, const std::string& competition, const AppPaths& paths) {
+               const Kit& awayKit, const std::string& competition, const AppPaths& paths, const AdCatalog* ads,
+               const std::string& competitionId) {
   StadiumLayout layout = st ? st->layout : StadiumLayout{};
   int capacity = st ? st->capacity : 30000;
-  std::string stadiumName = st ? st->name : std::string("Estádio");
   sc.stadium = render::resolveStadium(layout, capacity, home.primary, home.secondary, pathOrEmpty(paths, layout.model));
   sc.pitch.pattern = render::pitchPatternFromKey(layout.pitchPattern);
-  sc.boards.messages = {utf8::upper(home.name), "REALISTIC SANDBOX FOOTBALL 27", utf8::upper(stadiumName), "FAIR PLAY",
-                        utf8::upper(away.name), utf8::upper(competition), "RESPEITO", "RSF27"};
-  sc.boards.homeA = home.primary;
-  sc.boards.homeB = home.secondary;
-  sc.boards.awayA = away.primary;
-  sc.boards.awayB = away.secondary;
+  sc.boards = boardsFor(ads, adMatchFor(st, home, away, competition, competitionId), paths);
   render::CrowdSetup& cr = sc.crowd;
   cr.home = crowdSideFor(home, homeKit);
   cr.away = crowdSideFor(away, awayKit);
@@ -93,7 +126,7 @@ void fillVenue(render::SceneSetup& sc, const Stadium* st, const Club& home, cons
 }
 
 render::SceneSetup venuePreviewScene(const Stadium* st, const Club& home, bool night, render::Quality quality,
-                                     const AppPaths& paths) {
+                                     const AppPaths& paths, const AdCatalog* ads) {
   render::SceneSetup sc;
   Club visitors;
   visitors.id = "rsf-preview-visitors";
@@ -103,10 +136,13 @@ render::SceneSetup venuePreviewScene(const Stadium* st, const Club& home, bool n
   Kit visitorsKit;
   visitorsKit.primary = visitors.primary;
   visitorsKit.secondary = visitors.secondary;
-  fillVenue(sc, st, home, home.homeKit(), visitors, visitorsKit, "Amistoso", paths);
-  std::string stadiumName = st ? st->name : std::string("Estádio");
-  sc.boards.messages = {utf8::upper(home.name), "REALISTIC SANDBOX FOOTBALL 27", utf8::upper(stadiumName), "FAIR PLAY",
-                        "RESPEITO", "RSF27"};
+  // the club's league (its home matches there), without the names of a
+  // visitor or a competition the preview does not have
+  std::string competitionId = home.leagueId.empty() ? std::string(kFriendlyCompetitionId) : home.leagueId;
+  fillVenue(sc, st, home, home.homeKit(), visitors, visitorsKit, "Amistoso", paths, ads, competitionId);
+  AdMatch boards = adMatchFor(st, home, visitors, "", competitionId);
+  boards.awayName.clear();
+  sc.boards = boardsFor(ads, boards, paths);
   sc.crowd.fill = 0.88f;
   sc.crowd.awayFill = 0.5f;
   uint32_t seed = 2166136261u;  // stable crowd between rebuilds (FNV-1a of the club id)
@@ -197,7 +233,8 @@ MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settin
   StadiumLayout layout = st ? st->layout : StadiumLayout{};
   b.stadiumName = st ? st->name : std::string("Estádio");
   b.stadiumCity = st ? st->city : std::string();
-  fillVenue(sc, st, *clubs[0], cfg.teams[0].kit, *clubs[1], cfg.teams[1].kit, b.competition, paths);
+  fillVenue(sc, st, *clubs[0], cfg.teams[0].kit, *clubs[1], cfg.teams[1].kit, b.competition, paths, &db.ads(),
+            competitionId(db, setup));
   // weather and light
   render::WeatherSetup& w = sc.weather;
   if (setup.timeOfDay == "day") w.time = render::TimeOfDay::Day;

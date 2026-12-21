@@ -35,7 +35,8 @@ std::string groupedNumber(long long v) {
 
 FileDialog::Filter filterFor(MediaKind k) {
   switch (mediaGroup(k)) {
-    case MediaGroup::Image: return {"Imagens (PNG, JPG)", {"png", "jpg", "jpeg"}};
+    case MediaGroup::Image:
+      return {"Imagens (" + supportedImageFormatsLabel() + ")", {"png", "jpg", "jpeg", "bmp", "tga", "gif", "qoi", "psd"}};
     case MediaGroup::Audio: return {"Áudio (WAV, OGG, MP3, FLAC)", {"wav", "ogg", "mp3", "flac"}};
     case MediaGroup::Model: return {"Modelos 3D (GLB, GLTF, OBJ)", {"glb", "gltf", "obj"}};
   }
@@ -400,6 +401,12 @@ std::string mediaKindGuidance(MediaKind k) {
     case MediaKind::BootModel:
       return "UMA chuteira (pé direito) em GLB, GLTF ou OBJ, até 40 mil vértices. O jogo espelha para o outro pé e ajusta ao tamanho "
              "do pé; giro e escala são ajustáveis no editor.";
+    case MediaKind::AdBoard:
+      return "Anúncio das placas de LED em volta do campo. Qualquer proporção: a imagem nunca é esticada (cabe inteira com faixas "
+             "na cor de fundo, ou preenche a placa cortando as bordas). Ideal 8:1, por exemplo 1024 \xC3\x97 128 px.";
+    case MediaKind::BannerImage:
+      return "Imagem estampada numa faixa da torcida (escudo, desenho, rosto). Encaixada sem distorção na faixa, com a cor de fundo "
+             "dela em volta. Ideal 8:1, por exemplo 1024 \xC3\x97 128 px.";
   }
   return {};
 }

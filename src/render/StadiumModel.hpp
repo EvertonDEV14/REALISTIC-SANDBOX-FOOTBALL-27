@@ -33,12 +33,40 @@ struct StadiumSpec {
 StadiumSpec resolveStadium(const StadiumLayout& layout, int capacity, Rgb clubPrimary, Rgb clubSecondary,
                            const std::string& absoluteModelPath);
 
-// Text shown on the LED boards and banners.
+// One slot of the LED boards, ready to paint: a picture (fitted without
+// distortion), a text, or both (the picture as a logo beside the text).
+struct BoardAd {
+  std::string text;
+  std::string image;  // absolute UTF-8 path; empty = text only
+  Rgb background{18, 22, 30};
+  Rgb color{240, 240, 240};
+  bool cover = false;  // the picture fills the slot, cropping its edges (else the whole picture with bands)
+};
+
+// What the LED boards show: the slots of the match (ads, see ads/AdCatalog),
+// or plain messages in the club colours when there are none.
 struct BoardContent {
-  std::vector<std::string> messages;  // rotating messages (club names, stadium, fair play...)
+  std::vector<BoardAd> ads;           // slot by slot (kBoardSlots, repeated when fewer)
+  std::vector<std::string> messages;  // used when `ads` is empty
   Rgb homeA{30, 60, 160}, homeB{255, 255, 255};
   Rgb awayA{200, 40, 40}, awayB{255, 255, 255};
 };
+
+// Boards: kBoardSlots slots of kBoardSlotMetres each, repeated around the
+// pitch; every 7 s they all move one slot along. A slot is painted as
+// kBoardSlotPixels × kBoardSlotHeightPixels texels.
+inline constexpr int kBoardSlots = 8;
+inline constexpr float kBoardSlotMetres = 8.0f;
+inline constexpr float kBoardFaceMetres = 0.908f;  // height of the (slightly tilted) front face
+inline constexpr int kBoardSlotPixels = 512, kBoardSlotHeightPixels = 64;
+// World width / height of one texel of a slot (8 m over 512 texels against
+// 0.908 m over 64): pictures are fitted with it, so they look right in 3D.
+inline constexpr float kBoardTexelAspect =
+    (kBoardSlotMetres / kBoardSlotPixels) / (kBoardFaceMetres / kBoardSlotHeightPixels);
+
+// Paints the board slots side by side into a kBoardSlots × kBoardSlotPixels
+// wide image (the boards' texture; also used by the editor's preview).
+Image paintBoardAtlas(const BoardContent& content, const SceneFont& font);
 
 // Sections of the stands (separate meshes so the camera can hide the stand it is in).
 enum StandSection : int { kFar = 0, kRight = 1, kNear = 2, kLeft = 3, kCornerFR = 4, kCornerNR = 5, kCornerNL = 6, kCornerFL = 7,

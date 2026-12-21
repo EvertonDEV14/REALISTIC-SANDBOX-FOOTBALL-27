@@ -7,6 +7,7 @@
 
 #include "app/App.hpp"
 #include "core/Strings.hpp"
+#include "customization/AdBoardsScreen.hpp"
 #include "customization/ClubEditorScreen.hpp"
 #include "customization/EquipmentScreen.hpp"
 #include "customization/MediaDialogs.hpp"
@@ -47,18 +48,20 @@ class CustomizeMenuScreen : public Screen {
     Ui& u = ui();
     widgets::header("Personalização", "Clubes, jogadores, estádios, equipamentos, sons e arquivos importados", "Salvo automaticamente em saves/");
 
-    // ---- Section tiles (3 per row) ----
-    constexpr float kX = 64, kY = 236, kGap = 24, kW = (1920 - 2 * kX - 2 * kGap) / 3, kH = 250;
+    // ---- Section tiles (3 per row; 4 when there are more than 6) ----
+    const size_t cols = sections_.size() > 6 ? 4 : 3;
+    constexpr float kX = 64, kY = 236, kGap = 24, kH = 250;
+    const float kW = (1920 - 2 * kX - static_cast<float>(cols - 1) * kGap) / static_cast<float>(cols);
     for (size_t i = 0; i < sections_.size(); ++i) {
       const Section& s = sections_[i];
-      Rectangle r{kX + static_cast<float>(i % 3) * (kW + kGap), kY + static_cast<float>(i / 3) * (kH + kGap), kW, kH};
+      Rectangle r{kX + static_cast<float>(i % cols) * (kW + kGap), kY + static_cast<float>(i / cols) * (kH + kGap), kW, kH};
       WidgetId id = wid(s.key);
       if (i == 0) u.setDefaultFocus(id);
       if (widgets::tile(id, r, s.title, s.subtitle, s.icon)) app.push(s.open());
     }
 
     // ---- Summary of what is saved ----
-    size_t rows = (sections_.size() + 2) / 3;
+    size_t rows = (sections_.size() + cols - 1) / cols;
     float top = kY + static_cast<float>(rows) * (kH + kGap);
     Rectangle panel{kX, top, 1920 - 2 * kX, std::max(200.0f, 976 - top)};
     widgets::panel(panel);
@@ -145,6 +148,11 @@ class CustomizeMenuScreen : public Screen {
                          str::fmt("%zu de %zu substituídos. ", assigned, std::size(systemSlots)) +
                              "Música e fundo do menu, apito, efeito de gol, torcida e sons da interface.",
                          Icon::Music, [] { return makeMediaManagerScreen(MediaManagerTab::System); }});
+    const AdCatalog& ads = app.db().ads();
+    sections_.push_back({"cz.ads", "Placas de publicidade",
+                         plural(ads.lists().size(), "lista salva", "listas salvas") +
+                             ". Anúncios com imagem ou texto nas placas de LED, por competição, clube e estádio.",
+                         Icon::Grid, [] { return makeAdBoardsScreen(); }});
     sections_.push_back({"cz.media", "Biblioteca de mídia",
                          plural(media.size(), "arquivo importado", "arquivos importados") + " (" + formatBytes(bytes) +
                              "). Imagens, áudios e modelos 3D: importar, ouvir, visualizar, renomear e excluir.",

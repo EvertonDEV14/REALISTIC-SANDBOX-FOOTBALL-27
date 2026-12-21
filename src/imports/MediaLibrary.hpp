@@ -19,8 +19,11 @@ enum class MediaKind : uint8_t {
   // Added in Etapa 2 (appended, so saved keys and values stay valid)
   Texture,                             // image wrapped around 3D kits and balls
   StadiumModel, BallModel, BootModel,  // 3D models (GLB, GLTF, OBJ)
+  // Added in Etapa 3 (appended)
+  AdBoard,      // advertising on the LED boards around the pitch
+  BannerImage,  // picture printed on a supporters' banner
 };
-inline constexpr int kMediaKindCount = 16;
+inline constexpr int kMediaKindCount = 18;
 
 enum class MediaGroup : uint8_t { Image, Audio, Model };
 MediaGroup mediaGroup(MediaKind k);
@@ -36,7 +39,7 @@ bool isSupportedImageExtension(std::string_view ext);
 bool isSupportedAudioExtension(std::string_view ext);
 bool isSupportedModelExtension(std::string_view ext);
 bool isSupportedExtension(MediaKind kind, std::string_view ext);
-std::string supportedImageFormatsLabel();  // "PNG, JPG"
+std::string supportedImageFormatsLabel();  // "PNG, JPG, BMP, TGA, GIF, QOI, PSD"
 std::string supportedAudioFormatsLabel();  // "WAV, OGG, MP3, FLAC"
 std::string supportedModelFormatsLabel();  // "GLB, GLTF, OBJ"
 std::string supportedFormatsLabel(MediaKind kind);
@@ -47,7 +50,7 @@ struct MediaItem {
   std::string file;          // relative to saves/ ("media/crests/<id>.png")
   std::string originalName;  // file name only (never the full source path)
   std::string label;         // display name (editable)
-  std::string format;        // "png", "jpg", "wav", "ogg", "mp3", "flac"
+  std::string format;        // "png", "jpg", "wav", "ogg", "mp3", "flac" (other image formats are stored as png)
   int width = 0, height = 0;  // images
   double durationSeconds = 0; // audio
   int meshes = 0;             // 3D models

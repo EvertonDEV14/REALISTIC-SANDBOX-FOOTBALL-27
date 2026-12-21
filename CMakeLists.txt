@@ -30,6 +30,13 @@ set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
 set(CUSTOMIZE_BUILD ON CACHE BOOL "" FORCE)          # lets us toggle raylib features below
 set(SUPPORT_FILEFORMAT_JPG ON CACHE BOOL "" FORCE)    # JPG/JPEG import (crests, minifaces)
+# Other image formats accepted by the media import (converted to PNG when
+# imported, so the rest of the game only ever reads PNG and JPG).
+set(SUPPORT_FILEFORMAT_BMP ON CACHE BOOL "" FORCE)
+set(SUPPORT_FILEFORMAT_TGA ON CACHE BOOL "" FORCE)
+set(SUPPORT_FILEFORMAT_GIF ON CACHE BOOL "" FORCE)    # first frame of animated GIFs
+set(SUPPORT_FILEFORMAT_QOI ON CACHE BOOL "" FORCE)
+set(SUPPORT_FILEFORMAT_PSD ON CACHE BOOL "" FORCE)    # flattened image (needs "maximize compatibility")
 set(SUPPORT_FILEFORMAT_MP3 ON CACHE BOOL "" FORCE)
 set(SUPPORT_FILEFORMAT_OGG ON CACHE BOOL "" FORCE)
 set(SUPPORT_FILEFORMAT_WAV ON CACHE BOOL "" FORCE)

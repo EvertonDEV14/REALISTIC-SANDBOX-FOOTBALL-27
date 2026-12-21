@@ -40,6 +40,8 @@ std::string collectionLabel(const Database& db, const std::string& collection);
 
 // "Premier League 2026/27" when both clubs play in the same registered league, otherwise "Amistoso".
 std::string competitionLabel(const Database& db, const MatchSetup& m);
+// Id of that competition: the league id, otherwise kFriendlyCompetitionId.
+std::string competitionId(const Database& db, const MatchSetup& m);
 
 // Outfield kits a club can choose from (home, away, third, alternatives).
 std::vector<const Kit*> selectableKits(const Club& c);

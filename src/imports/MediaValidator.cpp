@@ -63,6 +63,36 @@ double wavDuration(const std::vector<unsigned char>& b) {
 }
 }  // namespace
 
+bool normalizeImageBytes(std::vector<unsigned char>& bytes, std::string& ext, std::string* err) {
+  const char* type = imageFileType(bytes.data(), bytes.size(), ext);
+  if (!type) {
+    if (err) *err = "O conteúdo do arquivo não é uma imagem válida (" + supportedImageFormatsLabel() + ").";
+    return false;
+  }
+  if (std::strcmp(type, ".png") == 0 || std::strcmp(type, ".jpg") == 0) {
+    ext = type;  // a PNG saved with a .jpg name is kept as .png
+    return true;
+  }
+  Image img = LoadImageFromMemory(type, bytes.data(), static_cast<int>(bytes.size()));
+  if (img.data == nullptr || img.width <= 0 || img.height <= 0) {
+    if (img.data) UnloadImage(img);
+    if (err) *err = "Não foi possível decodificar a imagem (arquivo danificado ou variante não suportada).";
+    return false;
+  }
+  int size = 0;
+  unsigned char* png = ExportImageToMemory(img, ".png", &size);
+  UnloadImage(img);
+  if (png == nullptr || size <= 0) {
+    if (png) MemFree(png);
+    if (err) *err = "Não foi possível converter a imagem para PNG.";
+    return false;
+  }
+  bytes.assign(png, png + size);
+  MemFree(png);
+  ext = ".png";
+  return true;
+}
+
 MediaValidation validateImageFile(const fs::path& file) {
   MediaValidation v;
   std::string ext = str::lowerAscii(pathToUtf8(file.extension()));
@@ -72,13 +102,12 @@ MediaValidation validateImageFile(const fs::path& file) {
   }
   std::vector<unsigned char> bytes;
   if (!readLimited(file, kMaxImageBytes, bytes, v)) return v;
-  bool png = startsWith(bytes, "\x89PNG\r\n\x1a\n");
-  bool jpg = bytes.size() > 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
-  if (!png && !jpg) {
-    v.error = "O conteúdo do arquivo não é uma imagem PNG ou JPG válida.";
+  const char* type = imageFileType(bytes.data(), bytes.size(), ext);
+  if (!type) {
+    v.error = "O conteúdo do arquivo não é uma imagem válida (" + supportedImageFormatsLabel() + ").";
     return v;
   }
-  Image img = LoadImageFromMemory(png ? ".png" : ".jpg", bytes.data(), static_cast<int>(bytes.size()));
+  Image img = LoadImageFromMemory(type, bytes.data(), static_cast<int>(bytes.size()));
   if (img.data == nullptr || img.width <= 0 || img.height <= 0) {
     v.error = "Não foi possível decodificar a imagem (arquivo danificado ou variante não suportada).";
     if (img.data) UnloadImage(img);

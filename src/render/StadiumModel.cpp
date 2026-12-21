@@ -5,6 +5,7 @@
 
 #include "core/Paths.hpp"
 #include "render/ModelFile.hpp"
+#include "render/SignArt.hpp"
 #include "rlgl.h"
 
 namespace rsf::render {
@@ -610,28 +611,67 @@ std::vector<ShadowLight> StadiumModel::floodlightShadows(int maxLights) const {
 // ---------------------------------------------------------------------------
 // LED boards
 // ---------------------------------------------------------------------------
-void StadiumModel::buildBoards(const BoardContent& content, const SceneFont& font) {
-  const int slideW = 512, slideH = 64;
-  boardSlides_ = 8;
-  Image img = GenImageColor(slideW * boardSlides_, slideH, BLACK);
-  std::vector<std::string> msgs = content.messages;
-  if (msgs.empty()) msgs = {"REALISTIC SANDBOX FOOTBALL 27", "FAIR PLAY"};
-  for (int i = 0; i < boardSlides_; ++i) {
-    Rgb bg, fg;
-    switch (i % 4) {
-      case 0: bg = content.homeA; fg = content.homeB; break;
-      case 1: bg = Rgb{18, 22, 30}; fg = Rgb{240, 240, 240}; break;
-      case 2: bg = content.awayA; fg = content.awayB; break;
-      default: bg = Rgb{240, 240, 240}; fg = Rgb{20, 24, 34}; break;
+Image paintBoardAtlas(const BoardContent& content, const SceneFont& font) {
+  const int slideW = kBoardSlotPixels, slideH = kBoardSlotHeightPixels;
+  Image img = GenImageColor(slideW * kBoardSlots, slideH, BLACK);
+  // the slots: the ads of the match, else plain messages in the club colours
+  std::vector<BoardAd> slots = content.ads;
+  if (slots.empty()) {
+    std::vector<std::string> msgs = content.messages;
+    if (msgs.empty()) msgs = {"REALISTIC SANDBOX FOOTBALL 27", "FAIR PLAY"};
+    for (int i = 0; i < kBoardSlots; ++i) {
+      BoardAd a;
+      a.text = msgs[static_cast<size_t>(i) % msgs.size()];
+      switch (i % 4) {
+        case 0: a.background = content.homeA; a.color = content.homeB; break;
+        case 1: a.background = Rgb{18, 22, 30}; a.color = Rgb{240, 240, 240}; break;
+        case 2: a.background = content.awayA; a.color = content.awayB; break;
+        default: a.background = Rgb{240, 240, 240}; a.color = Rgb{20, 24, 34}; break;
+      }
+      if (colorDistance(a.background, a.color) < 120)
+        a.color = (static_cast<int>(a.background.r) + a.background.g + a.background.b) > 380 ? Rgb{20, 20, 24} : Rgb{250, 250, 250};
+      slots.push_back(a);
     }
-    if (colorDistance(bg, fg) < 120) fg = (static_cast<int>(bg.r) + bg.g + bg.b) > 380 ? Rgb{20, 20, 24} : Rgb{250, 250, 250};
-    ImageDrawRectangle(&img, i * slideW, 0, slideW, slideH, rgb(bg));
-    // subtle stripes
-    for (int k = 0; k < 6; ++k)
-      ImageDrawRectangle(&img, i * slideW + k * 90 - 20, 0, 34, slideH, rgb(shade(bg, k % 2 ? 0.06f : -0.04f), 255));
-    font.drawFit(img, msgs[static_cast<size_t>(i) % msgs.size()], {i * slideW + 16.0f, 4.0f, slideW - 32.0f, slideH - 8.0f}, 54.0f,
-                 rgb(fg), 1.0f);
   }
+  std::vector<std::pair<std::string, Image>> pictures;  // each file decoded once
+  auto pictureFor = [&](const std::string& file) -> const Image& {
+    for (const auto& p : pictures)
+      if (p.first == file) return p.second;
+    pictures.emplace_back(file, loadPicture(file, 2048));
+    return pictures.back().second;
+  };
+  for (int i = 0; i < kBoardSlots; ++i) {
+    const BoardAd& a = slots[static_cast<size_t>(i) % slots.size()];
+    Rectangle box{static_cast<float>(i * slideW), 0.0f, static_cast<float>(slideW), static_cast<float>(slideH)};
+    static const Image kNone{};
+    const Image& pic = a.image.empty() ? kNone : pictureFor(a.image);
+    if (!pic.data) {
+      // text slot: the background with the subtle LED stripes (kept inside
+      // the slot: they used to spill 20 px over the slot before), then the text
+      ImageDrawRectangleRec(&img, box, rgb(a.background));
+      for (int k = 0; k < 6; ++k) {
+        int x0 = std::max(i * slideW, i * slideW + k * 90 - 20), x1 = std::min((i + 1) * slideW, i * slideW + k * 90 + 14);
+        if (x1 > x0) ImageDrawRectangle(&img, x0, 0, x1 - x0, slideH, rgb(shade(a.background, k % 2 ? 0.06f : -0.04f), 255));
+      }
+      if (font.ok() && !a.text.empty())
+        font.drawFit(img, a.text, {box.x + 16.0f, 4.0f, slideW - 32.0f, slideH - 8.0f}, 54.0f, rgb(a.color), 1.0f);
+      continue;
+    }
+    Sign s;
+    s.text = a.text;
+    s.background = a.background;
+    s.color = a.color;
+    s.cover = a.cover;
+    paintSign(img, box, s, pic, font, 54.0f, kBoardTexelAspect);
+  }
+  for (auto& p : pictures)
+    if (p.second.data) UnloadImage(p.second);
+  return img;
+}
+
+void StadiumModel::buildBoards(const BoardContent& content, const SceneFont& font) {
+  boardSlides_ = kBoardSlots;
+  Image img = paintBoardAtlas(content, font);
   boardTex_ = gfx::textureFromImage(img, true, true, true);
   UnloadImage(img);
 
@@ -643,7 +683,7 @@ void StadiumModel::buildBoards(const BoardContent& content, const SceneFont& fon
     Vector3 tilt = Vector3Scale(inward, -0.12f);
     Vector3 a1 = Vector3Add(Vector3Add(a, top), tilt), c1 = Vector3Add(Vector3Add(c, top), tilt);
     float len = Vector3Distance(a, c);
-    float u1 = u0 + len / 8.0f / boardSlides_;
+    float u1 = u0 + len / kBoardSlotMetres / boardSlides_;
     // front (emissive)
     Vector3 n = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(c, a), Vector3Subtract(a1, a)));
     if (Vector3DotProduct(n, inward) >= 0) mb.quad(a, c, c1, a1, WHITE, {u0, 1}, {u1, 0}, {1.0f, 0});
