@@ -421,8 +421,9 @@ class SettingsScreen : public Screen {
     }
     describe(idCine, "Cenas cinematográficas",
              "Câmeras de transmissão nas paradas do jogo. Completas: cartões (o árbitro, a reação, a saída do expulso), a "
-             "comemoração do gol e a torcida, as chances perdidas e a preparação de escanteios, laterais, tiros de meta e "
-             "pênaltis. Essenciais: só cartões, gols, chances decisivas e pênaltis. Desligadas: a câmera da partida mostra tudo. "
+             "comemoração do gol e a torcida, as chances perdidas e a preparação de faltas, escanteios, laterais, tiros de "
+             "meta e pênaltis. Essenciais: só cartões, gols, chances decisivas e pênaltis. Desligadas: a câmera da partida "
+             "mostra tudo. "
              "Pule uma cena com a tecla Pular cena (o cartão, só depois de 2,5 s); a partida continua do ponto certo.");
     WidgetId idReplays = wid("set.replays");
     if (int d = widgets::selector(idReplays, nextRow(list), "Replays", replaysLabel(s.replays))) {

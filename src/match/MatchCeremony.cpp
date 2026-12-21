@@ -179,7 +179,7 @@ void Match::startCardCeremony(int i, int kind) {
   c.team = p.team;
   c.cardKind = kind;
   // how he takes it: his team's situation, the minute, his position
-  const float minute = (half_ == 1 ? 0.0f : 45.0f) + clock_ / 60.0f;
+  const float minute = (half_ == 1 ? 0.0f : 45.0f) + clockSeconds() / 60.0f;
   const int diff = teams[p.team].score - teams[other(p.team)].score;
   const bool tense = minute > 70.0f && std::abs(diff) <= 1;
   const bool losing = diff < 0;
@@ -258,7 +258,7 @@ void Match::startGoalCeremony(int scoring, int scorer, int assist, int end) {
   // pointing at him; a comfortable lead with arms open; a defender's goal
   // (from a set piece, usually) with the whole group; otherwise his own
   // celebration (each player has his: jump, arms up, knee slide)
-  const float minute = (half_ == 1 ? 0.0f : 45.0f) + clock_ / 60.0f;
+  const float minute = (half_ == 1 ? 0.0f : 45.0f) + clockSeconds() / 60.0f;
   const int diff = teams[scoring].score - teams[other(scoring)].score;  // the goal already counted
   const bool defender = s.role == Pos::CB || s.role == Pos::LB || s.role == Pos::RB || s.role == Pos::LWB || s.role == Pos::RWB;
   uint32_t h = 2166136261u;
@@ -365,7 +365,7 @@ void Match::watchShot() {
         if (across < 1.2f + 0.12f * along) ++inWay;
       }
       bool oneOnOne = inWay == 0 && d < 18.0f && std::fabs(at.y) < 14.0f;
-      const float minute = (half_ == 1 ? 0.0f : 45.0f) + clock_ / 60.0f;
+      const float minute = (half_ == 1 ? 0.0f : 45.0f) + clockSeconds() / 60.0f;
       shotWatch_.shooter = i;
       shotWatch_.time = simTime_;
       shotWatch_.big = (d < 11.0f && std::fabs(at.y) < 9.0f) || oneOnOne;

@@ -61,6 +61,25 @@ enum class Phase : uint8_t {
 };
 const char* phaseName(Phase p);
 
+// How the clock of the half runs. Match::clockMode() is the one place that
+// decides it and Match::updateClock() (once a simulation step, 60 a real
+// second) is the only thing that moves the clock, so the scenes of a
+// stoppage, the replays and the play can never add time twice or race it.
+enum class ClockMode : uint8_t {
+  Stopped,   // no time passes: waiting for a kick-off, a half over
+  Gameplay,  // the ball in play, a throw-in, a goal kick: the configured
+             // rate (45 game minutes in the real minutes of a half)
+  Cutscene,  // a stoppage shown in full: a goal celebrated, a card shown, a
+             // penalty, a free kick or a corner prepared and taken, a scene
+             // of the presentation on screen: 1 game second a real second
+  Replay,    // a replay on screen: frozen (the match is not stepped either)
+};
+const char* clockModeName(ClockMode m);
+
+// What the presentation (matchday/Cinematics) has on screen over the match:
+// the match itself, one of its scenes, or a replay.
+enum class Presentation : uint8_t { Live, Scene, Replay };
+
 // How long the referee lets the last play go on once the time of a half is
 // up (real seconds; the end of the half: MatchRules.cpp).
 namespace halfend {
@@ -322,6 +341,10 @@ class Match {
     if (!on) presentationHeld_ = 0.0f;
   }
   bool presentationHold() const { return presentationHold_ && presentationHeld_ < kPresentationHoldMax; }
+  // What it shows (each frame, with the hold): a scene runs the clock at one
+  // game second a real second, a replay stops it (clockMode).
+  void setPresentation(Presentation p) { presentation_ = p; }
+  Presentation presentation() const { return presentation_; }
   // A goal's pause: the seconds of it still to go (the celebration), <= 0
   // when it would end now (0 in any other phase).
   float goalPauseLeft() const { return phase_ == Phase::GoalPause ? goalPauseLength() - phaseTime_ : 0.0f; }
@@ -331,7 +354,16 @@ class Match {
   Phase phase() const { return phase_; }
   float phaseTime() const { return phaseTime_; }
   int half() const { return half_; }
-  float clockSeconds() const { return clock_; }       // game seconds since kick-off of the half
+  float clockSeconds() const { return static_cast<float>(clock_); }  // game seconds since kick-off of the half
+  // How the clock runs now (see ClockMode) and how fast: game seconds a real
+  // second (0 stopped or frozen, 1 in a scene, clockRate() in play).
+  ClockMode clockMode() const;
+  float clockSpeed() const;
+  // A penalty, free kick or corner just taken: its kick still on its way
+  // (nobody else has played the ball, it is not dead, at most
+  // kSetPieceFlightMax): part of the set piece for the clock.
+  bool setPieceInFlight() const;
+  static constexpr float kSetPieceFlightMax = 4.0f;
   int displayMinute() const;                          // 0..45 (+added shown separately)
   int addedMinutes() const { return addedShown_; }    // announced added time (0 = not yet)
   bool inAddedTime() const { return clock_ >= 45.0f * 60.0f; }
@@ -402,7 +434,7 @@ class Match {
   // The path of a kick by player i as ordered now (from the ball where it
   // is), without the execution error: the aim preview of a free kick.
   std::vector<Vector3> previewKick(int i, const KickOrder& o) const;
-  float clockRate() const { return 45.0f / std::max(0.5f, cfg_.halfMinutes); }  // game s per real s
+  float clockRate() const { return 45.0f / std::max(0.5f, cfg_.halfMinutes); }  // game s per real s in play
   Rng& rng() { return rng_; }
 
   // ---- Commands from the AI (filled every step) ----
@@ -504,7 +536,9 @@ class Match {
   Phase phase_ = Phase::Kickoff;
   float phaseTime_ = 0.0f;
   int half_ = 1;
-  float clock_ = 0.0f;
+  // (a double: a float this far into a half would round every 1/60 s step
+  // the same way and the clock would drift from one second a second)
+  double clock_ = 0.0;
   float stoppage_ = 0.0f;  // seconds of stoppages for added time
   int addedShown_ = 0;
   bool clockRunning_ = false;
@@ -530,6 +564,9 @@ class Match {
   Ceremony ceremony_;
   bool presentationHold_ = false;   // setPresentationHold
   float presentationHeld_ = 0.0f;   // match time it has held the restart
+  Presentation presentation_ = Presentation::Live;  // setPresentation
+  int setPieceKicker_ = -1;         // a set piece's kick on its way (setPieceInFlight): its taker
+  float setPieceKickAt_ = 0.0f;     // ... when he struck it (simTime_)
   // the last shot, watched until it is settled (a missed chance gets a reaction)
   struct ShotWatch {
     int shooter = -1;

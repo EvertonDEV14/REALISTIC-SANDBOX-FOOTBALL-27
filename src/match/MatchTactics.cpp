@@ -401,7 +401,7 @@ void Match::bringOn(int i, int bench) {
   p.leaving = false;
   p.subBench = -1;
   p.leaveTime = 0.0f;
-  p.onSince = rec.halfTime ? 45.0f : (half_ == 1 ? 0.0f : 45.0f) + clock_ / 60.0f;
+  p.onSince = rec.halfTime ? 45.0f : (half_ == 1 ? 0.0f : 45.0f) + clockSeconds() / 60.0f;
   p.keeper = wasKeeper;
   if (!wasKeeper && in.isGoalkeeper()) {
     // a goalkeeper coming on while an outfield player stands in goal takes over from him
@@ -442,7 +442,7 @@ void Match::cpuSubstitutions() {
   // two at a time, with some minutes between one change and the next.
   if (phase_ != Phase::Restart && phase_ != Phase::Kickoff) return;
   if (phaseTime_ > kDt * 1.5f) return;  // once, as the stoppage begins
-  const float minute = (half_ == 1 ? 0.0f : 45.0f) + clock_ / 60.0f;
+  const float minute = (half_ == 1 ? 0.0f : 45.0f) + clockSeconds() / 60.0f;
   if (minute < 58.0f || minute > 85.0f || timeUp()) return;
   for (int t = 0; t < 2; ++t) {
     if (t == cfg_.humanTeam) continue;

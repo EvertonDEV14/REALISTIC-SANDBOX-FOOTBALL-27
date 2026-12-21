@@ -91,7 +91,7 @@ void Match::onGoal(int end) {
   phase_ = Phase::GoalPause;
   phaseTime_ = 0.0f;
   pendingGoalEnd_ = end;
-  loseTime(35.0f, false);  // counted for the board; the clock itself stops until the kick-off
+  loseTime(35.0f, false);  // counted for the board; the celebration runs the clock at 1:1, the kick-off waits stopped
   owner = -1;
   shotInFlight = false;
   passPending = false;
@@ -276,6 +276,7 @@ void Match::checkOffsideOnTouch(int i) {
 void Match::startRestart(RestartKind kind, int team, Vector2 spot) {
   phase_ = Phase::Restart;
   phaseTime_ = 0.0f;
+  setPieceKicker_ = -1;  // a dead ball: the last set piece is over
   restart = RestartState{};
   restart.kind = kind;
   restart.team = team;
@@ -570,7 +571,7 @@ void Match::setupKickoff(int team, bool resetPositions) {
 void Match::continueAfterBreak() {
   if (phase_ != Phase::HalfTime) return;
   half_ = 2;
-  clock_ = 0.0f;
+  clock_ = 0.0;
   addedShown_ = 0;
   stoppage_ = 0.0f;
   addedLost_ = 0.0f;

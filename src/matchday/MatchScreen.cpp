@@ -984,6 +984,47 @@ bool MatchScreen::commandImpl(std::string_view c) {
         match::MatchAccess::foul(m, off, vic, c == "foul-red" ? 1.3f : 0.9f);
       }
     }
+  } else if (c == "foul-fk") {
+    // the player's forward brought down 21 m out in front of the goal he
+    // attacks by the defender nearest him, two of whose teammates stand
+    // between them and the goal (not the last man: no card): a free kick to
+    // shoot from, presented with the scenes on
+    const int team = std::max(0, m.config().humanTeam);
+    if (m.phase() == Phase::Play) {
+      const float end = static_cast<float>(m.attackDir(team));
+      const Vector2 at{end * (52.5f - 21.0f), 3.0f};
+      auto nearest = [&](int t) {
+        int best = -1;
+        float bd = 1e9f;
+        for (int k = 0; k < match::kPlayersPerTeam; ++k) {
+          int i = m.first(t) + k;
+          const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
+          if (!p.active || p.keeper) continue;
+          float d = match::dist(p.body.pos, at);
+          if (d < bd) bd = d, best = i;
+        }
+        return best;
+      };
+      const int vic = nearest(team), off = nearest(1 - team);
+      if (vic >= 0 && off >= 0) {
+        match::Body& vb = m.players[static_cast<size_t>(vic)].body;
+        vb.pos = at;
+        vb.vel = Vector2{0.0f, 0.0f};
+        vb.facing = match::angleOf(Vector2{end, 0.0f});
+        match::Body& ob = m.players[static_cast<size_t>(off)].body;
+        ob.pos = Vector2{at.x + end * 0.8f, at.y + 0.5f};
+        ob.vel = Vector2{0.0f, 0.0f};
+        for (int k = 0, placed = 0; k < match::kPlayersPerTeam && placed < 2; ++k) {
+          int i = m.first(1 - team) + k;
+          match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
+          if (!p.active || p.keeper || i == off) continue;
+          p.body.pos = Vector2{end * (52.5f - 10.5f), placed == 0 ? -6.0f : 6.0f};
+          p.body.vel = Vector2{0.0f, 0.0f};
+          ++placed;
+        }
+        match::MatchAccess::foul(m, off, vic, 0.5f);
+      }
+    }
   } else if (c == "miss-decisive") {
     // the player's striker misses the chance of the match from the edge of
     // the box: wide, a goal kick (the decisive miss and its reaction)

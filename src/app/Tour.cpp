@@ -402,6 +402,27 @@ class ScreenshotTour : public AppDriver {
         {"29f-partida-falta-corrida", [](App& a) { matchScreenCommand(a.top(), "free-kick-shoot"); }, 0.5f},
         {"29g-partida-falta-bola", [](App&) {}, 0.9f},
         {"29h-partida-falta-desfecho", [](App&) {}, 1.0f},
+        // a free kick to shoot from, presented: the player brought down and
+        // the referee, the taker going to the ball, the ball put down on the
+        // spot, the wall and the keeper from behind it; then the free-kick
+        // camera (the aim view) cuts in
+        {"29k-cena-falta-derrubado",
+         [](App& a) {
+           matchScreenCommand(a.top(), "cine-stop");
+           matchScreenCommand(a.top(), "cine-full");
+         },
+         0.0f,
+         [](App& a) {
+           // with the ball back in play (a restart of the player's taken), the foul
+           matchScreenCommand(a.top(), "kick-off");
+           if (matchScreenQuery(a.top(), "phase-play")) matchScreenCommand(a.top(), "foul-fk");
+           return matchScreenQuery(a.top(), "cine:foul-down@1.1");
+         }},
+        // (each shot of the preparation stays at least 1 s, the ball put down 1.4 s)
+        {"29k2-cena-falta-cobrador", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-taker@0.8"); }},
+        {"29k3-cena-falta-bola", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-placing@1.0"); }},
+        {"29k4-cena-falta-barreira", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-wall@1.2"); }},
+        {"29k5-cena-falta-mira", [](App&) {}, 1.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-idle"); }},
         // the player's penalty (Etapa 3, item 3.3): the walk to the mark of
         // the taker's own style, the circle pulsing round the ball and the
         // slim bar at the bottom; the cursor on the far top corner and the
@@ -468,7 +489,11 @@ class ScreenshotTour : public AppDriver {
         {"30d2-cena-gol-companheiros", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:goal-mates@1.2"); }},
         {"30d3-cena-gol-torcida", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:goal-crowd@1.6"); }},
         {"30d4-cena-gol-transicao", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-logo"); }},
-        {"30d5-cena-replay-gol", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-replay-seg1@1.7"); }},
+        // (the close-up plays the strike from 0.9 s before it at 0.35x: 2.6 s
+        // in, the tour's striker has just been put at his spot; at 3.2 s,
+        // a fifth of a second after the strike, the shot is going in past
+        // the keeper's dive)
+        {"30d5-cena-replay-gol", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-replay-seg1@3.2"); }},
         {"30d6-cena-replay-gol-fim", [](App&) {}, 0.4f,
          [](App& a) { return matchScreenQuery(a.top(), "cine-idle") && matchScreenQuery(a.top(), "phase-play"); }},
         // the chance of the match missed (item 13.1): low and close, the

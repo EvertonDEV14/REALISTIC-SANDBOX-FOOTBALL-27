@@ -16,6 +16,10 @@
 //  - the preparation of a penalty is always shown before the kick; corners
 //    and goal kicks often, by the match's seed; skipping puts the taker at
 //    his mark;
+//  - a free kick: a shot at goal always (the player brought down and the
+//    referee, the taker, the ball put down, the wall and the keeper; the kick
+//    waits for it and the free-kick camera cuts in), the others now and then
+//    and short; after a card the player brought down is not shown again;
 //  - the end of the half ends everything; the hold on the restart has a
 //    limit, so nothing waits for good.
 #include <algorithm>
@@ -46,6 +50,7 @@ using matchday::CinematicLevel;
 using matchday::CinematicPrefs;
 using matchday::CineShot;
 using matchday::CineView;
+using match::ClockMode;
 using matchday::Handback;
 using matchday::ReplayLevel;
 using matchday::SceneKind;
@@ -66,15 +71,15 @@ Database& cineDb() {
   return db;
 }
 
-MatchConfig cineConfig(uint64_t seed) {
+MatchConfig cineConfig(uint64_t seed, float halfMinutes = 45.0f, int humanTeam = -1) {
   Database& db = cineDb();
   const Club* h = db.club("bra-flamengo");
   const Club* a = db.club("bra-palmeiras");
   MatchConfig cfg;
   cfg.teams[0] = makeTeamSheet(db, *h, "home", autoLineup(db.squad(h->id), formationById("4-3-3"), 9));
   cfg.teams[1] = makeTeamSheet(db, *a, "away", autoLineup(db.squad(a->id), formationById("4-4-2"), 9));
-  cfg.humanTeam = -1;
-  cfg.halfMinutes = 45.0f;
+  cfg.humanTeam = humanTeam;
+  cfg.halfMinutes = halfMinutes;
   cfg.seed = seed;
   return cfg;
 }
@@ -91,8 +96,10 @@ uint32_t directorSeed(uint64_t seed) { return static_cast<uint32_t>(seed * 26544
 // A match on screen: the session, the director, the camera and the frame
 // drawn, advanced the way the match screen advances them.
 struct Rig {
-  explicit Rig(uint64_t seed, CinematicPrefs prefs = CinematicPrefs{})
-      : session(cineConfig(seed)), map(controls::defaultControls()) {
+  // (45-minute halves: the clock in real time in play; shorter ones run it faster)
+  // (humanTeam: the team the player controls; -1: both teams by the computer)
+  explicit Rig(uint64_t seed, CinematicPrefs prefs = CinematicPrefs{}, float halfMinutes = 45.0f, int humanTeam = -1)
+      : session(cineConfig(seed, halfMinutes, humanTeam)), map(controls::defaultControls()) {
     cine.setPrefs(prefs);
     cine.setup(render::standVolumes(render::StadiumSpec{}), directorSeed(seed));
   }
@@ -198,11 +205,71 @@ bool anyGesture(const Match& m) {
 
 bool onPitch(Vector2 p) { return std::fabs(p.x) < kHalfLength + 0.4f && std::fabs(p.y) < kHalfWidth + 0.4f; }
 
+// Where a point is on the screen of the director's camera (0..1 across and
+// down; z: how far in front).
+bool onScreen(const Rig& r, Vector3 at) {
+  Vector3 p = render::screenPoint(r.cam.camera(), at, 16.0f / 9.0f);
+  return p.z > 0.5f && p.x > -0.02f && p.x < 1.02f && p.y > -0.02f && p.y < 1.02f;
+}
+
+// A foul on team 0's attacking side, `out` metres from the goal line it
+// attacks and `side` metres off the middle: the team-0 player nearest it
+// brought down there by the team-1 player nearest it, two of whose
+// teammates stand between them and the goal (he is not the last man).
+// Severity 0.5: no card. Team 0's free kick (a penalty inside the box).
+struct FoulGiven {
+  int offender = -1, victim = -1;
+};
+FoulGiven foulAt(Match& m, float out, float side, float severity = 0.5f) {
+  const float end = static_cast<float>(m.attackDir(0));
+  const Vector2 at{end * (kHalfLength - out), side};
+  auto nearest = [&](int team, int skip) {
+    int best = -1;
+    float bd = 1e9f;
+    for (int k = 0; k < kPlayersPerTeam; ++k) {
+      int i = m.first(team) + k;
+      const MatchPlayer& p = m.players[static_cast<size_t>(i)];
+      if (!p.active || p.keeper || i == skip) continue;
+      float d = dist(p.body.pos, at);
+      if (d < bd) bd = d, best = i;
+    }
+    return best;
+  };
+  FoulGiven f;
+  f.victim = nearest(0, -1);
+  f.offender = nearest(1, -1);
+  if (f.victim < 0 || f.offender < 0) return f;
+  Body& vb = m.players[static_cast<size_t>(f.victim)].body;
+  vb.pos = at;
+  vb.vel = Vector2{0.0f, 0.0f};
+  vb.facing = angleOf(Vector2{end, 0.0f});
+  Body& ob = m.players[static_cast<size_t>(f.offender)].body;
+  ob.pos = Vector2{at.x + end * 0.8f, at.y + 0.5f};
+  ob.vel = Vector2{0.0f, 0.0f};
+  for (int k = 0, placed = 0; k < kPlayersPerTeam && placed < 2; ++k) {
+    int i = m.first(1) + k;
+    MatchPlayer& p = m.players[static_cast<size_t>(i)];
+    if (!p.active || p.keeper || i == f.offender) continue;
+    p.body.pos = Vector2{end * (kHalfLength - out * 0.5f), placed == 0 ? -6.0f : 6.0f};
+    p.body.vel = Vector2{0.0f, 0.0f};
+    ++placed;
+  }
+  MatchAccess::foul(m, f.offender, f.victim, severity);
+  return f;
+}
+
 // The shots in the order they were shown (each once while it lasted).
+// (add: once a frame, at 60 frames a second)
 struct ShotLog {
   std::vector<CineShot> shots;
+  std::vector<int> frames;  // how many frames each was on the screen
   void add(CineShot s) {
-    if (s != CineShot::None && (shots.empty() || shots.back() != s)) shots.push_back(s);
+    if (s == CineShot::None) return;
+    if (shots.empty() || shots.back() != s) {
+      shots.push_back(s);
+      frames.push_back(0);
+    }
+    ++frames.back();
   }
   int index(CineShot s) const {
     for (size_t k = 0; k < shots.size(); ++k)
@@ -210,6 +277,17 @@ struct ShotLog {
     return -1;
   }
   bool has(CineShot s) const { return index(s) >= 0; }
+  // how long `s` stayed on the screen the first time it was shown (seconds)
+  float seconds(CineShot s) const {
+    int k = index(s);
+    return k < 0 ? 0.0f : static_cast<float>(frames[static_cast<size_t>(k)]) / 60.0f;
+  }
+  // the shortest of them (seconds)
+  float shortest() const {
+    int f = 1 << 30;
+    for (int n : frames) f = std::min(f, n);
+    return frames.empty() ? 0.0f : static_cast<float>(f) / 60.0f;
+  }
   // `want` shown in this order (others may come between)
   bool inOrder(std::initializer_list<CineShot> want) const {
     size_t k = 0;
@@ -222,7 +300,8 @@ struct ShotLog {
   }
   void print(const char* what) const {
     std::printf("  %s:", what);
-    for (CineShot s : shots) std::printf(" [%s]", matchday::cineShotLabel(s));
+    for (size_t k = 0; k < shots.size(); ++k)
+      std::printf(" [%s %.2f s]", matchday::cineShotLabel(shots[k]), static_cast<float>(frames[k]) / 60.0f);
     std::printf("\n");
   }
 };
@@ -260,9 +339,9 @@ TEST_CASE("cinemáticas: chaves das configurações e quais bolas paradas são a
   CHECK_EQ(fromOld.cinematics, std::string("full"));
   CHECK_EQ(fromOld.replays, std::string("all"));
 
-  auto rate = [](const CinematicDirector& d, RestartKind kind, float depth) {
+  auto rate = [](const CinematicDirector& d, RestartKind kind, float depth, bool shooting = false) {
     int n = 0;
-    for (int serial = 1; serial <= 4000; ++serial) n += d.presents(kind, serial, depth) ? 1 : 0;
+    for (int serial = 1; serial <= 4000; ++serial) n += d.presents(kind, serial, depth, shooting) ? 1 : 0;
     return static_cast<float>(n) / 4000.0f;
   };
   CinematicDirector full;
@@ -274,7 +353,12 @@ TEST_CASE("cinemáticas: chaves das configurações e quais bolas paradas são a
   CHECK(std::fabs(rate(full, RestartKind::GoalKick, -1.0f) - 0.40f) < 0.04f);
   CHECK(std::fabs(rate(full, RestartKind::ThrowIn, 0.0f) - 0.22f) < 0.04f);
   CHECK(std::fabs(rate(full, RestartKind::ThrowIn, 0.7f) - 0.35f) < 0.04f);
-  CHECK(rate(full, RestartKind::FreeKick, 0.5f) == 0.0f);
+  // free kicks: a shot at goal always; the others the more often the nearer
+  // the goal they attack
+  CHECK(rate(full, RestartKind::FreeKick, 0.7f, true) == 1.0f);
+  CHECK(std::fabs(rate(full, RestartKind::FreeKick, 0.5f) - 0.45f) < 0.04f);
+  CHECK(std::fabs(rate(full, RestartKind::IndirectFreeKick, 0.0f) - 0.25f) < 0.04f);
+  CHECK(std::fabs(rate(full, RestartKind::FreeKick, -0.6f) - 0.12f) < 0.04f);
   CHECK(rate(full, RestartKind::Kickoff, 0.0f) == 0.0f);
 
   CinematicDirector essential;
@@ -283,12 +367,14 @@ TEST_CASE("cinemáticas: chaves das configurações e quais bolas paradas são a
   CHECK(rate(essential, RestartKind::Penalty, 1.0f) == 1.0f);
   CHECK(rate(essential, RestartKind::Corner, 1.0f) == 0.0f);
   CHECK(rate(essential, RestartKind::ThrowIn, 0.7f) == 0.0f);
+  CHECK(rate(essential, RestartKind::FreeKick, 0.7f, true) == 0.0f);
 
   CinematicDirector off;
   off.setPrefs(prefsOf(CinematicLevel::Off, ReplayLevel::Off));
   off.setup(render::StandVolumes{}, 1234);
   CHECK(rate(off, RestartKind::Penalty, 1.0f) == 0.0f);
   CHECK(rate(off, RestartKind::Corner, 1.0f) == 0.0f);
+  CHECK(rate(off, RestartKind::FreeKick, 0.7f, true) == 0.0f);
 
   // the same seed, the same choices; another seed, other choices
   CinematicDirector again, other;
@@ -868,6 +954,11 @@ TEST_CASE("cinemáticas: escanteio e tiro de meta — a preparação segue o cob
     log.print("escanteio");
     REQUIRE(!log.shots.empty());
     CHECK(log.shots.front() == CineShot::PrepTaker);
+    // the ball in the arc as he gets to it, on the screen for its moment
+    // (not a flash before the camera goes back) though the corner is not held
+    CHECK(log.inOrder({CineShot::PrepTaker, CineShot::PrepPlacing}));
+    CHECK(log.seconds(CineShot::PrepPlacing) > 1.15f);
+    CHECK(log.shortest() > 0.95f);
     CHECK(!r.cine.active());
     REQUIRE(!r.handbacks.empty());
     CHECK(r.handbacks.back() == Handback::Smooth);
@@ -875,6 +966,37 @@ TEST_CASE("cinemáticas: escanteio e tiro de meta — a preparação segue o cob
     CHECK(m.phase() != Phase::Restart);  // taken
   }
   CHECK(cornerDone);
+  // the player's corner: the same, and never held
+  bool mineDone = false;
+  for (uint64_t seed = 51; seed < 61 && !mineDone; ++seed) {
+    Rig r(seed, CinematicPrefs{}, 45.0f, 0);
+    runToPlay(r);
+    run(r, 3.0f);
+    Match& m = r.m();
+    if (m.phase() != Phase::Play) continue;
+    if (!r.cine.presents(RestartKind::Corner, r.cine.restartsSeen() + 1, 1.0f)) continue;
+    mineDone = true;
+    const float end = static_cast<float>(m.attackDir(0));
+    MatchAccess::startRestart(m, RestartKind::Corner, 0, Vector2{end * (kHalfLength - 0.35f), kHalfWidth - 0.35f});
+    tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::CornerPrep);
+    ShotLog log;
+    bool held = false;
+    for (int k = 0; k < 60 * 20 && r.cine.scene() == SceneKind::CornerPrep; ++k) {
+      log.add(r.cine.view().shot);
+      held = held || r.cine.view().holdRestart;
+      tick(r);
+    }
+    log.print("escanteio do jogador");
+    CHECK(log.inOrder({CineShot::PrepTaker, CineShot::PrepPlacing}));
+    CHECK(log.seconds(CineShot::PrepPlacing) > 1.15f);
+    CHECK(log.shortest() > 0.95f);
+    CHECK(!held);
+    CHECK(!r.cine.active());
+    CHECK(m.restart.ready);  // his to take
+    CHECK(m.phase() == Phase::Restart);
+  }
+  CHECK(mineDone);
 
   // a goal kick the seed presents: the keeper fetching the ball, putting it down, walking back
   bool goalKickDone = false;
@@ -906,6 +1028,375 @@ TEST_CASE("cinemáticas: escanteio e tiro de meta — a preparação segue o cob
   CHECK(goalKickDone);
 }
 
+TEST_CASE("cinemáticas: falta perigosa — o derrubado e o árbitro, o cobrador, a bola, a barreira e o goleiro; a cobrança espera e a câmera da falta entra com um corte") {
+  Rig r(71);
+  runToPlay(r);
+  run(r, 3.0f);
+  Match& m = r.m();
+  REQUIRE(m.phase() == Phase::Play);
+  const FoulGiven f = foulAt(m, 21.0f, 3.0f);
+  REQUIRE(f.victim >= 0);
+  deliver(r);
+  REQUIRE(m.phase() == Phase::Restart);
+  REQUIRE(m.restart.kind == RestartKind::FreeKick);
+  REQUIRE(m.restart.team == 0);
+  REQUIRE(m.restart.stage == PrepStage::Fetch);  // a shot at goal: the taker prepares it
+  CHECK(countEvents(r, EventType::Card) == 0);
+  tick(r);
+  REQUIRE(r.cine.scene() == SceneKind::FreeKickPrep);
+  CHECK(r.cine.view().holdRestart);          // the kick waits for it
+  CHECK(r.cine.view().letterbox > 0.99f);    // a shot at goal: the bars
+  CHECK(r.cine.view().shot == CineShot::FoulDown);
+  ShotLog log;
+  bool taken = false, notCutscene = false;
+  int downFrames = 0, downSeen = 0, refSeen = 0, refNear = 0, wallFrames = 0, wallSeen = 0, keeperSeen = 0;
+  const int keeper = m.keeperOf(1);
+  for (int k = 0; k < 60 * 25 && r.cine.scene() == SceneKind::FreeKickPrep; ++k) {
+    const CineShot shot = r.cine.view().shot;
+    log.add(shot);
+    taken = taken || m.phase() != Phase::Restart;
+    notCutscene = notCutscene || m.clockMode() != ClockMode::Cutscene;
+    if (shot == CineShot::FoulDown && r.cine.shotTime() > 0.1f) {
+      // him on the grass and, when near, the referee coming over
+      ++downFrames;
+      const Vector2 v = r.frame.players[static_cast<size_t>(f.victim)].pos;
+      downSeen += onScreen(r, Vector3{v.x, 0.4f, v.y}) && Vector3Distance(r.cam.camera().position, Vector3{v.x, 0.4f, v.y}) < 8.0f;
+      const Vector2 ref = r.frame.officials[0].pos;
+      if (dist(ref, v) < 12.0f) {
+        ++refNear;
+        refSeen += onScreen(r, Vector3{ref.x, 1.2f, ref.y});
+      }
+    }
+    if (shot == CineShot::PrepWall && r.cine.shotTime() > 0.3f) {
+      ++wallFrames;
+      wallSeen += onScreen(r, Vector3{m.restart.wallCenter.x, 1.2f, m.restart.wallCenter.y});
+      const Vector2 kp = r.frame.players[static_cast<size_t>(keeper)].pos;
+      keeperSeen += onScreen(r, Vector3{kp.x, 1.0f, kp.y});
+    }
+    tick(r);
+  }
+  log.print("falta perigosa");
+  std::printf("  o derrubado na tela %d/%d, o árbitro %d/%d; a barreira %d/%d, o goleiro %d/%d\n", downSeen, downFrames,
+              refSeen, refNear, wallSeen, wallFrames, keeperSeen, wallFrames);
+  CHECK(log.inOrder({CineShot::FoulDown, CineShot::PrepTaker, CineShot::PrepPlacing, CineShot::PrepWall}));
+  // none of them flashes by: each has its moment (the ball put down: the
+  // hands, then it resting on the spot)
+  CHECK(log.seconds(CineShot::FoulDown) > 1.95f);
+  CHECK(log.seconds(CineShot::PrepTaker) > 0.95f);
+  CHECK(log.seconds(CineShot::PrepPlacing) > 1.35f);
+  CHECK(log.seconds(CineShot::PrepWall) > 1.75f);
+  CHECK(!taken);
+  CHECK(!notCutscene);  // the clock at one game second a real second all along
+  CHECK(!r.cine.active());
+  REQUIRE(!r.handbacks.empty());
+  CHECK(r.handbacks.back() == Handback::Cut);  // the free-kick camera cuts in
+  CHECK(m.restart.stage == PrepStage::Set);    // the taker at his mark
+  CHECK(m.restart.wallCount > 0);
+  REQUIRE(downFrames > 60);
+  CHECK(downSeen == downFrames);
+  CHECK(refSeen == refNear);
+  REQUIRE(wallFrames > 30);
+  CHECK(wallSeen == wallFrames);
+  CHECK(keeperSeen == wallFrames);
+  // then it is taken
+  for (int k = 0; k < 60 * 25 && m.phase() == Phase::Restart; ++k) tick(r);
+  CHECK(m.phase() != Phase::Restart);
+}
+
+TEST_CASE("cinemáticas: falta perigosa do time do jogador — os mesmos planos, nenhum deles relâmpago; a câmera da falta entra e a cobrança fica com ele") {
+  Rig r(71, CinematicPrefs{}, 45.0f, 0);  // team 0 is the player's
+  runToPlay(r);
+  run(r, 3.0f);
+  Match& m = r.m();
+  REQUIRE(m.phase() == Phase::Play);
+  const FoulGiven f = foulAt(m, 21.0f, 3.0f);
+  REQUIRE(f.victim >= 0);
+  deliver(r);
+  REQUIRE(m.phase() == Phase::Restart);
+  REQUIRE(m.restart.kind == RestartKind::FreeKick);
+  REQUIRE(m.restart.team == 0);
+  REQUIRE(m.restart.stage == PrepStage::Fetch);
+  tick(r);
+  REQUIRE(r.cine.scene() == SceneKind::FreeKickPrep);
+  CHECK(r.cine.view().holdRestart);
+  CHECK(r.cine.view().shot == CineShot::FoulDown);
+  ShotLog log;
+  bool taken = false, ready = false, notCutscene = false;
+  for (int k = 0; k < 60 * 25 && r.cine.scene() == SceneKind::FreeKickPrep; ++k) {
+    log.add(r.cine.view().shot);
+    taken = taken || m.phase() != Phase::Restart;
+    ready = ready || m.restart.ready;
+    notCutscene = notCutscene || m.clockMode() != ClockMode::Cutscene;
+    tick(r);
+  }
+  log.print("falta perigosa do jogador");
+  CHECK(log.inOrder({CineShot::FoulDown, CineShot::PrepTaker, CineShot::PrepPlacing, CineShot::PrepWall}));
+  CHECK(log.seconds(CineShot::FoulDown) > 1.95f);
+  CHECK(log.seconds(CineShot::PrepTaker) > 0.95f);
+  CHECK(log.seconds(CineShot::PrepPlacing) > 1.35f);
+  CHECK(log.seconds(CineShot::PrepWall) > 1.75f);
+  CHECK(log.shortest() > 0.95f);
+  CHECK(!taken);
+  CHECK(!ready);  // the kick waits for the presentation
+  CHECK(!notCutscene);
+  CHECK(!r.cine.active());
+  REQUIRE(!r.handbacks.empty());
+  CHECK(r.handbacks.back() == Handback::Cut);  // the free-kick camera cuts in
+  CHECK(m.restart.stage == PrepStage::Set);    // the taker at his mark
+  CHECK(m.restart.taker == m.controlled());    // the player has him
+  // the kick is his to take: ready, and nobody takes it for him
+  run(r, 1.0f);
+  CHECK(m.restart.ready);
+  run(r, 6.0f);
+  CHECK(m.phase() == Phase::Restart);
+  CHECK(m.clockMode() == ClockMode::Cutscene);  // the free kick: still one game second a real second
+}
+
+TEST_CASE("cinemáticas: falta longe do gol — às vezes (pela semente), curta: o derrubado e o cobrador, sem segurar a cobrança") {
+  bool done = false;
+  for (uint64_t seed = 72; seed < 100 && !done; ++seed) {
+    Rig r(seed);
+    runToPlay(r);
+    run(r, 3.0f);
+    Match& m = r.m();
+    if (m.phase() != Phase::Play) continue;
+    // in the middle of the pitch (depth 0): a quarter of them are shown
+    if (!r.cine.presents(RestartKind::FreeKick, r.cine.restartsSeen() + 1, 0.0f)) continue;
+    done = true;
+    const FoulGiven f = foulAt(m, kHalfLength, -8.0f);
+    REQUIRE(f.victim >= 0);
+    deliver(r);
+    REQUIRE(m.phase() == Phase::Restart);
+    REQUIRE(m.restart.kind == RestartKind::FreeKick);
+    REQUIRE(m.restart.stage == PrepStage::None);  // no shot at goal: nothing to prepare
+    tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::FreeKickPrep);
+    CHECK(!r.cine.view().holdRestart);
+    CHECK(r.cine.view().letterbox < 0.01f);
+    ShotLog log;
+    for (int k = 0; k < 60 * 20 && r.cine.scene() == SceneKind::FreeKickPrep; ++k) {
+      log.add(r.cine.view().shot);
+      tick(r);
+    }
+    log.print("falta no meio-campo");
+    CHECK(log.inOrder({CineShot::FoulDown, CineShot::PrepTaker}));
+    CHECK(!log.has(CineShot::PrepWall));
+    CHECK(r.cine.sceneTime() < 9.0f);
+    REQUIRE(!r.handbacks.empty());
+    CHECK(r.handbacks.back() == Handback::Smooth);
+    for (int k = 0; k < 60 * 20 && m.phase() == Phase::Restart; ++k) tick(r);
+    CHECK(m.phase() != Phase::Restart);  // taken
+  }
+  CHECK(done);
+}
+
+TEST_CASE("cinemáticas: falta com cartão — o cartão e o replay primeiro; a cena da falta depois, sem repetir o derrubado") {
+  Rig r(74);
+  runToPlay(r);
+  run(r, 3.0f);
+  Match& m = r.m();
+  REQUIRE(m.phase() == Phase::Play);
+  const FoulGiven f = foulAt(m, 22.0f, -2.0f, 0.9f);  // a yellow card
+  REQUIRE(f.victim >= 0);
+  deliver(r);
+  tick(r);
+  REQUIRE(r.cine.scene() == SceneKind::Card);
+  while (r.cine.sceneTime() < CinematicDirector::kCardLock + 0.05f && r.cine.scene() == SceneKind::Card) tick(r);
+  REQUIRE(skipScene(r));
+  if (r.cine.scene() == SceneKind::FoulReplay) {
+    for (int k = 0; k < 60 && r.cine.scene() == SceneKind::FoulReplay; ++k) tick(r);  // (past its transition)
+    if (r.cine.scene() == SceneKind::FoulReplay) REQUIRE(skipScene(r));
+  }
+  ShotLog log;
+  for (int k = 0; k < 60 * 2 && !r.cine.active(); ++k) tick(r);
+  REQUIRE(r.cine.scene() == SceneKind::FreeKickPrep);
+  for (int k = 0; k < 60 * 25 && r.cine.scene() == SceneKind::FreeKickPrep; ++k) {
+    log.add(r.cine.view().shot);
+    tick(r);
+  }
+  log.print("falta com cartão");
+  CHECK(!log.has(CineShot::FoulDown));  // the card and its replay already showed the foul
+  CHECK(log.has(CineShot::PrepWall));
+  REQUIRE(!r.handbacks.empty());
+  CHECK(r.handbacks.back() == Handback::Cut);
+}
+
+TEST_CASE("cinemáticas: pular a cena da falta põe o cobrador na marca; na apresentação essencial a falta não tem cena") {
+  {
+    Rig r(75);
+    runToPlay(r);
+    run(r, 3.0f);
+    Match& m = r.m();
+    REQUIRE(m.phase() == Phase::Play);
+    REQUIRE(foulAt(m, 20.0f, 4.0f).victim >= 0);
+    deliver(r);
+    tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::FreeKickPrep);
+    run(r, 0.5f);
+    CHECK(skipScene(r));
+    CHECK(!r.cine.active());
+    const RestartState& rs = m.restart;
+    REQUIRE(rs.taker >= 0);
+    CHECK(rs.placed);
+    CHECK(dist(m.players[static_cast<size_t>(rs.taker)].body.pos, rs.mark) < 0.01f);  // at his mark at once
+    REQUIRE(!r.handbacks.empty());
+    CHECK(r.handbacks.back() == Handback::Cut);
+    CHECK(m.clockMode() == ClockMode::Cutscene);  // the free kick itself still at 1:1 until taken
+    for (int k = 0; k < 60 * 25 && m.phase() == Phase::Restart; ++k) tick(r);
+    CHECK(m.phase() != Phase::Restart);
+  }
+  {
+    Rig r(76, prefsOf(CinematicLevel::Essential, ReplayLevel::GoalsAndFouls));
+    runToPlay(r);
+    run(r, 3.0f);
+    Match& m = r.m();
+    REQUIRE(m.phase() == Phase::Play);
+    REQUIRE(foulAt(m, 20.0f, 4.0f).victim >= 0);
+    deliver(r);
+    bool any = false;
+    for (int k = 0; k < 60 * 3; ++k) {
+      tick(r);
+      any = any || r.cine.scene() == SceneKind::FreeKickPrep;
+    }
+    CHECK(!any);
+  }
+}
+
+// The match clock seen frame by frame on the screen: for each clock mode
+// (frames in which it changed are left out) the seconds of the screen (its
+// frame times), the seconds simulated in them and the clock seconds passed.
+struct FrameClock {
+  double wall[4] = {}, sim[4] = {}, game[4] = {};
+  void frame(Rig& r, float dt) {
+    Match& m = r.m();
+    const ClockMode before = m.clockMode();
+    const double c0 = m.clockSeconds(), s0 = m.simTime();
+    tick(r, dt);
+    if (m.clockMode() != before) return;
+    const int k = static_cast<int>(before);
+    wall[k] += dt;
+    sim[k] += static_cast<double>(m.simTime()) - s0;
+    game[k] += static_cast<double>(m.clockSeconds()) - c0;
+  }
+  double wallIn(ClockMode md) const { return wall[static_cast<int>(md)]; }
+  double simIn(ClockMode md) const { return sim[static_cast<int>(md)]; }
+  double gameIn(ClockMode md) const { return game[static_cast<int>(md)]; }
+  void print(const char* what) const {
+    std::printf("  %s:", what);
+    for (int k = 0; k < 4; ++k)
+      if (wall[k] > 0.0)
+        std::printf(" %s %.2f s de tela -> %.2f s de jogo;", match::clockModeName(static_cast<ClockMode>(k)), wall[k], game[k]);
+    std::printf("\n");
+  }
+};
+
+// Frame times of an uneven screen (30 to 144 frames a second, mixed).
+float unevenDt(int k) {
+  static const float dts[] = {1.0f / 30.0f, 1.0f / 144.0f, 1.0f / 60.0f, 1.0f / 45.0f, 1.0f / 90.0f, 1.0f / 24.0f};
+  return dts[k % 6];
+}
+
+TEST_CASE("cinemáticas e relógio: gol — toda a comemoração a 1 s por s, o replay congelado, o pontapé inicial parado, depois o normal (com quadros irregulares)") {
+  Rig r(41, CinematicPrefs{}, 5.0f);  // 5-minute halves: 9 clock seconds a second in play
+  runToPlay(r);
+  run(r, 3.0f);
+  Match& m = r.m();
+  REQUIRE(std::fabs(m.clockRate() - 9.0f) < 1e-4f);
+  const float atGoal = m.clockSeconds();
+  MatchAccess::scoreGoal(m, midfielder(m, 0));
+  deliver(r);
+  FrameClock fc;
+  bool replaySeen = false;
+  float clockAtReplay = -1.0f, wallInParty = 0.0f;
+  int k = 0;
+  for (; k < 60 * 80 && (r.cine.active() || m.phase() != Phase::Play); ++k) {
+    const float dt = unevenDt(k);
+    if (r.cine.scene() == SceneKind::Goal) wallInParty += dt;
+    fc.frame(r, dt);
+    if (r.cine.view().freeze) {
+      if (!replaySeen) clockAtReplay = m.clockSeconds();
+      replaySeen = true;
+      CHECK(m.clockSeconds() == clockAtReplay);  // the replay: not a second more
+      CHECK(m.clockMode() == ClockMode::Replay);
+    }
+  }
+  for (int j = 0; j < 120; ++j) fc.frame(r, unevenDt(k + j));  // two seconds of play after it
+  fc.print("gol com cenas e replay");
+  REQUIRE(replaySeen);
+  CHECK(m.phase() == Phase::Play);
+  // the celebration (the scenes holding the pause): one clock second a second of the screen
+  CHECK(fc.wallIn(ClockMode::Cutscene) > 8.0);
+  CHECK(std::fabs(fc.gameIn(ClockMode::Cutscene) - fc.simIn(ClockMode::Cutscene)) < 1e-3);
+  CHECK(std::fabs(fc.gameIn(ClockMode::Cutscene) - fc.wallIn(ClockMode::Cutscene)) < 0.05);
+  CHECK(std::fabs((clockAtReplay - atGoal) - wallInParty) < 0.6f);  // what the board shows: the time it was celebrated
+  // the replay and the kick-off waiting: nothing
+  CHECK(fc.wallIn(ClockMode::Replay) > 3.0);
+  CHECK(fc.gameIn(ClockMode::Replay) == 0.0);
+  CHECK(fc.gameIn(ClockMode::Stopped) == 0.0);
+  // play again: the configured rate, back by itself
+  CHECK(fc.simIn(ClockMode::Gameplay) > 1.0);
+  CHECK(std::fabs(fc.gameIn(ClockMode::Gameplay) / fc.simIn(ClockMode::Gameplay) - m.clockRate()) < 1e-2);
+}
+
+TEST_CASE("cinemáticas e relógio: lateral apresentado a 1 s por s só enquanto a cena está na tela; pular o cartão e o replay mantém a falta a 1 s por s até a cobrança") {
+  {
+    Rig r(42, CinematicPrefs{}, 5.0f);
+    runToPlay(r);
+    run(r, 2.0f);
+    Match& m = r.m();
+    r.cine.presentNext();
+    MatchAccess::startRestart(m, RestartKind::ThrowIn, 0, Vector2{static_cast<float>(m.attackDir(0)) * 20.0f, kHalfWidth});
+    FrameClock scene, after;
+    for (int k = 0; k < 60 * 2 && r.cine.scene() != SceneKind::ThrowInPrep; ++k) tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::ThrowInPrep);
+    CHECK(m.clockMode() == ClockMode::Cutscene);
+    for (int k = 0; k < 60 * 20 && r.cine.scene() == SceneKind::ThrowInPrep; ++k) scene.frame(r, unevenDt(k));
+    CHECK(!r.cine.active());
+    // the scene over, the throw-in not yet taken: the configured rate
+    for (int k = 0; k < 60 * 20 && m.phase() == Phase::Restart; ++k) after.frame(r, unevenDt(k));
+    scene.print("cena do lateral");
+    after.print("o lateral depois da cena");
+    CHECK(scene.wallIn(ClockMode::Cutscene) > 1.0);
+    CHECK(scene.wallIn(ClockMode::Gameplay) == 0.0);
+    CHECK(std::fabs(scene.gameIn(ClockMode::Cutscene) - scene.simIn(ClockMode::Cutscene)) < 1e-3);
+    CHECK(after.wallIn(ClockMode::Cutscene) == 0.0);
+    REQUIRE(after.simIn(ClockMode::Gameplay) > 0.2);
+    CHECK(std::fabs(after.gameIn(ClockMode::Gameplay) / after.simIn(ClockMode::Gameplay) - m.clockRate()) < 1e-2);
+  }
+  {
+    Rig r(43, CinematicPrefs{}, 5.0f);
+    runToPlay(r);
+    run(r, 3.0f);
+    Match& m = r.m();
+    MatchAccess::foul(m, midfielder(m, 0), midfielder(m, 1), 0.9f);
+    deliver(r);
+    tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::Card);
+    FrameClock fc;
+    int k = 0;
+    while (r.cine.sceneTime() < CinematicDirector::kCardLock + 0.05f && r.cine.scene() == SceneKind::Card) fc.frame(r, unevenDt(k++));
+    REQUIRE(skipScene(r));  // to the replay of the foul
+    REQUIRE(r.cine.scene() == SceneKind::FoulReplay);
+    for (int j = 0; j < 60 && r.cine.scene() == SceneKind::FoulReplay; ++j) fc.frame(r, unevenDt(k++));
+    const float atSkip = m.clockSeconds();
+    REQUIRE(skipScene(r));  // back to the game: the free kick still to be taken
+    CHECK(m.clockSeconds() == atSkip);
+    CHECK(m.phase() == Phase::Restart);
+    CHECK(m.clockMode() == ClockMode::Cutscene);
+    for (int j = 0; j < 60 * 30 && m.phase() == Phase::Restart; ++j) fc.frame(r, unevenDt(k++));
+    REQUIRE(m.phase() == Phase::Play);
+    FrameClock play;  // its kick played on, then play
+    for (int j = 0; j < 60 * 8; ++j) play.frame(r, unevenDt(k++));
+    fc.print("cartão, replay da falta pulado, a cobrança");
+    play.print("a cobrança jogada, o jogo");
+    CHECK(fc.wallIn(ClockMode::Gameplay) == 0.0);  // never raced while the card and the free kick were on
+    CHECK(fc.gameIn(ClockMode::Replay) == 0.0);
+    CHECK(std::fabs(fc.gameIn(ClockMode::Cutscene) - fc.simIn(ClockMode::Cutscene)) < 1e-3);
+    REQUIRE(play.simIn(ClockMode::Gameplay) > 1.0);  // the normal rate again, by itself
+    CHECK(std::fabs(play.gameIn(ClockMode::Gameplay) / play.simIn(ClockMode::Gameplay) - m.clockRate()) < 1e-2);
+  }
+}
+
 TEST_CASE("cinemáticas: o fim do tempo encerra tudo; a espera da apresentação tem limite") {
   Rig r(61);
   runToPlay(r);
@@ -934,3 +1425,4 @@ TEST_CASE("cinemáticas: o fim do tempo encerra tudo; a espera da apresentação
   h.setPresentationHold(true);
   CHECK(h.presentationHold());  // a new hold starts its own count
 }
+

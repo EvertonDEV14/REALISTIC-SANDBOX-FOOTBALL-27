@@ -45,6 +45,7 @@ const char* sceneKindLabel(SceneKind k) {
     case SceneKind::ThrowInPrep: return "Preparação do lateral";
     case SceneKind::GoalKickPrep: return "Preparação do tiro de meta";
     case SceneKind::PenaltyPrep: return "Preparação do pênalti";
+    case SceneKind::FreeKickPrep: return "Preparação da falta";
     default: return "Jogo";
   }
 }
@@ -73,6 +74,8 @@ const char* cineShotLabel(CineShot s) {
     case CineShot::PrepKeeper: return "O goleiro";
     case CineShot::PrepBall: return "A bola na marca";
     case CineShot::PrepPickUp: return "A bola nas mãos";
+    case CineShot::FoulDown: return "A falta";
+    case CineShot::PrepWall: return "A barreira";
     default: return "";
   }
 }
@@ -101,6 +104,8 @@ const char* cineShotKey(CineShot s) {
     case CineShot::PrepKeeper: return "prep-keeper";
     case CineShot::PrepBall: return "prep-ball";
     case CineShot::PrepPickUp: return "prep-pickup";
+    case CineShot::FoulDown: return "foul-down";
+    case CineShot::PrepWall: return "prep-wall";
     default: return "";
   }
 }
@@ -118,6 +123,17 @@ constexpr float kFoulBefore = 2.6f, kFoulAfter = 1.0f;
 constexpr float kGoalBefore = 7.0f, kGoalAfter = 1.8f;
 // a card is replayed only if it was given for this foul (not long after it)
 constexpr float kFoulCardWindow = 25.0f;
+// a free kick's scene shows the player brought down only if it starts this
+// soon after the foul (after a card and its replay he is long back on his feet)
+constexpr float kFoulFresh = 1.0f;
+constexpr float kFoulDownShot = 2.0f;  // how long he is shown on the grass (the fall, getting up)
+constexpr float kWallShot = 1.8f;      // the wall is shown at least this long (the kick waits for it)
+// A set piece's preparation: no shot is cut away from before it has had its
+// moment (the engine's stages can follow each other within a fraction of a
+// second: a cut on each would flash by)
+constexpr float kPrepShotMin = 1.0f;     // the taker going to the ball
+constexpr float kPlacingShotMin = 1.4f;  // the ball put down: his hands, then it resting on the spot
+constexpr float kCornerBallShot = 1.2f;  // a corner: the ball in the arc as he gets to it
 // the cameras stay inside the advertising boards
 constexpr float kInsideX = kHalfLength + 3.7f, kInsideZ = kHalfWidth + 3.7f;
 
@@ -297,19 +313,33 @@ bool CinematicDirector::skip(Match& m) {
       end(Handback::Cut);
       break;
     case SceneKind::ThrowInPrep: end(Handback::Smooth); break;
+    case SceneKind::FreeKickPrep:
+      // a shot at goal: the taker at his mark, the ball on the spot (people
+      // moved: a cut); one played short: the match camera eases back
+      end(m.skipRestartPrep() ? Handback::Cut : Handback::Smooth);
+      break;
     default: end(Handback::Smooth); break;
   }
   m.setPresentationHold(active() && view_.holdRestart);
+  m.setPresentation(presentationNow());
   return true;
+}
+
+// What is on screen for the match clock (Match::clockMode): a replay (the
+// match held still) stops it, any other scene runs it at 1:1.
+match::Presentation CinematicDirector::presentationNow() const {
+  if (!active()) return match::Presentation::Live;
+  return view_.freeze ? match::Presentation::Replay : match::Presentation::Scene;
 }
 
 void CinematicDirector::stop(Match& m) {
   foulReplayNext_ = goalReplayNext_ = false;
   if (active()) end(Handback::Cut);
   m.setPresentationHold(false);
+  m.setPresentation(match::Presentation::Live);
 }
 
-bool CinematicDirector::presents(RestartKind kind, int serial, float attackDepth) const {
+bool CinematicDirector::presents(RestartKind kind, int serial, float attackDepth, bool shooting) const {
   if (prefs_.scenes == CinematicLevel::Off) return false;
   if (kind == RestartKind::Penalty) return true;  // always (item 10.3)
   if (prefs_.scenes != CinematicLevel::Full) return false;
@@ -318,6 +348,12 @@ bool CinematicDirector::presents(RestartKind kind, int serial, float attackDepth
     case RestartKind::Corner: p = 0.75f; break;
     case RestartKind::GoalKick: p = 0.40f; break;
     case RestartKind::ThrowIn: p = attackDepth > 1.0f / 3.0f ? 0.35f : 0.22f; break;
+    case RestartKind::FreeKick:
+    case RestartKind::IndirectFreeKick:
+      // a shot at goal: always; elsewhere the nearer the goal it attacks, the more often
+      if (shooting) return true;
+      p = attackDepth > 1.0f / 3.0f ? 0.45f : attackDepth > -1.0f / 3.0f ? 0.25f : 0.12f;
+      break;
     default: return false;
   }
   return hash01(seed_, static_cast<uint32_t>(serial), static_cast<uint32_t>(kind)) < p;
@@ -431,6 +467,13 @@ void CinematicDirector::defaultsFor(SceneKind k) {
     case SceneKind::GoalKickPrep:
       v.skipLabel = "pular a preparação";
       break;
+    case SceneKind::FreeKickPrep:
+      // a shot at goal: the bars, and the kick waits for its presentation;
+      // one played short is not held up
+      v.holdRestart = shootingFk_;
+      v.letterbox = shootingFk_ ? 1.0f : 0.0f;
+      v.skipLabel = "pular a preparação";
+      break;
     default: v.camera = false; break;
   }
   view_ = v;
@@ -488,6 +531,7 @@ void CinematicDirector::update(Match& m, const ReplayRecorder& rec, const render
   if (!active()) view_ = CineView{};
   else view_.shot = shot_;
   m.setPresentationHold(active() && view_.holdRestart);
+  m.setPresentation(presentationNow());
 }
 
 void CinematicDirector::updateScene(Match& m, const render::SceneFrame& live) {
@@ -498,7 +542,8 @@ void CinematicDirector::updateScene(Match& m, const render::SceneFrame& live) {
     case SceneKind::CornerPrep:
     case SceneKind::ThrowInPrep:
     case SceneKind::GoalKickPrep:
-    case SceneKind::PenaltyPrep: updatePrep(m, live); break;
+    case SceneKind::PenaltyPrep:
+    case SceneKind::FreeKickPrep: updatePrep(m, live); break;
     case SceneKind::FoulReplay:
     case SceneKind::GoalReplay: updateReplay(m); break;
     default: break;
@@ -516,9 +561,11 @@ void CinematicDirector::pollNewScenes(Match& m) {
       restartSpot_ = r.spot;
       restartPresented_ = false;
       float depth = r.team >= 0 ? r.spot.x * static_cast<float>(m.attackDir(r.team)) / kHalfLength : 0.0f;
-      restartWanted_ = presents(r.kind, restartSerial_, depth);
+      restartShooting_ = r.team >= 0 && match::shootingFreeKick(r.kind, r.spot, m.oppGoal(r.team));
+      restartWanted_ = presents(r.kind, restartSerial_, depth, restartShooting_);
       if (presentNext_ && prefs_.scenes != CinematicLevel::Off &&
-          (r.kind == RestartKind::Corner || r.kind == RestartKind::ThrowIn || r.kind == RestartKind::GoalKick)) {
+          (r.kind == RestartKind::Corner || r.kind == RestartKind::ThrowIn || r.kind == RestartKind::GoalKick ||
+           r.kind == RestartKind::FreeKick || r.kind == RestartKind::IndirectFreeKick)) {
         restartWanted_ = true;
         presentNext_ = false;
       }
@@ -576,6 +623,13 @@ void CinematicDirector::pollNewScenes(Match& m) {
       k = SceneKind::PenaltyPrep;
       early = !r.ready;
       break;
+    case RestartKind::FreeKick:
+    case RestartKind::IndirectFreeKick:
+      // a shot at goal: while the taker still prepares it (the ball to put
+      // down, the walk back); one played short: before he is at the ball
+      k = SceneKind::FreeKickPrep;
+      early = r.stage != PrepStage::None ? prepStage(r.stage) : !r.ready;
+      break;
     default: break;
   }
   if (k == SceneKind::None) return;
@@ -586,6 +640,14 @@ void CinematicDirector::pollNewScenes(Match& m) {
   team_ = r.team;
   humanTaker_ = m.config().humanTeam >= 0 && r.team == m.config().humanTeam;
   readyAt_ = -1.0f;
+  if (k == SceneKind::FreeKickPrep) {
+    shootingFk_ = restartShooting_ && r.stage != PrepStage::None;
+    // the player brought down: only if the scene comes straight after the foul
+    // (not after a card and its replay, not after an offside)
+    const bool fresh = foul_.time >= 0.0f && m.simTime() - foul_.time < kFoulFresh && foul_.other >= 0 &&
+                       foul_.other < render::kScenePlayers && foul_.team == 1 - r.team;
+    other_ = fresh ? foul_.other : -1;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1241,7 +1303,11 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
       // a hand-held camera on the taker, the ball put down in the arc, the
       // walk back (item 10.2)
       const bool staged = r.stage != PrepStage::None;
-      if (r.ready || r.stage == PrepStage::Set || r.stage == PrepStage::RunUp) {
+      // (the ball shot, once cut to, has its moment even though the corner
+      // is ready by then: it is not held, and the controls come back with
+      // the handback a moment later)
+      const bool ballShotDue = !staged && shot_ == CineShot::PrepPlacing && shotT_ < kCornerBallShot;
+      if ((r.ready || r.stage == PrepStage::Set || r.stage == PrepStage::RunUp) && !ballShotDue) {
         end(Handback::Smooth);
         return;
       }
@@ -1346,6 +1412,89 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
         Vector2 cp = sub(add(B, mul(n, 0.5f)), mul(toGoal, 2.0f));
         aim(v3(cp, 1.6f), v3(K, 1.35f), fovForHeight(2.0f, match::dist(cp, K), 10.0f, 30.0f), 5.0f);
         focusOn(v3(K, 1.3f), 1.0f, 1.0f);
+      }
+      break;
+    }
+    case SceneKind::FreeKickPrep: {
+      // a foul's free kick: straight after the foul, the player brought down
+      // and the referee coming over; the taker going to the ball. A shot at
+      // goal: the ball put down on the spot, then the wall and the keeper
+      // from behind it while he walks back to his mark, and the free-kick
+      // camera cuts in (the kick waits for the presentation). One played
+      // short: the match camera eases back once he is at the ball.
+      const Vector2 goal = m.oppGoal(r.team);
+      const Vector2 toGoal = unit(sub(goal, B), attack);
+      const Vector2 n = sideOf(toGoal);
+      const bool atMark = r.ready || r.stage == PrepStage::Set || r.stage == PrepStage::RunUp;
+      if (other_ >= 0 && (shot_ == CineShot::None || (shot_ == CineShot::FoulDown && shotT_ < kFoulDownShot))) {
+        want = CineShot::FoulDown;
+      } else if (shootingFk_) {
+        if (r.stage == PrepStage::Fetch || r.stage == PrepStage::Carry) want = CineShot::PrepTaker;
+        else if (r.stage == PrepStage::Place) want = CineShot::PrepPlacing;
+        else want = r.wallCount > 0 ? CineShot::PrepWall : CineShot::PrepStepBack;
+        // (the walk to the ball and the ball put down keep the screen for
+        // their moment: the ball is down at two thirds of the action)
+        if ((shot_ == CineShot::PrepTaker && shotT_ < kPrepShotMin) || (shot_ == CineShot::PrepPlacing && shotT_ < kPlacingShotMin))
+          want = shot_;
+        if (atMark && (shot_ == CineShot::PrepWall || shot_ == CineShot::PrepStepBack) && shotT_ > kWallShot) {
+          end(Handback::Cut);  // the free-kick camera cuts in
+          return;
+        }
+      } else {
+        want = CineShot::PrepTaker;
+        if (r.ready && readyAt_ < 0.0f) readyAt_ = sceneT_;
+        if (r.ready && shot_ == CineShot::PrepTaker && shotT_ > 1.0f && (humanTaker_ || sceneT_ - readyAt_ > 0.5f)) {
+          end(Handback::Smooth);
+          return;
+        }
+      }
+      if (sceneT_ > 16.0f) {
+        end(shootingFk_ ? Handback::Cut : Handback::Smooth);
+        return;
+      }
+      if (want != shot_) setShot(want);
+      defaultsFor(scene_);
+      const Vector3 shake = handheld(sceneT_ * 1.4f, 0.04f);
+      if (shot_ == CineShot::FoulDown) {
+        // low, on the far side of him from the referee: him on the grass in
+        // front, the referee coming over behind him (far off: him alone)
+        const Vector2 V = live.players[static_cast<size_t>(other_)].pos;
+        const Vector2 R = live.officials[0].pos;
+        const float dVR = match::dist(V, R);
+        const Vector2 away = unit(sub(V, R), n);
+        const Vector2 cp = insideBoards(add(add(V, mul(away, 4.2f)), mul(sideOf(away), 1.3f)));
+        const bool both = dVR < 14.0f;
+        const Vector2 look = both ? add(V, mul(sub(R, V), 0.3f)) : V;
+        const float fov = both ? fovToFit(dVR * 0.5f + 2.0f, match::dist(cp, look), aspect_, 26.0f, 46.0f) : 30.0f;
+        aim(Vector3Add(v3(cp, 1.0f), shake), v3(look, both ? 0.8f : 0.5f), fov, 4.0f);
+        focusOn(v3(V, 0.5f), 1.6f, 0.8f);
+      } else if (shot_ == CineShot::PrepTaker) {
+        // ahead of him on his way to the ball; near it, from beyond the ball
+        // (towards the goal): him walking up to it
+        Vector2 cp = match::dist(T, B) > 10.0f ? insideBoards(aheadOf(T, B, 7.0f))
+                                               : insideBoards(add(add(B, mul(toGoal, 5.0f)), mul(n, 2.2f)));
+        aim(Vector3Add(v3(cp, 1.5f), shake), v3(T, 1.2f), 28.0f, 4.0f);
+        focusOn(v3(T, 1.2f), 1.2f, 0.9f);
+      } else if (shot_ == CineShot::PrepPlacing) {
+        // close on the ball put down on the spot of the foul, from in front of it
+        Vector2 cp = insideBoards(add(add(B, mul(toGoal, 2.4f)), mul(n, 0.9f)));
+        aim(Vector3Add(v3(cp, 0.6f), Vector3Scale(shake, 0.5f)), v3(B, 0.3f), 34.0f, 6.0f);
+        focusOn(v3(B, 0.3f), 0.6f, 1.0f);
+      } else if (shot_ == CineShot::PrepWall) {
+        // from behind the ball, on the other side of it from his mark (he
+        // walks back past the other side): the wall, the keeper and the goal
+        const float markSide = Vector2DotProduct(sub(r.mark, B), n) >= 0.0f ? 1.0f : -1.0f;
+        const Vector2 cp = insideBoards(add(sub(B, mul(toGoal, 4.0f)), mul(n, -markSide * 1.6f)));
+        const Vector2 W = r.wallCount > 0 ? r.wallCenter : add(B, mul(toGoal, 9.15f));
+        const Vector2 look = add(W, mul(sub(goal, W), 0.3f));
+        const float fov = fovToFit(4.2f, match::dist(cp, W), aspect_, 14.0f, 30.0f);
+        aim(Vector3Add(v3(cp, 1.75f), Vector3Scale(shake, 0.6f)), v3(look, 1.2f), fov, 3.0f);
+        focusOn(v3(W, 1.3f), 3.0f, 0.7f);
+      } else {
+        // no wall: him walking back to his mark, from in front of the ball
+        Vector2 cp = insideBoards(add(add(B, mul(toGoal, 5.5f)), mul(n, 1.8f)));
+        aim(v3(cp, 1.4f), v3(T, 1.3f), 30.0f, 4.0f);
+        focusOn(v3(T, 1.2f), 1.0f, 0.9f);
       }
       break;
     }

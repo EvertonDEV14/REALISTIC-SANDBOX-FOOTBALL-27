@@ -6,6 +6,16 @@
 
 namespace rsf::match {
 
+const char* clockModeName(ClockMode m) {
+  switch (m) {
+    case ClockMode::Stopped: return "stopped";
+    case ClockMode::Gameplay: return "gameplay";
+    case ClockMode::Cutscene: return "cutscene";
+    case ClockMode::Replay: return "replay";
+  }
+  return "?";
+}
+
 const char* phaseName(Phase p) {
   switch (p) {
     case Phase::Kickoff: return "kickoff";
@@ -157,7 +167,7 @@ int Match::possessionTeam() const {
 }
 
 int Match::displayMinute() const {
-  int m = static_cast<int>(clock_ / 60.0f);
+  int m = static_cast<int>(clock_ / 60.0);
   if (m > 45) m = 45;
   return (half_ == 1 ? 0 : 45) + m;
 }
@@ -421,12 +431,57 @@ void Match::step() {
   autoSwitch();
 }
 
+// ---------------------------------------------------------------------------
+// The clock of the half
+//
+// Played: the configured rate (a half of `halfMinutes` real minutes shows 45
+// game minutes). A stoppage shown in full runs it at one game second a real
+// second, so the time on the board moves as the people on screen do: a goal
+// celebrated (its pause), a card shown (its ceremony), a decisive miss held,
+// a penalty, a free kick or a corner from its award until its kick has been
+// played on (setPieceInFlight), and any scene of the presentation on screen.
+// A replay stops it (the match is not stepped while one is shown, and it
+// would not move if it were); so do a kick-off waiting to be taken and the
+// end of a half. Once the time is up it runs in real seconds anyway: it shows
+// how long the referee lets the last play go on (the end: updateHalfEnd).
+// ---------------------------------------------------------------------------
+
+bool Match::setPieceInFlight() const {
+  return setPieceKicker_ >= 0 && phase_ == Phase::Play && simTime_ - setPieceKickAt_ < kSetPieceFlightMax;
+}
+
+ClockMode Match::clockMode() const {
+  if (presentation_ == Presentation::Replay) return ClockMode::Replay;
+  if (!clockRunning_) return ClockMode::Stopped;
+  if (phase_ == Phase::GoalPause) return ClockMode::Cutscene;  // the goal celebrated
+  if (phase_ != Phase::Play && phase_ != Phase::Restart) return ClockMode::Stopped;
+  if (ceremonyHolds()) return ClockMode::Cutscene;  // a card shown, a decisive miss held
+  if (phase_ == Phase::Restart) {
+    switch (restart.kind) {
+      case RestartKind::Penalty:
+      case RestartKind::FreeKick:
+      case RestartKind::IndirectFreeKick:
+      case RestartKind::Corner: return ClockMode::Cutscene;  // prepared and taken
+      default: break;
+    }
+  }
+  if (setPieceInFlight()) return ClockMode::Cutscene;
+  if (presentation_ == Presentation::Scene) return ClockMode::Cutscene;
+  return ClockMode::Gameplay;
+}
+
+float Match::clockSpeed() const {
+  switch (clockMode()) {
+    case ClockMode::Gameplay: return timeUp() ? 1.0f : clockRate();
+    case ClockMode::Cutscene: return 1.0f;
+    case ClockMode::Stopped:
+    case ClockMode::Replay: break;
+  }
+  return 0.0f;
+}
+
 void Match::updateClock() {
-  if (!clockRunning_) return;
-  if (phase_ != Phase::Play && phase_ != Phase::Restart) return;
-  // Once the time is up the clock runs in real seconds: it shows how long the
-  // referee lets the last play go on (the end itself: updateHalfEnd).
-  clock_ += kDt * (timeUp() ? 1.0f : clockRate());
+  clock_ += static_cast<double>(kDt) * static_cast<double>(clockSpeed());
   const float halfLen = 45.0f * 60.0f;
   if (addedShown_ == 0 && clock_ >= halfLen - 30.0f) {
     int maxAdded = half_ == 1 ? 4 : 6;
@@ -922,6 +977,12 @@ void Match::executeKick(int i, const KickOrder& order) {
   }
 
   if (wasRestart) {
+    // a penalty, a free kick or a corner is still the set piece (for the
+    // clock) until its kick has been played on
+    const bool setPiece = rk == RestartKind::Penalty || rk == RestartKind::FreeKick ||
+                          rk == RestartKind::IndirectFreeKick || rk == RestartKind::Corner;
+    setPieceKicker_ = setPiece ? i : -1;
+    setPieceKickAt_ = simTime_;
     playOnAfterRestart(rk, t, restart.spot);
     phase_ = Phase::Play;
     phaseTime_ = 0.0f;
@@ -1099,6 +1160,7 @@ void Match::touch(int i, TouchKind how) {
   lastTouch = i;
   lastTeam = t;
   lastBallTouchTime = simTime_;
+  if (setPieceKicker_ >= 0 && i != setPieceKicker_) setPieceKicker_ = -1;  // the set piece played on
   ++touchCount_;
   // a penalty kick is completed once a player other than the defending
   // keeper plays the ball (the kicker included)

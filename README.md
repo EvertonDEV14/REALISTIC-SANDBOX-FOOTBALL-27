@@ -89,6 +89,17 @@ quando ele chega à bola, acompanha a bola depois do chute até o lance
 terminar (gol, defesa ou bola fora, inclusive além da linha de fundo) e
 volta à câmera de jogo com um movimento suave, sem cortes.
 
+Com as cenas cinematográficas completas (o padrão, em **Configurações →
+Partida**), a falta ao alcance do gol é apresentada antes da cobrança: o
+jogador derrubado e o árbitro logo depois da falta, o cobrador indo à bola e
+ajeitando-a no local, e a barreira com o goleiro vistos de trás da bola. Faltas
+longe do gol às vezes ganham uma cena curta, com o derrubado e o cobrador.
+Depois de um cartão, a cena não repete o derrubado. **Enter** pula a cena e
+deixa o cobrador na marca. A maioria dos escanteios também ganha uma cena: o
+cobrador indo até a bandeirinha e a bola no arco quando ele chega a ela, sem
+atrasar a cobrança. Nas cenas da falta e do escanteio nenhum plano passa como
+um relâmpago: cada um fica pelo menos 1 segundo na tela.
+
 Na falta direta perto da área, a câmera fica atrás da bola com o cobrador, a
 barreira e o gol na tela; o cursor mira no gol e as teclas de movimento
 escolhem **onde o pé toca a bola** (o quadrado pequeno dentro do quadrado em
@@ -192,6 +203,28 @@ Ao fim de cada tempo, com os acréscimos esgotados, o árbitro só apita quando
 a jogada termina: um ataque perigoso segue até acabar; escanteio, pênalti e
 faltas ou laterais no ataque são cobrados e concluídos; com a bola no
 meio-campo o apito é imediato.
+
+O relógio da partida segue uma regra só, decidida em um único lugar do motor
+(`Match::clockMode`). Com a bola em jogo, e também em laterais e tiros de
+meta, ele corre na velocidade configurada: a "Duração de cada tempo" vale 45
+minutos de jogo, então com 5 minutos são 9 segundos de jogo por segundo real.
+As paradas mostradas por inteiro correm a **1 segundo de jogo por segundo
+real**, sem acelerar:
+
+- a comemoração do gol;
+- o cartão mostrado pelo árbitro e a chance decisiva perdida;
+- a preparação e a cobrança de pênalti, falta e escanteio, até a bola
+  cobrada ser jogada por outro jogador ou sair (no máximo 4 segundos depois
+  do chute);
+- qualquer cena da apresentação que estiver na tela.
+
+No replay o relógio fica congelado. Antes da saída de bola e no intervalo ele
+fica parado. Quando a parada termina, ele volta sozinho à velocidade
+configurada. Pular uma cena (Enter) não muda a regra: a falta continua a 1
+segundo por segundo até ser cobrada. Esgotados os acréscimos, o relógio corre
+em segundos reais enquanto o árbitro espera a jogada terminar. Como as paradas
+não são aceleradas, cada tempo leva um pouco mais de tempo real do que a
+duração escolhida.
 
 Em **Configurações → Partida**, "Rede do gol" escolhe a rede **firme** (cede
 menos e volta rápido) ou **solta** (a bola entra mais fundo e a rede balança

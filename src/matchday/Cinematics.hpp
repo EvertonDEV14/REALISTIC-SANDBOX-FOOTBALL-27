@@ -12,8 +12,11 @@
 //    grass, held longer);
 //  - the preparation of set pieces: corners (often, a hand-held camera, the
 //    ball put down in the arc, the walk back), throw-ins (now and then), goal
-//    kicks (the keeper fetching the ball, putting it down, walking back) and
-//    penalties (always).
+//    kicks (the keeper fetching the ball, putting it down, walking back),
+//    penalties (always) and free kicks (a shot at goal always, the others
+//    now and then, more often the nearer the goal: the player brought down
+//    and the referee just after the foul, the taker going to the ball, the
+//    ball put down on the spot, the wall and the keeper from behind it).
 //
 // What happens in those moments is the match's own (MatchCeremony.cpp,
 // MatchPrep.cpp): this director only chooses the cameras, the depth of field
@@ -22,7 +25,10 @@
 // past (ReplayRecorder), so that nothing of the match has to be put back
 // afterwards. Skipping ends the scene at once and finishes, in the match,
 // what the scene was showing (the ceremony, the preparation) with the
-// match's own skip; a card cannot be skipped in its first 2.5 seconds.
+// match's own skip; a card cannot be skipped in its first 2.5 seconds. The
+// match clock is not its business either: it tells the match what is on
+// screen (Match::setPresentation) and the match's clock decides (a scene at
+// one game second a real second, a replay stopped: Match::clockMode).
 #pragma once
 #include <cstdint>
 #include <string>
@@ -41,7 +47,7 @@ namespace rsf::matchday {
 enum class CinematicLevel : uint8_t {
   Off,        // no cinematic camera: the match camera shows everything
   Essential,  // cards, goals, decisive misses and penalties
-  Full,       // also the other misses and the preparation of corners, throw-ins and goal kicks
+  Full,       // also the other misses and the preparation of free kicks, corners, throw-ins and goal kicks
 };
 enum class ReplayLevel : uint8_t { Off, Goals, GoalsAndFouls };
 struct CinematicPrefs {
@@ -62,6 +68,7 @@ enum class SceneKind : uint8_t {
   ThrowInPrep,
   GoalKickPrep,
   PenaltyPrep,
+  FreeKickPrep,  // a foul's free kick: the player brought down, the taker, the ball, the wall
 };
 const char* sceneKindLabel(SceneKind k);
 
@@ -89,6 +96,8 @@ enum class CineShot : uint8_t {
   PrepKeeper,       // a penalty: the keeper on his line
   PrepBall,         // a penalty: the ball on the spot
   PrepPickUp,       // a throw-in: the ball picked up
+  FoulDown,         // a free kick: the player brought down, the referee coming over
+  PrepWall,         // a free kick: the wall and the keeper, from behind the ball
 };
 const char* cineShotLabel(CineShot s);  // "Câmera atrás do gol"...
 const char* cineShotKey(CineShot s);    // "replay-behind"... (the screenshot tour's names)
@@ -119,6 +128,10 @@ enum class Handback : uint8_t { None, Smooth, Cut };
 class CinematicDirector {
  public:
   static constexpr float kCardLock = 2.5f;  // a card scene cannot be skipped before
+
+  // What it has on screen, as the match clock sees it (given to the match
+  // with the hold every frame): nothing, a scene (1:1), a replay (stopped).
+  match::Presentation presentationNow() const;
 
   // The stands (the fans of each side, the crowd shot) and the match seed
   // (which set pieces are presented: the same seed, the same choices).
@@ -157,7 +170,8 @@ class CinematicDirector {
     return h;
   }
   // Which set pieces are presented (the same seed, the same choices).
-  bool presents(match::RestartKind kind, int serial, float attackDepth) const;
+  // `shooting`: a direct free kick close enough to shoot (always shown).
+  bool presents(match::RestartKind kind, int serial, float attackDepth, bool shooting = false) const;
   int restartsSeen() const { return restartSerial_; }
   // The replays waiting for their moment.
   bool goalReplayPending() const { return goalReplayNext_; }
@@ -165,7 +179,7 @@ class CinematicDirector {
   // The replay's camera on screen (0 the first), -1 when none is playing.
   int replaySegment() const;
   // The screenshot tour: the next set piece (a corner, a throw-in, a goal
-  // kick) is presented whatever the match's seed would choose.
+  // kick, a free kick) is presented whatever the match's seed would choose.
   void presentNext() { presentNext_ = true; }
 
  private:
@@ -230,12 +244,14 @@ class CinematicDirector {
   float orbit0_ = 0.0f;       // where an orbit starts
   float orbitDir_ = 1.0f;
   bool humanTaker_ = false;
-  float readyAt_ = -1.0f;     // a throw-in: when it could be taken
+  float readyAt_ = -1.0f;     // a throw-in, a free kick played short: when it could be taken
+  bool shootingFk_ = false;   // a free kick: a shot at goal (prepared, the wall; the kick waits for it)
   bool decisive_ = false;
   int restartSerial_ = 0;      // restarts seen
   bool restartSeen_ = false;   // the current one has been looked at
   bool restartWanted_ = false;     // ... and is to be presented
   bool restartPresented_ = false;  // ... and was
+  bool restartShooting_ = false;   // ... a direct free kick to shoot from
   bool presentNext_ = false;       // the tour asked for the next one
   match::RestartKind restartKind_ = match::RestartKind::None;
   Vector2 restartSpot_{0.0f, 0.0f};
