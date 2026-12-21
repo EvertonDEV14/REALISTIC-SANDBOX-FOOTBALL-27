@@ -417,6 +417,83 @@ TEST_CASE("rede do gol: o bolsão da física segura a bola conforme a tensão es
   CHECK(deepest[0] < deepest[1]);
 }
 
+namespace {
+
+// After a goal the keeper walks into the goal, picks the ball up from the
+// back of the net and carries it out to throw it to halfway (MatchCeremony).
+// The match clears the ball's "in the goal" flag once it is in his hands; the
+// cloth follows that ball as it is drawn. Measured: how far the net is pulled
+// out of the goal towards the pitch, and how close a knot stays to the ball
+// once it is out in front of the goal line.
+struct CarryTrace {
+  float dragged = 0.0f;   // farthest a knot came forward of where it hangs, towards the pitch (m)
+  float nearOut = 1e9f;   // closest knot to the ball while it is out in front of the line (m)
+  float residual = 1.0f;  // farthest knot from its place at the end (m)
+  bool asleep = false;
+};
+
+CarryTrace carryOut(NetTension tension, Vector3 aim) {
+  NetCloth cloth;
+  cloth.build(1, 0.24f, tension);
+  BallPhysics ph;
+  ph.env.setNetTension(tension);
+  BallState b;
+  b.pos = {41.5f, kBallRadius, 0.0f};
+  const float speed = 22.0f;
+  b.vel = Vector3Scale(Vector3Normalize(Vector3Subtract(aim, b.pos)), speed);
+  b.vel.y += 0.5f * kGravity * Vector3Distance(aim, b.pos) / speed;
+  b.onGround = false;
+  float t = 0.0f;
+  // the shot, and the ball lying in the net
+  for (int i = 0; i < 60 * 2; ++i, t += kDt) {
+    ph.step(b, kDt, nullptr);
+    cloth.step(kDt, b, t, 0.0f);
+  }
+  CarryTrace r;
+  if (b.inGoal != 1) return r;
+  // in the keeper's hands: the flag cleared, the ball raised to his chest
+  // where it lay, then carried out at a walk to 3.5 m in front of the goal
+  b.inGoal = 0;
+  b.vel = b.spin = Vector3{0.0f, 0.0f, 0.0f};
+  const Vector3 from = b.pos;
+  const Vector3 chest{from.x - 0.35f, 1.15f, from.z * 0.8f};
+  const Vector3 out{kHalfLength - 3.5f, 1.15f, from.z * 0.5f};
+  const float lift = 0.5f, walk = Vector3Distance(chest, out) / 1.5f;
+  const auto& pos = cloth.positions();
+  const auto& hung = cloth.hung();
+  for (int i = 0; i < 60 * 9; ++i, t += kDt) {
+    const float s = static_cast<float>(i) * kDt;
+    if (s < lift) b.pos = Vector3Lerp(from, chest, s / lift);
+    else if (s < lift + walk) b.pos = Vector3Lerp(chest, out, (s - lift) / walk);
+    else b.pos = out;
+    cloth.step(kDt, b, t, 0.0f);
+    for (size_t k = 0; k < pos.size(); ++k) r.dragged = std::max(r.dragged, hung[k].x - pos[k].x);
+    if (b.pos.x < kHalfLength - 0.3f) r.nearOut = std::min(r.nearOut, cloth.closestToBall(b.pos));
+  }
+  r.residual = cloth.maxOffset();
+  r.asleep = cloth.settled();
+  return r;
+}
+
+}  // namespace
+
+TEST_CASE("rede do gol: o goleiro tira a bola do fundo da rede e a rede não vai junto (não gruda nele)") {
+  for (NetTension tension : {NetTension::Loose, NetTension::Firm})
+    for (Vector3 aim : {kAimBack, Vector3{54.6f, 0.4f, 2.6f}, Vector3{54.6f, 1.9f, 0.4f}}) {
+      const CarryTrace r = carryOut(tension, aim);
+      std::printf("    %s, chute em (%.1f, %.1f): rede puxada para fora %.2f m, nó mais perto da bola fora do gol %.2f m, "
+                  "folga final %.3f m\n",
+                  tension == NetTension::Firm ? "firme" : "solta", aim.y, aim.z, r.dragged, r.nearOut, r.residual);
+      // the swing of a net let go of (it recoils past its shape a little), not a net pulled out of the goal
+      CHECK(r.dragged < 0.3f);
+      // no part of the net goes out with the ball in his hands
+      CHECK(r.nearOut > 0.6f);
+      // and it hangs as before once he is out
+      CHECK(r.residual < 0.02f);
+      CHECK(r.asleep);
+    }
+}
+
 TEST_CASE("rede do gol: custo do tecido por qualidade gráfica") {
   using render::Quality;
   CHECK(!render::profileFor(Quality::Minimal).clothSim);  // static nets on the lowest level

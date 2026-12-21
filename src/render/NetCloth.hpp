@@ -107,6 +107,7 @@ class NetCloth {
   std::array<Panel, 4> panels_;
   Vector3 lastBall_{0.0f, -50.0f, 0.0f};
   bool haveBall_ = false;
+  bool inside_ = false;  // the ball is inside the box (went in, or is carried out of it), see step
   bool settled_ = true;
   float quiet_ = 0.0f;
   uint32_t revision_ = 0;

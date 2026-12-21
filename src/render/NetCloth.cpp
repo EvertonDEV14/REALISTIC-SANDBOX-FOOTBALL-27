@@ -15,6 +15,7 @@ constexpr float kFront = kPostRadius * 0.85f;     // the net is hooked to the ba
 constexpr float kContact = kBallRadius + 0.012f;  // the ball plus the thickness of the cords
 constexpr float kMaxStep = 1.0f / 360.0f;         // longest substep (s)
 constexpr float kMaxKnotSpeed = 40.0f;            // m/s
+constexpr float kMinDepth = 0.0f;                 // no knot comes forward of the goal line (m behind it)
 
 float powPos(float x, float e) { return std::pow(std::max(0.0f, x), e); }
 
@@ -280,6 +281,15 @@ void NetCloth::substep(float h, Vector3 ball, int inside, float time, float wind
     pb = Vector3Add(pb, Vector3Scale(g, wb));
   }
   if (ball.y > -10.0f) collide(ball, inside);
+  // The net hangs behind the goal line and nothing pushes it out in front of
+  // it: a knot never comes forward of the line (a last guard; the ball's side
+  // is what keeps the net in the goal, see step).
+  const float s = static_cast<float>(end_);
+  for (size_t i = 0; i < n; ++i) {
+    if (inv_[i] == 0.0f) continue;
+    const float depth = s * (rest_[i].x + disp_[i].x) - kHalfLength;
+    if (depth < kMinDepth) disp_[i].x += s * (kMinDepth - depth);
+  }
   const float invH = 1.0f / h;
   for (size_t i = 0; i < n; ++i) {
     if (inv_[i] == 0.0f) continue;
@@ -303,8 +313,18 @@ void NetCloth::step(float dt, const BallState& ball, float time, float wind) {
   lastBall_ = ball.pos;
   haveBall_ = true;
   if (near) wake();
+  // Which side of the cloth the ball is on: inside once it went in between
+  // the posts (the flag of the ball physics), and still inside after the
+  // keeper picks it up from the net. The match clears the flag then (the ball
+  // is in his hands, out of the physics' pocket), but the ball is inside the
+  // box until he carries it out through the mouth of the goal; taken for a
+  // ball outside, it pulled every knot it touched through to the pitch side
+  // and the net went out of the goal with him, stuck to his hands. Outside
+  // again once it is in front of the goal line (or taken away for a restart).
+  if (ball.inGoal == end_) inside_ = true;
+  else if (depth < -kBallRadius || !near) inside_ = false;
   if (settled_) return;
-  const int inside = ball.inGoal == end_ ? 1 : 0;
+  const int inside = inside_ ? 1 : 0;
   const int n = std::clamp(static_cast<int>(std::ceil(dt / kMaxStep)), 2, 24);
   const float h = dt / static_cast<float>(n);
   for (int k = 0; k < n; ++k) {
