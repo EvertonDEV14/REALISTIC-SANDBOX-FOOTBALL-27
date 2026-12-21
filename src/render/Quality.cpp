@@ -126,6 +126,7 @@ QualityProfile profileFor(Quality q) {
       p.grassTexture = 512;
       p.rainDrops = 1200;
       p.stadiumDetail = 1;
+      p.dof = 1;
       break;
     case Quality::High:
       p.shadowLights = 4;
@@ -137,6 +138,7 @@ QualityProfile profileFor(Quality q) {
       p.limbSegments = 12;
       p.figureLightBelowPx = 52.0f;
       p.stadiumDetail = 2;
+      p.dof = 2;
       break;
     case Quality::Ultra:
       p.shadowLights = 4;
@@ -150,9 +152,19 @@ QualityProfile profileFor(Quality q) {
       p.limbSegments = 14;
       p.figureLightBelowPx = 38.0f;
       p.stadiumDetail = 2;
+      p.dof = 3;
       break;
   }
   return p;
+}
+
+const char* dofLabel(int level) {
+  switch (level) {
+    case 1: return "Reduzida";
+    case 2: return "Otimizada";
+    case 3: return "Completa";
+    default: return "Desligada";
+  }
 }
 
 GpuInfo detectGpu() {

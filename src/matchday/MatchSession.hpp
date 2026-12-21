@@ -6,6 +6,7 @@
 
 #include "controls/HumanController.hpp"
 #include "match/Match.hpp"
+#include "matchday/Replay.hpp"
 #include "render/CrowdMood.hpp"
 #include "render/MatchScene.hpp"
 
@@ -47,6 +48,8 @@ class MatchSession {
   float wear() const;
   // Real seconds simulated.
   float simSeconds() const { return simSeconds_; }
+  // The last seconds of the match, step by step (the replays show them again).
+  const ReplayRecorder& replay() const { return replay_; }
 
  private:
   void snapshot();
@@ -61,6 +64,7 @@ class MatchSession {
   std::array<match::Body, render::kSceneOfficials> prevOfficials_{};
   match::BallState prevBall_;
   std::vector<match::MatchEvent> events_;
+  ReplayRecorder replay_;
 };
 
 }  // namespace rsf::matchday

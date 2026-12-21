@@ -7,26 +7,6 @@ namespace rsf::matchday {
 
 using namespace rsf::match;
 
-namespace {
-
-Body lerpBody(const Body& a, const Body& b, float t) {
-  Body o = b;
-  o.pos = {lerpf(a.pos.x, b.pos.x, t), lerpf(a.pos.y, b.pos.y, t)};
-  // a teleport (restart positions) is not interpolated
-  if (dist2(a.pos, b.pos) > 4.0f) o.pos = b.pos;
-  o.vel = {lerpf(a.vel.x, b.vel.x, t), lerpf(a.vel.y, b.vel.y, t)};
-  o.facing = wrapAngle(a.facing + wrapAngle(b.facing - a.facing) * t);
-  if (std::fabs(b.stride - a.stride) < 2.0f) o.stride = lerpf(a.stride, b.stride, t);
-  o.lean = lerpf(a.lean, b.lean, t);
-  o.turn = lerpf(a.turn, b.turn, t);
-  if (a.act == b.act) o.actTime = lerpf(a.actTime, b.actTime, t);
-  if (a.act == b.act && a.actEta >= 0.0f && b.actEta >= 0.0f) o.actEta = lerpf(a.actEta, b.actEta, t);
-  if (a.holdingBall && b.holdingBall) o.holdTime = lerpf(a.holdTime, b.holdTime, t);
-  return o;
-}
-
-}  // namespace
-
 MatchSession::MatchSession(const MatchConfig& cfg) : match_(std::make_unique<Match>(cfg)) { snapshot(); }
 
 void MatchSession::snapshot() {
@@ -50,6 +30,7 @@ void MatchSession::frame(float dt, bool simulate, const controls::ControlMap& ma
     snapshot();
     match_->setHumanCommand(human_.commandForStep(*match_));
     match_->step();
+    replay_.record(*match_);  // the last seconds, for the replays
     for (const MatchEvent& e : match_->events) {
       events_.push_back(e);
       crowd_.onEvent(e, *match_);

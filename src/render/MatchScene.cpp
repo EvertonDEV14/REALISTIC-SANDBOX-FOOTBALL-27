@@ -176,6 +176,7 @@ bool MatchScene::init(const SceneSetup& setup, std::string* warning) {
   stats_.flags = crowd_.flagCount();
   stats_.instancedCrowd = crowd_.instanced();
   stats_.degradedShaders = lib_.degraded();
+  dof_.init(profile_.dof);  // (off at the lower levels, or where depth textures are missing)
   ready_ = true;
   if (warning) *warning = notes;
   return true;
@@ -204,6 +205,7 @@ void MatchScene::shutdown() {
   }
   if (sceneRt_.id) UnloadRenderTexture(sceneRt_);
   sceneRt_ = RenderTexture2D{};
+  dof_.shutdown();
   lib_.shutdown();
   anim_ = {};
   ready_ = false;
@@ -480,7 +482,7 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
   atmo_.grassColors(look.grassA, look.grassB);
   pitch_.setLook(look);
 
-  gfx::begin3D(cam, 0.25f, 1600.0f);
+  gfx::begin3D(cam, kSceneNear, kSceneFar);
   atmo_.drawSky(lib_, cam, time_);
   pitch_.draw(lib_, shadows_.enabled() ? &shadows_ : nullptr, f.wear);
   stadium_.drawOpaque(lib_, visible, atmo_.floodlightsOn(), f.tunnelGateOpen);
@@ -535,7 +537,7 @@ void MatchScene::chooseLods(const Camera3D& cam, int viewportHeight) {
 }
 
 void MatchScene::render(const Camera3D& cam, const SceneFrame& frame, const CrowdMood& mood,
-                        const std::array<bool, kSectionCount>& visible, float renderScale) {
+                        const std::array<bool, kSectionCount>& visible, float renderScale, const DofParams* dof) {
   if (!ready_) return;
   lastVisible_ = visible;
   lastCamPos_ = cam.position;
@@ -543,6 +545,27 @@ void MatchScene::render(const Camera3D& cam, const SceneFrame& frame, const Crow
   renderShadows(frame, env);
   int sw = GetRenderWidth(), sh = GetRenderHeight();
   float scale = std::clamp(renderScale, 0.5f, 1.0f);
+  stats_.dofDrawn = false;
+  if (dof && dof->on && dof->strength > 0.01f && dof_.available()) {
+    // a cinematic shot: drawn with its depth, then copied through the blur
+    int w = scale < 0.99f ? std::max(320, static_cast<int>(sw * scale)) : sw;
+    int h = scale < 0.99f ? std::max(180, static_cast<int>(sh * scale)) : sh;
+    if (dof_.begin(w, h)) {
+      chooseLods(cam, h);
+      viewW_ = w;
+      viewH_ = h;
+      ClearBackground(BLACK);
+      drawScene(cam, frame, mood, visible);
+      dof_.end();
+      dof_.present(*dof, kSceneNear, kSceneFar,
+                   Rectangle{0.0f, 0.0f, static_cast<float>(GetScreenWidth()), static_cast<float>(GetScreenHeight())});
+      stats_.renderWidth = w;
+      stats_.renderHeight = h;
+      stats_.spectators = crowd_.spectators();
+      stats_.dofDrawn = true;
+      return;
+    }
+  }
   if (scale < 0.99f) {
     int w = std::max(320, static_cast<int>(sw * scale)), h = std::max(180, static_cast<int>(sh * scale));
     if (sceneRt_.id == 0 || sceneRt_.texture.width != w || sceneRt_.texture.height != h) {

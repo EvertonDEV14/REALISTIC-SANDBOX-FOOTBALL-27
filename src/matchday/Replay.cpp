@@ -1,0 +1,163 @@
+#include "matchday/Replay.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace rsf::matchday {
+
+using namespace rsf::match;
+
+Body lerpBody(const Body& a, const Body& b, float t) {
+  Body o = b;
+  o.pos = {lerpf(a.pos.x, b.pos.x, t), lerpf(a.pos.y, b.pos.y, t)};
+  // a teleport (restart positions) is not interpolated
+  if (dist2(a.pos, b.pos) > 4.0f) o.pos = b.pos;
+  o.vel = {lerpf(a.vel.x, b.vel.x, t), lerpf(a.vel.y, b.vel.y, t)};
+  o.facing = wrapAngle(a.facing + wrapAngle(b.facing - a.facing) * t);
+  if (std::fabs(b.stride - a.stride) < 2.0f) o.stride = lerpf(a.stride, b.stride, t);
+  o.lean = lerpf(a.lean, b.lean, t);
+  o.turn = lerpf(a.turn, b.turn, t);
+  if (a.act == b.act) o.actTime = lerpf(a.actTime, b.actTime, t);
+  if (a.act == b.act && a.actEta >= 0.0f && b.actEta >= 0.0f) o.actEta = lerpf(a.actEta, b.actEta, t);
+  if (a.holdingBall && b.holdingBall) o.holdTime = lerpf(a.holdTime, b.holdTime, t);
+  return o;
+}
+
+namespace {
+
+// The two frames around t and how far between them (0 at the first).
+struct Span {
+  size_t a = 0, b = 0;
+  float f = 0.0f;
+};
+
+Span spanAt(const std::vector<ReplayFrame>& frames, float t) {
+  Span s;
+  if (frames.empty()) return s;
+  if (t <= frames.front().time) return s;
+  if (t >= frames.back().time) {
+    s.a = s.b = frames.size() - 1;
+    return s;
+  }
+  auto it = std::upper_bound(frames.begin(), frames.end(), t, [](float v, const ReplayFrame& f) { return v < f.time; });
+  s.b = static_cast<size_t>(it - frames.begin());
+  s.a = s.b - 1;
+  float dt = frames[s.b].time - frames[s.a].time;
+  s.f = dt > 1e-6f ? std::clamp((t - frames[s.a].time) / dt, 0.0f, 1.0f) : 0.0f;
+  return s;
+}
+
+Vector3 lerpBall(const BallState& a, const BallState& b, float f) {
+  if (Vector3DistanceSqr(a.pos, b.pos) > 9.0f) return b.pos;  // put back on a spot
+  return Vector3Lerp(a.pos, b.pos, f);
+}
+
+}  // namespace
+
+void ReplayClip::sample(float t, render::SceneFrame& out) const {
+  if (frames.empty()) return;
+  Span s = spanAt(frames, t);
+  const ReplayFrame& A = frames[s.a];
+  const ReplayFrame& B = frames[s.b];
+  for (size_t i = 0; i < out.players.size(); ++i) {
+    out.players[i] = lerpBody(A.players[i], B.players[i], s.f);
+    out.active[i] = s.f < 0.5f ? A.active[i] : B.active[i];
+  }
+  for (size_t k = 0; k < out.officials.size(); ++k) out.officials[k] = lerpBody(A.officials[k], B.officials[k], s.f);
+  out.officialsVisible = true;
+  out.ball = s.f < 0.5f ? A.ball : B.ball;
+  out.ball.pos = lerpBall(A.ball, B.ball, s.f);
+  out.ball.rot = QuaternionSlerp(A.ball.rot, B.ball.rot, s.f);
+  out.ballVisible = true;
+  // nothing of the player's controls in a replay
+  out.controlled = -1;
+  out.passTarget = -1;
+  out.showAim = false;
+  out.freeKickAim = false;
+  out.aimPathCount = 0;
+  out.penaltyRing = false;
+  out.penaltyAim = false;
+  out.tunnelGateOpen = false;
+}
+
+Vector3 ReplayClip::ballAt(float t) const {
+  if (frames.empty()) return Vector3{0.0f, kBallRadius, 0.0f};
+  Span s = spanAt(frames, t);
+  return lerpBall(frames[s.a].ball, frames[s.b].ball, s.f);
+}
+
+Body ReplayClip::playerBody(int i, float t) const {
+  if (frames.empty() || i < 0 || i >= render::kScenePlayers) return Body{};
+  Span s = spanAt(frames, t);
+  return lerpBody(frames[s.a].players[static_cast<size_t>(i)], frames[s.b].players[static_cast<size_t>(i)], s.f);
+}
+
+Vector2 ReplayClip::playerAt(int i, float t) const { return playerBody(i, t).pos; }
+
+const TimedEvent* ReplayClip::find(EventType type, int player, float from) const {
+  for (const TimedEvent& e : events)
+    if (e.event.type == type && e.time >= from && (player < 0 || e.event.player == player)) return &e;
+  return nullptr;
+}
+
+const TimedEvent* ReplayClip::findLast(EventType type, int player, float before) const {
+  const TimedEvent* best = nullptr;
+  for (const TimedEvent& e : events)
+    if (e.event.type == type && e.time <= before && (player < 0 || e.event.player == player)) best = &e;
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+
+ReplayRecorder::ReplayRecorder(float seconds) {
+  size_t n = static_cast<size_t>(std::max(1.0f, seconds) / kDt) + 1;
+  ring_.resize(n);
+}
+
+void ReplayRecorder::clear() {
+  head_ = count_ = 0;
+  events_.clear();
+}
+
+float ReplayRecorder::earliest() const { return count_ ? at(0).time : 0.0f; }
+float ReplayRecorder::latest() const { return count_ ? at(count_ - 1).time : 0.0f; }
+
+void ReplayRecorder::record(const Match& m) {
+  ReplayFrame& f = ring_[head_];
+  f.time = m.simTime();
+  const size_t n = std::min(f.players.size(), m.players.size());
+  for (size_t i = 0; i < n; ++i) {
+    f.players[i] = m.players[i].body;
+    f.active[i] = m.players[i].active || m.players[i].leaving;  // drawn while walking off
+  }
+  for (size_t k = 0; k < f.officials.size() && k < m.officials.size(); ++k) f.officials[k] = m.officials[k].body;
+  f.ball = m.ball;
+  head_ = (head_ + 1) % ring_.size();
+  count_ = std::min(count_ + 1, ring_.size());
+  for (const MatchEvent& e : m.events) {
+    // what changes nothing on the screen is not kept
+    if (e.type == EventType::Possession || e.type == EventType::Danger) continue;
+    events_.push_back(TimedEvent{f.time, e});
+  }
+  // events older than the oldest frame are of no use any more
+  const float oldest = earliest();
+  size_t drop = 0;
+  while (drop < events_.size() && events_[drop].time < oldest) ++drop;
+  if (drop > 0) events_.erase(events_.begin(), events_.begin() + static_cast<std::ptrdiff_t>(drop));
+}
+
+ReplayClip ReplayRecorder::clip(float from, float to) const {
+  ReplayClip c;
+  if (count_ == 0 || to < from) return c;
+  for (size_t k = 0; k < count_; ++k) {
+    const ReplayFrame& f = at(k);
+    if (f.time < from - 1e-4f) continue;
+    if (f.time > to + 1e-4f) break;
+    c.frames.push_back(f);
+  }
+  for (const TimedEvent& e : events_)
+    if (e.time >= from - 1e-4f && e.time <= to + 1e-4f) c.events.push_back(e);
+  return c;
+}
+
+}  // namespace rsf::matchday

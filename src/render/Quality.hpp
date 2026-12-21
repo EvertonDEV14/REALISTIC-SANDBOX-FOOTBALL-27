@@ -33,7 +33,13 @@ struct QualityProfile {
   int grassTexture = 512;      // side of the turf detail texture in pixels (0: flat colours only); from 512
                                // on a second, larger layer keeps the grain visible from the broadcast camera
   int stadiumDetail = 1;       // 0 basic, 1 normal, 2 extra structure (trusses, seat backs)
+  // Depth of field of the cinematic shots (cards, celebrations, replays: the
+  // subject sharp, what is behind and in front of him out of focus): 0 off,
+  // 1 reduced (few samples, a short blur), 2 optimised, 3 full.
+  int dof = 0;
 };
+// "Desligada", "Reduzida", "Otimizada", "Completa".
+const char* dofLabel(int level);
 
 QualityProfile profileFor(Quality q);
 

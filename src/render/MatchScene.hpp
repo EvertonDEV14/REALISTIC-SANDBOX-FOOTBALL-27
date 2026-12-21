@@ -14,6 +14,7 @@
 #include "render/BootModels.hpp"
 #include "render/CrowdMood.hpp"
 #include "render/CrowdRenderer.hpp"
+#include "render/DepthOfField.hpp"
 #include "render/GoalNet.hpp"
 #include "render/GroundShadows.hpp"
 #include "render/PitchRenderer.hpp"
@@ -110,7 +111,12 @@ struct SceneStats {
   bool instancedCrowd = false;
   bool degradedShaders = false;
   int renderWidth = 0, renderHeight = 0;
+  bool dofDrawn = false;  // the last frame went through the depth of field
 };
+
+// The clip planes the match scene is drawn with.
+inline constexpr float kSceneNear = 0.25f;
+inline constexpr float kSceneFar = 1600.0f;
 
 // The 3D match scene: owns every renderer of the match and draws a frame.
 class MatchScene {
@@ -126,8 +132,12 @@ class MatchScene {
   void update(const SceneFrame& frame, const CrowdMood& mood, float dt);
   // Draws the whole world to the screen (renderScale < 1 renders to a
   // smaller texture first). Must be called between BeginDrawing and the 2D canvas.
+  // `dof` (a cinematic shot): the subject sharp, the rest out of focus, when
+  // the graphics level allows it (QualityProfile::dof).
   void render(const Camera3D& cam, const SceneFrame& frame, const CrowdMood& mood,
-              const std::array<bool, kSectionCount>& visible, float renderScale);
+              const std::array<bool, kSectionCount>& visible, float renderScale, const DofParams* dof = nullptr);
+  // The depth of field can be drawn on this computer at this level.
+  bool dofAvailable() const { return dof_.available(); }
   // Draws the whole world into `target` instead of the screen (the 3D
   // previews of the club and stadium editors). Outside the 2D canvas too.
   void renderInto(RenderTexture2D& target, const Camera3D& cam, const SceneFrame& frame, const CrowdMood& mood,
@@ -189,6 +199,7 @@ class MatchScene {
   Texture2D blobTex_{};
   Texture2D dotTex_{};   // round dot with a soft edge (free-kick trajectory)
   RenderTexture2D sceneRt_{};
+  DepthOfField dof_;
   std::array<bool, kSectionCount> lastVisible_{};
   Vector3 lastCamPos_{0.0f, 30.0f, 60.0f};
   int viewW_ = 1280, viewH_ = 720;  // the viewport being drawn (crowd levels of detail)
