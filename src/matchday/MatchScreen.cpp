@@ -495,16 +495,22 @@ void MatchScreen::updatePlay(App& app, float dt) {
   }
   audio_.setPaused(paused_ || dialog);
 
+  const CineView& cv = cine_.view();
   controls::AimInfo aim = aimInfo();
   // (the pointer moved since the last frame: an aim that follows it goes
   // there; otherwise the keys keep the aim where they put it)
   Vector2 mouse = GetMousePosition();
   aim.pointerMoved = mouse.x != lastMouse_.x || mouse.y != lastMouse_.y;
   lastMouse_ = mouse;
+  // the player celebrates his team's goals himself when the scenes follow
+  // the scorer (official Etapa 3, item 6.1)
+  m.setControlledCelebration(cine_.prefs().scenes != matchday::CinematicLevel::Off);
   // a replay holds the match still (it shows the past); a cinematic shot
-  // takes the controls away (they are relative to the camera)
-  const CineView& cv = cine_.view();
-  session_->frame(dt, !paused_ && !dialog && !cv.freeze, map, aim, live && !cv.camera);
+  // takes the controls away (they are relative to the camera), unless the
+  // scene gives the player somebody to move (the scorer of his goal): then
+  // up is where the scene says
+  if (cv.control) aim.cameraYaw = cv.controlYaw;
+  session_->frame(dt, !paused_ && !dialog && !cv.freeze, map, aim, live && (!cv.camera || cv.control));
   deliverEvents(session_->frameEvents(), false);
   syncFigures(app, m);
   hud_.update(m, paused_ ? 0.0f : dt);
@@ -728,8 +734,11 @@ void MatchScreen::frame(App& app) {
     hud_.draw(m, session_->human(), prefs.bindings, cam_.camera(), prefs.hud, penaltyCam_, hudMode);
     const controls::Binding& skipKey = prefs.bindings.get(controls::Cmd::SkipScene, 0);
     if (cine_.active()) {
-      // the scene's bars, tag and transition, and its skip key
-      hud_.drawCinematic(cv, paused_ || skipKey.empty() ? std::string() : controls::bindingLabel(skipKey));
+      // the scene's bars, tag and transition, and its skip key (and the key
+      // of what the player does in it: the shot key celebrates his goal)
+      const controls::Binding& doKey = prefs.bindings.get(controls::Cmd::Shoot, 0);
+      hud_.drawCinematic(cv, paused_ || skipKey.empty() ? std::string() : controls::bindingLabel(skipKey),
+                         paused_ || doKey.empty() ? std::string() : controls::bindingLabel(doKey));
     } else {
       // a set piece being prepared (the ball fetched, put down, the walk back)
       // can be skipped: the taker is then at his mark
@@ -903,6 +912,9 @@ bool MatchScreen::commandImpl(std::string_view c) {
     // not again while his shot is on its way, as it can be asked every frame)
     int team = std::max(0, m.config().humanTeam);
     match::MatchAccess::strikeToScore(m, m.first(team) + match::kPlayersPerTeam - 1);
+  } else if (c == "celebrate") {
+    // the key of the celebration (the player's goal, his scorer run where he wanted)
+    session_->human().celebrate();
   } else if (c == "pause") {
     paused_ = true;
   } else if (c == "tactics" || c == "tactics-zones" || c == "tactics-drop" || c == "tactics-drag" || c == "tactics-sub" ||

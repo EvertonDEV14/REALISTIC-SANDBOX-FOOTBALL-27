@@ -111,6 +111,10 @@ class HumanController {
   // A kick as if its button had been held to `power` and released now (with
   // the modifiers given): taken at the next simulation step it can be.
   void orderKick(Cmd which, float power, bool finesse = false, bool low = false);
+  // The celebration button, as if pressed now (a goal celebrated by the
+  // player: Match::celebrationControl). The shot button is it then.
+  void celebrate() { celebrateLatched_ = true; }
+  bool celebrating() const { return celebrating_; }  // the player moves the scorer of his goal
 
  private:
   rsf::match::KickOrder buildOrder(rsf::match::Match& m, Cmd which, float power) const;
@@ -129,6 +133,8 @@ class HumanController {
   bool latchFinesse_ = false, latchLow_ = false, latchChip_ = false;
   bool tackleLatched_ = false;
   bool slideLatched_ = false;
+  bool celebrateLatched_ = false;  // the celebration button, for the next step
+  bool celebrating_ = false;
   bool press_ = false;
   bool jockey_ = false;
   bool shield_ = false;

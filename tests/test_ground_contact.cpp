@@ -301,7 +301,8 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
                         {Gesture::Crouch, 2.2f, 0.0f},    {Gesture::Jump, 1.1f, 0.0f},     {Gesture::HandsOnHead, 2.2f, 0.0f},
                         {Gesture::HandsOnHips, 2.4f, 0.0f}, {Gesture::ArmsUp, 2.2f, 3.0f}, {Gesture::ArmsOpen, 3.0f, 6.0f},
                         {Gesture::Hug, 2.4f, 0.0f},       {Gesture::Point, 2.4f, 2.0f},    {Gesture::Protest, 2.2f, 0.0f},
-                        {Gesture::Despair, 5.4f, 0.0f}};
+                        {Gesture::Despair, 5.4f, 0.0f},   {Gesture::BadgeKiss, 2.8f, 0.0f}, {Gesture::CupEar, 2.5f, 0.0f},
+                        {Gesture::Shush, 2.5f, 1.0f},     {Gesture::SkyPoint, 2.4f, 0.0f}};
   for (const Case& cs : cases) {
     FigureStyle st;
     st.seed = 9;
@@ -311,12 +312,17 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
     Pose pose;
     float lowest = 1.0f, maxLift = 0.0f, kneeLow = 1.0f, seatLow = 1.0f, pelvisLow = 2.0f, handsHead = 1.0f, handsHips = 1.0f;
     float pelvisEnd = 0.0f;
+    // the celebrations of the hands at the face: both hands at the head
+    // (the crest pulled up to the lips), one hand at it (the ear, the lips),
+    // both arms up over the crown (to the sky)
+    float bothAtMouth = 1.0f, oneAtMouth = 1.0f, oneAtEar = 1.0f, handsOverCrown = -1.0f;
     const float start = 1.0f;
     for (int f = 0; f < static_cast<int>((start + cs.dur + 1.0f) / kDt); ++f) {
       float t = f * kDt;
       if (f == static_cast<int>(start / kDt)) {
         b.act = cs.g == Gesture::KneeSlide || cs.g == Gesture::Jump || cs.g == Gesture::ArmsUp || cs.g == Gesture::ArmsOpen ||
-                        cs.g == Gesture::Hug || cs.g == Gesture::Point
+                        cs.g == Gesture::Hug || cs.g == Gesture::Point || cs.g == Gesture::BadgeKiss || cs.g == Gesture::CupEar ||
+                        cs.g == Gesture::Shush || cs.g == Gesture::SkyPoint
                     ? Act::Celebrate
                     : Act::React;
         b.actParam = match::gestureParam(cs.g);
@@ -350,6 +356,14 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
         Vector3 hipL = Vector3Transform(Vector3Transform({0.17f, 1.0f, 0.0f}, pose.skin[kPelvis]), pose.model);
         Vector3 hipR = Vector3Transform(Vector3Transform({-0.17f, 1.0f, 0.0f}, pose.skin[kPelvis]), pose.model);
         handsHips = std::min(handsHips, std::max(Vector3Distance(pose.handL, hipL), Vector3Distance(pose.handR, hipR)));
+        // (the face of the rest figure: the lips 1.59 m up and 11 cm in front, the ears 8.5 cm to the sides)
+        auto onHead = [&](Vector3 p) { return Vector3Transform(Vector3Transform(p, pose.skin[kHead]), pose.model); };
+        const Vector3 mouth = onHead({0.0f, 1.59f, 0.11f}), earL = onHead({0.085f, 1.65f, 0.0f}), earR = onHead({-0.085f, 1.65f, 0.0f});
+        const float ml = Vector3Distance(pose.handL, mouth), mr = Vector3Distance(pose.handR, mouth);
+        bothAtMouth = std::min(bothAtMouth, std::max(ml, mr));
+        oneAtMouth = std::min(oneAtMouth, std::min(ml, mr));
+        oneAtEar = std::min(oneAtEar, std::min(Vector3Distance(pose.handL, earL), Vector3Distance(pose.handR, earR)));
+        handsOverCrown = std::max(handsOverCrown, std::min(pose.handL.y, pose.handR.y) - crown.y);
       }
       pelvisEnd = pelvis.y;
     }
@@ -365,5 +379,12 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
     if (cs.g == Gesture::Crouch) CHECK(pelvisLow < 0.72f);
     if (cs.g == Gesture::HandsOnHead || cs.g == Gesture::KneelHead || cs.g == Gesture::Crouch) CHECK(handsHead < 0.2f);
     if (cs.g == Gesture::HandsOnHips) CHECK(handsHips < 0.14f);
+    if (cs.g == Gesture::BadgeKiss || cs.g == Gesture::CupEar || cs.g == Gesture::Shush || cs.g == Gesture::SkyPoint)
+      std::printf("      as mãos: as duas a %.2f m da boca, uma a %.2f m; uma a %.2f m da orelha; as duas %+.2f m acima do alto da cabeça\n",
+                  bothAtMouth, oneAtMouth, oneAtEar, handsOverCrown);
+    if (cs.g == Gesture::BadgeKiss) CHECK(bothAtMouth < 0.2f);  // the crest pulled up to the lips
+    if (cs.g == Gesture::Shush) CHECK(oneAtMouth < 0.12f);      // (the palm under the finger on the lips)
+    if (cs.g == Gesture::CupEar) CHECK(oneAtEar < 0.1f);
+    if (cs.g == Gesture::SkyPoint) CHECK(handsOverCrown > 0.18f);  // both arms straight up to the sky (0.25 m at most)
   }
 }

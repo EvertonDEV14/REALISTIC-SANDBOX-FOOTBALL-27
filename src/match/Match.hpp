@@ -46,6 +46,12 @@ struct MatchConfig {
   // Ceremonies of the stoppages (cards shown up close, goals celebrated,
   // reactions to missed chances). Off: the plain pauses of before.
   bool ceremonies = true;
+  // A goal of the human team is celebrated by the player (item 6.1 of the
+  // official Etapa 3): he runs the scorer where he wants and starts the
+  // celebration with a button. Only when a scene follows the scorer on
+  // screen (the match screen sets it from the cinematic scenes); without, the
+  // computer celebrates for him.
+  bool controlledCelebration = false;
   bool wetPitch = false;     // rain: faster, lower bounces
   NetTension netTension = NetTension::Loose;  // how the goal nets catch the ball
   uint64_t seed = 1;
@@ -328,6 +334,20 @@ class Match {
   // pitch, a goal's celebration jumps to the kick-off. Returns whether there
   // was one.
   bool skipCeremony();
+  // A goal celebrated by the player (Ceremony::human): the scorer is his to
+  // move from the moment the goal sinks in (Ceremony::react) until the
+  // celebration starts. True while that is so.
+  bool celebrationControl() const;
+  // Whether the player will celebrate his team's goals himself (the match
+  // screen sets it from its cinematic scenes, which follow the scorer).
+  void setControlledCelebration(bool on) { cfg_.controlledCelebration = on; }
+  // The celebration button: the scorer celebrates where he is, in a way that
+  // fits the moment and was not seen in the last goals (the same as the
+  // computer's choice). Returns whether it started.
+  bool celebrateNow();
+  // The scorer stays within the stadium while the player runs him round it:
+  // inside the advertising boards, out of the goals.
+  static Vector2 celebrationBounds(Vector2 p);
 
   // ---- Presentation (matchday/Cinematics) ----
   // While a scene of the presentation is on screen (a card, a celebration,
@@ -493,6 +513,12 @@ class Match {
   void watchShot();
   void gesture(int i, Gesture g, float dur, Vector2 dir = Vector2{1.0f, 0.0f});
   float goalPauseLength() const;
+  // How the scorer celebrates, from the moment of the match, never one of the
+  // last three seen in this match unless the moment asks for nothing else.
+  // `assist`: who set it up (-1 none); `running`: he will be running when
+  // it starts (a knee slide needs it).
+  CelebrationStyle chooseCelebration(int scorer, int scoring, int assist, bool running);
+  void beginCelebration();  // the scorer's celebration starts where he is (Ceremony::arrived)
 
   // MatchRules.cpp
   void checkGoalAndOut();
@@ -562,6 +588,8 @@ class Match {
   int pendingGoalEnd_ = 0;
   std::vector<PendingSub> pendingSubs_;
   Ceremony ceremony_;
+  // the celebrations of the last goals of the match, newest first (-1: none)
+  std::array<int8_t, 3> recentCelebrations_{-1, -1, -1};
   bool presentationHold_ = false;   // setPresentationHold
   float presentationHeld_ = 0.0f;   // match time it has held the restart
   Presentation presentation_ = Presentation::Live;  // setPresentation

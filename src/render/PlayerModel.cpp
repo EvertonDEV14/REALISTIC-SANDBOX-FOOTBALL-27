@@ -740,7 +740,10 @@ void buildMesh(gfx::MeshBuilder& b, int seg, bool light) {
     b.quad(Vector3Add(m2, off), Vector3Add(c, off), Vector3Add(Vector3Add(c, half), off), Vector3Add(Vector3Add(m2, half), off),
            tag(3, 1), {0, 0}, {1, 1}, bs(kForearmR, kSlotSpare));
   }
-  b.box(Vector3{-0.215f, 0.79f, 0.035f}, Vector3{0.004f, 0.046f, 0.032f}, tag(3, 2), bs(kForearmR, kSlotPropCloth));
+  // the card (kCardCentre): its face to the front of the hand, so that with
+  // the arm up (Act::Card) it faces the player it is shown to (and whoever
+  // is behind him), not the referee's sides; past the fingertips
+  b.box(kCardCentre, kCardHalf, tag(3, 2), bs(kForearmR, kSlotPropCloth));
 }
 
 // ---------------------------------------------------------------------------
@@ -2240,6 +2243,65 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
       a = blend(kneel, lie, down);
       return keys(t, {{0.0f, 0.0f}, {0.08f, 1.0f}, {0.94f, 1.0f}, {1.0f, 0.0f}});
     }
+    case Gesture::BadgeKiss: {
+      // the crest of the shirt pulled up to the lips with both hands and
+      // kissed, the head bowed to it; then a fist to the stands, the other
+      // hand beating on the crest, the chin up (the hands: gestureHands)
+      a.ik = ik0;
+      const float kiss = keys(t, {{0.0f, 0.0f}, {0.14f, 1.0f}, {0.52f, 1.0f}, {0.64f, 0.0f}, {1.0f, 0.0f}});
+      a.shL = {1.2f + 1.55f * (1.0f - kiss), 0.0f, 0.35f + 0.1f * (1.0f - kiss)};
+      a.elL = 1.9f - 1.6f * (1.0f - kiss);
+      a.shR = {1.2f, 0.0f, 0.35f};
+      a.elR = 1.9f;
+      a.head.x = 0.42f * kiss - 0.22f * (1.0f - kiss) * smooth01((t - 0.5f) / 0.15f);
+      a.head.y = 0.12f * kiss;  // to the crest's side (his left)
+      a.spine.x += 0.06f * kiss;
+      return in;
+    }
+    case Gesture::CupEar: {
+      // a hand cupped behind the ear on the side of the stands, the face
+      // turned away so the ear is to them, the other arm out, beckoning:
+      // let me hear you
+      a.ik = ik0;
+      const float lat = b.actDir.x * std::sin(b.facing) - b.actDir.y * std::cos(b.facing);
+      const float sx = lat >= 0.0f ? 1.0f : -1.0f;  // + the left hand
+      const float beckon = 0.5f + 0.5f * std::sin(sec * 2.0f * PI * 1.1f);
+      Vector3& cup = sx > 0.0f ? a.shL : a.shR;
+      Vector3& free = sx > 0.0f ? a.shR : a.shL;
+      cup = {2.3f, 0.0f, 1.2f};
+      free = {0.85f, 0.0f, 0.95f};
+      (sx > 0.0f ? a.elL : a.elR) = 2.2f;
+      (sx > 0.0f ? a.elR : a.elL) = 0.45f + 0.5f * beckon;
+      a.head.y = -sx * 0.32f;
+      a.head.x = 0.05f;
+      a.spine.x += 0.1f;
+      a.spine.z += sx * 0.06f;
+      return in;
+    }
+    case Gesture::Shush: {
+      // a finger on the lips to the stands (the right hand: gestureHands),
+      // chin up, leaning towards them, the other arm out a little
+      a.ik = ik0;
+      a.shR = {2.0f, 0.0f, 0.5f};
+      a.elR = 2.3f;
+      a.shL = {0.35f, 0.0f, 0.55f};
+      a.elL = 0.3f;
+      a.head.x = -0.1f;
+      a.spine.x += 0.1f;
+      return in;
+    }
+    case Gesture::SkyPoint: {
+      // the fingers kissed, then both arms straight up to the sky, the head
+      // back looking up after them
+      a.ik = ik0;
+      const float up = smooth01((t - 0.18f) / 0.14f);
+      a.shL = {0.3f + 2.68f * up, 0.0f, 0.2f + 0.1f * up};
+      a.shR = {0.3f + 2.68f * up, 0.0f, 0.2f + 0.1f * up};
+      a.elL = a.elR = 0.05f + 0.25f * (1.0f - up);
+      a.head.x = -0.1f - 0.48f * up;
+      a.spine.x -= 0.1f * up;
+      return in;
+    }
     case Gesture::Sit: {
       // on the grass, leaning back, knees up and the feet flat in front, the
       // hands behind on the grass
@@ -2453,9 +2515,12 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
       return keys(t, {{0.0f, 0.0f}, {0.15f, 1.0f}, {0.85f, 1.0f}, {1.0f, 0.0f}});
     }
     case Act::Card: {
-      a.shR = {3.05f, 0.0f, 0.15f};
-      a.elR = 0.05f;
-      a.head.x = -0.15f;
+      // the arm straight up and a little forward, towards the player the
+      // card is shown to; the head up to him, not to the sky
+      a.shR = {2.88f, 0.0f, 0.1f};
+      a.elR = 0.04f;
+      a.head.x = -0.06f;
+      a.spine.x -= 0.03f;
       return keys(t, {{0.0f, 0.0f}, {0.12f, 1.0f}, {0.9f, 1.0f}, {1.0f, 0.0f}});
     }
     case Act::Whistle: {
@@ -2570,6 +2635,48 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, float build) {
       both({0.17f, 0.17f + bob, 0.46f}, kSpine, {1.0f, -0.5f, -0.2f});
       break;
     }
+    case Gesture::BadgeKiss: {
+      // both hands pull the crest (left of the chest) up to the lips, then
+      // the right hand beats on it (the left fist up to the stands: angles)
+      const float t = b.actDur > 0.0f ? b.actTime / b.actDur : 0.0f;
+      if (t < 0.58f) {
+        h.on = {true, true};
+        h.target[0] = at(kSpine, Vector3{0.08f, 0.44f, 0.2f});
+        h.target[1] = at(kSpine, Vector3{0.0f, 0.45f, 0.21f});
+        h.pole[0] = {1.0f, -0.7f, -0.1f};
+        h.pole[1] = {-1.0f, -0.7f, -0.1f};
+      } else {
+        const float beat = 0.5f + 0.5f * std::cos(b.actTime * 2.0f * PI * 2.2f);
+        h.on[1] = true;
+        h.target[1] = at(kSpine, Vector3{0.08f, 0.31f, 0.16f + 0.05f * beat});
+        h.pole[1] = {-1.0f, -0.4f, 0.2f};
+      }
+      break;
+    }
+    case Gesture::CupEar: {
+      // the hand behind the ear on the stands' side (as the pose turns it)
+      const float lat = b.actDir.x * std::sin(b.facing) - b.actDir.y * std::cos(b.facing);
+      const size_t i = lat >= 0.0f ? 0 : 1;
+      const float sx = i == 0 ? 1.0f : -1.0f;
+      h.on[i] = true;
+      h.target[i] = at(kHead, Vector3{sx * 0.13f, 0.16f, -0.02f});
+      h.pole[i] = {sx * 1.0f, 0.05f, 0.25f};
+      break;
+    }
+    case Gesture::Shush:
+      // the right hand upright in front of the mouth, a finger on the lips
+      h.on[1] = true;
+      h.target[1] = at(kHead, Vector3{-0.005f, 0.045f, 0.165f});
+      h.pole[1] = {-1.0f, -0.8f, 0.0f};
+      break;
+    case Gesture::SkyPoint:
+      // first the fingers kissed (the right hand at the lips)
+      if (b.actDur > 0.0f && b.actTime < 0.2f * b.actDur) {
+        h.on[1] = true;
+        h.target[1] = at(kHead, Vector3{-0.01f, 0.05f, 0.17f});
+        h.pole[1] = {-1.0f, -0.8f, 0.0f};
+      }
+      break;
     case Gesture::Point: {
       // (actDir in the world; the figure's left is +x, its front +z)
       float lat = b.actDir.x * std::sin(b.facing) - b.actDir.y * std::cos(b.facing);
@@ -3322,6 +3429,9 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   if (b.act == Act::Card && st.role == FigureRole::Referee) {
     out.propStyle = 2;
     out.propColor = b.actParam >= 1.5f ? Vector3{0.88f, 0.12f, 0.12f} : Vector3{0.98f, 0.86f, 0.1f};
+    out.card = world(kCardCentre, kForearmR);
+    const Vector3 face = Vector3Subtract(world(Vector3Add(kCardCentre, {0.0f, 0.0f, 1.0f}), kForearmR), out.card);
+    out.cardFace = Vector3Normalize(face);
   }
 }
 

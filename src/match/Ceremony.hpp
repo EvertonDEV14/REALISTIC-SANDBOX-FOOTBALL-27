@@ -30,7 +30,13 @@ enum class CardScene : uint8_t {
 const char* cardSceneName(CardScene s);
 inline bool cardSceneRed(CardScene s) { return s >= CardScene::RedDisbelief; }
 
-enum class CelebrationStyle : uint8_t { KneeSlide, Point, Jump, ArmsOpen, Group, ArmsUp, Count };
+// How the scorer celebrates. The first six from Etapa 3; the last four came
+// with the controlled celebration (item 6.1 of the official Etapa 3): a kiss
+// of the crest, a hand cupped to the ear at the stands, a finger on the lips
+// (at the home crowd, away from home) and both hands pointing at the sky.
+enum class CelebrationStyle : uint8_t {
+  KneeSlide, Point, Jump, ArmsOpen, Group, ArmsUp, BadgeKiss, CupEar, Shush, SkyPoint, Count
+};
 const char* celebrationName(CelebrationStyle s);
 
 // The goalkeeper who has just conceded (chosen by what happened, not at random).
@@ -62,8 +68,18 @@ struct Ceremony {
   // ---- goal ----
   CelebrationStyle style = CelebrationStyle::ArmsUp;
   Vector2 spot{0.0f, 0.0f};    // where the scorer celebrates (a corner flag, the crowd)
-  float arrived = -1.0f;       // when he got there
+  float arrived = -1.0f;       // when his celebration began (at his spot, or where the player chose)
   bool celebrated = false;     // his celebration started (once, on arrival)
+  // The moment the goal sinks in: until then the scorer runs on with what is
+  // left of his run, slowing down, and nobody celebrates yet (a goal was not
+  // celebrated at once the instant the ball went in).
+  float react = 0.0f;
+  // The player's own team scored (and the presentation follows him): he
+  // takes the scorer where he wants, within the stadium, and the celebration
+  // button starts it there (Match::celebrateNow); without it, it starts by
+  // itself at `freeUntil`.
+  bool human = false;
+  float freeUntil = 0.0f;
   bool followed = false;       // ... and its second part (after a jump: arms up)
   int assist = -1;             // who he points at (Point)
   int keeper = -1;             // the goalkeeper who conceded

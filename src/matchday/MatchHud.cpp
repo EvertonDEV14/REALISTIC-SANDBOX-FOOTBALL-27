@@ -1020,7 +1020,7 @@ void MatchHud::drawCinematicBars(const CineView& v) {
   }
 }
 
-void MatchHud::drawCinematic(const CineView& v, const std::string& skipKey) {
+void MatchHud::drawCinematic(const CineView& v, const std::string& skipKey, const std::string& controlKey) {
   const Rectangle area = canvas::visibleArea();
   // the replay's tag: what camera, slow motion, how far it has gone
   if (v.replay && v.wipe < 0.98f) {
@@ -1081,6 +1081,22 @@ void MatchHud::drawCinematic(const CineView& v, const std::string& skipKey) {
   // the skip key, once the scene can be skipped
   if (v.skippable && v.scene != SceneKind::None && !skipKey.empty() && v.wipe < 0.5f && v.camera)
     drawSkipHint(("[" + skipKey + "] " + v.skipLabel).c_str(), true);
+  // what the player does in the scene (his goal: run the scorer where he
+  // wants, then the key celebrates), in the middle at the bottom
+  if (v.control && !controlKey.empty() && v.wipe < 0.5f) {
+    const std::string keyText = "[" + controlKey + "]";
+    const std::string label = utf8::upper(v.controlLabel);
+    TextStyle kst = ts(Face::Heading, 26, theme::textOnLime), lst = ts(Face::Heading, 26, WHITE);
+    const float kw = textWidth(keyText, kst) + 28.0f, lw = textWidth(label, lst) + 36.0f;
+    const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(GetTime()) * 2.0f * PI * 0.8f);
+    Rectangle r{(canvas::kWidth - kw - lw) * 0.5f, canvas::kHeight - 40.0f - 52.0f - 150.0f, kw + lw, 52.0f};
+    draw::shadow(r, 10, 14, Color{0, 0, 0, 110});
+    draw::rounded(r, 10, Color{10, 13, 24, 220});
+    Rectangle k{r.x + 6.0f, r.y + 6.0f, kw - 6.0f, r.height - 12.0f};
+    draw::rounded(k, 8, ColorLerp(theme::lime, WHITE, 0.25f * pulse));
+    drawTextBox(keyText, k, kst, HAlign::Center);
+    drawTextBox(label, {r.x + kw, r.y, lw, r.height}, lst, HAlign::Center);
+  }
 }
 
 Rectangle MatchHud::drawSummary(const Match& m, bool fullTime) {

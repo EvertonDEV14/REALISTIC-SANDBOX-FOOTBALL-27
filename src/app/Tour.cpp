@@ -468,10 +468,12 @@ class ScreenshotTour : public AppDriver {
            matchScreenCommand(a.top(), "corner-far");
          },
          4.0f},
-        // the goal (items 3, 7 and 11): the card under the scoreboard (GOL!
-        // and the club, then the scorer) over the shot of the scorer running
-        // to celebrate; his teammates round him; the fans; the transition
-        // with the competition's logo; the goal again; back to the kick-off
+        // the goal (items 3, 7 and 11; official Etapa 3, item 6.1 and bug 1 of
+        // item 9): the card under the scoreboard (GOL! and the club, then the
+        // scorer) over the camera after the scorer, the player's to run where
+        // he wants (the key to celebrate shown); the key: his celebration
+        // there; his teammates round him; the fans; the transition with the
+        // competition's logo; the goal again; back to the kick-off
         {"30c-partida-gol",
          [](App& a) {
            matchScreenCommand(a.top(), "cine-stop");
@@ -483,9 +485,10 @@ class ScreenshotTour : public AppDriver {
            // real strike into the far corner: its replay has a shot to show
            matchScreenCommand(a.top(), "kick-off");
            if (matchScreenQuery(a.top(), "phase-play")) matchScreenCommand(a.top(), "goal-strike");
-           return matchScreenQuery(a.top(), "cine:goal-scorer@0.9");
+           return matchScreenQuery(a.top(), "cine:goal-run@0.9");
          }},
         {"30d-partida-gol-painel", [](App&) {}, 2.4f},
+        {"30d1-partida-gol-comemoracao", [](App& a) { matchScreenCommand(a.top(), "celebrate"); }, 1.3f},
         {"30d2-cena-gol-companheiros", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:goal-mates@1.2"); }},
         {"30d3-cena-gol-torcida", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:goal-crowd@1.6"); }},
         {"30d4-cena-gol-transicao", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-logo"); }},

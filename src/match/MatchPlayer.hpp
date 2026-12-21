@@ -52,6 +52,11 @@ enum class Gesture : uint8_t {
   Sit,         // sitting on the grass (a keeper after conceding)
   Calm,        // arms out in front: a teammate holding someone back
   Despair,     // the decisive miss: down on the knees, face down on the grass, back on the knees, hands on the head
+  // Celebrate (added with the controlled celebration, official Etapa 3)
+  BadgeKiss,   // the crest on the shirt held and kissed, then a fist to the stands
+  CupEar,      // a hand cupped to the ear, leaning to the stands: "can't hear you"
+  Shush,       // a finger on the lips (to the home crowd, away from home)
+  SkyPoint,    // both hands pointing to the sky, head back
   Count
 };
 inline float gestureParam(Gesture g) { return static_cast<float>(g); }
@@ -141,6 +146,7 @@ struct PlayerCommand {
   bool slide = false;        // slide tackle
   bool shield = false;       // protect the ball
   bool jockey = false;       // contain the ball carrier (defensive stance)
+  bool celebrate = false;    // the celebration button, in a goal celebrated by the player (Match::celebrateNow)
 };
 
 // Motion and animation state, shared by the simulation, the intro

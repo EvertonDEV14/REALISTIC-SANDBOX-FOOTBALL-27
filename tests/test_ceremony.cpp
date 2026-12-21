@@ -371,3 +371,226 @@ TEST_CASE("cerimônia: chance decisiva perdida segura a cobrança; a comum não 
   REQUIRE(n.ceremony().kind == CeremonyKind::Miss);
   CHECK(!n.ceremonyHolds());
 }
+
+// ---------------------------------------------------------------------------
+// The goal celebrated (official Etapa 3: item 6.1 and bug 1 of item 9)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// A human-team match (team 0) in play: the kick-off taken with a short pass.
+Match humanMatch(uint64_t seed, bool controlled) {
+  MatchConfig cfg = cerConfig(seed);
+  cfg.humanTeam = 0;
+  cfg.controlledCelebration = controlled;
+  Match m(cfg);
+  for (int k = 0; k < 60 * 15 && m.phase() != Phase::Play; ++k) {
+    PlayerCommand c;
+    if (m.phase() == Phase::Kickoff && m.restart.taker == m.controlled()) {
+      c.kick = true;
+      c.order = KickOrder{KickType::Pass, Vector2{0.0f, 5.0f}, 0.3f, -1, -1.0f};
+    }
+    m.setHumanCommand(c);
+    m.step();
+  }
+  for (int k = 0; k < 60 * 2; ++k) {
+    m.setHumanCommand(PlayerCommand{});
+    m.step();
+  }
+  return m;
+}
+
+int furthestForward(const Match& m, int team) {
+  int best = -1;
+  float far = -1e9f;
+  for (int k = 0; k < kPlayersPerTeam; ++k) {
+    int i = m.first(team) + k;
+    const MatchPlayer& p = m.players[i];
+    if (!p.active || p.keeper) continue;
+    float x = p.body.pos.x * static_cast<float>(m.attackDir(team));
+    if (x > far) far = x, best = i;
+  }
+  return best;
+}
+
+}  // namespace
+
+TEST_CASE("comemoração do gol: não começa na hora — o autor segue a corrida, desacelera e só então comemora") {
+  for (uint64_t seed : {71u, 72u, 73u}) {
+    Match m(cerConfig(seed));
+    toPlay(m);
+    stepFor(m, 3.0f);
+    const int scorer = furthestForward(m, 0);
+    REQUIRE(scorer >= 0);
+    // he is running when the ball goes in
+    Body& b = m.players[scorer].body;
+    b.vel = Vector2{static_cast<float>(m.attackDir(0)) * 6.5f, 1.0f};
+    MatchAccess::scoreGoal(m, scorer);
+    REQUIRE(m.ceremony().kind == CeremonyKind::Goal);
+    const float react = m.ceremony().react;
+    float firstGesture = -1.0f, maxDecel = 0.0f, prevSpeed = std::hypot(b.vel.x, b.vel.y), speedAtReact = 0.0f;
+    for (float t = 0.0f; t < 6.0f && m.phase() == Phase::GoalPause; t += kDt) {
+      m.step();
+      const Body& sb = m.players[scorer].body;
+      const float sp = std::hypot(sb.vel.x, sb.vel.y);
+      if (t < react) maxDecel = std::max(maxDecel, (prevSpeed - sp) / kDt);
+      if (t < react) speedAtReact = sp;
+      prevSpeed = sp;
+      if (firstGesture < 0.0f && sb.act == Act::Celebrate) firstGesture = t;
+    }
+    std::printf("    semente %llu: %s; o gol cai a ficha em %.2f s; primeiro gesto aos %.2f s; maior desaceleração %.1f m/s²; "
+                "ainda a %.1f m/s no fim da reação\n",
+                static_cast<unsigned long long>(seed), celebrationName(m.ceremony().style), react, firstGesture, maxDecel,
+                speedAtReact);
+    CHECK(react >= 0.5f);
+    // nobody celebrates the instant the ball goes in...
+    CHECK(firstGesture >= react);
+    // ...he runs on, slowing down as a runner does (no stop dead)
+    CHECK(speedAtReact > 2.0f);
+    CHECK(maxDecel < 14.0f);
+  }
+}
+
+TEST_CASE("comemoração controlada: o jogador leva o autor do gol aonde quer, dentro do estádio, e comemora no botão") {
+  Match m = humanMatch(81, true);
+  REQUIRE(m.phase() == Phase::Play);
+  const int scorer = furthestForward(m, 0);
+  REQUIRE(scorer >= 0);
+  MatchAccess::scoreGoal(m, scorer);
+  REQUIRE(m.ceremony().kind == CeremonyKind::Goal);
+  CHECK(m.ceremony().human);
+  CHECK_EQ(m.controlled(), scorer);  // the scorer is the player's to move
+  CHECK(!m.celebrationControl());    // not yet: the moment it sinks in
+  // the moment it sinks in
+  while (m.ceremony().time < m.ceremony().react) {
+    m.setHumanCommand(PlayerCommand{});
+    m.step();
+  }
+  m.setHumanCommand(PlayerCommand{});
+  m.step();
+  CHECK(m.celebrationControl());
+  // he runs where the player takes him: towards the near touchline...
+  const Vector2 from = m.players[scorer].body.pos;
+  PlayerCommand run;
+  run.move = Vector2{0.0f, from.y >= 0.0f ? 1.0f : -1.0f};
+  run.sprint = true;
+  for (int k = 0; k < 60 * 2; ++k) {
+    m.setHumanCommand(run);
+    m.step();
+  }
+  const Vector2 mid = m.players[scorer].body.pos;
+  CHECK(std::fabs(mid.y) > std::fabs(from.y) + 6.0f);
+  CHECK(!anyGesture(m) || m.players[scorer].body.act != Act::Celebrate);  // nothing until the button
+  // ...and on into the boards: he stays inside the stadium
+  for (int k = 0; k < 60 * 4; ++k) {
+    m.setHumanCommand(run);
+    m.step();
+  }
+  const Vector2 edge = m.players[scorer].body.pos;
+  std::printf("    autor do gol: de (%.1f, %.1f) a (%.1f, %.1f), parado na beira em (%.1f, %.1f) — placas a %.1f m da linha\n", from.x,
+              from.y, mid.x, mid.y, edge.x, edge.y, kBoardsBehind);
+  CHECK(std::fabs(edge.y) <= kHalfWidth + kBoardsBehind - 0.9f);
+  CHECK(std::fabs(edge.y) > kHalfWidth + 1.0f);
+  CHECK(m.celebrationControl());
+  // teammates come after him but keep their distance while he runs
+  const Ceremony& c0 = m.ceremony();
+  float closestMate = 1e9f;
+  for (int q = 0; q < c0.mateCount; ++q) closestMate = std::min(closestMate, d2(m.players[c0.mates[q]].body.pos, edge));
+  CHECK(c0.mateCount >= 1);
+  CHECK(closestMate > 2.5f);
+  // the button: he celebrates there
+  PlayerCommand press;
+  press.celebrate = true;
+  m.setHumanCommand(press);
+  m.step();
+  const Ceremony& c1 = m.ceremony();
+  CHECK(c1.arrived >= 0.0f);
+  CHECK(!m.celebrationControl());
+  CHECK(d2(c1.spot, edge) < 0.5f);
+  bool gestured = false, ring = false;
+  float kickoffAt = -1.0f;
+  const float length = c1.length;
+  for (float t = 0.0f; t < 20.0f; t += kDt) {
+    m.setHumanCommand(PlayerCommand{});
+    m.step();
+    if (m.phase() != Phase::GoalPause) {
+      kickoffAt = m.ceremony().kind == CeremonyKind::None ? t : -1.0f;
+      break;
+    }
+    gestured = gestured || m.players[scorer].body.act == Act::Celebrate;
+    const Ceremony& c = m.ceremony();
+    bool all = c.mateCount > 0;
+    for (int q = 0; q < c.mateCount; ++q) all = all && d2(m.players[c.mates[q]].body.pos, m.players[scorer].body.pos) < 3.2f;
+    ring = ring || all;
+  }
+  std::printf("    comemoração: %s; companheiros em volta: %s; saída de bola após %.1f s (pausa de %.1f s)\n", celebrationName(c1.style),
+              ring ? "sim" : "não", kickoffAt, length);
+  CHECK(gestured);
+  CHECK(ring);
+  CHECK(kickoffAt >= 0.0f);
+  CHECK(m.phase() == Phase::Kickoff);
+}
+
+TEST_CASE("comemoração controlada: sem o botão ela começa sozinha; sem a cena (computador) o autor comemora sozinho") {
+  {
+    Match m = humanMatch(82, true);
+    const int scorer = furthestForward(m, 0);
+    MatchAccess::scoreGoal(m, scorer);
+    REQUIRE(m.ceremony().human);
+    float began = -1.0f;
+    for (float t = 0.0f; t < 12.0f && m.phase() == Phase::GoalPause; t += kDt) {
+      m.setHumanCommand(PlayerCommand{});
+      m.step();
+      if (began < 0.0f && m.ceremony().arrived >= 0.0f) began = m.ceremony().time;
+    }
+    CHECK(began >= m.ceremony().freeUntil - 0.05f || began >= 7.0f);
+    CHECK(began < 8.5f);
+  }
+  {
+    // no scene following the scorer: the computer celebrates for the player's team
+    Match m = humanMatch(83, false);
+    const int scorer = furthestForward(m, 0);
+    MatchAccess::scoreGoal(m, scorer);
+    REQUIRE(m.ceremony().kind == CeremonyKind::Goal);
+    CHECK(!m.ceremony().human);
+    bool gestured = false;
+    for (float t = 0.0f; t < 6.0f && m.phase() == Phase::GoalPause; t += kDt) {
+      m.setHumanCommand(PlayerCommand{});
+      m.step();
+      gestured = gestured || m.players[scorer].body.act == Act::Celebrate;
+    }
+    CHECK(gestured);
+  }
+}
+
+TEST_CASE("comemoração: várias, pelo momento do jogo, sem repetir as últimas três") {
+  Match m(cerConfig(91));
+  toPlay(m);
+  std::vector<CelebrationStyle> seen;
+  for (int g = 0; g < 8; ++g) {
+    // a goal for one side or the other, scored by somebody different each time
+    const int team = g % 2;
+    int scorer = -1, n = 0;
+    for (int k = 0; k < kPlayersPerTeam; ++k) {
+      int i = m.first(team) + k;
+      if (!m.players[i].active || m.players[i].keeper) continue;
+      if (n++ == 2 + g / 2) scorer = i;
+    }
+    REQUIRE(scorer >= 0);
+    MatchAccess::scoreGoal(m, scorer);
+    REQUIRE(m.ceremony().kind == CeremonyKind::Goal);
+    seen.push_back(m.ceremony().style);
+    m.skipCeremony();
+    for (int k = 0; k < 60 * 20 && m.phase() != Phase::Play; ++k) m.step();
+  }
+  std::printf("    oito gols:");
+  for (CelebrationStyle st : seen) std::printf(" %s,", celebrationName(st));
+  std::printf("\n");
+  int distinct = 0;
+  for (size_t k = 0; k < static_cast<size_t>(CelebrationStyle::Count); ++k)
+    distinct += std::count(seen.begin(), seen.end(), static_cast<CelebrationStyle>(k)) > 0 ? 1 : 0;
+  CHECK(distinct >= 5);
+  // the moment may ask for the same one again, never twice running; the
+  // others never come back within three goals
+  for (size_t k = 1; k < seen.size(); ++k) CHECK(seen[k] != seen[k - 1]);
+}

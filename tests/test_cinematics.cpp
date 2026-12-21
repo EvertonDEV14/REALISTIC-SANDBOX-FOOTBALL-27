@@ -40,6 +40,7 @@
 #include "matchday/Cinematics.hpp"
 #include "matchday/MatchSession.hpp"
 #include "render/MatchCamera.hpp"
+#include "render/PlayerModel.hpp"
 #include "render/StadiumModel.hpp"
 #include "storage/Settings.hpp"
 
@@ -175,6 +176,17 @@ void run(Rig& r, float seconds) {
 
 void runToPlay(Rig& r) {
   for (int k = 0; k < 60 * 30 && r.m().phase() != Phase::Play; ++k) tick(r);
+}
+
+// The same, the player taking his team's kick-off (a short pass, as if its
+// button had been pressed).
+void runToPlayHuman(Rig& r) {
+  for (int k = 0; k < 60 * 30 && r.m().phase() != Phase::Play; ++k) {
+    Match& m = r.m();
+    if (m.phase() == Phase::Kickoff && m.restart.ready && m.restart.taker >= 0 && m.restart.taker == m.controlled())
+      r.session.human().orderKick(controls::Cmd::Pass, 0.35f);
+    tick(r);
+  }
 }
 
 int countEvents(const Rig& r, EventType type) {
@@ -484,6 +496,91 @@ TEST_CASE("cinemáticas: cartão amarelo — árbitro e jogador, o cartão, a re
   CHECK_EQ(m.stats.cards.size(), static_cast<size_t>(1));
 }
 
+TEST_CASE("cinemáticas: o árbitro mostra o cartão de frente — perto do jogador, virado para ele, a face do cartão para ele e para a câmera") {
+  // (official Etapa 3, bug 4 of item 9: the referee showing the card could
+  // only be seen from the side, the card edge on)
+  struct Case {
+    uint64_t seed;
+    float severity;
+  };
+  for (const Case cs : {Case{11, 0.9f}, Case{12, 0.9f}, Case{13, 1.3f}}) {
+    Rig r(cs.seed);
+    runToPlay(r);
+    run(r, 3.0f);
+    Match& m = r.m();
+    const int off = midfielder(m, 0), vic = midfielder(m, 1);
+    REQUIRE(off >= 0);
+    REQUIRE(vic >= 0);
+    MatchAccess::foul(m, off, vic, cs.severity);
+    deliver(r);
+    REQUIRE(m.ceremony().kind == CeremonyKind::Card);
+    const int kind = m.ceremony().cardKind;
+    render::FigureStyle st;
+    st.role = render::FigureRole::Referee;
+    render::AnimState anim;
+    render::Pose pose;
+    float shownFor = 0.0f, gapAtCard = -1.0f, turnAtCard = 0.0f, turnRaised = 0.0f, maxTurnStep = 0.0f, minPx = 1e9f;
+    int raised = 0, inView = 0, faceOn = 0, toPlayer = 0, fromFront = 0;
+    tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::Card);
+    float lastFacing = m.officials[0].body.facing;
+    for (int k = 0; k < 60 * 20 && r.cine.scene() == SceneKind::Card; ++k) {
+      tick(r);
+      const match::Body& ref = r.frame.officials[0];
+      render::PlayerModel::computePose(ref, st, r.t, 1.0f / 60.0f, anim, pose);
+      const Vector2 P = r.frame.players[static_cast<size_t>(off)].pos;
+      const Vector2 u = match::norm(Vector2{P.x - ref.pos.x, P.y - ref.pos.y});
+      const Vector2 fr = match::fromAngle(ref.facing);
+      const float turn = std::acos(std::clamp(fr.x * u.x + fr.y * u.y, -1.0f, 1.0f));
+      // (the match's own referee, step to step: he turns, he does not snap round)
+      const float facing = m.officials[0].body.facing;
+      maxTurnStep = std::max(maxTurnStep, std::fabs(match::wrapAngle(facing - lastFacing)));
+      lastFacing = facing;
+      const Ceremony& c = m.ceremony();
+      if (gapAtCard < 0.0f && c.kind == CeremonyKind::Card && c.cardAt >= 0.0f) {
+        gapAtCard = dist(m.players[static_cast<size_t>(off)].body.pos, m.officials[0].body.pos);
+        const Vector2 to = match::norm(Vector2{m.players[static_cast<size_t>(off)].body.pos.x - m.officials[0].body.pos.x,
+                                               m.players[static_cast<size_t>(off)].body.pos.y - m.officials[0].body.pos.y});
+        const Vector2 f = match::fromAngle(facing);
+        turnAtCard = std::acos(std::clamp(f.x * to.x + f.y * to.y, -1.0f, 1.0f));
+      }
+      if (r.cine.view().shot != CineShot::CardShown) continue;
+      shownFor += 1.0f / 60.0f;
+      if (pose.propStyle != 2.0f || pose.card.y < pose.head.y + 0.25f) continue;  // (not up yet)
+      ++raised;
+      turnRaised = std::max(turnRaised, turn);
+      const Camera3D& cam = r.cam.camera();
+      if (onScreen(r, pose.card)) ++inView;
+      const Vector3 toCam = Vector3Normalize(Vector3Subtract(cam.position, pose.card));
+      if (std::fabs(Vector3DotProduct(pose.cardFace, toCam)) > 0.7f) ++faceOn;  // its face, not its edge
+      const float fl = std::hypot(pose.cardFace.x, pose.cardFace.z);
+      if (fl > 0.5f && std::fabs((pose.cardFace.x * u.x + pose.cardFace.z * u.y) / fl) > 0.8f) ++toPlayer;
+      const Vector2 c2{cam.position.x - ref.pos.x, cam.position.z - ref.pos.y};
+      const Vector2 cu = match::norm(c2), f = match::fromAngle(ref.facing);
+      if (f.x * cu.x + f.y * cu.y > 0.6f) ++fromFront;  // the camera before him, not at his side
+      // the card's height on a 1080-line picture
+      const float d = Vector3Distance(cam.position, pose.card);
+      minPx = std::min(minPx, 2.0f * render::kCardHalf.y / (2.0f * d * std::tan(0.5f * cam.fovy * DEG2RAD)) * 1080.0f);
+    }
+    std::printf("  semente %llu, cartão %d: o árbitro a %.2f m do jogador, virado %.0f° dele (no máximo %.0f° com o cartão erguido; "
+                "o maior giro num passo %.1f°); o cartão na tela %.2f s, erguido %d quadros: na imagem %d, de frente para a câmera %d, "
+                "para o jogador %d, a câmera à frente do árbitro %d; menor altura %.0f px\n",
+                static_cast<unsigned long long>(cs.seed), kind, gapAtCard, turnAtCard * RAD2DEG, turnRaised * RAD2DEG, maxTurnStep * RAD2DEG,
+                shownFor, raised, inView, faceOn, toPlayer, fromFront, minPx);
+    CHECK(gapAtCard > 0.0f && gapAtCard < 3.3f);
+    CHECK(turnAtCard < 0.35f);
+    CHECK(turnRaised < 0.3f);
+    CHECK(maxTurnStep < 0.15f);
+    CHECK(shownFor >= 1.25f);
+    CHECK(raised > 45);
+    CHECK(inView >= raised * 95 / 100);
+    CHECK(faceOn >= raised * 9 / 10);
+    CHECK(toPlayer >= raised * 9 / 10);
+    CHECK(fromFront >= raised * 9 / 10);
+    CHECK(minPx > 28.0f);
+  }
+}
+
 TEST_CASE("cinemáticas: o cartão só pode ser pulado depois de 2,5 s; pular leva ao replay da falta e pular de novo devolve o jogo") {
   Rig r(12);
   runToPlay(r);
@@ -625,6 +722,115 @@ TEST_CASE("cinemáticas: gol — o artilheiro, os companheiros, a torcida, a tra
   CHECK_EQ(m.stats.goals.size(), static_cast<size_t>(1));
 }
 
+TEST_CASE("cinemáticas: gol do jogador — a câmera vai atrás do autor do gol, que ele leva aonde quer; no botão ele comemora, depois companheiros, torcida e replay") {
+  Rig r(23, CinematicPrefs{}, 45.0f, 0);  // team 0 is the player's
+  r.m().setControlledCelebration(true);   // as the match screen does with the scenes on
+  runToPlayHuman(r);
+  run(r, 4.0f);
+  Match& m = r.m();
+  REQUIRE(m.phase() == Phase::Play);
+  const int scorer = midfielder(m, 0);
+  MatchAccess::scoreGoal(m, scorer);
+  deliver(r);
+  REQUIRE(m.ceremony().kind == CeremonyKind::Goal);
+  REQUIRE(m.ceremony().human);
+  tick(r);
+  REQUIRE(r.cine.scene() == SceneKind::Goal);
+  CHECK(r.cine.view().shot == CineShot::GoalRun);
+  CHECK_EQ(m.controlled(), scorer);
+  CHECK(!r.cine.view().control);  // the moment it sinks in: nobody moves him yet
+
+  // his: the scene lets the input through, up away from the main camera (as
+  // in play); the camera after him, keeping him in the picture, its direction
+  // steady, held by hand (it wanders a little while he stands still)
+  bool control = false, framed = true, yawSteady = true;
+  float wander = 0.0f, wanderMax = 0.0f;
+  Vector3 still{};
+  int stillFrames = 0;
+  for (int k = 0; k < 60 * 4; ++k) {
+    tick(r);
+    const CineView& v = r.cine.view();
+    if (!v.control) continue;
+    control = true;
+    CHECK(std::fabs(v.controlYaw + 0.5f * PI) < 1e-4f);
+    const Body& b = m.players[static_cast<size_t>(scorer)].body;
+    framed = framed && onScreen(r, Vector3{b.pos.x, 1.2f, b.pos.y});
+    const float yaw = r.cam.yaw();
+    yawSteady = yawSteady && std::fabs(match::wrapAngle(yaw + 0.5f * PI)) < 30.0f * DEG2RAD;
+    // (once he has stood still a second: the camera has caught up with him)
+    if (std::hypot(b.vel.x, b.vel.y) < 0.05f) {
+      const Vector3 p = r.cam.camera().position;
+      if (++stillFrames == 60) still = p;
+      if (stillFrames > 60) wander = std::max(wander, Vector3Distance(p, still));
+    } else {
+      stillFrames = 0;
+    }
+    wanderMax = std::max(wanderMax, wander);
+  }
+  std::printf("  corrida do autor do gol: controle %s; enquadrado %s; direção firme %s; tremor da câmera com ele parado %.3f m\n",
+              control ? "sim" : "não", framed ? "sim" : "não", yawSteady ? "sim" : "não", wanderMax);
+  CHECK(control);
+  CHECK(framed);
+  CHECK(yawSteady);
+  CHECK(stillFrames > 90);
+  CHECK(wanderMax > 0.01f);  // a subtle shake...
+  CHECK(wanderMax < 0.2f);   // ...not a wobble
+  CHECK(r.cine.view().shot == CineShot::GoalRun);
+  CHECK(m.phase() == Phase::GoalPause);
+
+  // the key: he celebrates where he is, the scene goes on to his teammates,
+  // the fans and the replay; the kick-off waits for all of it
+  r.session.human().celebrate();
+  tick(r);
+  CHECK(m.ceremony().arrived >= 0.0f);
+  CHECK(!m.celebrationControl());
+  ShotLog goal;
+  bool leftPause = false, controlAfter = false, celebrated = false;
+  for (int k = 0; k < 60 * 30 && r.cine.scene() == SceneKind::Goal; ++k) {
+    goal.add(r.cine.view().shot);
+    leftPause = leftPause || m.phase() != Phase::GoalPause;
+    controlAfter = controlAfter || r.cine.view().control;
+    celebrated = celebrated || m.players[static_cast<size_t>(scorer)].body.act == Act::Celebrate;
+    tick(r);
+  }
+  goal.print("gol do jogador");
+  CHECK(celebrated);
+  CHECK(!controlAfter);
+  CHECK(!leftPause);
+  CHECK(goal.inOrder({CineShot::GoalRun, CineShot::GoalTeammates, CineShot::GoalCrowd}));
+  CHECK(r.cine.scene() == SceneKind::GoalReplay);
+  for (int k = 0; k < 60 * 60 && m.phase() != Phase::Play; ++k) tick(r);
+  CHECK(m.phase() == Phase::Play);
+  CHECK_EQ(m.teams[0].score, 1);
+  CHECK_EQ(countEvents(r, EventType::Goal), 1);
+}
+
+TEST_CASE("cinemáticas: gol do jogador sem o botão — a comemoração começa sozinha e a cena segue") {
+  Rig r(24, CinematicPrefs{}, 45.0f, 0);
+  r.m().setControlledCelebration(true);
+  runToPlayHuman(r);
+  run(r, 4.0f);
+  Match& m = r.m();
+  REQUIRE(m.phase() == Phase::Play);
+  const int scorer = midfielder(m, 0);
+  MatchAccess::scoreGoal(m, scorer);
+  deliver(r);
+  REQUIRE(m.ceremony().human);
+  ShotLog goal;
+  float began = -1.0f;
+  for (int k = 0; k < 60 * 40 && (r.cine.scene() == SceneKind::Goal || r.cine.scene() == SceneKind::None); ++k) {
+    tick(r);
+    goal.add(r.cine.view().shot);
+    if (began < 0.0f && m.ceremony().kind == CeremonyKind::Goal && m.ceremony().arrived >= 0.0f) began = m.ceremony().time;
+  }
+  goal.print("gol do jogador, sem o botão");
+  std::printf("  a comemoração começou sozinha aos %.2f s\n", began);
+  CHECK(began > 7.0f);
+  CHECK(began < 8.5f);
+  CHECK(goal.inOrder({CineShot::GoalRun, CineShot::GoalTeammates, CineShot::GoalCrowd}));
+  CHECK(r.cine.scene() == SceneKind::GoalReplay);
+}
+
 TEST_CASE("cinemáticas: pular a comemoração vai ao replay; pular o replay volta ao jogo (o gol conta uma vez, ninguém parado)") {
   Rig r(22);
   runToPlay(r);
@@ -680,6 +886,7 @@ TEST_CASE("cinemáticas: pular a comemoração vai ao replay; pular o replay vol
 struct AngleLog {
   std::vector<CineShot> shots;
   std::vector<int> frames, inView;
+  std::vector<int> keeperFrames, keeperInView;  // from the strike to the net
 };
 bool replayOfStrike(Rig& r, int striker, float out, AngleLog& log) {
   Match& m = r.m();
@@ -707,6 +914,8 @@ bool replayOfStrike(Rig& r, int striker, float out, AngleLog& log) {
       log.shots.resize(i + 1, CineShot::None);
       log.frames.resize(i + 1, 0);
       log.inView.resize(i + 1, 0);
+      log.keeperFrames.resize(i + 1, 0);
+      log.keeperInView.resize(i + 1, 0);
     }
     const CineShot shot = r.cine.view().shot;
     log.shots[i] = shot;
@@ -719,10 +928,25 @@ bool replayOfStrike(Rig& r, int striker, float out, AngleLog& log) {
     if (close && match::dist(who, Vector2{fe * (kHalfLength - out), -5.0f}) > 4.0f) continue;
     const Vector3 cp = r.cam.camera().position;
     const float camDist = match::dist(Vector2{cp.x, cp.z}, who);
-    // a close angle is close: the striker large in the image, not far off
-    bool ok = close ? onScreen(Vector3{who.x, 1.0f, who.y}) && camDist < 10.0f &&
-                          (match::dist(who, Vector2{ball.x, ball.z}) > 2.0f || onScreen(ball))
-                    : onScreen(ball);
+    // the moment shown: before the strike, its flight, in the net
+    const float t = r.cine.replayTime();
+    const matchday::TimedEvent* kick = r.cine.clip().findLast(EventType::Kick, striker);
+    const matchday::TimedEvent* scored = r.cine.clip().findLast(EventType::Goal);  // (this strike's: an earlier goal may be in the clip)
+    const float kickT = kick != nullptr ? kick->time : -1e9f, goalT = scored != nullptr ? scored->time : 1e9f;
+    // Every angle keeps the ball in the picture (official Etapa 3, bug 3 of
+    // item 9: no camera stays on what is near it while the ball goes away);
+    // a close one is close on the striker as he strikes it, not far off
+    bool ok = onScreen(ball);
+    if (close && t < kickT + 0.05f) ok = ok && onScreen(Vector3{who.x, 1.0f, who.y}) && camDist < 10.0f;
+    // and the keeper beaten, from the strike to the net
+    int keeper = -1;
+    for (int q = 0; q < 22; ++q)
+      if (m.players[static_cast<size_t>(q)].keeper && m.teamOf(q) != m.teamOf(striker)) keeper = q;
+    if (keeper >= 0 && t > kickT + 0.05f && t < goalT) {
+      const Vector2 g = r.frame.players[static_cast<size_t>(keeper)].pos;
+      ++log.keeperFrames[i];
+      if (onScreen(Vector3{g.x, 1.0f, g.y})) ++log.keeperInView[i];
+    }
     if (close && std::getenv("RSF_DEBUG_REPLAY") != nullptr && log.frames[i] % 40 == 0)
       std::printf("    perto: ângulo %d quadro %d câmera a %.1f m do jogador (%.1f %.1f), câmera (%.1f %.1f %.1f)\n", seg, log.frames[i],
                   camDist, who.x, who.y, cp.x, cp.y, cp.z);
@@ -736,7 +960,7 @@ bool replayOfStrike(Rig& r, int striker, float out, AngleLog& log) {
   return true;
 }
 
-TEST_CASE("cinemáticas: o replay de um gol de chute mostra a bola em todos os ângulos (o chute, o voo, a rede)") {
+TEST_CASE("cinemáticas: o replay de um gol de chute mostra a bola em todos os ângulos (o chute, o voo, a rede) e o goleiro batido") {
   int checked = 0;
   bool seen[16] = {};
   for (uint64_t seed : {31u, 32u, 33u}) {
@@ -758,10 +982,14 @@ TEST_CASE("cinemáticas: o replay de um gol de chute mostra a bola em todos os �
         if (log.frames[i] == 0) continue;
         seen[static_cast<int>(log.shots[i]) & 15] = true;
         float share = static_cast<float>(log.inView[i]) / static_cast<float>(log.frames[i]);
-        std::printf("  semente %llu, %.0f m, ângulo %d (%s): o assunto na imagem em %.0f%% de %d quadros\n",
+        float keeperShare =
+            log.keeperFrames[i] > 0 ? static_cast<float>(log.keeperInView[i]) / static_cast<float>(log.keeperFrames[i]) : 1.0f;
+        std::printf("  semente %llu, %.0f m, ângulo %d (%s): a bola (e o batedor no chute) na imagem em %.0f%% de %d quadros; "
+                    "o goleiro em %.0f%% de %d\n",
                     static_cast<unsigned long long>(seed), out, static_cast<int>(i), matchday::cineShotKey(log.shots[i]),
-                    100.0f * share, log.frames[i]);
+                    100.0f * share, log.frames[i], 100.0f * keeperShare, log.keeperFrames[i]);
         CHECK(share > 0.95f);
+        CHECK(keeperShare > 0.9f);
       }
       ++checked;
       runToPlay(r);  // the kick-off after the replay
@@ -772,6 +1000,69 @@ TEST_CASE("cinemáticas: o replay de um gol de chute mostra a bola em todos os �
   for (CineShot s : {CineShot::ReplayBroadcast, CineShot::ReplayBehindGoal, CineShot::ReplaySide, CineShot::ReplayCloseUp,
                      CineShot::ReplayCinematic})
     CHECK(seen[static_cast<int>(s) & 15]);  // every angle of a goal replay was watched
+}
+
+TEST_CASE("cinemáticas: o replay de um gol de pênalti segue a bola até a rede com o goleiro na imagem (não fica só no batedor)") {
+  // (official Etapa 3, bug 3 of item 9: the close camera stayed on the taker
+  // while the ball and the keeper's dive went out of the picture)
+  int watched = 0;
+  for (uint64_t seed = 51; seed < 63 && watched < 2; ++seed) {
+    Rig r(seed);
+    runToPlay(r);
+    run(r, 3.0f);
+    Match& m = r.m();
+    MatchAccess::startRestart(m, RestartKind::Penalty, 0, Vector2{static_cast<float>(m.attackDir(0)) * (kHalfLength - 11.0f), 0.0f});
+    REQUIRE(m.phase() == Phase::Restart);
+    for (int k = 0; k < 60 * 40 && m.phase() != Phase::GoalPause && r.cine.scene() != SceneKind::Goal; ++k) {
+      if (r.cine.scene() == SceneKind::PenaltyPrep) skipScene(r);
+      tick(r);
+      if (m.phase() == Phase::Play && m.ball.inGoal == 0 && m.owner >= 0) break;  // saved or missed: play on
+    }
+    if (m.stats.goals.empty() || !m.stats.goals.back().penalty) continue;
+    const int taker = m.stats.goals.back().scorer;
+    for (int k = 0; k < 60 && r.cine.scene() != SceneKind::Goal; ++k) tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::Goal);
+    skipScene(r);  // straight to the replay
+    for (int k = 0; k < 60 * 3 && r.cine.replaySegment() < 0; ++k) tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::GoalReplay);
+    int keeper = -1;
+    for (int q = 0; q < 22; ++q)
+      if (m.players[static_cast<size_t>(q)].keeper && m.teamOf(q) == 1) keeper = q;
+    REQUIRE(keeper >= 0);
+    int frames = 0, ball = 0, keeperFrames = 0, keeperIn = 0, takerFrames = 0, takerIn = 0;
+    bool close = false;
+    for (int k = 0; k < 60 * 40 && r.cine.scene() == SceneKind::GoalReplay; ++k) {
+      tick(r);
+      if (r.cine.replaySegment() < 0 || !r.cine.view().replay || r.cine.view().shot != CineShot::ReplayCloseUp) continue;
+      close = true;
+      const float t = r.cine.replayTime();
+      const matchday::TimedEvent* kick = r.cine.clip().findLast(EventType::Kick, taker);
+      const matchday::TimedEvent* scored = r.cine.clip().findLast(EventType::Goal);
+      const float kickT = kick != nullptr ? kick->time : -1e9f, goalT = scored != nullptr ? scored->time : 1e9f;
+      ++frames;
+      if (onScreen(r, r.frame.ball.pos)) ++ball;
+      const Vector2 g = r.frame.players[static_cast<size_t>(keeper)].pos;
+      const Vector2 w = r.frame.players[static_cast<size_t>(taker)].pos;
+      if (t > kickT + 0.05f && t < goalT) {
+        ++keeperFrames;
+        if (onScreen(r, Vector3{g.x, 1.0f, g.y})) ++keeperIn;
+      }
+      if (t < kickT) {
+        ++takerFrames;
+        const Vector3 cp = r.cam.camera().position;
+        if (onScreen(r, Vector3{w.x, 1.0f, w.y}) && match::dist(Vector2{cp.x, cp.z}, w) < 10.0f) ++takerIn;
+      }
+    }
+    std::printf("  semente %llu, pênalti: close %s; a bola na imagem em %d de %d quadros; o goleiro em %d de %d (do chute à rede); "
+                "o batedor de perto em %d de %d (antes do chute)\n",
+                static_cast<unsigned long long>(seed), close ? "sim" : "não", ball, frames, keeperIn, keeperFrames, takerIn, takerFrames);
+    CHECK(close);
+    CHECK(frames > 0 && ball >= frames * 95 / 100);
+    CHECK(keeperFrames > 10 && keeperIn >= keeperFrames * 9 / 10);
+    CHECK(takerFrames > 10 && takerIn >= takerFrames * 9 / 10);
+    ++watched;
+  }
+  CHECK(watched >= 1);
 }
 
 TEST_CASE("cinemáticas: sem cenas, o replay do gol espera a comemoração (a câmera da partida segue sob a transição)") {

@@ -80,6 +80,7 @@ enum class CineShot : uint8_t {
   CardWalkAway,     // him walking away
   CardSentOff,      // sent off: walking off the pitch
   GoalScorer,       // the scorer running to celebrate
+  GoalRun,          // the player's scorer, run where he wants (the camera follows him)
   GoalTeammates,    // the teammates round him
   GoalCrowd,        // the scoring team's fans
   ReplayBroadcast,  // the replays' cameras
@@ -110,6 +111,12 @@ struct CineView {
   bool replay = false;       // the frame comes from the replay (fillReplay)
   bool freeze = false;       // the match is held still (a replay and its transitions)
   bool holdRestart = false;  // the restart (the kick-off) waits while this is shown
+  // The player moves somebody in the scene (the scorer of his goal, item 6.1
+  // of the official Etapa 3): his input goes on, "up" towards `controlYaw`
+  // (as with the match camera), the hint `controlLabel` on its key.
+  bool control = false;
+  float controlYaw = 0.0f;
+  const char* controlLabel = "";
   float letterbox = 0.0f;    // 0..1 the black bars of the cinematic shots
   float vignette = 0.0f;     // 0..1 the darkened edges of the dramatic ones
   float wipe = 0.0f;         // 0..1 the logo transition covering the screen
@@ -272,6 +279,10 @@ class CinematicDirector {
   bool settleAsked_ = false;
   bool liveUnder_ = false;  // the match camera was on screen when the transition began (it goes on under it)
   int replayActor_ = -1, replayOther_ = -1, replayEnd_ = 1;
+  // a goal's replay: the keeper beaten, and the teammate whose pass set it up
+  // (-1 none), kept in the picture with the ball and the striker
+  int replayKeeper_ = -1, replayPasser_ = -1;
+  float replayPassT_ = -1.0f;
   float replayKickT_ = 0.0f;
   Vector2 replayAnchor_{0.0f, 0.0f};  // the strike (the foul): the close cameras are set round it
   Vector3 smoothSubject_{0.0f, 0.0f, 0.0f};

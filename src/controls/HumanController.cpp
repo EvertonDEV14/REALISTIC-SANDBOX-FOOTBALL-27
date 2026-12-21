@@ -18,6 +18,7 @@ void HumanController::reset() {
   charging_ = false;
   kickLatched_ = false;
   tackleLatched_ = slideLatched_ = false;
+  celebrateLatched_ = celebrating_ = false;
   press_ = jockey_ = shield_ = false;
   chargeTime_ = 0.0f;
   preview_ = -1;
@@ -95,6 +96,7 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
     press_ = jockey_ = shield_ = false;
     fkAim_ = false;
     penTake_ = penRingOn_ = false;
+    celebrating_ = false;
     return;
   }
   // ---- movement relative to the camera ----
@@ -109,6 +111,19 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
   float l = len(mv);
   move_ = l > 1e-3f ? Vector2{mv.x / l, mv.y / l} : Vector2{0, 0};
   sprint_ = down(map, Cmd::Sprint);
+
+  // ---- a goal of his celebrated by the player: he runs the scorer and the
+  // shot button starts the celebration (nothing else: no kick, no tackle) ----
+  celebrating_ = m.celebrationControl() && m.ceremony().actor == c;
+  if (celebrating_) {
+    charging_ = false;
+    press_ = jockey_ = shield_ = false;
+    fkAim_ = false;
+    penTake_ = penRingOn_ = false;
+    preview_ = -1;
+    if (pressed(map, Cmd::Shoot)) celebrateLatched_ = true;
+    return;
+  }
 
   bool hasBall = m.owner == c;
   bool restartTaker = (m.phase() == Phase::Restart || m.phase() == Phase::Kickoff) && m.restart.taker == c;
@@ -444,6 +459,12 @@ PlayerCommand HumanController::commandForStep(Match& m) {
   const MatchPlayer& p = m.players[c];
   cmd.move = move_;
   cmd.sprint = sprint_;
+  if (celebrateLatched_) {
+    // only while the player runs the scorer of his goal; otherwise it is dropped
+    cmd.celebrate = m.celebrationControl();
+    celebrateLatched_ = false;
+    if (cmd.celebrate) return cmd;
+  }
   // pressing: run at the ball carrier (or the ball)
   if (press_) {
     Vector2 tgt = m.ballGround();

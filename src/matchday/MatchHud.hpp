@@ -96,7 +96,8 @@ class MatchHud {
   // scoreboard, which stays over them), then the replay's tag, the
   // transition with the competition's logo and the skip key (over all).
   void drawCinematicBars(const CineView& v);
-  void drawCinematic(const CineView& v, const std::string& skipKey);
+  // `controlKey`: the key of what the player does in the scene (CineView::control).
+  void drawCinematic(const CineView& v, const std::string& skipKey, const std::string& controlKey = std::string());
   void drawIntro(const MatchIntro& intro);
   // Summary panel for half time / full time (content only, buttons are the screen's).
   Rectangle drawSummary(const match::Match& m, bool fullTime);

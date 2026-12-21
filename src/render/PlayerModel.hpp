@@ -123,6 +123,13 @@ struct AnimState {
   bool upSlide = false;
 };
 
+// The referee's card in the right hand (bind space, on the forearm bone):
+// held by its edge between the thumb and the fingers, its face to the front
+// of the hand, so with the arm raised it faces whoever he shows it to
+// (a real card is about 7.6 x 10.4 cm).
+inline constexpr Vector3 kCardCentre{-0.212f, 0.70f, 0.02f};
+inline constexpr Vector3 kCardHalf{0.038f, 0.052f, 0.0035f};
+
 struct Pose {
   std::array<Matrix, kBoneSlots> skin{};  // bind space -> figure space
   Matrix model{};                         // figure space -> world
@@ -133,6 +140,9 @@ struct Pose {
   Vector3 ball{};
   float propStyle = 0;                     // 1 assistant flag, 2 card
   Vector3 propColor{1, 1, 0};
+  // The card the referee holds up (propStyle 2): its centre and the normal
+  // of its face (world). The face is shown to the player, not to the sides.
+  Vector3 card{}, cardFace{};
   // How far the whole figure had to be lifted (figure metres) so that no
   // part of it is in the ground: 0 for a pose that keeps itself on it. A
   // part landing on the grass first (the knees of a fall) is lifted a

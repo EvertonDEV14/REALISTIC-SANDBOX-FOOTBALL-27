@@ -41,12 +41,18 @@ void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool sh
   // Watching the ball: square to it while walking or side-stepping, turned
   // towards the way he runs when he runs (nobody runs backwards or sideways
   // at speed), the head turned to the ball the rest of the way.
+  // (Showing a card: the player he walks up to instead of the ball; close to
+  // him, square to him all along, the card held up included, so that it is
+  // shown face to face and he never snaps round as it goes up: official
+  // Etapa 3, bug 4 of item 9.)
   float old = b.facing;
-  Vector2 bp = m.ballGround();
+  Vector2 bp = toPlayer >= 0 ? m.players[toPlayer].body.pos : m.ballGround();
   Vector2 f{bp.x - b.pos.x, bp.y - b.pos.y};
   float lookYaw = len(f) > 0.1f ? angleOf(f) : b.facing;
   bool free = b.act != Act::Signal && b.act != Act::Card;
-  if (free) {
+  if (toPlayer >= 0 && len(f) < 6.0f) {
+    b.facing = approachAngle(b.facing, lookYaw, 7.0f * dt);
+  } else if (free) {
     b.facing = approachAngle(b.facing, headingFor(b.facing, facingWay(b.vel, desired), lookYaw, shuffle), 7.0f * dt);
   }
   b.turn = wrapAngle(b.facing - old) / dt;
