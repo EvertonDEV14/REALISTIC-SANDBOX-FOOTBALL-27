@@ -128,6 +128,15 @@ void buildCrowdMeshes(std::array<gfx::MeshBuilder, kCrowdLevels>& out);
 bool sphereInView(const Camera3D& cam, float aspect, Vector3 centre, float radius);
 
 // What the crowd is seen from.
+// A waving flag's cloth: its vertices (5 along the flag from the pole, 3 down
+// it, row by row) and the normal it is lit with: across the cloth (never the
+// "up" of a roof, which left a flag seen from below black).
+struct FlagCloth {
+  std::array<Vector3, 15> p;
+  Vector3 normal;
+};
+FlagCloth waveFlag(Vector3 hand, Vector3 forward, Vector3 right, float phase, float rate, float clock, float wind);
+
 struct CrowdView {
   Camera3D cam{};
   int width = 1280, height = 720;  // viewport (pixels)
@@ -195,6 +204,7 @@ class CrowdRenderer {
   std::vector<Flag> flags_;
   Mesh flagMesh_{};
   std::vector<float> flagVerts_;
+  std::vector<float> flagNormals_;  // (the cloth's normal, per vertex: buffer 2)
   Texture2D flagTex_{};
   float flagClock_[2]{0.0f, 0.0f};
 

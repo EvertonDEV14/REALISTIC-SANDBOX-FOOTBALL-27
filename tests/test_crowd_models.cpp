@@ -285,3 +285,23 @@ TEST_CASE("render: blocos da torcida fora da vista da câmera não são desenhad
   ortho.projection = CAMERA_ORTHOGRAPHIC;
   CHECK(sphereInView(ortho, wide, {0, 0, -10}, 1.0f));
 }
+
+TEST_CASE("render: a bandeira da torcida é iluminada como pano, não como teto (vista de baixo ela não fica preta)") {
+  // a fan behind the goal on the left, facing the pitch (+x)
+  const Vector3 hand{-58.0f, 6.0f, 3.0f}, forward{1.0f, 0.0f, 0.0f}, right{0.0f, 0.0f, -1.0f};
+  int checked = 0;
+  for (float clock = 0.0f; clock < 6.0f; clock += 0.37f) {
+    const render::FlagCloth c = render::waveFlag(hand, forward, right, 0.4f, 1.3f, clock, 0.3f);
+    CHECK(std::fabs(Vector3Length(c.normal) - 1.0f) < 1e-3f);
+    // across the cloth: square to the vertical (the old normal pointed up) and
+    // to the top edge (but for its ripple, at most 9 cm on 1.15 m)
+    CHECK(std::fabs(c.normal.y) < 1e-3f);
+    const Vector3 edge = Vector3Normalize(Vector3Subtract(c.p[4], c.p[0]));
+    CHECK(std::fabs(Vector3DotProduct(c.normal, Vector3Normalize(Vector3{edge.x, 0.0f, edge.z}))) < 0.1f);
+    // the cloth hangs below its top edge, at the pole
+    CHECK(c.p[10].y < c.p[0].y - 0.5f);
+    CHECK(Vector3Distance(c.p[0], hand) < 0.7f);
+    ++checked;
+  }
+  CHECK(checked > 10);
+}

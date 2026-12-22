@@ -69,6 +69,9 @@ struct CeremonyFrame {
   bool bothEnds = false;       // the paper and the smoke in the stands of both sides
   float flash = 0.0f;          // the photographers' flashes this frame (0..1)
   std::array<Color, 3> colors{Color{230, 230, 235, 255}, Color{40, 60, 160, 255}, Color{250, 210, 60, 255}};  // the champions'
+  // each side's fans' own colours (home A, home B, away A, away B): the smoke
+  // and the paper when both ends are lit (bothEnds: the walk-out of a final)
+  std::array<Color, 4> fans{Color{200, 30, 40, 255}, Color{255, 255, 255, 255}, Color{40, 60, 160, 255}, Color{255, 255, 255, 255}};
 };
 
 }  // namespace rsf::render

@@ -14,6 +14,10 @@
 namespace rsf::render {
 
 // Layout of the generated stadium with every "auto" value resolved.
+// The advertising boards' line along the sides: |z| = kBoardLineZ (on the
+// far side a gate in front of the tunnel, whose canopy ends at the boards).
+inline constexpr float kBoardLineZ = 38.5f;
+
 struct StadiumSpec {
   int size = 1;              // 0 small, 1 medium, 2 large
   float distance = 10.0f;    // touch/goal line to the first row (m)

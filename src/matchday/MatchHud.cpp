@@ -978,13 +978,24 @@ void MatchHud::drawIntro(const MatchIntro& intro) {
       break;
     }
     case IntroStage::WalkOut: {
+      // a final with the trophy on show: first the trophy by the tunnel, then
+      // (after the cut) the stadium
+      const bool trophy = intro.finalShow().on && intro.finalShow().trophy;
+      const float split = intro.walkSplit();
+      std::string title = utf8::upper(stadium_), sub = "As equipes entram em campo";
+      if (trophy && t < split) {
+        fade = std::min(std::clamp(t / 0.4f, 0.0f, 1.0f), std::clamp((split - t) / 0.3f, 0.0f, 1.0f));
+        title = utf8::upper(competition_.empty() ? std::string("Final") : competition_);
+        sub = "A taça espera o campeão";
+      } else if (trophy) {
+        fade = std::min(std::clamp((t - split) / 0.4f, 0.0f, 1.0f), std::clamp((len - t) / 0.4f, 0.0f, 1.0f));
+      }
       Rectangle r{60, canvas::kHeight - 180, 720, 96};
       draw::rounded(r, 10, alphaOf(Color{12, 15, 26, 220}, fade));
       draw::rect({r.x, r.y, 8, r.height}, alphaOf(theme::lime, fade));
-      drawTextBox(utf8::upper(stadium_), {r.x + 28, r.y + 8, r.width - 40, 44}, ts(Face::Display, 38, alphaOf(theme::text, fade)),
-                  HAlign::Left, VAlign::Middle, 22);
-      drawTextBox("As equipes entram em campo", {r.x + 28, r.y + 52, r.width - 40, 34}, ts(Face::Heading, 26, alphaOf(theme::textSoft, fade)),
-                  HAlign::Left);
+      drawTextBox(title, {r.x + 28, r.y + 8, r.width - 40, 44}, ts(Face::Display, 38, alphaOf(theme::text, fade)), HAlign::Left,
+                  VAlign::Middle, 22);
+      drawTextBox(sub, {r.x + 28, r.y + 52, r.width - 40, 34}, ts(Face::Heading, 26, alphaOf(theme::textSoft, fade)), HAlign::Left);
       break;
     }
     case IntroStage::LineupHome: drawLineupCard(0, t); break;

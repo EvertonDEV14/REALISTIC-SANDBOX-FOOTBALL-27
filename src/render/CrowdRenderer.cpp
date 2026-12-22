@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <tuple>
 #include <utility>
 
 #include "core/Strings.hpp"
@@ -547,6 +548,7 @@ void CrowdRenderer::shutdown() {
   drawnByLevel_ = {};
   flags_.clear();
   flagVerts_.clear();
+  flagNormals_.clear();
   drawnTriangles_ = 0;
 }
 
@@ -619,6 +621,7 @@ void CrowdRenderer::buildFlags(const CrowdSetup& setup) {
   }
   flagMesh_ = b.build(true);
   flagVerts_.assign(static_cast<size_t>(flagMesh_.vertexCount) * 3, 0.0f);
+  flagNormals_.assign(static_cast<size_t>(flagMesh_.vertexCount) * 3, 0.0f);
 }
 
 Image paintBannerAtlas(const std::vector<BannerCell>& cells, const SceneFont& font) {
@@ -734,6 +737,31 @@ void CrowdRenderer::buildBanners(const StadiumModel& stadium, const CrowdSetup& 
   bannerMesh_ = b.build(false);
 }
 
+FlagCloth waveFlag(Vector3 hand, Vector3 forward, Vector3 right, float phase, float rate, float clock, float wind) {
+  static_assert(kFlagVerts == std::tuple_size<decltype(FlagCloth::p)>::value);
+  FlagCloth c;
+  const float swing = std::sin(clock * rate + phase);
+  const float sway = std::cos(clock * rate + phase);
+  // the pole tip sweeps side to side over the fan's head; the cloth trails behind
+  const Vector3 tip = Vector3Add(hand, Vector3Add(Vector3Scale(right, 0.55f * swing), Vector3Scale(forward, 0.15f)));
+  const Vector3 trail = Vector3Normalize(Vector3Add(Vector3Scale(right, -sway), Vector3Scale(forward, -0.25f + 0.15f * wind)));
+  // the cloth hangs in the plane of the trail and the vertical: lit as that
+  // (from either side: the shader turns it to the camera)
+  c.normal = Vector3Normalize(Vector3CrossProduct(trail, Vector3{0.0f, 1.0f, 0.0f}));
+  size_t k = 0;
+  for (int j = 0; j < kFlagRows; ++j)
+    for (int i = 0; i < kFlagCols; ++i) {
+      const float u = static_cast<float>(i) / (kFlagCols - 1);
+      const float vv = static_cast<float>(j) / (kFlagRows - 1);
+      const float ripple = std::sin(clock * 7.0f - u * 4.5f + phase) * 0.09f * u;
+      Vector3 p = Vector3Add(tip, Vector3Scale(trail, u * kFlagLen));
+      p = Vector3Add(p, Vector3Scale(forward, ripple));
+      p.y -= vv * kFlagHeight + u * u * 0.12f;
+      c.p[k++] = p;
+    }
+  return c;
+}
+
 void CrowdRenderer::update(float dt, float time, float wind, const CrowdMood& mood, const std::array<bool, kSectionCount>& visible) {
   (void)time;
   if (!flagMesh_.vaoId || flags_.empty()) return;
@@ -746,26 +774,19 @@ void CrowdRenderer::update(float dt, float time, float wind, const CrowdMood& mo
     const Flag& f = flags_[k];
     bool show = visible[f.section];
     float clock = flagClock_[f.side & 1];
-    float swing = std::sin(clock * f.rate + f.phase);
-    float sway = std::cos(clock * f.rate + f.phase);
-    // the pole tip sweeps side to side over the fan's head; the cloth trails behind
-    Vector3 tip = Vector3Add(f.hand, Vector3Add(Vector3Scale(f.right, 0.55f * swing), Vector3Scale(f.forward, 0.15f)));
-    Vector3 trail = Vector3Normalize(Vector3Add(Vector3Scale(f.right, -sway), Vector3Scale(f.forward, -0.25f + 0.15f * wind)));
-    for (int j = 0; j < kFlagRows; ++j)
-      for (int i = 0; i < kFlagCols; ++i) {
-        float u = static_cast<float>(i) / (kFlagCols - 1);
-        float vv = static_cast<float>(j) / (kFlagRows - 1);
-        float ripple = std::sin(clock * 7.0f - u * 4.5f + f.phase) * 0.09f * u;
-        Vector3 p = Vector3Add(tip, Vector3Scale(trail, u * kFlagLen));
-        p = Vector3Add(p, Vector3Scale(f.forward, ripple));
-        p.y -= vv * kFlagHeight + u * u * 0.12f;
-        if (!show) p = f.hand;
-        flagVerts_[v++] = p.x;
-        flagVerts_[v++] = p.y;
-        flagVerts_[v++] = p.z;
-      }
+    const FlagCloth cloth = waveFlag(f.hand, f.forward, f.right, f.phase, f.rate, clock, wind);
+    for (const Vector3& q : cloth.p) {
+      const Vector3 p = show ? q : f.hand;
+      flagNormals_[v] = cloth.normal.x;
+      flagVerts_[v++] = p.x;
+      flagNormals_[v] = cloth.normal.y;
+      flagVerts_[v++] = p.y;
+      flagNormals_[v] = cloth.normal.z;
+      flagVerts_[v++] = p.z;
+    }
   }
   UpdateMeshBuffer(flagMesh_, 0, flagVerts_.data(), static_cast<int>(v * sizeof(float)), 0);
+  UpdateMeshBuffer(flagMesh_, 2, flagNormals_.data(), static_cast<int>(v * sizeof(float)), 0);
 }
 
 void CrowdRenderer::draw(const ShaderLib& lib, const CrowdMood& mood, const std::array<bool, kSectionCount>& visible,

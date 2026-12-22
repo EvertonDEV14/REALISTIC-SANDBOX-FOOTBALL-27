@@ -152,7 +152,7 @@ void CeremonyRenderer::init(const CeremonySetup& setup, const SceneFont& font, c
   const int level = static_cast<int>(q);
   static const int kFlakes[kQualityCount] = {500, 1100, 2000, 3000, 4000};
   static const int kBursts[kQualityCount] = {8, 12, 16, 22, 28};
-  static const int kScraps[kQualityCount] = {150, 350, 700, 1100, 1600};
+  static const int kScraps[kQualityCount] = {600, 1400, 2400, 3600, 4800};
   static const int kSpots[kQualityCount] = {6, 10, 14, 18, 24};
   static const int kPuffs[kQualityCount] = {6, 8, 10, 12, 14};
   makeFlakes(kFlakes[level], seed);
@@ -440,17 +440,21 @@ void CeremonyRenderer::makeSpots(const StadiumModel& stadium, int perSide, uint3
 void CeremonyRenderer::makeScraps(int n, const StadiumModel& stadium, uint32_t seed) {
   scraps_.clear();
   const auto& seats = stadium.seats();
+  // the lower tier, where the cameras of the walk-out see it, the organised
+  // fans behind the goals throwing three times as much
   std::vector<const Seat*> low;
   for (const Seat& st : seats)
-    if (st.tier == 0) low.push_back(&st);
+    if (st.tier == 0)
+      for (int k = 0; k < (st.zone == 0 || st.zone == 1 ? 3 : 1); ++k) low.push_back(&st);
   if (low.empty()) return;
   uint32_t s = seed * 2891336453u + 5u;
   for (int i = 0; i < n; ++i) {
     const Seat& st = *low[static_cast<size_t>(rnd(s) * (low.size() - 1))];
     Scrap c;
     const Vector3 out{std::sin(st.yaw), 0.0f, std::cos(st.yaw)};
-    c.o = Vector3Add(st.pos, Vector3{0.0f, 1.8f, 0.0f});
-    c.v = Vector3Add(Vector3Scale(out, range(s, 1.5f, 4.0f)), Vector3{range(s, -0.8f, 0.8f), range(s, 2.0f, 4.0f), range(s, -0.8f, 0.8f)});
+    // thrown up out of a raised hand, out over the rows in front
+    c.o = Vector3Add(st.pos, Vector3{0.0f, 2.1f, 0.0f});
+    c.v = Vector3Add(Vector3Scale(out, range(s, 3.5f, 7.0f)), Vector3{range(s, -0.8f, 0.8f), range(s, 3.5f, 6.5f), range(s, -0.8f, 0.8f)});
     c.period = range(s, 5.0f, 7.5f);
     c.phase = range(s, 0.0f, c.period);
     c.swayA = range(s, 0.08f, 0.25f);
@@ -600,7 +604,7 @@ void CeremonyRenderer::drawScraps(const Camera3D& cam, const CeremonyFrame& f) c
       if (!f.bothEnds && sc.side != f.fansSide) continue;
       const float lt = std::fmod(f.paperAge + sc.phase, sc.period);
       if (f.paperAge - lt > kRain || f.paperAge < lt) continue;  // thrown after the rain, or before it began
-      const float tau = 0.35f, fall = 0.75f;
+      const float tau = 0.35f, fall = 0.55f;  // (paper flutters down slowly, over the heads for seconds)
       const float k = tau * (1.0f - std::exp(-lt / tau));
       Vector3 p{sc.o.x + sc.v.x * k, sc.o.y + sc.v.y * k - fall * lt, sc.o.z + sc.v.z * k};
       p.x += sc.swayA * std::sin(sc.swayW * lt + sc.phase);
@@ -609,8 +613,8 @@ void CeremonyRenderer::drawScraps(const Camera3D& cam, const CeremonyFrame& f) c
       const float th = sc.spin * lt + sc.phase;
       const Vector3 e1 = Vector3Add(Vector3Scale(sc.p1, std::cos(th)), Vector3Scale(sc.p2, std::sin(th)));
       const Vector3 n = Vector3CrossProduct(sc.axis, e1);
-      const Color base = sc.color == 4 ? white : f.colors[sc.color];
-      piece(p, Vector3Scale(sc.axis, 0.05f), Vector3Scale(e1, 0.035f), scaled(base, 0.62f + 0.38f * std::fabs(n.y)));
+      const Color base = sc.color == 4 ? white : f.bothEnds ? f.fans[static_cast<size_t>(2 * sc.side + sc.color)] : f.colors[sc.color];
+      piece(p, Vector3Scale(sc.axis, 0.065f), Vector3Scale(e1, 0.045f), scaled(base, 0.62f + 0.38f * std::fabs(n.y)));
       ++drawnHere;
     }
     rlEnd();
@@ -632,7 +636,7 @@ void CeremonyRenderer::drawSmoke(const Camera3D& cam, const CeremonyFrame& f, fl
     const Spot& sp = spots_[k];
     if (!f.bothEnds && sp.side != f.fansSide) continue;
     // a flare's thick smoke lit pink by it; a smoke pot in the club's colours
-    const Color tint = sp.flare ? Color{248, 196, 196, 255} : f.colors[(k / 5) % 2];
+    const Color tint = sp.flare ? Color{248, 196, 196, 255} : f.bothEnds ? f.fans[static_cast<size_t>(2 * sp.side + (k / 5) % 2)] : f.colors[(k / 5) % 2];
     const int newest = static_cast<int>(std::floor(a / kEvery));
     for (int j = 0; j < smokePuffs_; ++j) {
       const int idx = newest - j;

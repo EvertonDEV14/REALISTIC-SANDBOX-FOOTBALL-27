@@ -13,7 +13,7 @@ namespace rsf::render {
 namespace {
 
 constexpr float kLineX = 52.5f, kLineZ = 34.0f;
-constexpr float kBoardX = 57.0f, kBoardZ = 38.5f, kBoardH = 0.9f;
+constexpr float kBoardX = 57.0f, kBoardZ = kBoardLineZ, kBoardH = 0.9f;
 constexpr float kRowDepth = 0.8f;
 constexpr float kSeatPitch = 0.55f;
 

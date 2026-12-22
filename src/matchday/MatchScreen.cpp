@@ -207,6 +207,13 @@ class MatchScreen : public Screen {
     if (what == "ceremony-done") return ceremony_.done();
     if (what == "ceremony-captain-medal") return stage_ == Stage::Ceremony && ceremony_.hasMedal(ceremony_.captain());
     if (what == "ceremony-trophy-held") return stage_ == Stage::Ceremony && ceremony_.trophyHeld() && ceremony_.trophyHeldFor() >= after;
+    // the walk-out: "intro-walk@t" t seconds into it, "intro-trophy@t" into
+    // the shot of the trophy by the tunnel (a final), "intro-lineup" the cards
+    if (what == "intro-walk") return stage_ == Stage::Intro && intro_.stage() == IntroStage::WalkOut && intro_.stageTime() >= after;
+    if (what == "intro-trophy") return stage_ == Stage::Intro && intro_.trophyShot() && intro_.stageTime() >= after;
+    if (what == "intro-lineup")
+      return stage_ == Stage::Intro && (intro_.stage() == IntroStage::LineupHome || intro_.stage() == IntroStage::LineupAway) &&
+             intro_.stageTime() >= after;
     if (!session_) return false;
     if (what == "phase-play") return session_->match().phase() == Phase::Play;
     if (what == "penalty-ring") return session_->human().penaltyRingLive();
@@ -335,6 +342,20 @@ void MatchScreen::load(App& app) {
   float secs = introSeconds(prefs.introLength);
   if (secs > 0.0f) {
     intro_.start(secs, scene_.stadium().tunnelMouth(), front, static_cast<uint32_t>(bundle_.config.seed));
+    // a final: the walk-out of a decision (items 5.1 and 5.2), drawn by the
+    // ceremony's effects (built for finals only)
+    const FinalShow& fs = setup_->context.finalShow;
+    if (fs.on && scene_.ceremony().ready()) {
+      matchday::IntroFinal fin;
+      fin.on = true;
+      fin.trophy = fs.trophyOnShow;
+      const render::CrowdSide* sides[2] = {&bundle_.scene.crowd.home, &bundle_.scene.crowd.away};
+      for (int k = 0; k < 2; ++k) {
+        fin.fans[static_cast<size_t>(2 * k)] = Color{sides[k]->colorA.r, sides[k]->colorA.g, sides[k]->colorA.b, 255};
+        fin.fans[static_cast<size_t>(2 * k + 1)] = Color{sides[k]->colorB.r, sides[k]->colorB.g, sides[k]->colorB.b, 255};
+      }
+      intro_.setFinal(fin);
+    }
     stage_ = Stage::Intro;
     audio_.setAnthem(true);
   } else {
@@ -348,6 +369,7 @@ void MatchScreen::load(App& app) {
 
 void MatchScreen::startPlay() {
   stage_ = Stage::Play;
+  frame_.ceremony = render::CeremonyFrame{};  // (the walk-out of a final: the smoke, the paper and the trophy go)
   audio_.setAnthem(false);
   audio_.setPresentation(0.0f);
   hud_.clearMessages();

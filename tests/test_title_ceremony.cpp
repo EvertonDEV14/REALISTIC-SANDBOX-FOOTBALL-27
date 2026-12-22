@@ -21,6 +21,7 @@
 #include "match/Match.hpp"
 #include "match/TeamSheetBuilder.hpp"
 #include "matchday/MatchBuilder.hpp"
+#include "matchday/MatchIntro.hpp"
 #include "matchday/TitleCeremony.hpp"
 #include "quickmatch/MatchSetup.hpp"
 #include "render/Ceremony.hpp"
@@ -721,4 +722,142 @@ TEST_CASE("cerimônia: a torcida durante a cerimônia — a alegria e a tristeza
   for (int k = 0; k < 30 * 20; ++k) crowd.update(1.0f / 30.0f, m);
   CHECK(crowd.joy(0) < 0.5f);
   CHECK(crowd.sadness(1) < 0.5f);
+}
+
+TEST_CASE("final: na entrada, as duas torcidas jogam papel picado nas suas cores, e a fumaça de cada lado tem as cores dele") {
+  if (!rsftest::glWindow()) return;
+  render::SceneFont font;
+  render::StadiumModel st;
+  REQUIRE(st.init(testStadium(), render::BoardContent{}, 1, font, nullptr));
+  render::CeremonySetup cs;
+  cs.on = true;
+  render::CeremonyRenderer r;
+  r.init(cs, font, st, render::Quality::Medium, 3);
+  REQUIRE(r.ready());
+  RenderTexture2D rt = LoadRenderTexture(640, 360);
+  const Color homeA{20, 200, 40, 255}, homeB{250, 250, 250, 255}, awayA{30, 60, 230, 255}, awayB{250, 250, 250, 255};
+  // what a camera sees: the particles drawn, the pixels in the home colour
+  // (green) and in the away colour (blue)
+  auto shot = [&](const Camera3D& cam, float paperAge, float flaresAge) {
+    render::CeremonyFrame f;
+    f.bothEnds = true;
+    f.fans = {homeA, homeB, awayA, awayB};
+    f.paperAge = paperAge;
+    f.flaresAge = flaresAge;
+    BeginTextureMode(rt);
+    ClearBackground(Color{10, 12, 20, 255});
+    gfx::begin3D(cam, render::kSceneNear, render::kSceneFar);
+    r.drawEffects(cam, f, 1.0f);
+    gfx::end3D();
+    EndTextureMode();
+    Image img = LoadImageFromTexture(rt.texture);
+    ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+    const Color* px = static_cast<const Color*>(img.data);
+    int lit = 0, green = 0, blue = 0;
+    for (int i = 0; i < img.width * img.height; ++i) {
+      if (px[i].r + px[i].g + px[i].b > 120) ++lit;
+      if (px[i].g > 60 && px[i].g > px[i].r + 25 && px[i].g > px[i].b + 25) ++green;
+      if (px[i].b > 60 && px[i].b > px[i].r + 25 && px[i].b > px[i].g + 25) ++blue;
+    }
+    UnloadImage(img);
+    return std::array<int, 4>{r.particlesDrawn(), lit, green, blue};
+  };
+  // the far stand behind the tunnel, as the walk-out sees it
+  const Camera3D far{{6.0f, 1.6f, -30.0f}, {0.0f, 4.0f, -48.0f}, {0, 1, 0}, 50.0f, CAMERA_PERSPECTIVE};
+  const auto paper = shot(far, 3.8f, -1.0f);
+  const auto before = shot(far, -1.0f, -1.0f);
+  std::printf("    papel na arquibancada do túnel: %d pedaços, %d px acesos (%d verdes, %d azuis)\n", paper[0], paper[1], paper[2], paper[3]);
+  CHECK(paper[0] > 40);
+  CHECK(paper[1] > 150);  // (at 640x360: the pieces are a few pixels each)
+  CHECK_EQ(before[0], 0);
+  // the two ends: the smoke and the paper of each in its own colours
+  Vector3 ends[2] = {{0, 0, 0}, {0, 0, 0}};
+  int n[2] = {0, 0};
+  for (const render::Seat& s : st.seats())
+    if (s.zone == 0 || s.zone == 1)
+      if (s.tier == 0) ends[s.zone] = Vector3{ends[s.zone].x + s.pos.x, ends[s.zone].y + s.pos.y, ends[s.zone].z + s.pos.z}, ++n[s.zone];
+  REQUIRE(n[0] > 0);
+  REQUIRE(n[1] > 0);
+  std::array<std::array<int, 4>, 2> sides{};
+  for (int k = 0; k < 2; ++k) {
+    const Vector3 c{ends[k].x / n[k], ends[k].y / n[k], ends[k].z / n[k]};
+    const float out = c.x < 0.0f ? 24.0f : -24.0f;
+    const Camera3D cam{{c.x + out, 3.0f, c.z}, {c.x, c.y + 2.5f, c.z}, {0, 1, 0}, 46.0f, CAMERA_PERSPECTIVE};
+    sides[static_cast<size_t>(k)] = shot(cam, 3.8f, 6.0f);
+  }
+  std::printf("    ponta da casa: %d verdes, %d azuis; ponta visitante: %d verdes, %d azuis\n", sides[0][2], sides[0][3], sides[1][2],
+              sides[1][3]);
+  CHECK(sides[0][2] > 300);
+  CHECK(sides[0][3] < sides[0][2] / 8);
+  CHECK(sides[1][3] > 300);
+  CHECK(sides[1][2] < sides[1][3] / 8);
+  UnloadRenderTexture(rt);
+  r.shutdown();
+  st.shutdown();
+}
+
+TEST_CASE("final: a entrada em campo mostra a taça no pedestal junto ao túnel, com fumaça e papel das duas torcidas; num jogo comum, nada disso") {
+  if (!rsftest::glWindow()) return;
+  render::SceneFont font;
+  render::StadiumModel st;
+  REQUIRE(st.init(testStadium(), render::BoardContent{}, 1, font, nullptr));
+  int shotFrames = 0, framed = 0, finals = 0;
+  for (uint32_t seed : {1u, 2u, 5u, 9u}) {
+    for (int fin = 0; fin < 2; ++fin) {
+      matchday::MatchIntro intro;
+      intro.start(30.0f, st.tunnelMouth(), st.standFront(), seed);
+      if (fin) {
+        matchday::IntroFinal f;
+        f.on = true;
+        f.trophy = true;
+        f.fans = {Color{200, 20, 30, 255}, Color{250, 250, 250, 255}, Color{30, 60, 230, 255}, Color{250, 250, 250, 255}};
+        intro.setFinal(f);
+      }
+      render::MatchCamera cam;
+      bool trophyShot = false, paperBefore = false, paperDuring = false;
+      for (int k = 0; k < 60 * 40 && !intro.done(); ++k) {
+        intro.update(1.0f / 60.0f);
+        intro.driveCamera(cam, 1.0f / 60.0f);
+        render::SceneFrame f;
+        intro.fillFrame(f);
+        const render::CeremonyFrame& c = f.ceremony;
+        if (!fin) {  // an ordinary match: none of it
+          CHECK(!c.plinth);
+          CHECK(c.flaresAge < 0.0f);
+          CHECK(c.paperAge < 0.0f);
+          CHECK(!intro.trophyShot());
+          continue;
+        }
+        CHECK(c.bothEnds);
+        CHECK(c.flaresAge > 0.0f);
+        CHECK(c.plinth);
+        CHECK_EQ(c.fans[2].b, 230);
+        // the paper flies as the teams come out
+        if (intro.stage() == matchday::IntroStage::Stadium) paperBefore |= c.paperAge >= 0.0f;
+        if (intro.stage() == matchday::IntroStage::WalkOut) paperDuring |= c.paperAge >= 0.0f;
+        // the plinth: inside the boards, beside the way out of the tunnel
+        CHECK(std::fabs(c.plinthAt.z - (-render::kBoardLineZ + 1.3f)) < 1e-3f);
+        CHECK(std::fabs(c.plinthAt.x) > 2.2f);
+        CHECK(std::fabs(c.plinthAt.x) < 4.0f);
+        if (!intro.trophyShot()) continue;
+        trophyShot = true;
+        // the trophy on top of the plinth, in the picture
+        ++shotFrames;
+        const Camera3D cc = cam.camera();
+        const Vector3 cup{c.plinthAt.x, 1.25f, c.plinthAt.z};
+        const Vector3 fwd = Vector3Normalize(Vector3Subtract(cc.target, cc.position));
+        const Vector2 s = GetWorldToScreenEx(cup, cc, 1600, 900);
+        if (Vector3DotProduct(Vector3Subtract(cup, cc.position), fwd) > 0.0f && s.x > 80 && s.x < 1520 && s.y > 60 && s.y < 840) ++framed;
+      }
+      if (!fin) continue;
+      ++finals;
+      CHECK(trophyShot);
+      CHECK(!paperBefore);
+      CHECK(paperDuring);
+    }
+  }
+  std::printf("    %d entradas de final: a taça enquadrada em %d de %d quadros do plano dela\n", finals, framed, shotFrames);
+  CHECK(shotFrames > 100);
+  CHECK_EQ(framed, shotFrames);
+  st.shutdown();
 }

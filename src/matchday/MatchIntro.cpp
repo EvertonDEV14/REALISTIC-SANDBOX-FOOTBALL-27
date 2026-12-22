@@ -91,7 +91,7 @@ void MatchIntro::place(float dt) {
   float tau = stage_ == IntroStage::Stadium ? 0.0f : stageTime_;
   // Two shots: the column comes out of the tunnel, then (after a cut) it
   // arrives at the halfway line.
-  float split = walkLen_ * 0.45f;
+  float split = walkSplit();
   float leaderZ = tau < split ? tunnel_.z + 0.8f + kWalkSpeed * tau : kWalkEndZ - kWalkSpeed * (walkLen_ - tau);
   auto setBody = [&](Body& b, size_t i) {
     if (walking) {
@@ -130,6 +130,21 @@ void MatchIntro::fillFrame(render::SceneFrame& f) const {
   f.passTarget = -1;
   f.showAim = false;
   f.tunnelGateOpen = true;
+  // a final: the stands lit up at both ends, the paper as the teams come
+  // out, the trophy waiting by the tunnel
+  render::CeremonyFrame& c = f.ceremony;
+  c = render::CeremonyFrame{};
+  if (!final_.on) return;
+  c.bothEnds = true;
+  c.fans = final_.fans;
+  c.flaresAge = 3.0f + time_;  // (lit before the cameras came in)
+  const float out = time_ - stadiumLen_;
+  c.paperAge = out > 0.0f ? out : -1.0f;
+  if (final_.trophy) {
+    const Vector2 p = plinth();
+    c.plinth = true;
+    c.plinthAt = {p.x, 0.0f, p.y};
+  }
 }
 
 void MatchIntro::driveCamera(render::MatchCamera& cam, float dt) const {
@@ -145,7 +160,17 @@ void MatchIntro::driveCamera(render::MatchCamera& cam, float dt) const {
       break;
     }
     case IntroStage::WalkOut: {
-      float split = walkLen_ * 0.45f;
+      float split = walkSplit();
+      if (stageTime_ < split && final_.on && final_.trophy) {
+        // the trophy on its plinth in the foreground, the teams coming out of
+        // the tunnel behind it and walking past it, the camera drifting in
+        float q = stageTime_ / split;
+        const Vector2 pl = plinth();
+        Vector3 pos{pl.x + trackSide_ * (2.0f - 0.45f * q), 1.45f + 0.12f * q, pl.y + 5.2f - 1.0f * q};
+        Vector3 target{-trackSide_ * 0.6f, 1.4f, -render::kBoardLineZ - 1.0f};  // (the end of the tunnel's canopy)
+        cam.shot(pos, target, 38.0f, first ? 0.0f : 5.0f, dt);
+        break;
+      }
       if (stageTime_ < split) {  // facing the tunnel mouth
         float q = stageTime_ / split;
         Vector3 pos{trackSide_ * (4.5f - 1.5f * q), 2.4f + 0.6f * q, tunnel_.z + 10.0f - 1.5f * q};

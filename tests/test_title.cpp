@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <map>
+#include <set>
 
 #include "TestFramework.hpp"
 #include "career/CareerMatch.hpp"
@@ -223,6 +225,15 @@ TEST_CASE("título: na carreira, a final da copa e a última rodada da liga deci
   CareerSave c;
   std::string err;
   REQUIRE(createCareer(w.db, opt, c, &err));
+  // each kind of competition its own trophy (item 5.2): the league's, the
+  // national cup's, the international cup's
+  std::map<std::string, std::set<int>> trophies;
+  for (const comp::Competition& k : c.competitions) trophies[k.kind].insert(k.trophy);
+  REQUIRE(trophies.count("league") == 1);
+  REQUIRE(trophies.count("cup") == 1);
+  CHECK(trophies["league"] == std::set<int>{0});
+  CHECK(trophies["cup"] == std::set<int>{1});
+  if (trophies.count("international")) CHECK(trophies["international"] == std::set<int>{2});
 
   int titles = 0, finals = 0, asked = 0, mismatches = 0;
   Settings prefs;
