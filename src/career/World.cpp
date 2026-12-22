@@ -6,6 +6,7 @@
 
 #include "career/News.hpp"
 #include "career/Season.hpp"
+#include "career/Universe.hpp"
 #include "core/Random.hpp"
 #include "core/Strings.hpp"
 #include "core/Utf8.hpp"
@@ -423,13 +424,6 @@ double retireChance(int age, int ovr, bool freeAgent) {
   return 0.0;
 }
 
-std::vector<std::string> universeClubs(const Database& db) {
-  std::vector<std::string> out;
-  for (const League& l : db.leagues())
-    if (l.tier == 1)
-      for (const std::string& id : l.clubs) out.push_back(id);
-  return out;
-}
 
 // the positions a squad lacks most
 Pos neededPosition(const std::vector<Player>& squad, Rng& rng) {
@@ -469,7 +463,7 @@ Player generateYouth(const Database& db, const CareerSave& c, const std::string&
   const Player* tmpl = nullptr;
   int tmplGap = 1000;
   const int target = std::clamp(clubOvr - 22 + rng.range(-4, 4), 45, 68);
-  for (const std::string& cid : universeClubs(db))
+  for (const std::string& cid : universeClubs(db, c))
     for (const Player& q : db.squad(cid)) {
       taken.insert(q.name);
       if (q.nationality == country) {
@@ -524,7 +518,7 @@ std::vector<std::string> worldSeasonEnd(const Database& db, CareerSave& c) {
   Rng rng(hashString(c.id + "|temporada|" + std::to_string(c.seasonNumber)));
   // the players of the AI's clubs and the free agents: a season older
   std::vector<std::string> ids;
-  for (const std::string& cid : universeClubs(db)) {
+  for (const std::string& cid : universeClubs(db, c)) {
     if (cid == c.clubId) continue;
     for (const Player& p : clubSquad(db, c, cid)) ids.push_back(p.id);
   }
@@ -573,7 +567,7 @@ std::vector<std::string> worldSeasonEnd(const Database& db, CareerSave& c) {
   }
   // the youth teams: one to three players promoted at each club
   SquadCache squads(db, c);
-  for (const std::string& cid : universeClubs(db)) {
+  for (const std::string& cid : universeClubs(db, c)) {
     const int size = static_cast<int>(squads.get(cid).size());
     const int ovr = squads.overall(cid);
     int n = cid == c.clubId ? (size >= 34 ? 0 : 2) : size < 24 ? 3 : size < 28 ? 2 : size < 32 ? 1 : 0;

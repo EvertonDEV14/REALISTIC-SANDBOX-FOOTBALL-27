@@ -11,6 +11,7 @@
 #include "graphics/Text.hpp"
 #include "graphics/Theme.hpp"
 #include "leagues/Database.hpp"
+#include "scenario/Scenario.hpp"
 #include "ui/CompetitionViews.hpp"
 
 namespace rsf::hub {
@@ -97,8 +98,10 @@ void fixturesPanel(App& app, State& s, Rectangle r) {
     }
     drawTextBox(status, {row.x + row.width - statusW - 12, row.y, statusW, row.height}, ts(Face::Heading, 22, statusColor), HAlign::Right);
   });
-  drawWrapped("Calendário gerado pelo RSF27 para esta carreira; não corresponde às tabelas oficiais. A Copa Nacional e a Copa "
-              "Internacional de Clubes RSF27 são formatos do jogo.",
+  drawWrapped(c.scenario.empty() ? std::string("Calendário gerado pelo RSF27 para esta carreira; não corresponde às tabelas oficiais. A Copa "
+                                               "Nacional e a Copa Internacional de Clubes RSF27 são formatos do jogo.")
+                                 : "Calendário gerado pelo RSF27 para esta carreira, no cenário \"" + c.scenario.name +
+                                       "\": as ligas, as divisões e as competições são as do Criador de Cenários.",
               {r.x + 24, r.y + r.height - 60, r.width - 48, 52}, ts(Face::Body, 18, theme::textMuted), 1.25f);
 }
 
@@ -178,9 +181,23 @@ void competitionPanel(App& app, State& s, Rectangle r) {
   const comp::Stage& first = k.stages.front();
   if (first.kind == comp::StageKind::League) {
     std::string legend;
-    if (k.rules.promoted > 0) legend += str::fmt("Azul: vagas na Copa Internacional (%d)", k.rules.promoted);
-    if (k.rules.relegated > 0)
-      legend += (legend.empty() ? "" : "   ") + str::fmt("Vermelho: zona de rebaixamento (%d; sem segunda divisão nos dados)", k.rules.relegated);
+    if (const ScenarioLeague* sl = c.scenario.empty() ? nullptr : c.scenario.league(k.id)) {
+      // a scenario's divisions: promotion, places in its competitions, relegation
+      const ScenarioLeague* up = scenario::above(c.scenario, sl->id);
+      const ScenarioLeague* down = sl->below.empty() ? nullptr : c.scenario.league(sl->below);
+      if (k.rules.promoted > 0)
+        legend += up && up->relegated >= k.rules.promoted
+                      ? str::fmt("Azul: acesso à divisão de cima, %s (%d)", up->name.c_str(), k.rules.promoted)
+                  : up ? str::fmt("Azul: acesso à divisão de cima, %s (%d), e vagas em competições (%d)", up->name.c_str(), up->relegated,
+                                  k.rules.promoted)
+                       : str::fmt("Azul: vagas em competições (%d)", k.rules.promoted);
+      if (k.rules.relegated > 0 && down)
+        legend += (legend.empty() ? "" : "   ") + str::fmt("Vermelho: rebaixamento para a divisão de baixo, %s (%d)", down->name.c_str(), k.rules.relegated);
+    } else {
+      if (k.rules.promoted > 0) legend += str::fmt("Azul: vagas na Copa Internacional (%d)", k.rules.promoted);
+      if (k.rules.relegated > 0)
+        legend += (legend.empty() ? "" : "   ") + str::fmt("Vermelho: zona de rebaixamento (%d; sem segunda divisão nos dados)", k.rules.relegated);
+    }
     compview::table(app.db(), {c.clubId}, {body.x, body.y, body.width, body.height - 30}, shownTable(app.db(), k, 0, 0), k.rules.promoted,
                     k.rules.relegated, &s.tableList, wid("hub.t.table"), 32);
     drawTextBox(legend, {body.x + 4, body.y + body.height - 26, body.width - 8, 26}, ts(Face::Body, 17, theme::textMuted), HAlign::Left,

@@ -14,6 +14,7 @@
 #include "career/CareerMatch.hpp"
 #include "career/CareerStore.hpp"
 #include "career/Season.hpp"
+#include "core/Version.hpp"
 #include "leagues/Database.hpp"
 #include "match/Match.hpp"
 #include "match/MatchAccess.hpp"
@@ -273,7 +274,16 @@ TEST_CASE("carreira: partida jogada em 3D — gols e cartões registrados, suspe
   pm.hg = 1;
   pm.ag = 1;
   const Player& scorer = c.squad.front();
-  const Player& sentOff = c.squad.back();
+  // the player sent off: one free to play in both competitions before the
+  // match (the career's id is random, so earlier simulated matches can leave
+  // anyone injured or suspended)
+  const Player* sentOffP = nullptr;
+  for (auto it = c.squad.rbegin(); it != c.squad.rend() && !sentOffP; ++it)
+    if (it->id != scorer.id && career::unavailableReason(c, *it, c.leagueId).empty() &&
+        career::unavailableReason(c, *it, career::kNationalCupId).empty())
+      sentOffP = &*it;
+  REQUIRE(sentOffP != nullptr);
+  const Player& sentOff = *sentOffP;
   // the league matches before the cup counted already
   const int appsBefore = career::statusOf(c, scorer.id).apps, goalsBefore = career::statusOf(c, scorer.id).goals;
   pm.goals.push_back({30, home, scorer.id, false, false});
@@ -294,7 +304,10 @@ TEST_CASE("carreira: partida jogada em 3D — gols e cartões registrados, suspe
   CHECK_EQ(career::statusOf(c, scorer.id).apps, appsBefore + 1);
   // the red card: two matches out of the cup, free in the league
   CHECK(!career::unavailableReason(c, sentOff, career::kNationalCupId).empty());
-  CHECK(career::unavailableReason(c, sentOff, c.leagueId).empty());
+  const std::string inLeague = career::unavailableReason(c, sentOff, c.leagueId);
+  CHECK(inLeague.rfind("Suspenso", 0) != 0);
+  if (!inLeague.empty()) std::printf("    (fora da liga por outro motivo: %s)\n", inLeague.c_str());
+  CHECK_EQ(career::statusOf(c, sentOff.id).bans[c.leagueId], 0);
   CHECK_EQ(career::statusOf(c, sentOff.id).bans[career::kNationalCupId], 2);
   bool noted = false;
   for (const auto& n : rep->notes) noted = noted || n.find("simulad") != std::string::npos;
@@ -362,7 +375,7 @@ TEST_CASE("carreira: salvar no meio da temporada, carregar e seguir igual; o sav
   CareerSave m;
   REQUIRE(store.load("career-v1", m, &err));
   CHECK(std::filesystem::exists(w.paths.careers() / "career-v1.json.v1.bak"));
-  CHECK_EQ(m.saveVersion, 2);  // migrated when read (the original kept in the .v1.bak)
+  CHECK_EQ(m.saveVersion, kCareerSaveVersion);  // migrated when read (the original kept in the .v1.bak)
   CHECK(m.needsSetup);
   REQUIRE(m.competitions.size() == static_cast<size_t>(1));
   career::completeLoad(w.db, m);
@@ -384,7 +397,7 @@ TEST_CASE("carreira: salvar no meio da temporada, carregar e seguir igual; o sav
   REQUIRE(store.save(m, &err));
   Json written;
   REQUIRE(loadJsonFile(w.paths.careers() / "career-v1.json", written, &err));
-  CHECK_EQ(jint(written, "saveVersion", 0), 2);
+  CHECK_EQ(jint(written, "saveVersion", 0), kCareerSaveVersion);
   CHECK(!written.contains("v1Fixtures"));
 }
 

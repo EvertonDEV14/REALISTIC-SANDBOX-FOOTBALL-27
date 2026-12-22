@@ -5,6 +5,7 @@
 
 #include "career/News.hpp"
 #include "career/Season.hpp"
+#include "career/Universe.hpp"
 #include "core/Random.hpp"
 #include "core/Strings.hpp"
 #include "core/Utf8.hpp"
@@ -25,18 +26,8 @@ std::string fill(std::string t, const std::vector<std::pair<std::string, std::st
   return t;
 }
 
-std::vector<std::string> universeClubs(const Database& db) {
-  std::vector<std::string> out;
-  for (const League& l : db.leagues())
-    if (l.tier == 1)
-      for (const std::string& id : l.clubs) out.push_back(id);
-  return out;
-}
-
-std::string leagueOf(const Database& db, const std::string& clubId) {
-  const Club* cl = db.club(clubId);
-  return cl ? cl->leagueId : std::string();
-}
+// the league a club plays in, in the career's universe (a scenario's or the game's)
+std::string leagueOf(const Database& db, const CareerSave& c, const std::string& clubId) { return universeLeagueOf(db, c, clubId); }
 
 int ageOf(const Player& p, const Date& on) { return p.age(on).value_or(26); }
 
@@ -178,7 +169,7 @@ SaleView saleView(const Database& db, const CareerSave& c, const Player& p, cons
   double imp = v.rank <= 3 ? 1.45 : v.rank <= 11 ? 1.2 : v.rank <= 18 ? 1.0 : 0.85;
   const int age = ageOf(p, c.currentDate);
   if (age <= 21 && p.potential - p.overall() >= 8) imp *= 1.15;
-  if (!buyer.empty() && leagueOf(db, buyer) == leagueOf(db, seller)) imp *= 1.08;  // to a rival
+  if (!buyer.empty() && leagueOf(db, c, buyer) == leagueOf(db, c, seller)) imp *= 1.08;  // to a rival
   if (auto w = windowOn(c, c.currentDate))
     if (w->close.toDays() - c.currentDate.toDays() <= 5 && v.rank <= 11) imp *= 1.1;  // no time to replace him
   v.asking = roundFee(v.value * imp);
@@ -808,9 +799,9 @@ std::vector<MarketRow> searchPlayers(const Database& db, const CareerSave& c, co
     out.push_back(std::move(r));
   };
   if (!f.freeOnly)
-    for (const std::string& cid : universeClubs(db)) {
+    for (const std::string& cid : universeClubs(db, c)) {
       if (cid == c.clubId) continue;
-      if (!f.leagueId.empty() && leagueOf(db, cid) != f.leagueId) continue;
+      if (!f.leagueId.empty() && leagueOf(db, c, cid) != f.leagueId) continue;
       for (const Player& p : squads.get(cid)) consider(p, cid);
     }
   if (f.leagueId.empty() || f.freeOnly)
@@ -829,7 +820,7 @@ std::vector<MarketRow> searchPlayers(const Database& db, const CareerSave& c, co
 namespace {
 
 bool notable(const Database& db, const CareerSave& c, const Player& p, const std::string& a, const std::string& b, double fee) {
-  return p.overall() >= 78 || fee >= 15e6 || leagueOf(db, a) == c.leagueId || leagueOf(db, b) == c.leagueId;
+  return p.overall() >= 78 || fee >= 15e6 || leagueOf(db, c, a) == c.leagueId || leagueOf(db, c, b) == c.leagueId;
 }
 
 // a club of the AI looks for a player for its weakest position
@@ -867,7 +858,7 @@ void aiLookForPlayer(const Database& db, CareerSave& c, SquadCache& squads, cons
     const double score = (r - need.rating) * 3.0 - (budget > 0 ? fee / budget * 4.0 : 0.0) + rng.uniform() * 2.0;
     if (!best || score > best->score) best = Cand{q.id, from, fee, score};
   };
-  for (const std::string& cid : universeClubs(db)) {
+  for (const std::string& cid : universeClubs(db, c)) {
     if (cid == buyer || cid == c.clubId) continue;
     for (const Player& q : squads.get(cid)) consider(q, cid);
   }
@@ -911,7 +902,7 @@ void aiInterestInOurs(const Database& db, CareerSave& c, SquadCache& squads, con
     if (rng.uniform() >= chance) continue;
     const double value = marketValue(p, c.currentDate, std::max(1, yearsLeft(c, kt != c.world.contracts.end() ? kt->second : Contract{})));
     std::vector<std::string> fitsAt;
-    for (const std::string& cid : universeClubs(db)) {
+    for (const std::string& cid : universeClubs(db, c)) {
       if (cid == c.clubId) continue;
       const int bo = squads.overall(cid);
       const double budget = c.world.budgets.count(cid) ? c.world.budgets.at(cid) : 0.0;
@@ -1056,7 +1047,7 @@ void marketDay(const Database& db, CareerSave& c) {
   }
   // new deals of the clubs of the AI
   std::vector<std::string> clubs;
-  for (const std::string& id : universeClubs(db))
+  for (const std::string& id : universeClubs(db, c))
     if (id != c.clubId) clubs.push_back(id);
   if (!clubs.empty()) {
     const int attempts = std::max(1, static_cast<int>(std::lround(clubs.size() * 0.05)));
@@ -1115,7 +1106,7 @@ std::vector<std::string> marketSeasonEnd(const Database& db, CareerSave& c) {
 
 void marketSeasonStart(const Database& db, CareerSave& c) {
   SquadCache squads(db, c);
-  for (const std::string& cid : universeClubs(db)) {
+  for (const std::string& cid : universeClubs(db, c)) {
     if (cid == c.clubId) continue;
     const Club* cl = db.club(cid);
     if (!cl) continue;

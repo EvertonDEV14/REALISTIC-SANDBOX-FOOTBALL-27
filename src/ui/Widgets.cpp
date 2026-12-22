@@ -194,7 +194,16 @@ bool menuTile(WidgetId id, Rectangle r, std::string_view title, Icon icon, bool 
   canvas::popClip();
   float ts0 = std::min(44.0f, r.height * 0.34f);
   Rectangle tb{r.x + 22, r.y + 14, r.width - 44, r.height - 28};
-  auto lines = wrapText(utf8::upper(title), tb.width, ts(Face::Heading, ts0, text));
+  const std::string upper = utf8::upper(title);
+  // a word wider than the tile: a smaller title instead of a cut one
+  float widest = 0;
+  for (size_t at = 0; at <= upper.size();) {
+    const size_t end = std::min(upper.find(' ', at), upper.size());
+    widest = std::max(widest, textWidth(std::string_view(upper).substr(at, end - at), ts(Face::Heading, ts0, text)));
+    at = end + 1;
+  }
+  if (widest > tb.width) ts0 = std::max(24.0f, ts0 * tb.width / widest);
+  auto lines = wrapText(upper, tb.width, ts(Face::Heading, ts0, text));
   float y = tb.y;
   for (size_t i = 0; i < lines.size() && i < 2; ++i) {
     drawTextBox(lines[i], {tb.x, y, tb.width, ts0 * 1.02f}, ts(Face::Heading, ts0, text), HAlign::Left, VAlign::Top);

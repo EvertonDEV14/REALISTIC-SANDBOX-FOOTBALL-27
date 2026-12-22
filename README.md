@@ -26,7 +26,10 @@ de 1.700 jogadores reais. Todas as avaliações são estimativas próprias do jo
 > as competições do jogo com os seus formatos ou um torneio criado por você
 > (nome, cores, três troféus 3D, pontos corridos, mata-mata ou grupos +
 > mata-mata, regras, participantes de qualquer liga ou criados por você e o
-> estádio da final), rodada a rodada até a tela do campeão.
+> estádio da final), rodada a rodada até a tela do campeão. O **Criador de
+> Cenários** monta universos alternativos para a carreira (ligas com divisões,
+> acesso e rebaixamento, clubes transferidos, copiados ou criados e competições
+> próprias) sem alterar as ligas e as competições do jogo.
 
 ## Baixar e jogar (Windows)
 
@@ -297,6 +300,46 @@ Tudo é gravado na pasta `saves` e usado automaticamente na próxima partida.
 Rostos por IA só funcionam com um provedor configurado pelo usuário — o jogo
 não inclui modelo de IA. Veja [`docs/FACE_AI.md`](docs/FACE_AI.md).
 
+## Criador de Cenários
+
+Em **Cenários** (menu principal) o jogador monta universos alternativos para a
+carreira:
+
+- **Começo**: uma cópia do universo do jogo (as três ligas, os 60 clubes e as
+  copas) ou um cenário em branco. Os cenários salvos podem ser abertos,
+  duplicados e apagados.
+- **Ligas**: criar uma liga ou importar uma do jogo; nome, nome curto, país,
+  cores, troféu (três modelos 3D), calendário (o de uma liga do jogo), turno
+  único ou turno e returno, pontos por vitória, critérios de desempate em
+  ordem, **divisão abaixo** e quantos clubes **descem e sobem** entre as duas.
+  As ligas do cenário são de pontos corridos.
+- **Clubes**: transferir um clube entre as ligas do cenário (ele sai da liga
+  antiga), trazer um clube do jogo ou criado por você, **substituir** um clube
+  por outro, **copiar** um clube (vira um clube novo, com elenco e ids
+  próprios, sem conflito com o original) ou **criar** um clube no editor.
+- **Competições**: copiar uma copa do jogo ou criar uma nova; nome, cores,
+  troféu, estádio da final, formato (pontos corridos, mata-mata ou grupos +
+  mata-mata) com as mesmas regras do Modo Torneio, e participantes: quantos
+  clubes de cada liga (os melhores da tabela da temporada anterior; na
+  primeira, os elencos mais fortes) e clubes convidados.
+- **Pendências**: o editor lista o que impede uma carreira (liga com menos de
+  2 clubes, elenco com menos de 11 jogadores, divisões em ciclo, mais da
+  metade da liga rebaixada, competição com menos de 2 participantes ou com um
+  formato que não fecha com o número de clubes, entre outras).
+
+Os cenários ficam em `saves/scenarios/<id>.json` e **não alteram** as ligas e
+as competições originais. Em **Modo Carreira → Nova carreira**, o passo 1
+escolhe o universo (o do jogo ou um cenário sem pendências) e a liga. A
+carreira guarda uma cópia do cenário: os acessos e rebaixamentos de cada
+temporada mudam só essa carreira, e o cenário salvo continua igual. Os saves de
+carreira anteriores (versão 2) continuam abrindo no universo do jogo.
+
+Limitações atuais: as ligas do cenário não têm fase final (só pontos
+corridos); o acesso e o rebaixamento trocam o mesmo número de clubes entre duas
+divisões; a carreira em um cenário disputa a liga do clube e as competições que
+recebem clubes da pirâmide dele (as copas de outros países são ignoradas no
+calendário do clube); carreiras de seleções nacionais não existem.
+
 ## Desempenho
 
 - **Configurações → Gráficos**: qualidade Mínima, Baixa, Média, Alta, Ultra ou
@@ -367,6 +410,8 @@ src/
   career/         Modo Carreira (dados, calendário, saves, menu, criação, hub)
   competitions/   motor das competições (liga, mata-mata, grupos + mata-mata)
   tournament/     Modo Torneio (modelos do jogo, criador, hub, saves)
+  scenario/       Criador de Cenários (modelo, validação, cópia de clubes,
+                  saves, menu e editor)
   celebration/    tela do campeão (troféu 3D, confete nas cores do clube)
   customization/  Personalização: editores de clubes, estádios, jogadores,
                   equipamentos, sons e biblioteca de mídia; IA facial

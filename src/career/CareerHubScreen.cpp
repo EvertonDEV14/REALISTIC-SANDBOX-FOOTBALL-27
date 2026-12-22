@@ -2,6 +2,7 @@
 
 #include "app/App.hpp"
 #include "career/HubState.hpp"
+#include "career/Universe.hpp"
 #include "career/Market.hpp"
 #include "career/News.hpp"
 #include "career/Press.hpp"
@@ -293,7 +294,7 @@ class CareerHubScreen : public Screen {
                 VAlign::Middle, 16);
 
     // Date and season on the right.
-    const League* league = app.db().league(s_.career.leagueId);
+    const std::optional<League> league = career::universeLeague(app.db(), s_.career, s_.career.leagueId);
     drawTextBox(utf8::upper(s_.career.currentDate.longPt()), {1056, 50, 800, 38}, ts(Face::Heading, 30, theme::text), HAlign::Right,
                 VAlign::Middle, 20);
     std::string sub = (league ? league->shortName.empty() ? league->name : league->shortName : s_.career.leagueId) + " " +

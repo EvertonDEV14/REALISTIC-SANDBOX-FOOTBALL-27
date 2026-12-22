@@ -17,6 +17,7 @@
 
 #include "career/Career.hpp"
 #include "competitions/Competition.hpp"
+#include "leagues/League.hpp"
 
 namespace rsf {
 class Database;
@@ -68,6 +69,8 @@ std::map<std::string, std::vector<std::string>> internationalQualifiers(
 // How many clubs of each tier-1 league go to the international cup (empty:
 // the universe has no international cup: fewer than two countries).
 std::map<std::string, int> internationalQuotas(const Database& db);
+// The same for other leagues (a scenario's), the squads of the database.
+std::map<std::string, int> internationalQuotas(const Database& db, const std::vector<League>& leagues);
 
 // Builds the competitions of the career's current season (c.season,
 // c.seasonStart .. c.seasonEnd): its league (kept when it already exists, as

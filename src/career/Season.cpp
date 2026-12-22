@@ -10,6 +10,7 @@
 #include "career/Press.hpp"
 #include "career/Sponsors.hpp"
 #include "career/Training.hpp"
+#include "career/Universe.hpp"
 #include "career/World.hpp"
 #include "core/Random.hpp"
 #include "core/Strings.hpp"
@@ -268,6 +269,22 @@ void fillLeague(const League& l, const CareerSave& c, comp::Competition& L, int 
   if (L.seed <= 1) L.seed = mix(hashString(c.id), hashString(l.id + "|" + c.season));
 }
 
+// A league of a scenario: its rules (turns, points, criteria, the zones of
+// its divisions and of the competitions taking its best), colours and trophy.
+void fillScenarioLeague(const Scenario& s, const ScenarioLeague& sl, const CareerSave& c, comp::Competition& L) {
+  L.id = sl.id;
+  L.name = sl.name;
+  L.shortName = sl.shortName.empty() ? sl.name : sl.shortName;
+  L.kind = "league";
+  L.country = sl.country;
+  L.tier = sl.tier;
+  L.rules = scenario::leagueRules(s, sl);
+  L.primary = sl.primary;
+  L.secondary = sl.secondary;
+  L.trophy = sl.trophy;
+  if (L.seed <= 1) L.seed = mix(hashString(c.id), hashString(sl.id + "|" + c.season));
+}
+
 }  // namespace
 
 const Stadium* biggestStadium(const Database& db, const std::string& country, int rank) {
@@ -518,7 +535,7 @@ void announce(const Database& db, CareerSave& c, const CupWatch& before) {
     const int stage = comp::currentStage(k);
     if (wasAlive && !isAlive && k.champion != c.clubId) {
       post(c, "Diretoria", "board", "Fim da campanha: " + k.shortName,
-           "O " + clubName(db, c.clubId) + " está fora da " + k.name + " (" + comp::reachedLabel(k, c.clubId) +
+           "O " + clubName(db, c.clubId) + " está eliminado: " + k.name + " (" + comp::reachedLabel(k, c.clubId) +
                "). A diretoria espera uma reação nas outras competições.");
       c.boardConfidence = std::max(0, c.boardConfidence - 3);
       newsOfElimination(db, c, k);
@@ -573,7 +590,7 @@ void endOfDay(const Database& db, CareerSave& c) {
 
 // The strength rank of the club in its league with the squads of the career.
 int careerStrengthRank(const Database& db, const CareerSave& c, int* clubs) {
-  const League* l = db.league(c.leagueId);
+  const std::optional<League> l = universeLeague(db, c, c.leagueId);
   if (!l) return 1;
   SquadCache squads(db, c);
   const int mine = squads.overall(c.clubId);
@@ -627,12 +644,14 @@ Date addYears(const Date& d, int years) {
   return out;
 }
 
-std::map<std::string, int> internationalQuotas(const Database& db) {
+std::map<std::string, int> internationalQuotas(const Database& db) { return internationalQuotas(db, db.leagues()); }
+
+std::map<std::string, int> internationalQuotas(const Database& db, const std::vector<League>& leagues) {
   std::map<std::string, int> out;
   std::vector<const League*> ls;
   std::set<std::string> countries;
   int total = 0;
-  for (const League& l : db.leagues())
+  for (const League& l : leagues)
     if (l.tier == 1 && l.clubs.size() >= 4) {
       ls.push_back(&l);
       countries.insert(l.country);
@@ -689,7 +708,184 @@ std::map<std::string, std::vector<std::string>> internationalQualifiers(const Da
   return out;
 }
 
+namespace {
+
+// The cups of a season are dated in its window, in the weeks free of the
+// league's matches and of the other cups (a group stage in the first half,
+// its knockout after).
+std::vector<Date> planCompetition(const comp::Rules& rules, int n, int windowFrom, int windowTo, const std::vector<int>& weekdays,
+                                  Calendar& cal) {
+  const int span = windowTo - windowFrom;
+  const std::vector<int> blocks = comp::dateBlocks(rules, n);
+  if (rules.format != comp::Format::GroupsKnockout)
+    return planCup(blocks, windowFrom + 35, windowTo - 14, weekdays, cal, 2);
+  comp::Rules koRules = rules;
+  koRules.format = comp::Format::Knockout;
+  const size_t koRounds = comp::dateBlocks(koRules, rules.groups * rules.qualifiers).size();
+  const size_t groupRounds = blocks.size() > koRounds ? blocks.size() - koRounds : 0;
+  std::vector<int> groupBlocks(blocks.begin(), blocks.begin() + static_cast<std::ptrdiff_t>(groupRounds));
+  std::vector<int> koBlocks(blocks.begin() + static_cast<std::ptrdiff_t>(groupRounds), blocks.end());
+  std::vector<Date> dates = planCup(groupBlocks, windowFrom + 24, windowFrom + span * 45 / 100, weekdays, cal, 2);
+  const std::vector<Date> ko = planCup(koBlocks, std::max(windowFrom + span * 55 / 100, dates.empty() ? 0 : dates.back().toDays() + 14),
+                                       windowTo - 7, weekdays, cal, 2);
+  dates.insert(dates.end(), ko.begin(), ko.end());
+  return dates;
+}
+
+// The leagues joined to a league by divisions (its pyramid).
+std::set<std::string> pyramidOf(const Scenario& s, const std::string& leagueId) {
+  std::set<std::string> out{leagueId};
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (const ScenarioLeague& l : s.leagues) {
+      if (l.below.empty()) continue;
+      const bool a = out.count(l.id) > 0, b = out.count(l.below) > 0;
+      if (a != b) {
+        out.insert(l.id);
+        out.insert(l.below);
+        grew = true;
+      }
+    }
+  }
+  return out;
+}
+
+// A competition of the club's world: it takes clubs from the club's pyramid
+// or invites the club (another country's cup is not played in the career).
+bool cupOfTheClubsWorld(const ScenarioCup& cup, const std::set<std::string>& pyramid, const std::string& clubId) {
+  for (const CupSource& src : cup.sources)
+    if (pyramid.count(src.league)) return true;
+  return std::find(cup.clubs.begin(), cup.clubs.end(), clubId) != cup.clubs.end();
+}
+
+// The season of a career in a scenario (Etapa 3, item 2.7): the club's
+// league with the scenario's rules and the scenario's competitions, their
+// clubs taken from its leagues (the last tables; before the first season,
+// the strength of the squads).
+bool setupScenarioSeason(const Database& db, CareerSave& c, std::string* err) {
+  const Scenario& s = c.scenario;
+  const ScenarioLeague* sl = s.league(c.leagueId);
+  if (!sl) {
+    if (err) *err = "A liga da carreira não existe no cenário.";
+    return false;
+  }
+  const int windowFrom = c.seasonStart.toDays(), windowTo = std::max(c.seasonEnd.toDays(), windowFrom + 200);
+  comp::Competition* lg = c.competition(sl->id);
+  if (!lg) {
+    comp::Competition L;
+    fillScenarioLeague(s, *sl, c, L);
+    L.clubs = leagueOrder(db, c, scenario::asLeague(*sl), c.lastOrder);
+    const int n = comp::roundCount(L.rules, static_cast<int>(L.clubs.size()));
+    const std::vector<Date> dates = comp::spreadDates(c.seasonStart, c.seasonEnd, n, {5, 6}, 5);
+    if (!comp::start(L, dates, err)) return false;
+    c.competitions.insert(c.competitions.begin(), std::move(L));
+    lg = &c.competitions.front();
+  }
+  Calendar cal;
+  for (const comp::Fixture& f : lg->fixtures) cal.busy.push_back(f.date.toDays());
+  std::sort(cal.busy.begin(), cal.busy.end());
+  cal.busy.erase(std::unique(cal.busy.begin(), cal.busy.end()), cal.busy.end());
+  for (const comp::Competition& k : c.competitions)
+    if (k.kind != "league")
+      for (const comp::Fixture& f : k.fixtures) cal.takenWeeks.insert(weekOf(f.date.toDays()));
+  const scenario::Ranking rank = [&](const ScenarioLeague& l) { return leagueOrder(db, c, scenario::asLeague(l), c.lastOrder); };
+  const std::set<std::string> pyramid = pyramidOf(s, sl->id);
+  int index = 0;
+  for (const ScenarioCup& cup : s.cups) {
+    if (!cupOfTheClubsWorld(cup, pyramid, c.clubId)) continue;
+    ++index;
+    if (c.competition(cup.id)) continue;
+    comp::Competition K = scenario::cupModel(db, s, cup);
+    K.seed = mix(hashString(c.id), hashString(cup.id + "|" + c.season));
+    K.clubs = byStrength(db, c, scenario::cupClubs(s, cup, rank));
+    for (const std::string& id : K.clubs) {
+      const Club* cl = db.club(id);
+      K.countries.push_back(cl ? cl->country : "");
+    }
+    const int n = static_cast<int>(K.clubs.size());
+    const std::string bad = n < 2 ? std::string("tem menos de 2 clubes") : comp::validate(K.rules, n);
+    if (!bad.empty()) {
+      post(c, "RSF27", "system", "Competição fora da temporada: " + cup.name,
+           "A competição " + cup.name + " não será disputada na temporada " + c.season + ": " + bad +
+               " Ajuste a competição no Criador de Cenários para as próximas carreiras.");
+      continue;
+    }
+    const std::vector<int> weekdays = index % 2 ? std::vector<int>{1, 2} : std::vector<int>{2, 3};
+    const std::vector<Date> dates = planCompetition(K.rules, n, windowFrom, windowTo, weekdays, cal);
+    if (!comp::start(K, dates, err)) return false;
+    c.competitions.push_back(std::move(K));
+  }
+  for (const Player& p : c.squad) statusOf(c, p.id);
+  c.needsSetup = false;
+  return true;
+}
+
+// The end of a season in a scenario: between each league and its division
+// below, its last `relegated` go down and as many of the best of the
+// division below come up (by the final tables of the season, all moves
+// made at once). Returns the lines for the inbox; the club's league
+// changes when it went up or down (`clubMove`: +1 up, -1 down).
+std::vector<std::string> promoteAndRelegate(const Database& db, CareerSave& c, int* clubMove) {
+  Scenario& s = c.scenario;
+  struct Swap {
+    std::string upper, lower;
+    std::vector<std::string> down, up;
+  };
+  std::vector<Swap> swaps;
+  auto inList = [](const std::vector<std::string>& v, const std::string& id) { return std::find(v.begin(), v.end(), id) != v.end(); };
+  for (const ScenarioLeague& l : s.leagues) {
+    const ScenarioLeague* b = l.below.empty() ? nullptr : s.league(l.below);
+    if (!b || l.relegated <= 0) continue;
+    auto ol = c.lastOrder.find(l.id);
+    auto ob = c.lastOrder.find(b->id);
+    if (ol == c.lastOrder.end() || ob == c.lastOrder.end()) continue;
+    std::vector<std::string> upper, lower;
+    for (const std::string& id : ol->second)
+      if (inList(l.clubs, id)) upper.push_back(id);
+    for (const std::string& id : ob->second)
+      if (inList(b->clubs, id)) lower.push_back(id);
+    const size_t n = std::min({static_cast<size_t>(l.relegated), upper.size() / 2, lower.size() / 2});
+    if (n == 0) continue;
+    Swap sw{l.id, b->id, {}, {}};
+    sw.down.assign(upper.end() - static_cast<std::ptrdiff_t>(n), upper.end());
+    sw.up.assign(lower.begin(), lower.begin() + static_cast<std::ptrdiff_t>(n));
+    swaps.push_back(std::move(sw));
+  }
+  std::vector<std::string> lines;
+  auto names = [&](const std::vector<std::string>& ids) {
+    std::vector<std::string> out;
+    for (const std::string& id : ids) out.push_back(clubName(db, id));
+    return str::join(out, ", ");
+  };
+  for (const Swap& sw : swaps) {
+    ScenarioLeague* u = s.league(sw.upper);
+    ScenarioLeague* w = s.league(sw.lower);
+    if (!u || !w) continue;
+    for (const std::string& id : sw.down) {
+      u->clubs.erase(std::remove(u->clubs.begin(), u->clubs.end(), id), u->clubs.end());
+      w->clubs.push_back(id);
+    }
+    for (const std::string& id : sw.up) {
+      w->clubs.erase(std::remove(w->clubs.begin(), w->clubs.end(), id), w->clubs.end());
+      u->clubs.push_back(id);
+    }
+    lines.push_back("Rebaixados da divisão " + u->name + " para a divisão " + w->name + ": " + names(sw.down) + ".");
+    lines.push_back("Acesso da divisão " + w->name + " para a divisão " + u->name + ": " + names(sw.up) + ".");
+    if (inList(sw.down, c.clubId)) {
+      c.leagueId = w->id;
+      if (clubMove) *clubMove = -1;
+    } else if (inList(sw.up, c.clubId)) {
+      c.leagueId = u->id;
+      if (clubMove) *clubMove = 1;
+    }
+  }
+  return lines;
+}
+
+}  // namespace
+
 bool setupSeason(const Database& db, CareerSave& c, std::string* err) {
+  if (inScenario(c)) return setupScenarioSeason(db, c, err);
   const League* league = db.league(c.leagueId);
   if (!league) {
     if (err) *err = "A liga da carreira não está mais nos dados do jogo.";
@@ -1102,11 +1298,14 @@ bool startNextSeason(const Database& db, CareerSave& c, std::string* err) {
       for (const Player& p : c.squad)
         if (p.id == s.playerId) rec.topScorerName = p.name;
     }
-  // the other leagues of the universe: their season, simulated
-  for (const League& l : db.leagues()) {
-    if (l.id == c.leagueId || l.tier != 1 || l.clubs.size() < 2) continue;
+  // the other leagues of the universe: their season, simulated (a
+  // scenario's: every division, for its promotions and relegations)
+  for (const League& l : universeLeagues(db, c)) {
+    if (l.id == c.leagueId || l.clubs.size() < 2) continue;
+    if (!inScenario(c) && l.tier != 1) continue;
     comp::Competition L;
-    fillLeague(l, c, L, 0);
+    if (const ScenarioLeague* sl = inScenario(c) ? c.scenario.league(l.id) : nullptr) fillScenarioLeague(c.scenario, *sl, c, L);
+    else fillLeague(l, c, L, 0);
     L.seed = mix(hashString(c.id), hashString(l.id + "|" + c.season + "|sim"));
     L.clubs = leagueOrder(db, c, l, c.lastOrder);
     if (!comp::start(L, {})) continue;
@@ -1134,16 +1333,39 @@ bool startNextSeason(const Database& db, CareerSave& c, std::string* err) {
   }
   c.history.push_back(rec);
 
+  // a scenario's divisions: the promotions and relegations of the season
+  const std::string finishedLeague = c.leagueId;
+  int clubMove = 0;
+  const std::vector<std::string> divisionMoves = inScenario(c) ? promoteAndRelegate(db, c, &clubMove) : std::vector<std::string>{};
+
   // the board's verdict
   const std::string club = clubName(db, c.clubId);
-  std::string verdict = str::fmt("Temporada %s encerrada: %dº lugar na %s.", c.season.c_str(), position, lg ? lg->name.c_str() : "liga");
+  std::string verdict = str::fmt("Temporada %s encerrada: %dº lugar (%s).", c.season.c_str(), position, lg ? lg->name.c_str() : "liga");
   for (const SeasonRecord::Entry& e : rec.competitions)
-    if (e.competitionId != c.leagueId) verdict += "\n• " + e.name + ": " + e.reached;
+    if (e.competitionId != finishedLeague) verdict += "\n• " + e.name + ": " + e.reached;
   verdict += "\n\nObjetivo: " + c.objective + (rec.objectiveMet ? " — cumprido." : " — não cumprido.");
   c.boardConfidence = std::clamp(c.boardConfidence + (rec.objectiveMet ? 10 : -15), 0, 100);
-  if (lg && lg->rules.relegated > 0 && position > clubs - lg->rules.relegated)
+  if (!inScenario(c) && lg && lg->rules.relegated > 0 && position > clubs - lg->rules.relegated)
     verdict += "\n\nSem a segunda divisão nos dados do jogo, nenhum clube é rebaixado: o " + club +
                " continua na liga, mas a campanha pesa na avaliação da diretoria.";
+  if (clubMove != 0) {
+    const ScenarioLeague* now = c.scenario.league(c.leagueId);
+    const std::string where = now ? now->name : c.leagueId;
+    if (clubMove > 0) {
+      verdict += "\n\nAcesso! O " + club + " sobe de divisão e disputa a próxima temporada na divisão de cima (" + where + ").";
+      c.boardConfidence = std::min(100, c.boardConfidence + 15);
+      c.press.fanSupport = std::min(100, c.press.fanSupport + 10);
+    } else {
+      verdict += "\n\nRebaixamento: o " + club + " cai para a divisão de baixo (" + where + "). A diretoria espera o retorno imediato.";
+      c.boardConfidence = std::max(0, c.boardConfidence - 20);
+      c.press.fanSupport = std::max(0, c.press.fanSupport - 12);
+    }
+  }
+  if (!divisionMoves.empty()) {
+    std::string body = "Acessos e rebaixamentos da temporada " + c.season + " no cenário \"" + c.scenario.name + "\":";
+    for (const std::string& line : divisionMoves) body += "\n• " + line;
+    post(c, "RSF27", "system", "Acessos e rebaixamentos", body);
+  }
   if (c.boardConfidence < 25) verdict += "\n\nA diretoria está insatisfeita e espera uma reação imediata na próxima temporada.";
   post(c, "Diretoria", "board", "Balanço da temporada " + c.season, verdict);
 

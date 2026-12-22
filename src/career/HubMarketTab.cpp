@@ -9,6 +9,7 @@
 
 #include "app/Dialogs.hpp"
 #include "career/HubState.hpp"
+#include "career/Universe.hpp"
 #include "career/Market.hpp"
 #include "career/World.hpp"
 #include "core/Strings.hpp"
@@ -723,7 +724,7 @@ void searchView(App& app, State& s, Rectangle list, Rectangle detail) {
   static const char* kGroups[] = {"Todas", "Goleiros", "Defensores", "Meio-campistas", "Atacantes"};
   if (int d = widgets::selector(wid("hub.m.group"), {x + 340, y, 360, 54}, "Posição", kGroups[f.group])) f.group = (f.group + d + 5) % 5;
   std::vector<std::string> leagueIds = {""}, leagueNames = {"Todas"};
-  for (const League& l : db.leagues()) {
+  for (const League& l : career::universeLeagues(db, c)) {
     leagueIds.push_back(l.id);
     leagueNames.push_back(l.shortName.empty() ? l.name : l.shortName);
   }

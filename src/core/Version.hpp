@@ -16,7 +16,7 @@ inline constexpr const char* kStageLabel = "Etapa 2 — Partidas";
 
 inline constexpr int kDataSchemaVersion = 1;      // data/*.json and user overrides
 inline constexpr int kSettingsSchemaVersion = 2;  // saves/settings.json (2: Etapa 2 match options)
-inline constexpr int kCareerSaveVersion = 2;      // saves/careers/*.json
+inline constexpr int kCareerSaveVersion = 3;      // saves/careers/*.json (3: careers in a scenario)
 inline constexpr int kMediaSchemaVersion = 2;     // saves/media/*.json (2: 3D models and textures)
 inline constexpr int kEquipmentSchemaVersion = 1; // saves/equipment.json (balls and boots)
 

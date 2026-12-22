@@ -61,6 +61,11 @@ MigrationResult migrateCareer(Json& j) {
       doc.erase("table");  // derived from the results
       doc["needsSetup"] = true;
     }
+    // 2 -> 3 (Etapa 3, item 2.7): a career may be played in a scenario of
+    // the Criador de Cenários, saved in an optional "scenario" object. A
+    // save of version 2 has none (the game's universe) and nothing of it is
+    // renamed; the new version keeps older game versions from opening a
+    // career whose leagues they do not know.
   });
 }
 

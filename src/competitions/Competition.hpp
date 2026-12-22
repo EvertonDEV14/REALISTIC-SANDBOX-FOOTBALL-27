@@ -211,5 +211,9 @@ std::vector<std::pair<std::string, int>> topScorers(const Competition& c, size_t
 
 Json toJson(const Competition& c);
 bool fromJson(const Json& j, Competition& out, std::string* err = nullptr);
+// The rules alone, as toJson writes them (the scenario creator keeps rules
+// of competitions not yet started).
+Json rulesToJson(const Rules& r);
+Rules rulesFromJson(const Json& j);
 
 }  // namespace rsf::comp

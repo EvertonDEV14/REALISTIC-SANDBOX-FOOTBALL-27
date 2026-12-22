@@ -15,6 +15,7 @@
 #include "imports/MediaLibrary.hpp"
 #include "leagues/Database.hpp"
 #include "storage/Settings.hpp"
+#include "scenario/Scenario.hpp"
 #include "tournament/Tournament.hpp"
 #include "ui/Input.hpp"
 
@@ -58,6 +59,7 @@ class App {
   EquipmentLibrary& equipment() { return equipment_; }
   CareerStore& careers() { return careers_; }
   TournamentStore& tournaments() { return tournaments_; }
+  ScenarioStore& scenarios() { return scenarios_; }
   AudioManager& audio() { return audio_; }
   Input& input() { return input_; }
   float time() const { return time_; }
@@ -120,6 +122,7 @@ class App {
   EquipmentLibrary equipment_;
   CareerStore careers_;
   TournamentStore tournaments_;
+  ScenarioStore scenarios_;
   AudioManager audio_;
   Input input_;
   std::vector<std::unique_ptr<Screen>> screens_;

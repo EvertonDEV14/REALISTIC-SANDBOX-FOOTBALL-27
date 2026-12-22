@@ -19,6 +19,7 @@
 #include "render/PreviewStage.hpp"
 #include "tournament/Tournament.hpp"
 #include "tournament/TournamentScreens.hpp"
+#include "ui/RulesEditor.hpp"
 #include "ui/Widgets.hpp"
 
 namespace rsf {
@@ -27,9 +28,6 @@ namespace {
 
 constexpr Rectangle kContent{64, 240, 1312, 760};
 constexpr Rectangle kSide{1400, 160, 456, 840};
-
-const comp::TieBreak kAllTieBreaks[] = {comp::TieBreak::GoalDifference, comp::TieBreak::GoalsFor, comp::TieBreak::Wins,
-                                        comp::TieBreak::HeadToHead, comp::TieBreak::AwayGoals};
 
 class TournamentCreatorScreen : public Screen {
  public:
@@ -233,67 +231,19 @@ class TournamentCreatorScreen : public Screen {
     widgets::panel(kContent);
     comp::Rules& r = comp_.rules;
     const int n = static_cast<int>(comp_.clubs.size());
-    const float x = kContent.x + 28, w = 640;
-    float y = kContent.y + 24;
-    const float step = 72;
-    auto sel = [&](const char* key, const std::string& label, const std::string& value, bool enabled = true) {
-      const int d = widgets::selector(wid(key), {x, y, w, 60}, label, value, enabled);
-      y += step;
-      if (d != 0) dirty_ = true;
-      return d;
-    };
-    auto legs = [](int l) { return std::string(l >= 2 ? "Ida e volta" : "Jogo único"); };
-    WidgetId first = wid("tc.format");
-    ui().setDefaultFocus(first);
-    if (const int d = sel("tc.format", "Formato", comp::formatName(r.format))) {
-      static const comp::Format order[] = {comp::Format::League, comp::Format::Knockout, comp::Format::GroupsKnockout};
-      int i = 0;
-      for (int k = 0; k < 3; ++k)
-        if (order[k] == r.format) i = k;
-      r.format = order[(i + d + 3) % 3];
-      fitRules();
-    }
+    ui().setDefaultFocus(wid("tc.format"));
+    if (rulesui::rulesColumn("tc", {kContent.x + 28, kContent.y + 24, 640, kContent.height - 144}, r, n, true)) dirty_ = true;
     const bool league = r.format == comp::Format::League, groups = r.format == comp::Format::GroupsKnockout;
-    const bool knockout = r.format != comp::Format::League;
-    if (league || groups) {
-      if (sel("tc.legs", groups ? "Fase de grupos" : "Turnos", r.legs >= 2 ? "Turno e returno" : "Turno único")) r.legs = r.legs >= 2 ? 1 : 2;
-    }
-    if (groups) {
-      const int maxGroups = std::max(1, std::min(32, n / 2));
-      if (const int d = sel("tc.groups", "Grupos", std::to_string(r.groups))) {
-        r.groups = std::clamp(r.groups + d, 1, maxGroups);
-        fitRules();
-      }
-      if (const int d = sel("tc.qual", "Classificados por grupo", std::to_string(r.qualifiers))) {
-        r.qualifiers = std::max(1, r.qualifiers + d);
-        fitRules();
-      }
-    }
-    if (knockout) {
-      if (sel("tc.kolegs", "Mata-mata", legs(r.knockoutLegs))) r.knockoutLegs = r.knockoutLegs >= 2 ? 1 : 2;
-      if (sel("tc.final", "Final", legs(r.finalLegs))) r.finalLegs = r.finalLegs >= 2 ? 1 : 2;
-      if (widgets::toggle(wid("tc.away"), {x, y, w, 60}, "Gol fora de casa desempata", r.awayGoals)) dirty_ = true;
-      y += step;
-      if (widgets::toggle(wid("tc.extra"), {x, y, w, 60}, "Prorrogação antes dos pênaltis", r.extraTime)) dirty_ = true;
-      y += step;
-    }
-    if (league || groups) {
-      if (const int d = sel("tc.win", "Pontos por vitória", std::to_string(r.pointsWin))) r.pointsWin = std::clamp(r.pointsWin + d, 2, 3);
-      if (league && y + step <= kContent.y + kContent.height - 120) {
-        const int half = std::max(0, n / 2);
-        if (const int d = sel("tc.up", "Zona azul (vagas)", std::to_string(r.promoted))) r.promoted = std::clamp(r.promoted + d, 0, half);
-        if (const int d = sel("tc.down", "Zona vermelha (rebaixamento)", std::to_string(r.relegated)))
-          r.relegated = std::clamp(r.relegated + d, 0, half);
-      }
-    }
     // the criteria of the tables
     const float rx = kContent.x + 700, rw = kContent.width - 700 - 28;
-    if (league || groups) tieBreakEditor({rx, kContent.y + 24, rw, 470});
-    else
+    if (league || groups) {
+      if (rulesui::tieBreakEditor("tc", {rx, kContent.y + 24, rw, 470}, r.tieBreaks, tieList_)) dirty_ = true;
+    } else {
       drawWrapped("No mata-mata, um confronto empatado se decide " +
                       std::string(r.extraTime ? "na prorrogação e, se continuar empatado, nos pênaltis." : "direto nos pênaltis.") +
                       (r.awayGoals ? " Em ida e volta, o gol fora de casa desempata antes." : ""),
                   {rx, kContent.y + 30, rw, 160}, ts(Face::Body, 22, theme::textSoft), 1.3f);
+    }
     // the format in a sentence, or what is wrong
     const std::string bad = comp::validate(r, n);
     Rectangle box{rx, kContent.y + kContent.height - 230, rw, 200};
@@ -305,76 +255,7 @@ class TournamentCreatorScreen : public Screen {
   }
 
   // keeps the groups and the qualifiers inside what the clubs allow
-  void fitRules() {
-    comp::Rules& r = comp_.rules;
-    const int n = static_cast<int>(comp_.clubs.size());
-    if (r.format != comp::Format::GroupsKnockout || n < 4) return;
-    r.groups = std::clamp(r.groups, 1, std::max(1, std::min(32, n / 2)));
-    const int smallest = n / r.groups;
-    r.qualifiers = std::clamp(r.qualifiers, 1, std::max(1, smallest - 1));
-  }
-
-  void tieBreakEditor(Rectangle r) {
-    comp::Rules& rules = comp_.rules;
-    drawTextBox("CRITÉRIOS DE DESEMPATE (EM ORDEM)", {r.x, r.y, r.width, 30}, ts(Face::Label, 21, theme::textSoft), HAlign::Left);
-    // the rows: the criteria used, in order, then the others; the draw of lots last
-    std::vector<comp::TieBreak> used;
-    for (comp::TieBreak t : rules.tieBreaks)
-      if (t != comp::TieBreak::Lots) used.push_back(t);
-    std::vector<comp::TieBreak> rows = used;
-    for (comp::TieBreak t : kAllTieBreaks)
-      if (std::find(used.begin(), used.end(), t) == used.end()) rows.push_back(t);
-    Rectangle listR{r.x, r.y + 38, r.width, 6 * 52.0f};
-    WidgetId id = wid("tc.tiebreaks");
-    auto res = widgets::list(id, listR, static_cast<int>(rows.size()) + 1, 52, tieList_, [&](int i, Rectangle row, bool selected, bool focused) {
-      const bool hot = selected && focused;
-      const bool lots = i == static_cast<int>(rows.size());
-      const comp::TieBreak t = lots ? comp::TieBreak::Lots : rows[static_cast<size_t>(i)];
-      const bool on = lots || i < static_cast<int>(used.size());
-      draw::rect({row.x, row.y + 1, row.width, row.height - 2}, hot ? theme::lime : (i % 2 ? theme::rowAlt : Color{22, 28, 44, 200}));
-      const Color text = hot ? theme::textOnLime : (on ? theme::text : theme::textMuted);
-      drawTextBox(on ? std::to_string(lots ? static_cast<int>(used.size()) + 1 : i + 1) + "º" : "—", {row.x + 8, row.y, 56, row.height},
-                  ts(Face::Heading, 22, text), HAlign::Center);
-      drawTextBox(comp::tieBreakName(t), {row.x + 70, row.y, row.width - 230, row.height}, ts(Face::BodySemi, 22, text), HAlign::Left);
-      drawTextBox(lots ? "sempre o último" : (on ? "em uso" : "fora"), {row.x + row.width - 170, row.y, 160, row.height},
-                  ts(Face::Body, 19, hot ? theme::textOnLime : theme::textMuted), HAlign::Right);
-    });
-    const int sel = tieList_.selected;
-    const bool isLots = sel >= static_cast<int>(rows.size());
-    auto store = [&](std::vector<comp::TieBreak> list) {
-      list.push_back(comp::TieBreak::Lots);
-      rules.tieBreaks = std::move(list);
-      dirty_ = true;
-    };
-    // Enter: in or out
-    if (res.activated >= 0 && !isLots) {
-      const comp::TieBreak t = rows[static_cast<size_t>(res.activated)];
-      std::vector<comp::TieBreak> next = used;
-      auto it = std::find(next.begin(), next.end(), t);
-      if (it != next.end()) next.erase(it);
-      else next.push_back(t);
-      store(next);
-    }
-    const float by = listR.y + listR.height + 14, bw = (r.width - 16) / 2;
-    const bool canUp = !isLots && sel > 0 && sel < static_cast<int>(used.size());
-    const bool canDown = !isLots && sel + 1 < static_cast<int>(used.size());
-    if (widgets::button(wid("tc.tb.up"), {r.x, by, bw, 56}, "Subir", {widgets::Style::Secondary, Icon::ChevronUp, canUp,
-                                                                       "Escolha um critério em uso que não seja o primeiro.", 22})) {
-      std::vector<comp::TieBreak> next = used;
-      std::swap(next[static_cast<size_t>(sel)], next[static_cast<size_t>(sel - 1)]);
-      store(next);
-      tieList_.selected = sel - 1;
-    }
-    if (widgets::button(wid("tc.tb.down"), {r.x + bw + 16, by, bw, 56}, "Descer",
-                        {widgets::Style::Secondary, Icon::ChevronDown, canDown, "Escolha um critério em uso que não seja o último.", 22})) {
-      std::vector<comp::TieBreak> next = used;
-      std::swap(next[static_cast<size_t>(sel)], next[static_cast<size_t>(sel + 1)]);
-      store(next);
-      tieList_.selected = sel + 1;
-    }
-    drawWrapped("Enter liga ou desliga um critério. Os pontos vêm sempre primeiro; o sorteio decide o que nada mais separar.",
-                {r.x, by + 66, r.width, 56}, ts(Face::Body, 19, theme::textMuted), 1.25f);
-  }
+  void fitRules() { rulesui::fitRules(comp_.rules, static_cast<int>(comp_.clubs.size())); }
 
   // ---------------------------------------------------------------------------
   // The clubs

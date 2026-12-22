@@ -8,6 +8,7 @@
 #include "core/Date.hpp"
 #include "core/Json.hpp"
 #include "players/Player.hpp"
+#include "scenario/Scenario.hpp"
 #include "teams/Formation.hpp"
 
 namespace rsf {
@@ -107,6 +108,12 @@ struct CareerSave {
   std::vector<SponsorDeal> sponsors;  // the deals signed and the offers
   std::vector<NewsItem> news;         // the news centre, the oldest first
   PressState press;                   // the press conferences and the fans' mood
+  // ---- Etapa 3, item 2.7 (save version 3, optional) ----
+  // The scenario of the Criador de Cenários the career was started in: a
+  // copy (its leagues' clubs change with the promotions and relegations;
+  // the scenario's file and the game's data never do). Empty: the game's
+  // universe. See career/Universe.hpp.
+  Scenario scenario;
 
   int unreadCount() const;
   const comp::Competition* competition(const std::string& id) const;
@@ -121,6 +128,9 @@ struct NewCareerOptions {
   std::string managerNationality = "BRA";
   std::string clubId;
   int boardStrictness = 2;
+  // a career in a scenario of the Criador de Cenários (empty: the game's
+  // universe); the club must play in one of its leagues
+  Scenario scenario;
 };
 
 // Builds a new career at the start of the club's league season: its
@@ -141,6 +151,8 @@ struct ClubStrength {
 };
 // Strength of every club of a league (best XI in 4-3-3), strongest first.
 std::vector<ClubStrength> leagueStrengthTable(const Database& db, const std::string& leagueId);
+// The same for a list of clubs (a scenario's league).
+std::vector<ClubStrength> leagueStrengthTable(const Database& db, const std::vector<std::string>& clubs);
 // 1-based strength rank of a club inside a strength table (0 when absent).
 int strengthRank(const std::vector<ClubStrength>& table, const std::string& clubId);
 

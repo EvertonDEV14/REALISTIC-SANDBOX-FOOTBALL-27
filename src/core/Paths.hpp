@@ -37,6 +37,7 @@ struct AppPaths {
   fs::path config() const { return root / "config"; }
   fs::path careers() const { return saves / "careers"; }
   fs::path tournaments() const { return saves / "tournaments"; }
+  fs::path scenarios() const { return saves / "scenarios"; }
   fs::path media() const { return saves / "media"; }
   fs::path logs() const { return saves / "logs"; }
   fs::path universeOverrides(const std::string& universeId) const { return saves / "universes" / universeId; }

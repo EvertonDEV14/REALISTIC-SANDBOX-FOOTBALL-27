@@ -75,10 +75,14 @@ CareerFinances estimateFinances(const std::string& country, int teamOvr) {
 }
 
 std::vector<ClubStrength> leagueStrengthTable(const Database& db, const std::string& leagueId) {
-  std::vector<ClubStrength> out;
   const League* league = db.league(leagueId);
-  if (!league) return out;
-  for (const auto& cid : league->clubs) out.push_back({cid, clubStrength(db.squad(cid))});
+  if (!league) return {};
+  return leagueStrengthTable(db, league->clubs);
+}
+
+std::vector<ClubStrength> leagueStrengthTable(const Database& db, const std::vector<std::string>& clubs) {
+  std::vector<ClubStrength> out;
+  for (const auto& cid : clubs) out.push_back({cid, clubStrength(db.squad(cid))});
   std::stable_sort(out.begin(), out.end(), [](const ClubStrength& a, const ClubStrength& b) { return a.ratings.ovr > b.ratings.ovr; });
   return out;
 }
@@ -100,11 +104,28 @@ bool createCareer(const Database& db, const NewCareerOptions& opt, CareerSave& c
     if (err) *err = "Clube não encontrado.";
     return false;
   }
-  const League* league = db.league(club->leagueId);
-  if (!league) {
+  // the club's league: the scenario's (a career in a scenario) or the game's
+  std::optional<League> leagueCopy;
+  if (!opt.scenario.empty()) {
+    const ScenarioLeague* sl = opt.scenario.league(opt.scenario.leagueOf(club->id));
+    if (!sl) {
+      if (err) *err = "O clube escolhido não está em nenhuma liga do cenário.";
+      return false;
+    }
+    const std::vector<std::string> issues = scenario::problems(db, opt.scenario);
+    if (!issues.empty()) {
+      if (err) *err = "O cenário tem pendências: " + issues.front();
+      return false;
+    }
+    leagueCopy = scenario::asLeague(*sl);
+  } else if (const League* l = db.league(club->leagueId)) {
+    leagueCopy = *l;
+  }
+  if (!leagueCopy) {
     if (err) *err = "O modo carreira exige um clube de uma das ligas cadastradas.";
     return false;
   }
+  const League* league = &*leagueCopy;
   if (str::trim(opt.managerName).empty()) {
     if (err) *err = "Informe o nome do treinador.";
     return false;
@@ -122,6 +143,8 @@ bool createCareer(const Database& db, const NewCareerOptions& opt, CareerSave& c
   c.managerNationality = opt.managerNationality.empty() ? "BRA" : opt.managerNationality;
   c.name = str::trim(opt.saveName).empty() ? club->name + " — " + c.managerName : str::trim(opt.saveName);
   c.universeId = db.universe().id;
+  c.scenario = opt.scenario;
+  if (!c.scenario.empty() && c.scenario.id.empty()) c.scenario.id = "cenario";
   c.clubId = club->id;
   c.leagueId = league->id;
   c.season = league->season;
@@ -132,7 +155,7 @@ bool createCareer(const Database& db, const NewCareerOptions& opt, CareerSave& c
   c.squad = squad;
 
   // Board objective from the strength ranking inside the league.
-  auto strength = leagueStrengthTable(db, league->id);
+  auto strength = leagueStrengthTable(db, league->clubs);
   int rank = std::max(1, strengthRank(strength, club->id));
   c.objective = boardObjectiveFor(rank, static_cast<int>(strength.size()));
   TeamRatings tr = clubStrength(squad);
@@ -182,11 +205,17 @@ bool createCareer(const Database& db, const NewCareerOptions& opt, CareerSave& c
   std::string comps;
   for (const auto& k : c.competitions)
     if (comp::takesPart(k, c.clubId)) comps += "\n• " + k.name;
+  const std::string about =
+      c.scenario.empty()
+          ? std::string("A Copa Nacional e a Copa Internacional de Clubes RSF27 são formatos do jogo (não são "
+                        "competições oficiais): os dados do jogo não trazem as copas reais.")
+          : "Esta carreira se passa no cenário \"" + c.scenario.name +
+                "\", criado no Criador de Cenários: as ligas, as divisões e as competições são as do cenário, e os acessos e "
+                "rebaixamentos mudam só esta carreira (o cenário salvo e os dados do jogo não mudam).";
   c.inbox.push_back(message("msg-system-stage", d, "RSF27", "system", "Competições da temporada",
-                            "O " + club->name + " disputa nesta temporada:" + comps +
-                                "\n\nA Copa Nacional e a Copa Internacional de Clubes RSF27 são formatos do jogo (não são "
-                                "competições oficiais): os dados do jogo não trazem as copas reais. Use AVANÇAR na Central "
-                                "para seguir no calendário; nos dias de jogo, jogue a partida em 3D ou simule o resultado."));
+                            "O " + club->name + " disputa nesta temporada:" + comps + "\n\n" + about +
+                                " Use AVANÇAR na Central para seguir no calendário; nos dias de jogo, jogue a partida em 3D ou "
+                                "simule o resultado."));
   career::prepareCareerWorld(db, c);
   return true;
 }
@@ -410,6 +439,7 @@ Json careerToJson(const CareerSave& c) {
   for (const auto& n : c.news) news.push_back(newsToJson(n));
   j["news"] = news;
   j["press"] = pressToJson(c.press);
+  if (!c.scenario.empty()) j["scenario"] = scenarioToJson(c.scenario);
   return j;
 }
 
@@ -501,6 +531,14 @@ bool careerFromJson(const Json& j, CareerSave& c, std::string* err) {
       if (!n.id.empty()) c.news.push_back(std::move(n));
     }
   if (const Json* p = jobj(j, "press")) c.press = pressFromJson(*p);
+  if (const Json* sc = jobj(j, "scenario")) {
+    std::string serr;
+    if (!scenarioFromJson(*sc, c.scenario, &serr)) {
+      if (err) *err = "O cenário desta carreira não pôde ser lido: " + serr;
+      return false;
+    }
+    if (c.scenario.id.empty()) c.scenario.id = "cenario";
+  }
   return true;
 }
 

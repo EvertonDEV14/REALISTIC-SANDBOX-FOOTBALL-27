@@ -918,6 +918,50 @@ std::vector<std::pair<std::string, int>> topScorers(const Competition& c, size_t
 // JSON
 // ---------------------------------------------------------------------------
 
+Json rulesToJson(const Rules& r) {
+  Json rules = Json::object();
+  rules["format"] = formatKey(r.format);
+  rules["legs"] = r.legs;
+  rules["groups"] = r.groups;
+  rules["qualifiers"] = r.qualifiers;
+  rules["knockoutLegs"] = r.knockoutLegs;
+  rules["finalLegs"] = r.finalLegs;
+  rules["awayGoals"] = r.awayGoals;
+  rules["extraTime"] = r.extraTime;
+  rules["pointsWin"] = r.pointsWin;
+  rules["pointsDraw"] = r.pointsDraw;
+  Json tb = Json::array();
+  for (TieBreak t : r.tieBreaks) tb.push_back(tieBreakKey(t));
+  rules["tieBreaks"] = tb;
+  rules["promoted"] = r.promoted;
+  rules["relegated"] = r.relegated;
+  return rules;
+}
+
+Rules rulesFromJson(const Json& r) {
+  Rules out;
+  if (!r.is_object()) return out;
+  out.format = formatFromKey(jstr(r, "format", "league")).value_or(Format::League);
+  out.legs = jint(r, "legs", 2);
+  out.groups = jint(r, "groups", 4);
+  out.qualifiers = jint(r, "qualifiers", 2);
+  out.knockoutLegs = jint(r, "knockoutLegs", 1);
+  out.finalLegs = jint(r, "finalLegs", 1);
+  out.awayGoals = jbool(r, "awayGoals", false);
+  out.extraTime = jbool(r, "extraTime", true);
+  out.pointsWin = jint(r, "pointsWin", 3);
+  out.pointsDraw = jint(r, "pointsDraw", 1);
+  if (const Json* tb = jarr(r, "tieBreaks")) {
+    out.tieBreaks.clear();
+    for (const Json& t : *tb)
+      if (t.is_string())
+        if (auto k = tieBreakFromKey(t.get<std::string>())) out.tieBreaks.push_back(*k);
+  }
+  out.promoted = jint(r, "promoted", 0);
+  out.relegated = jint(r, "relegated", 0);
+  return out;
+}
+
 Json toJson(const Competition& c) {
   Json j = Json::object();
   j["id"] = c.id;
@@ -926,23 +970,7 @@ Json toJson(const Competition& c) {
   j["kind"] = c.kind;
   j["country"] = c.country;
   j["tier"] = c.tier;
-  Json rules = Json::object();
-  rules["format"] = formatKey(c.rules.format);
-  rules["legs"] = c.rules.legs;
-  rules["groups"] = c.rules.groups;
-  rules["qualifiers"] = c.rules.qualifiers;
-  rules["knockoutLegs"] = c.rules.knockoutLegs;
-  rules["finalLegs"] = c.rules.finalLegs;
-  rules["awayGoals"] = c.rules.awayGoals;
-  rules["extraTime"] = c.rules.extraTime;
-  rules["pointsWin"] = c.rules.pointsWin;
-  rules["pointsDraw"] = c.rules.pointsDraw;
-  Json tb = Json::array();
-  for (TieBreak t : c.rules.tieBreaks) tb.push_back(tieBreakKey(t));
-  rules["tieBreaks"] = tb;
-  rules["promoted"] = c.rules.promoted;
-  rules["relegated"] = c.rules.relegated;
-  j["rules"] = rules;
+  j["rules"] = rulesToJson(c.rules);
   j["clubs"] = c.clubs;
   j["countries"] = c.countries;
   j["colors"] = Json::array({c.primary.toHex(), c.secondary.toHex()});
@@ -1021,26 +1049,7 @@ bool fromJson(const Json& j, Competition& c, std::string* err) {
   c.kind = jstr(j, "kind", "league");
   c.country = jstr(j, "country");
   c.tier = jint(j, "tier", 1);
-  if (const Json* r = jobj(j, "rules")) {
-    c.rules.format = formatFromKey(jstr(*r, "format", "league")).value_or(Format::League);
-    c.rules.legs = jint(*r, "legs", 2);
-    c.rules.groups = jint(*r, "groups", 4);
-    c.rules.qualifiers = jint(*r, "qualifiers", 2);
-    c.rules.knockoutLegs = jint(*r, "knockoutLegs", 1);
-    c.rules.finalLegs = jint(*r, "finalLegs", 1);
-    c.rules.awayGoals = jbool(*r, "awayGoals", false);
-    c.rules.extraTime = jbool(*r, "extraTime", true);
-    c.rules.pointsWin = jint(*r, "pointsWin", 3);
-    c.rules.pointsDraw = jint(*r, "pointsDraw", 1);
-    if (const Json* tb = jarr(*r, "tieBreaks")) {
-      c.rules.tieBreaks.clear();
-      for (const Json& t : *tb)
-        if (t.is_string())
-          if (auto k = tieBreakFromKey(t.get<std::string>())) c.rules.tieBreaks.push_back(*k);
-    }
-    c.rules.promoted = jint(*r, "promoted", 0);
-    c.rules.relegated = jint(*r, "relegated", 0);
-  }
+  if (const Json* r = jobj(j, "rules")) c.rules = rulesFromJson(*r);
   c.clubs = strings(j, "clubs");
   c.countries = strings(j, "countries");
   const std::vector<std::string> colors = strings(j, "colors");

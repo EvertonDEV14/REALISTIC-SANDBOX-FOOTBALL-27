@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <map>
+#include <optional>
 
 #include "app/App.hpp"
 #include "career/Career.hpp"
@@ -12,6 +13,8 @@
 #include "graphics/Text.hpp"
 #include "graphics/Theme.hpp"
 #include "menus/LoadingScreen.hpp"
+#include "scenario/Scenario.hpp"
+#include "scenario/ScenarioScreens.hpp"
 #include "ui/GameViews.hpp"
 #include "ui/Widgets.hpp"
 
@@ -19,22 +22,30 @@ namespace rsf {
 
 namespace {
 
-constexpr const char* kStepNames[] = {"Escolha a liga", "Escolha o clube", "Configure a carreira"};
+constexpr const char* kStepNames[] = {"Escolha o universo e a liga", "Escolha o clube", "Configure a carreira"};
 
 class NewCareerScreen : public Screen {
  public:
-  NewCareerScreen(int step, std::string clubId) : step_(std::clamp(step, 0, 2)), clubId_(std::move(clubId)) {}
+  NewCareerScreen(int step, std::string clubId, std::string scenarioId)
+      : step_(std::clamp(step, 0, 2)), clubId_(std::move(clubId)), wantedScenario_(std::move(scenarioId)) {}
   const char* name() const override { return "career-new"; }
   Backdrop backdrop() const override { return Backdrop::Hub; }
 
   void onEnter(App& app) override {
-    if (initialized_) return;
+    if (initialized_) {
+      // back from the scenario creator: the scenario may have changed
+      refreshScenarios(app);
+      return;
+    }
     initialized_ = true;
     const Database& db = app.db();
-    if (const Club* c = db.club(clubId_)) leagueId_ = c->leagueId;
-    if (leagueId_.empty() && !db.leagues().empty()) leagueId_ = db.leagues().front().id;
-    if (clubId_.empty() || !db.club(clubId_)) {
-      auto clubs = db.clubsInLeague(leagueId_);
+    refreshScenarios(app);
+    for (size_t i = 0; i < scenarios_.size(); ++i)
+      if (scenarios_[i].id == wantedScenario_) selectUniverse(app, static_cast<int>(i) + 1, false);
+    leagueId_ = leagueOfClub(db, clubId_);
+    if (leagueId_.empty() && !leagues(db).empty()) leagueId_ = leagues(db).front().id;
+    if (clubId_.empty() || !db.club(clubId_) || leagueOfClub(db, clubId_) != leagueId_) {
+      auto clubs = clubsOf(db, leagueId_);
       clubId_ = clubs.empty() ? std::string() : clubs.front()->id;
     }
     for (size_t i = 0; i < db.countries().size(); ++i) countryOrder_.push_back(i);
@@ -69,38 +80,180 @@ class NewCareerScreen : public Screen {
 
  private:
   // ---------------------------------------------------------------- step 1
+  // ---------------------------------------------------------------- the universe
+  // The game's (0) or one of the saved scenarios (1..): its leagues and clubs.
+  void refreshScenarios(App& app) {
+    scenarios_.clear();
+    for (const ScenarioSummary& s : app.scenarios().list())
+      if (s.compatible) scenarios_.push_back(s);
+    if (universe_ > 0) {
+      int found = 0;
+      for (size_t i = 0; i < scenarios_.size(); ++i)
+        if (scenario_ && scenarios_[i].id == scenario_->id) found = static_cast<int>(i) + 1;
+      selectUniverse(app, found, false);  // read again (or the game's, when it was deleted)
+    }
+  }
+
+  void selectUniverse(App& app, int index, bool resetChoice) {
+    const Database& db = app.db();
+    universe_ = std::clamp(index, 0, static_cast<int>(scenarios_.size()));
+    scenario_.reset();
+    scenarioLeagues_.clear();
+    scenarioProblems_.clear();
+    strengths_.clear();
+    if (universe_ > 0) {
+      Scenario s;
+      std::string err;
+      if (!app.scenarios().load(scenarios_[static_cast<size_t>(universe_ - 1)].id, s, &err)) {
+        app.error("Não foi possível abrir o cenário", err);
+        universe_ = 0;
+      } else {
+        for (const ScenarioLeague& l : s.leagues) scenarioLeagues_.push_back(scenario::asLeague(l));
+        scenarioProblems_ = scenario::problems(db, s);
+        scenario_ = std::move(s);
+      }
+    }
+    if (resetChoice || leagueOfClub(db, clubId_).empty()) {
+      const auto& ls = leagues(db);
+      leagueId_ = ls.empty() ? std::string() : ls.front().id;
+      auto clubs = clubsOf(db, leagueId_);
+      clubId_ = clubs.empty() ? std::string() : clubs.front()->id;
+      scroll_ = 0;
+      leagueList_ = {};
+    } else {
+      leagueId_ = leagueOfClub(db, clubId_);
+    }
+  }
+
+  const std::vector<League>& leagues(const Database& db) const { return scenario_ ? scenarioLeagues_ : db.leagues(); }
+
+  std::string leagueOfClub(const Database& db, const std::string& clubId) const {
+    if (scenario_) return scenario_->leagueOf(clubId);
+    const Club* c = db.club(clubId);
+    return c ? c->leagueId : std::string();
+  }
+
+  const League* universeLeague(const Database& db, const std::string& id) const {
+    for (const League& l : leagues(db))
+      if (l.id == id) return &l;
+    return nullptr;
+  }
+
+  std::vector<const Club*> clubsOf(const Database& db, const std::string& leagueId) const {
+    if (!scenario_) return db.clubsInLeague(leagueId);
+    std::vector<const Club*> out;
+    if (const ScenarioLeague* l = scenario_->league(leagueId))
+      for (const std::string& id : l->clubs)
+        if (const Club* c = db.club(id)) out.push_back(c);
+    std::sort(out.begin(), out.end(), [](const Club* a, const Club* b) { return utf8::fold(a->name) < utf8::fold(b->name); });
+    return out;
+  }
+
+  // ---------------------------------------------------------------- step 1
   void leagueStep(App& app) {
     Ui& u = ui();
     const Database& db = app.db();
-    const auto& leagues = db.leagues();
-    int n = static_cast<int>(leagues.size());
-    float gap = 40;
-    float w = std::min(520.0f, (canvas::kWidth - 2 * theme::margin - (n - 1) * gap) / std::max(1, n));
-    float total = n * w + (n - 1) * gap;
-    float x0 = (canvas::kWidth - total) / 2;
-    for (int i = 0; i < n; ++i) {
-      const League& l = leagues[static_cast<size_t>(i)];
-      Rectangle r{x0 + i * (w + gap), 236, w, 640};
-      WidgetId id = wid("nc.league", i);
-      if (l.id == leagueId_) u.setDefaultFocus(id);
-      bool focused = u.focusable(id, r);
-      if (u.activated(id, r)) {
-        u.cue(Cue::Confirm);
-        chooseLeague(db, l.id);
-      }
-      views::leagueCard(db, l, r, focused);
+    // the universe: the game's or a scenario
+    const std::string universe = scenario_ ? "Cenário: " + scenario_->name : std::string("Universo do jogo");
+    WidgetId uniId = wid("nc.universe");
+    if (const int d = widgets::selector(uniId, {64, 160 + 76, 1100, 60}, "Universo", universe, !scenarios_.empty())) {
+      const int m = static_cast<int>(scenarios_.size()) + 1;
+      selectUniverse(app, ((universe_ + d) % m + m) % m, true);
     }
-    drawWrapped("O modo carreira usa os clubes das ligas cadastradas. Os clubes criados na Personalização podem ser usados na "
-                "Partida Rápida.",
-                {x0, 900, total, 64}, ts(Face::Body, 24, theme::textMuted), 1.3f, HAlign::Center);
+    drawTextBox(scenarios_.empty() ? std::string("Crie cenários no Criador de Cenários (menu principal) para jogar em outros universos.")
+                                   : (scenario_ ? scenario::summary(*scenario_) : str::fmt("%zu cenário(s) salvo(s) disponível(is)", scenarios_.size())),
+                {1190, 236, 666, 60}, ts(Face::Body, 20, theme::textMuted), HAlign::Right, VAlign::Middle, 14);
+    if (scenario_ && !scenarioProblems_.empty()) {
+      scenarioBlocked(app);
+      return;
+    }
+    const auto& ls = leagues(db);
+    int n = static_cast<int>(ls.size());
+    if (n == 0) {
+      u.setDefaultFocus(uniId);
+      drawWrapped("Este universo não tem ligas.", {64, 340, 1792, 60}, ts(Face::Body, 26, theme::textSoft), 1.3f, HAlign::Center);
+      return;
+    }
+    if (n > 4) {
+      leagueListView(app, ls);
+    } else {
+      float gap = 40;
+      float w = std::min(520.0f, (canvas::kWidth - 2 * theme::margin - (n - 1) * gap) / std::max(1, n));
+      float total = n * w + (n - 1) * gap;
+      float x0 = (canvas::kWidth - total) / 2;
+      for (int i = 0; i < n; ++i) {
+        const League& l = ls[static_cast<size_t>(i)];
+        Rectangle r{x0 + i * (w + gap), 316, w, 570};
+        WidgetId id = wid("nc.league", i);
+        if (l.id == leagueId_) u.setDefaultFocus(id);
+        bool focused = u.focusable(id, r);
+        if (u.activated(id, r)) {
+          u.cue(Cue::Confirm);
+          chooseLeague(db, l.id);
+          return;
+        }
+        views::leagueCard(db, l, r, focused);
+      }
+    }
+    drawWrapped(scenario_ ? std::string("Neste cenário valem as ligas, os clubes, as divisões e as competições dele. As ligas e as competições "
+                                        "originais do jogo não mudam.")
+                          : std::string("O universo do jogo usa os clubes das ligas cadastradas. Para levar um clube criado por você à "
+                                        "carreira, coloque-o em uma liga no Criador de Cenários."),
+                {160, 910, 1600, 64}, ts(Face::Body, 23, theme::textMuted), 1.3f, HAlign::Center);
+  }
+
+  // many leagues (a scenario): one row each
+  void leagueListView(App& app, const std::vector<League>& ls) {
+    const Database& db = app.db();
+    Rectangle listR{64, 316, 1792, 570};
+    WidgetId id = wid("nc.leagues");
+    ui().setDefaultFocus(id);
+    auto res = widgets::list(id, listR, static_cast<int>(ls.size()), 96, leagueList_, [&](int i, Rectangle row, bool selected, bool focused) {
+      const League& l = ls[static_cast<size_t>(i)];
+      const bool hot = selected && focused;
+      Rectangle b{row.x, row.y + 3, row.width, row.height - 6};
+      draw::rounded(b, 8, hot ? theme::lime : (selected ? theme::panelLighter : theme::rowAlt));
+      const Color text = hot ? theme::textOnLime : theme::text;
+      const Color soft = hot ? Color{30, 40, 20, 255} : theme::textSoft;
+      drawLeagueBadge(l.shortName, theme::fromRgb(l.primary), theme::fromRgb(l.secondary), l.logoImage, {b.x + 14, b.y + 6, b.height - 12, b.height - 12});
+      const float tx = b.x + b.height + 18;
+      drawTextBox(l.name, {tx, b.y + 6, 900, 44}, ts(Face::Heading, 30, text), HAlign::Left, VAlign::Middle, 18);
+      drawTextBox(str::fmt("%dª divisão  •  %zu clubes  •  ", l.tier, l.clubs.size()) + db.countryName(l.country) + "  •  " + l.season,
+                  {tx, b.y + 50, 1200, 30}, ts(Face::Body, 20, soft), HAlign::Left, VAlign::Middle, 14);
+    });
+    if (res.activated >= 0) {
+      ui().cue(Cue::Confirm);
+      chooseLeague(db, ls[static_cast<size_t>(res.activated)].id);
+    }
+  }
+
+  // a scenario that is not ready: what is missing, and the way to fix it
+  void scenarioBlocked(App& app) {
+    Rectangle box{360, 330, 1200, 540};
+    widgets::panel(box);
+    drawIcon(Icon::Warning, {box.x + 40, box.y + 36, 64, 64}, theme::warning);
+    drawTextBox("Este cenário ainda não está pronto para uma carreira", {box.x + 124, box.y + 36, box.width - 164, 64},
+                ts(Face::Heading, 32, theme::text), HAlign::Left, VAlign::Middle, 20);
+    float y = box.y + 124;
+    for (size_t i = 0; i < scenarioProblems_.size() && i < 6; ++i) {
+      drawWrapped("• " + scenarioProblems_[i], {box.x + 48, y, box.width - 96, 50}, ts(Face::Body, 22, theme::textSoft), 1.25f);
+      y += 52;
+    }
+    if (scenarioProblems_.size() > 6)
+      drawTextBox(str::fmt("e mais %zu pendência(s).", scenarioProblems_.size() - 6), {box.x + 48, y, box.width - 96, 30},
+                  ts(Face::Body, 20, theme::textMuted), HAlign::Left);
+    WidgetId fix = wid("nc.fixscenario");
+    ui().setDefaultFocus(fix);
+    if (widgets::button(fix, {box.x + (box.width - 420) / 2, box.y + box.height - 96, 420, 66}, "Abrir no Criador de Cenários",
+                        {widgets::Style::Primary, Icon::Edit}))
+      app.push(makeScenarioEditorScreen(ScenarioStart::Open, scenario_->id));
   }
 
   void chooseLeague(const Database& db, const std::string& id) {
     if (leagueId_ != id) {
       leagueId_ = id;
-      const Club* c = db.club(clubId_);
-      if (!c || c->leagueId != id) {
-        auto clubs = db.clubsInLeague(id);
+      if (leagueOfClub(db, clubId_) != id) {
+        auto clubs = clubsOf(db, id);
         clubId_ = clubs.empty() ? std::string() : clubs.front()->id;
       }
       scroll_ = 0;
@@ -110,7 +263,11 @@ class NewCareerScreen : public Screen {
 
   const std::vector<ClubStrength>& strengths(const Database& db) {
     auto it = strengths_.find(leagueId_);
-    if (it == strengths_.end()) it = strengths_.emplace(leagueId_, leagueStrengthTable(db, leagueId_)).first;
+    if (it == strengths_.end()) {
+      std::vector<std::string> ids;
+      for (const Club* c : clubsOf(db, leagueId_)) ids.push_back(c->id);
+      it = strengths_.emplace(leagueId_, scenario_ ? leagueStrengthTable(db, ids) : leagueStrengthTable(db, leagueId_)).first;
+    }
     return it->second;
   }
 
@@ -118,7 +275,7 @@ class NewCareerScreen : public Screen {
   void clubStep(App& app) {
     Ui& u = ui();
     const Database& db = app.db();
-    auto clubs = db.clubsInLeague(leagueId_);
+    auto clubs = clubsOf(db, leagueId_);
     const auto& table = strengths(db);
     Rectangle grid{64, 236, 1180, 740};
     const int cols = 5;
@@ -294,7 +451,7 @@ class NewCareerScreen : public Screen {
     drawClubCrest(c, {x, y, 140, 140});
     float tx = x + 164, tw = w - 164;
     drawTextBox(utf8::upper(c.name), {tx, y + 12, tw, 56}, ts(Face::Display, 52, theme::text), HAlign::Left, VAlign::Middle, 30);
-    const League* l = db.league(c.leagueId);
+    const League* l = universeLeague(db, leagueId_);
     std::string comp = l ? l->name + " " + l->season : std::string("Liga não cadastrada");
     drawTextBox(comp, {tx, y + 72, tw, 30}, ts(Face::BodyMedium, 23, theme::textSoft), HAlign::Left, VAlign::Middle, 16);
     std::string mgr = str::trim(managerName_);
@@ -311,6 +468,7 @@ class NewCareerScreen : public Screen {
       std::string value;
     };
     std::vector<Row> rows;
+    rows.push_back({"Universo", scenario_ ? "Cenário: " + scenario_->name : std::string("O do jogo")});
     if (l && l->seasonStart) rows.push_back({"Início da temporada", l->seasonStart->longPt()});
     rows.push_back({"Objetivo da diretoria", boardObjectiveFor(std::max(1, rank), static_cast<int>(table.size()))});
     rows.push_back({"Exigência da diretoria", boardStrictnessLabel(strictness_)});
@@ -319,7 +477,7 @@ class NewCareerScreen : public Screen {
     for (const auto& row : rows) {
       drawTextBox(utf8::upper(row.label), {x, y, w, 24}, ts(Face::Label, 20, theme::textMuted), HAlign::Left);
       drawTextBox(row.value, {x, y + 24, w, 32}, ts(Face::BodySemi, 24, theme::text), HAlign::Left, VAlign::Middle, 16);
-      y += 70;
+      y += 62;
     }
     drawWrapped("O calendário da temporada é gerado pelo jogo para cada carreira e não corresponde à tabela oficial. Os valores "
                 "financeiros são estimativas do RSF27.",
@@ -342,6 +500,7 @@ class NewCareerScreen : public Screen {
     opt.managerNationality = nationality_;
     opt.clubId = clubId_;
     opt.boardStrictness = strictness_;
+    if (scenario_) opt.scenario = *scenario_;
     struct Job {
       int phase = 0;
       bool ok = false;
@@ -386,6 +545,13 @@ class NewCareerScreen : public Screen {
   int step_ = 0;
   bool initialized_ = false;
   std::string leagueId_, clubId_;
+  std::string wantedScenario_;
+  std::vector<ScenarioSummary> scenarios_;
+  int universe_ = 0;
+  std::optional<Scenario> scenario_;
+  std::vector<League> scenarioLeagues_;
+  std::vector<std::string> scenarioProblems_;
+  widgets::ListState leagueList_;
   std::map<std::string, std::vector<ClubStrength>> strengths_;
   float scroll_ = 0;
   std::string managerName_, saveName_, nationality_ = "BRA";
@@ -395,8 +561,8 @@ class NewCareerScreen : public Screen {
 
 }  // namespace
 
-std::unique_ptr<Screen> makeNewCareerScreen(int startStep, const std::string& clubId) {
-  return std::make_unique<NewCareerScreen>(startStep, clubId);
+std::unique_ptr<Screen> makeNewCareerScreen(int startStep, const std::string& clubId, const std::string& scenarioId) {
+  return std::make_unique<NewCareerScreen>(startStep, clubId, scenarioId);
 }
 
 }  // namespace rsf

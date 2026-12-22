@@ -17,6 +17,7 @@
 #include "graphics/Theme.hpp"
 #include "menus/SettingsScreen.hpp"
 #include "quickmatch/QuickMatchScreens.hpp"
+#include "scenario/ScenarioScreens.hpp"
 #include "tournament/TournamentScreens.hpp"
 #include "ui/Widgets.hpp"
 
@@ -36,19 +37,22 @@ const Entry kEntries[] = {
      "Monte um confronto entre clubes reais ou criados por você: escolha a liga, os dois clubes, os uniformes e as escalações.",
      "Jogue com teclado e mouse ou assista a uma partida CPU x CPU.", Icon::Ball},
     {"Modo Carreira",
-     "Assuma o comando de um clube do Brasileirão 2026, da Premier League 2026/27 ou da LaLiga 2026/27 e acompanhe elenco, calendário e finanças.",
+     "Assuma o comando de um clube do Brasileirão 2026, da Premier League 2026/27 ou da LaLiga 2026/27, ou de um universo criado por você, e acompanhe elenco, calendário e finanças.",
      "Crie uma nova carreira ou continue de onde parou.", Icon::Briefcase},
     {"Modo Torneio",
      "Jogue as ligas e as copas do jogo com os seus formatos ou crie o seu torneio: nome, troféu, formato, regras e participantes.",
      "Pontos corridos, mata-mata ou grupos + mata-mata, com clubes reais e criados por você.", Icon::Trophy},
+    {"Cenários",
+     "Crie universos alternativos para a carreira: ligas com os clubes que você quiser, divisões com acesso e rebaixamento e competições com os seus formatos.",
+     "Os cenários não alteram as ligas e as competições originais do jogo.", Icon::Grid},
     {"Personalização",
      "Edite clubes e jogadores, crie novos times e importe escudos, fotos, uniformes, músicas, hinos e sons.",
      "Tudo fica salvo na pasta saves/ e aparece automaticamente no jogo.", Icon::Palette},
     {"Configurações", "Ajuste vídeo, áudio, controles e as preferências de partida.", "Mudanças são salvas automaticamente.",
      Icon::Gear},
-    {"Sair", "Fechar o jogo.", "Suas configurações, edições, carreiras e torneios permanecem salvos.", Icon::Power},
+    {"Sair", "Fechar o jogo.", "Suas configurações, edições, carreiras, torneios e cenários permanecem salvos.", Icon::Power},
 };
-constexpr int kEntryCount = 6;
+constexpr int kEntryCount = 7;
 
 class MainMenuScreen : public Screen {
  public:
@@ -104,9 +108,10 @@ class MainMenuScreen : public Screen {
       case 0: app.push(makeQuickMatchLeagueScreen()); break;
       case 1: app.push(makeCareerMenuScreen()); break;
       case 2: app.push(makeTournamentMenuScreen()); break;
-      case 3: app.push(makeCustomizeMenuScreen()); break;
-      case 4: app.push(makeSettingsScreen()); break;
-      case 5: askQuit(app); break;
+      case 3: app.push(makeScenarioMenuScreen()); break;
+      case 4: app.push(makeCustomizeMenuScreen()); break;
+      case 5: app.push(makeSettingsScreen()); break;
+      case 6: askQuit(app); break;
       default: break;
     }
   }

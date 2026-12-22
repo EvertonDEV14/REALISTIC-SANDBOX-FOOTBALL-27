@@ -29,6 +29,8 @@
 #include "menus/ControlsScreen.hpp"
 #include "menus/SettingsScreen.hpp"
 #include "quickmatch/QuickMatchScreens.hpp"
+#include "scenario/Scenario.hpp"
+#include "scenario/ScenarioScreens.hpp"
 #include "tournament/Tournament.hpp"
 #include "tournament/TournamentScreens.hpp"
 #include "ui/Ui.hpp"
@@ -79,6 +81,67 @@ std::string sampleCareer(App& app) {
   std::string err;
   if (!createCareer(app.db(), opt, c, &err) || !app.careers().save(c, &err)) {
     log::error("Tour: carreira de exemplo: %s", err.c_str());
+    return {};
+  }
+  return c.id;
+}
+
+// Creates and saves the scenario of the scenario creator's screenshots: the
+// game's universe with the Brazilian league split in two divisions (the
+// best 12 above, the other 8 in "Série Prata", two going up and down).
+std::string sampleScenario(App& app) {
+  const Database& db = app.db();
+  Scenario s = scenario::fromGame(db, "Brasil com Série Prata");
+  s.description = "O universo do jogo com o Brasileirão em duas divisões, com acesso e rebaixamento.";
+  const std::string top = s.leagueOf("bra-flamengo");
+  if (top.empty()) {
+    log::error("Tour: cenário de exemplo: o Flamengo não está em nenhuma liga");
+    return {};
+  }
+  ScenarioLeague prata = scenario::newLeague(db, s, "Série Prata", "BRA");
+  prata.primary = {150, 156, 170};
+  prata.secondary = {24, 30, 52};
+  const std::string prataId = prata.id;
+  s.leagues.push_back(std::move(prata));
+  const std::vector<std::string> ranked = tournament::bySeed(db, s.league(top)->clubs);
+  for (size_t i = 12; i < ranked.size(); ++i) scenario::addClub(s, prataId, ranked[i]);
+  s.league(top)->below = prataId;
+  s.league(top)->relegated = 2;
+  for (ScenarioCup& c : s.cups)
+    if (c.origin == std::string(career::kNationalCupId) + ":BRA") c.sources.push_back({prataId, 0});
+  scenario::computeTiers(s);
+  std::string err;
+  if (!app.scenarios().save(s, &err)) {
+    log::error("Tour: cenário de exemplo: %s", err.c_str());
+    return {};
+  }
+  for (const std::string& p : scenario::problems(db, s)) log::error("Tour: cenário de exemplo: %s", p.c_str());
+  return s.id;
+}
+
+// A career in the sample scenario, with the strongest club of its second
+// division.
+std::string sampleScenarioCareer(App& app, const std::string& scenarioId) {
+  Scenario s;
+  std::string err;
+  if (!app.scenarios().load(scenarioId, s, &err)) {
+    log::error("Tour: carreira no cenário: %s", err.c_str());
+    return {};
+  }
+  const ScenarioLeague* second = nullptr;
+  for (const ScenarioLeague& l : s.leagues)
+    if (l.tier == 2) second = &l;
+  if (!second || second->clubs.empty()) {
+    log::error("Tour: carreira no cenário: sem segunda divisão");
+    return {};
+  }
+  NewCareerOptions opt;
+  opt.managerName = "Treinador RSF";
+  opt.clubId = tournament::bySeed(app.db(), second->clubs).front();
+  opt.scenario = s;
+  CareerSave c;
+  if (!createCareer(app.db(), opt, c, &err) || !app.careers().save(c, &err)) {
+    log::error("Tour: carreira no cenário: %s", err.c_str());
     return {};
   }
   return c.id;
@@ -346,6 +409,28 @@ class ScreenshotTour : public AppDriver {
         {"21zg2-torneio-rodada-mata-mata", [](App& a) { tourCommand(a, "tab", 0); }, 0.8f},
         {"21zh-torneio-campeao", [](App& a) { tourCommand(a, "simulate-all", 0); }, 3.0f},
         {"21zi-torneio-encerrado", [this](App& a) { a.resetTo(makeTournamentHubScreen(tournamentId_)); }, 0.8f},
+        // the scenario creator (Etapa 3, item 4) and a career in a scenario (item 2.7)
+        {"21zj-cenarios-menu", [this](App& a) { scenarioId_ = sampleScenario(a); a.resetTo(makeScenarioMenuScreen()); }, 0.8f},
+        {"21zk-cenario-geral", [this](App& a) { a.resetTo(makeScenarioEditorScreen(ScenarioStart::Open, scenarioId_, 0)); }, 0.8f},
+        {"21zl-cenario-ligas", [](App& a) { tourCommand(a, "league", 0); tourCommand(a, "tab", 1); }, 0.8f},
+        {"21zm-cenario-ligas-divisoes", [](App& a) { tourCommand(a, "leaguesub", 1); }, 0.8f},
+        {"21zn-cenario-segunda-divisao", [](App& a) { tourCommand(a, "league", 3); tourCommand(a, "leaguesub", 1); }, 0.8f},
+        {"21zo-cenario-clubes", [](App& a) { tourCommand(a, "league", 3); tourCommand(a, "source", 1); tourCommand(a, "tab", 2); }, 0.8f},
+        {"21zp-cenario-competicoes", [](App& a) { tourCommand(a, "cup", 0); tourCommand(a, "tab", 3); }, 0.8f},
+        {"21zq-cenario-competicao-regras", [](App& a) { tourCommand(a, "cupsub", 1); }, 0.8f},
+        {"21zr-cenario-participantes", [](App& a) { tourCommand(a, "league", 3); tourCommand(a, "cupsub", 2); }, 0.8f},
+        {"21zs-cenario-novo-do-jogo", [](App& a) { a.resetTo(makeScenarioEditorScreen(ScenarioStart::Game)); tourCommand(a, "tab", 1); }, 0.8f},
+        {"21zt-cenario-em-branco", [](App& a) { a.resetTo(makeScenarioEditorScreen(ScenarioStart::Blank)); tourCommand(a, "tab", 1); }, 0.8f},
+        {"21zu-carreira-nova-cenario", [this](App& a) { a.resetTo(makeNewCareerScreen(0, {}, scenarioId_)); }, 0.8f},
+        {"21zv-carreira-cenario-hub",
+         [this](App& a) { scenarioCareerId_ = sampleScenarioCareer(a, scenarioId_); a.resetTo(makeCareerHubScreen(scenarioCareerId_, CareerHubTab::Season)); },
+         1.0f},
+        {"21zw-carreira-cenario-acesso",
+         [this](App& a) {
+           playCareer(a, scenarioCareerId_, -1, true);
+           a.resetTo(makeCareerHubScreen(scenarioCareerId_, CareerHubTab::Central));
+         },
+         1.0f},
         {"22-personalizacao",
          [this](App& a) {
            samples_ = prepareSamples(a);
@@ -773,6 +858,7 @@ class ScreenshotTour : public AppDriver {
   std::filesystem::path dir_;
   std::string careerId_;
   std::string tournamentId_;
+  std::string scenarioId_, scenarioCareerId_;
   std::string introBefore_;
   bool introSaved_ = false;
   TourSamples samples_;
