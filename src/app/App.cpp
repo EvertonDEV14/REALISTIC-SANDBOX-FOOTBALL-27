@@ -48,7 +48,7 @@ std::string timestampForFile() {
 }
 }  // namespace
 
-App::App(AppPaths paths, AppOptions options) : paths_(std::move(paths)), options_(std::move(options)), careers_(paths_) {}
+App::App(AppPaths paths, AppOptions options) : paths_(std::move(paths)), options_(std::move(options)), careers_(paths_), tournaments_(paths_.tournaments()) {}
 
 App::~App() {
   dialogs_.clear();

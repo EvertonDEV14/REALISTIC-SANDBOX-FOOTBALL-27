@@ -663,6 +663,94 @@ void main() {
 }
 )";
 
+// ---------------------------------------------------------------------------
+// Metal: the trophies (official Etapa 3, items 3.2 and 5.2). Polished and
+// satin metal reflecting a procedural photo studio (a bright sky gradient,
+// softboxes and strip lights, a dark floor), Schlick's Fresnel and the key
+// light's highlight; painted parts (the ribbons, the bands, the stone of
+// the base) are dielectric. uv2.x = metalness (0..1), uv2.y = roughness.
+// uEnvTint tints the studio (the stadium's light at night, warmer by day).
+// ---------------------------------------------------------------------------
+const char* kMetalVs = R"(
+ATTR vec3 vertexPosition;
+ATTR vec2 vertexTexCoord2;
+ATTR vec3 vertexNormal;
+ATTR vec4 vertexColor;
+uniform mat4 mvp;
+uniform mat4 matModel;
+uniform mat4 matNormal;
+VARY vec3 vPos;
+VARY vec3 vNrm;
+VARY vec4 vCol;
+VARY vec2 vMat;
+void main() {
+  vec4 wp = matModel * vec4(vertexPosition, 1.0);
+  vPos = wp.xyz;
+  vNrm = normalize((matNormal * vec4(vertexNormal, 0.0)).xyz);
+  vCol = vertexColor;
+  vMat = vertexTexCoord2;
+  gl_Position = mvp * vec4(vertexPosition, 1.0);
+}
+)";
+
+const char* kMetalFs = R"(
+VARY vec3 vPos;
+VARY vec3 vNrm;
+VARY vec4 vCol;
+VARY vec2 vMat;
+uniform vec4 colDiffuse;
+uniform vec3 uEnvTint;
+uniform float uEnvSpin;
+LIGHT_FNS
+float softbox(vec3 d, vec3 at, float size, float rough) {
+  float w = size + rough * 0.45;
+  return smoothstep(1.0 - w, 1.0 - w * 0.35, dot(d, normalize(at)));
+}
+vec3 studio(vec3 d, float rough) {
+  float y = d.y;
+  float a = atan(d.x, d.z) + uEnvSpin;
+  // a white sweep: a bright sky gradient and a grey floor
+  vec3 sky = mix(vec3(0.52, 0.55, 0.60), vec3(1.0, 1.0, 1.02), smoothstep(-0.05, 0.85, y));
+  vec3 grd = mix(vec3(0.15, 0.15, 0.16), vec3(0.42, 0.42, 0.44), smoothstep(-0.9, -0.02, y));
+  vec3 c = mix(grd, sky, smoothstep(-0.03 - rough * 0.2, 0.03 + rough * 0.2, y));
+  // black flags beside the set: the dark bands that draw the shape
+  float flags = pow(0.5 + 0.5 * cos(a * 2.0 + 1.2), mix(10.0, 3.0, rough));
+  c *= 1.0 - 0.86 * flags * smoothstep(-0.4, 0.1, y);
+  // the horizon's bright line
+  c += vec3(0.30, 0.29, 0.27) * exp(-abs(y) * mix(36.0, 5.0, rough));
+  // the key softbox (front left, high), the fill (right) and the rim (back)
+  c += vec3(2.4, 2.3, 2.1) * softbox(d, vec3(-0.65, 0.55, 0.55), 0.035, rough);
+  c += vec3(1.0, 1.05, 1.15) * softbox(d, vec3(0.85, 0.2, 0.4), 0.05, rough);
+  c += vec3(1.5, 1.5, 1.5) * softbox(d, vec3(0.1, 0.35, -1.0), 0.04, rough);
+  // vertical strip lights around: the stripes that make polished metal read as metal
+  float strips = pow(0.5 + 0.5 * cos(a * 3.0), mix(70.0, 5.0, rough));
+  c += vec3(0.85) * strips * smoothstep(-0.15, 0.25, y) * (1.0 - smoothstep(0.75, 0.98, y));
+  return c * uEnvTint;
+}
+void main() {
+  vec3 n = normalize(vNrm);
+  vec3 v = normalize(uViewPos - vPos);
+  if (dot(n, v) < 0.0) n = -n;
+  vec3 base = (vCol * colDiffuse).rgb;
+  float metal = clamp(vMat.x, 0.0, 1.0);
+  float rough = clamp(vMat.y, 0.02, 1.0);
+  vec3 r = reflect(-v, n);
+  float nv = max(dot(n, v), 0.0);
+  vec3 f0 = mix(vec3(0.04), base, metal);
+  vec3 fres = f0 + (vec3(1.0) - f0) * pow(1.0 - nv, 5.0) * (1.0 - rough * 0.75);
+  vec3 env = studio(r, rough);
+  // a dielectric's reflection is dimmer where it is rough
+  vec3 spec = env * fres * mix(1.0, 0.35, (1.0 - metal) * rough);
+  vec3 h = normalize(v - uSunDir);
+  spec += uSunColor * pow(max(dot(n, h), 0.0), mix(500.0, 24.0, rough)) * fres * 2.2;
+  vec3 diffuse = lightDiffuse(base, n) * (1.0 - metal) * (1.0 - fres * 0.5);
+  vec3 c = diffuse + spec;
+  // a soft shoulder: the highlights bloom to white without clipping the colour
+  c = vec3(1.0) - exp(-c * 1.6);
+  FRAG = vec4(applyFog(c, vPos), colDiffuse.a * vCol.a);
+}
+)";
+
 // Flat color (ground shadow pass, blob shadows, helpers).
 const char* kFlatVs = R"(
 ATTR vec3 vertexPosition;
@@ -721,6 +809,7 @@ bool ShaderLib::init(std::string* warning) {
   load("crowd", kCrowdVs, kCrowdFs, crowd);
   load("sky", kSkyVs, kSkyFs, sky);
   load("flat", kFlatVs, kFlatFs, flat);
+  load("metal", kMetalVs, kMetalFs, metal);
 
   lightLocs(lit, litU.l);
   litU.alphaCut = gfx::uniform(lit, "uAlphaCut");
@@ -787,6 +876,10 @@ bool ShaderLib::init(std::string* warning) {
     crowdU.instD = rlGetLocationAttrib(crowd.id, "instD");
   }
 
+  lightLocs(metal, metalU.l);
+  metalU.envTint = gfx::uniform(metal, "uEnvTint");
+  metalU.envSpin = gfx::uniform(metal, "uEnvSpin");
+
   skyU.zenith = gfx::uniform(sky, "uZenith");
   skyU.horizon = gfx::uniform(sky, "uHorizon");
   skyU.ground = gfx::uniform(sky, "uGround");
@@ -803,13 +896,15 @@ bool ShaderLib::init(std::string* warning) {
   gfx::setFloat(lit, litU.emitBoost, 1.0f);
   gfx::setFloat(lit, litU.cords, 0.0f);
   gfx::setFloat(player, playerU.rim, 0.6f);
+  gfx::setVec3(metal, metalU.envTint, Vector3{1.0f, 1.0f, 1.0f});
+  gfx::setFloat(metal, metalU.envSpin, 0.0f);
   ready_ = true;
   if (!ok && warning) *warning = "Alguns efeitos gráficos não são suportados pelo driver; usando modo de compatibilidade.";
   return ok;
 }
 
 void ShaderLib::shutdown() {
-  for (Shader* s : {&lit, &pitch, &player, &crowd, &sky, &flat}) gfx::unloadShader(*s);
+  for (Shader* s : {&lit, &pitch, &player, &crowd, &sky, &flat, &metal}) gfx::unloadShader(*s);
   ready_ = false;
   degraded_ = false;
 }
@@ -819,6 +914,7 @@ void ShaderLib::applyEnvironment(const Environment& e) {
   applyLight(pitch, pitchU.l, e);
   applyLight(player, playerU.l, e);
   applyLight(crowd, crowdU.l, e);
+  applyLight(metal, metalU.l, e);
   gfx::setFloat(pitch, pitchU.wet, e.wet);
   gfx::setFloat(crowd, crowdU.time, e.time);
   gfx::setFloat(sky, skyU.time, e.time);

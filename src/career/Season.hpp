@@ -20,6 +20,7 @@
 
 namespace rsf {
 class Database;
+struct Stadium;
 }
 
 namespace rsf::career {
@@ -28,6 +29,20 @@ inline constexpr const char* kNationalCupId = "copa-nacional";
 inline constexpr const char* kInternationalCupId = "copa-internacional";
 inline constexpr const char* kNationalCupName = "Copa Nacional";
 inline constexpr const char* kInternationalCupName = "Copa Internacional de Clubes RSF27";
+
+// ---- the competitions' models (the career's and the tournament mode's) ----
+// The criteria that separate clubs level on points in a country's league.
+std::vector<comp::TieBreak> leagueTieBreaks(const std::string& country);
+// The bottom zone shown in a league's table (the data has no lower divisions).
+int relegationZone(const std::string& country, int clubs);
+// The `rank`-th biggest stadium of a country ("": of the universe), or nullptr.
+const Stadium* biggestStadium(const Database& db, const std::string& country, int rank = 0);
+// The national cup of a country (its name, colours, trophy, rules and the
+// final's stadium); the clubs, the seed and the dates are left to the caller.
+void nationalCupModel(const Database& db, const std::string& country, comp::Competition& N);
+// The international cup for `clubs` clubs (groups + knockout), its final at
+// the `venueRank`-th biggest stadium of the universe.
+void internationalCupModel(const Database& db, int clubs, int venueRank, comp::Competition& I);
 
 // ---- strengths ----
 // The strength a simulated match uses: the best XI of the squad in the

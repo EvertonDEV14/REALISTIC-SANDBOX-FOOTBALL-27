@@ -11,13 +11,13 @@
 #include "graphics/Text.hpp"
 #include "graphics/Theme.hpp"
 #include "leagues/Database.hpp"
+#include "ui/CompetitionViews.hpp"
 
 namespace rsf::hub {
 
 namespace {
 
-const Color kZoneUp{76, 141, 255, 255};
-const Color kZoneDown{226, 72, 72, 255};
+using compview::kZoneDown;
 
 Color compColor(const comp::Competition& k) {
   if (k.kind == "league") return theme::limeText;
@@ -105,230 +105,10 @@ void fixturesPanel(App& app, State& s, Rectangle r) {
 }  // namespace
 
 std::vector<comp::Row> shownTable(const Database& db, const comp::Competition& k, int stage, int group) {
-  std::vector<comp::Row> rows = comp::standings(k, stage, group);
-  bool any = false;
-  for (const comp::Row& r : rows) any = any || r.played > 0;
-  if (!any) {
-    // nobody has played yet: the clubs in alphabetical order (no draw of lots)
-    auto name = [&](const std::string& id) {
-      const Club* c = db.club(id);
-      return c ? c->name : id;
-    };
-    std::sort(rows.begin(), rows.end(), [&](const comp::Row& a, const comp::Row& b) { return name(a.club) < name(b.club); });
-  }
-  return rows;
+  return compview::shownTable(db, k, stage, group);
 }
 
 namespace {
-
-// A table (a league or a group), the club highlighted, the zones marked.
-void drawTable(const Database& db, const CareerSave& c, Rectangle r, const std::vector<comp::Row>& table, int up, int down,
-               widgets::ListState* st, WidgetId id, float maxRow) {
-  struct Col {
-    const char* label;
-    float w;
-  };
-  const bool wide = r.width > 700;
-  const Col all[] = {{"J", 46}, {"V", 46}, {"E", 46}, {"D", 46}, {"GP", 50}, {"GC", 50}, {"SG", 56}, {"PTS", 64}};
-  const Col slim[] = {{"J", 40}, {"SG", 50}, {"PTS", 56}};
-  const Col* cols = wide ? all : slim;
-  const size_t ncols = wide ? std::size(all) : std::size(slim);
-  float colsW = 0;
-  for (size_t k = 0; k < ncols; ++k) colsW += cols[k].w;
-  Rectangle head{r.x, r.y, r.width, 32};
-  draw::rect(head, Color{12, 16, 30, 220});
-  auto value = [&](const comp::Row& sr, const char* label) -> std::string {
-    const std::string l = label;
-    if (l == "J") return std::to_string(sr.played);
-    if (l == "V") return std::to_string(sr.won);
-    if (l == "E") return std::to_string(sr.drawn);
-    if (l == "D") return std::to_string(sr.lost);
-    if (l == "GP") return std::to_string(sr.goalsFor);
-    if (l == "GC") return std::to_string(sr.goalsAgainst);
-    if (l == "SG") return sr.goalDifference() == 0 ? std::string("0") : str::fmt("%+d", sr.goalDifference());
-    return std::to_string(sr.points);
-  };
-  auto drawCols = [&](Rectangle row, const comp::Row* sr, Color color, bool header) {
-    float x = row.x + row.width - colsW - 10;
-    for (size_t k = 0; k < ncols; ++k) {
-      const bool pts = k + 1 == ncols;
-      drawTextBox(header ? std::string(cols[k].label) : value(*sr, cols[k].label), {x, row.y, cols[k].w, row.height},
-                  ts(header || pts ? Face::Heading : Face::BodySemi, header ? 18 : 20, color), HAlign::Center);
-      x += cols[k].w;
-    }
-  };
-  drawTextBox("#", {head.x + 4, head.y, 36, head.height}, ts(Face::Heading, 18, theme::textMuted), HAlign::Center);
-  drawTextBox("CLUBE", {head.x + 50, head.y, 300, head.height}, ts(Face::Heading, 18, theme::textMuted), HAlign::Left);
-  drawCols(head, nullptr, theme::textMuted, true);
-  Rectangle listR{r.x, head.y + head.height + 3, r.width, r.y + r.height - head.y - head.height - 3};
-  const float rowH = std::max(26.0f, std::min(maxRow, listR.height / std::max<size_t>(1, table.size())));
-  auto drawRow = [&](int i, Rectangle row, bool selected, bool focused) {
-    const comp::Row& sr = table[static_cast<size_t>(i)];
-    const bool mine = sr.club == c.clubId;
-    const bool hot = selected && focused;
-    Color fill = hot ? theme::lime : (mine ? Color{225, 242, 92, 34} : (i % 2 ? theme::rowAlt : Color{22, 28, 44, 200}));
-    draw::rect({row.x, row.y, row.width, row.height - 1}, fill);
-    const int n = static_cast<int>(table.size());
-    if (i < up) draw::rect({row.x, row.y, 4, row.height - 1}, kZoneUp);
-    else if (down > 0 && i >= n - down) draw::rect({row.x, row.y, 4, row.height - 1}, kZoneDown);
-    else if (mine && !hot) draw::rect({row.x, row.y, 4, row.height - 1}, theme::lime);
-    Color text = hot ? theme::textOnLime : (mine ? theme::lime : theme::text);
-    drawTextBox(std::to_string(i + 1), {row.x + 4, row.y, 36, row.height}, ts(Face::Heading, 20, text), HAlign::Center);
-    const Club* club = db.club(sr.club);
-    float cs = row.height - 8;
-    if (club) drawClubCrest(*club, {row.x + 48, row.y + 4, cs, cs});
-    drawTextBox(club ? club->name : sr.club, {row.x + 56 + cs, row.y, row.width - colsW - 76 - cs, row.height},
-                ts(mine ? Face::BodyBold : Face::BodySemi, 20, text), HAlign::Left, VAlign::Middle, 13);
-    drawCols(row, &sr, text, false);
-  };
-  if (st) {
-    widgets::list(id, listR, static_cast<int>(table.size()), rowH, *st, drawRow);
-  } else {
-    for (size_t i = 0; i < table.size(); ++i) drawRow(static_cast<int>(i), {listR.x, listR.y + i * rowH, listR.width, rowH}, false, false);
-  }
-}
-
-// "2 x 1", or both legs and the aggregate, or the date still to come
-std::string tieScore(const comp::Competition& k, int stage, int tie, const comp::Tie& t) {
-  std::vector<const comp::Fixture*> legs;
-  for (const comp::Fixture& f : k.fixtures)
-    if (f.stage == stage && f.tie == tie) legs.push_back(&f);
-  std::sort(legs.begin(), legs.end(), [](const comp::Fixture* a, const comp::Fixture* b) { return a->leg < b->leg; });
-  if (legs.empty()) return t.bye() ? "folga" : "";
-  std::string out;
-  int aggA = 0, aggB = 0;
-  bool allPlayed = true;
-  for (const comp::Fixture* f : legs) {
-    if (!out.empty()) out += "  ";
-    if (!f->played) {
-      out += f->date.br().substr(0, 5);
-      allPlayed = false;
-      continue;
-    }
-    // from the point of view of a (the first club shown)
-    const int ga = f->home == t.a ? f->hg : f->ag, gb = f->home == t.a ? f->ag : f->hg;
-    aggA += ga;
-    aggB += gb;
-    out += str::fmt("%d-%d", ga, gb);
-    if (f->penalties) out += str::fmt(" (p %d-%d)", f->home == t.a ? f->hp : f->ap, f->home == t.a ? f->ap : f->hp);
-  }
-  if (legs.size() > 1 && allPlayed) out += str::fmt("  [%d-%d]", aggA, aggB);
-  return out;
-}
-
-void knockoutView(App& app, State& s, const comp::Competition& k, Rectangle r, bool groupsToo) {
-  const Database& db = app.db();
-  const CareerSave& c = s.career;
-  struct Item {
-    int stage = -1, tie = -1;  // tie -1: the stage's header; -2: the byes' caption
-    std::vector<std::string> byes;  // a row of clubs with a bye
-  };
-  std::vector<Item> items;
-  for (size_t st = 0; st < k.stages.size(); ++st) {
-    const comp::Stage& stage = k.stages[st];
-    if (stage.kind != comp::StageKind::Knockout) continue;
-    items.push_back({static_cast<int>(st), -1, {}});
-    if (!stage.drawn) continue;
-    std::vector<std::string> byes;
-    for (size_t t = 0; t < stage.ties.size(); ++t) {
-      if (stage.ties[t].bye()) byes.push_back(stage.ties[t].a);
-      else items.push_back({static_cast<int>(st), static_cast<int>(t), {}});
-    }
-    if (byes.empty()) continue;
-    items.push_back({static_cast<int>(st), -2, {}});
-    for (size_t b = 0; b < byes.size(); b += 3)
-      items.push_back({static_cast<int>(st), -3, std::vector<std::string>(byes.begin() + static_cast<std::ptrdiff_t>(b),
-                                                                          byes.begin() + static_cast<std::ptrdiff_t>(std::min(byes.size(), b + 3)))});
-  }
-  (void)groupsToo;
-  widgets::list(wid("hub.t.cup"), r, static_cast<int>(items.size()), 44, s.cupList, [&](int i, Rectangle row, bool selected, bool focused) {
-    const Item& it = items[static_cast<size_t>(i)];
-    const comp::Stage& stage = k.stages[static_cast<size_t>(it.stage)];
-    const bool hot = selected && focused;
-    if (it.tie == -2) {
-      int n = 0;
-      for (const comp::Tie& t : stage.ties) n += t.bye() ? 1 : 0;
-      drawTextBox(str::fmt("COM FOLGA NESTA FASE (%d): ENTRAM NA SEGUINTE", n), {row.x + 14, row.y, row.width - 28, row.height},
-                  ts(Face::Heading, 18, hot ? theme::lime : theme::textMuted), HAlign::Left);
-      return;
-    }
-    if (it.tie == -3) {
-      draw::rect({row.x, row.y, row.width, row.height - 1}, hot ? theme::lime : Color{22, 28, 44, 200});
-      const float cw = row.width / 3.0f, cs = row.height - 14;
-      for (size_t b = 0; b < it.byes.size(); ++b) {
-        const std::string& id = it.byes[b];
-        const Club* cl = db.club(id);
-        const bool mine = id == c.clubId;
-        const float x = row.x + 10 + static_cast<float>(b) * cw;
-        if (cl) drawClubCrest(*cl, {x, row.y + 7, cs, cs});
-        drawTextBox(cl ? cl->name : id, {x + cs + 8, row.y, cw - cs - 22, row.height},
-                    ts(mine ? Face::BodyBold : Face::BodySemi, 18, hot ? theme::textOnLime : (mine ? theme::lime : theme::textSoft)),
-                    HAlign::Left, VAlign::Middle, 12);
-      }
-      return;
-    }
-    if (it.tie < 0) {
-      draw::rect({row.x, row.y + 2, row.width, row.height - 4}, hot ? theme::lime : Color{12, 16, 30, 230});
-      std::string right = stage.drawn ? (stage.legs >= 2 ? std::string("ida e volta") : std::string("jogo único")) : std::string("a sortear");
-      if (!stage.dates.empty()) right += "  •  " + stage.dates.front().br();
-      drawTextBox(utf8::upper(stage.name), {row.x + 14, row.y, row.width * 0.6f, row.height}, ts(Face::Heading, 22, hot ? theme::textOnLime : theme::cyan),
-                  HAlign::Left);
-      drawTextBox(right, {row.x + row.width * 0.5f, row.y, row.width * 0.5f - 14, row.height},
-                  ts(Face::BodySemi, 18, hot ? theme::textOnLime : theme::textSoft), HAlign::Right);
-      return;
-    }
-    const comp::Tie& t = stage.ties[static_cast<size_t>(it.tie)];
-    const bool mine = t.a == c.clubId || t.b == c.clubId;
-    Color fill = hot ? theme::lime : (mine ? Color{225, 242, 92, 34} : (i % 2 ? theme::rowAlt : Color{22, 28, 44, 200}));
-    draw::rect({row.x, row.y, row.width, row.height - 1}, fill);
-    const float cs = row.height - 12, mid = row.x + row.width / 2;
-    auto side = [&](const std::string& id, bool left) {
-      if (id.empty()) return;
-      const Club* cl = db.club(id);
-      const bool winner = t.winner == id;
-      Color tc = hot ? theme::textOnLime : (winner ? theme::lime : (t.decided() ? theme::textMuted : theme::text));
-      const float bx = left ? row.x + 10 : row.x + row.width - 10 - cs;
-      if (cl) drawClubCrest(*cl, {bx, row.y + 6, cs, cs});
-      const float nx = left ? bx + cs + 8 : mid + 110;
-      drawTextBox(cl ? cl->name : id, {nx, row.y, mid - 110 - (left ? nx : row.x + 10 + cs + 8) + (left ? 0 : mid - 110), row.height},
-                  ts(winner ? Face::BodyBold : Face::BodySemi, 19, tc), left ? HAlign::Left : HAlign::Right, VAlign::Middle, 12);
-    };
-    // names: the left one up to the middle, the right one from the middle
-    {
-      const Club* ca = db.club(t.a);
-      const bool wa = t.winner == t.a;
-      Color ta = hot ? theme::textOnLime : (wa ? theme::lime : (t.decided() ? theme::textMuted : theme::text));
-      if (ca) drawClubCrest(*ca, {row.x + 10, row.y + 6, cs, cs});
-      drawTextBox(ca ? ca->name : t.a, {row.x + 18 + cs, row.y, mid - 120 - row.x - 18 - cs, row.height},
-                  ts(wa ? Face::BodyBold : Face::BodySemi, 19, ta), HAlign::Left, VAlign::Middle, 12);
-    }
-    if (!t.bye()) {
-      const Club* cb = db.club(t.b);
-      const bool wb = t.winner == t.b;
-      Color tb = hot ? theme::textOnLime : (wb ? theme::lime : (t.decided() ? theme::textMuted : theme::text));
-      if (cb) drawClubCrest(*cb, {row.x + row.width - 10 - cs, row.y + 6, cs, cs});
-      drawTextBox(cb ? cb->name : t.b, {mid + 120, row.y, row.x + row.width - 18 - cs - mid - 120, row.height},
-                  ts(wb ? Face::BodyBold : Face::BodySemi, 19, tb), HAlign::Right, VAlign::Middle, 12);
-    }
-    (void)side;
-    drawTextBox(tieScore(k, it.stage, it.tie, t), {mid - 115, row.y, 230, row.height},
-                ts(Face::Heading, 18, hot ? theme::textOnLime : theme::text), HAlign::Center, VAlign::Middle, 12);
-  });
-}
-
-void groupsView(App& app, State& s, const comp::Competition& k, Rectangle r) {
-  const Database& db = app.db();
-  const comp::Stage& g = k.stages.front();
-  const int n = static_cast<int>(g.groups.size());
-  const int cols = 2, rows = (n + 1) / 2;
-  const float gap = 12, w = (r.width - gap) / cols, h = (r.height - gap * (rows - 1)) / rows;
-  for (int i = 0; i < n; ++i) {
-    Rectangle cell{r.x + (i % cols) * (w + gap), r.y + (i / cols) * (h + gap), w, h};
-    drawTextBox(str::fmt("GRUPO %c", 'A' + i), {cell.x + 6, cell.y, cell.width, 28}, ts(Face::Heading, 20, theme::cyan), HAlign::Left);
-    drawTable(db, s.career, {cell.x, cell.y + 30, cell.width, cell.height - 30}, shownTable(db, k, 0, i), k.rules.qualifiers, 0, nullptr,
-              WidgetId{}, 34);
-  }
-}
 
 void historyView(App& app, State& s, Rectangle r) {
   const Database& db = app.db();
@@ -401,8 +181,8 @@ void competitionPanel(App& app, State& s, Rectangle r) {
     if (k.rules.promoted > 0) legend += str::fmt("Azul: vagas na Copa Internacional (%d)", k.rules.promoted);
     if (k.rules.relegated > 0)
       legend += (legend.empty() ? "" : "   ") + str::fmt("Vermelho: zona de rebaixamento (%d; sem segunda divisão nos dados)", k.rules.relegated);
-    drawTable(app.db(), c, {body.x, body.y, body.width, body.height - 30}, shownTable(app.db(), k, 0, 0), k.rules.promoted, k.rules.relegated,
-              &s.tableList, wid("hub.t.table"), 32);
+    compview::table(app.db(), {c.clubId}, {body.x, body.y, body.width, body.height - 30}, shownTable(app.db(), k, 0, 0), k.rules.promoted,
+                    k.rules.relegated, &s.tableList, wid("hub.t.table"), 32);
     drawTextBox(legend, {body.x + 4, body.y + body.height - 26, body.width - 8, 26}, ts(Face::Body, 17, theme::textMuted), HAlign::Left,
                 VAlign::Middle, 12);
     return;
@@ -419,11 +199,11 @@ void competitionPanel(App& app, State& s, Rectangle r) {
     widgets::tabs(wid("hub.t.mode"), {body.x, body.y, 420, 46}, modes, mode);
     s.cupView = mode;
     Rectangle inner{body.x, body.y + 54, body.width, body.height - 54};
-    if (mode == 0) groupsView(app, s, k, inner);
-    else knockoutView(app, s, k, inner, true);
+    if (mode == 0) compview::groups(app.db(), {c.clubId}, k, inner);
+    else compview::knockout(app.db(), {c.clubId}, k, inner, s.cupList, wid("hub.t.cup"));
     return;
   }
-  knockoutView(app, s, k, body, false);
+  compview::knockout(app.db(), {c.clubId}, k, body, s.cupList, wid("hub.t.cup"));
 }
 
 }  // namespace

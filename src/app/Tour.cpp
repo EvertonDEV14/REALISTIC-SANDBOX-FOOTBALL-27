@@ -29,6 +29,8 @@
 #include "menus/ControlsScreen.hpp"
 #include "menus/SettingsScreen.hpp"
 #include "quickmatch/QuickMatchScreens.hpp"
+#include "tournament/Tournament.hpp"
+#include "tournament/TournamentScreens.hpp"
 #include "ui/Ui.hpp"
 
 namespace rsf {
@@ -43,6 +45,29 @@ std::shared_ptr<MatchSetup> sampleMatch(App& app, const char* home, const char* 
   m->away.clubId = away;
   prepareMatchDefaults(app.db(), *m, app.settings());
   return m;
+}
+
+// Creates and saves a tournament used by the tournament hub's screenshots:
+// the game's international cup (groups + knockout), the strongest club of
+// the cup controlled by the player.
+std::string sampleTournament(App& app) {
+  TournamentSave t;
+  for (const tournament::Preset& p : tournament::presets(app.db()))
+    if (p.key == "copa-internacional") {
+      t.preset = p.key;
+      t.comp = p.comp;
+    }
+  if (t.comp.clubs.empty()) {
+    log::error("Tour: torneio de exemplo: a copa internacional não tem clubes");
+    return {};
+  }
+  t.humanClubs = {t.comp.clubs.front()};
+  std::string err;
+  if (!tournament::create(app.db(), t, &err) || !app.tournaments().save(t, &err)) {
+    log::error("Tour: torneio de exemplo: %s", err.c_str());
+    return {};
+  }
+  return t.id;
 }
 
 // Creates and saves a career used by the hub screenshots.
@@ -300,6 +325,27 @@ class ScreenshotTour : public AppDriver {
         {"21r-hub-escritorio-nova-temporada", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Office)); }, 0.8f},
         {"21s-hub-patrocinios-nova-temporada", [](App& a) { tourCommand(a, "office-view", 1); }, 0.8f},
         {"21t-hub-treinos-nova-temporada", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Development)); }, 0.8f},
+        // the tournament mode (official Etapa 3, item 3): the menu, the
+        // creator's tabs (a model of the game applied, its 3D trophy), a
+        // groups + knockout tournament played round by round to the champion
+        {"21u-torneio-menu", [this](App& a) { tournamentId_ = sampleTournament(a); a.resetTo(makeTournamentMenuScreen()); }, 0.8f},
+        {"21v-torneio-criador-modelos", [](App& a) { a.resetTo(makeTournamentCreatorScreen({}, 0)); }, 0.8f},
+        {"21w-torneio-criador-identidade", [](App& a) { tourCommand(a, "preset", -1); tourCommand(a, "tab", 1); }, 1.5f},
+        {"21x-torneio-criador-regras", [](App& a) { tourCommand(a, "tab", 2); }, 0.8f},
+        {"21y-torneio-criador-participantes", [](App& a) { tourCommand(a, "source", 1); tourCommand(a, "tab", 3); }, 0.8f},
+        {"21z-torneio-criador-final", [](App& a) { tourCommand(a, "tab", 4); }, 0.8f},
+        {"21za-torneio-rodada", [this](App& a) { a.resetTo(makeTournamentHubScreen(tournamentId_)); }, 0.8f},
+        {"21za2-torneio-escalacao", [](App& a) { tourCommand(a, "play", 0); }, 1.0f},
+        {"21zb-torneio-rodada-simulada",
+         [this](App& a) { a.resetTo(makeTournamentHubScreen(tournamentId_, 0, TournamentHubAction::SimulateRound)); }, 0.8f},
+        {"21zc-torneio-resultado", [](App& a) { tourCommand(a, "result", 0); }, 0.8f},
+        {"21zd-torneio-grupos", [](App& a) { tourCommand(a, "close-dialogs", 0); tourCommand(a, "simulate-days", 3); tourCommand(a, "tab", 1); }, 0.8f},
+        {"21ze-torneio-jogos", [](App& a) { tourCommand(a, "tab", 3); }, 0.8f},
+        {"21zf-torneio-artilharia", [](App& a) { tourCommand(a, "tab", 4); }, 0.8f},
+        {"21zg-torneio-mata-mata", [](App& a) { tourCommand(a, "simulate-days", 4); tourCommand(a, "tab", 2); }, 0.8f},
+        {"21zg2-torneio-rodada-mata-mata", [](App& a) { tourCommand(a, "tab", 0); }, 0.8f},
+        {"21zh-torneio-campeao", [](App& a) { tourCommand(a, "simulate-all", 0); }, 3.0f},
+        {"21zi-torneio-encerrado", [this](App& a) { a.resetTo(makeTournamentHubScreen(tournamentId_)); }, 0.8f},
         {"22-personalizacao",
          [this](App& a) {
            samples_ = prepareSamples(a);
@@ -726,6 +772,7 @@ class ScreenshotTour : public AppDriver {
 
   std::filesystem::path dir_;
   std::string careerId_;
+  std::string tournamentId_;
   std::string introBefore_;
   bool introSaved_ = false;
   TourSamples samples_;

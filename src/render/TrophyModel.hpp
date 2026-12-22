@@ -1,0 +1,55 @@
+#pragma once
+// The three trophy models of the competitions (official Etapa 3, items 3.2
+// and 5.2): metal trophies built in code (surfaces of revolution, handles
+// swept along curves, ribbons), drawn with the metal shader, which reflects
+// a procedural photo studio. No imported asset and no copy of a real
+// trophy: generic shapes, the competition's colours on the base's band and
+// on the ribbons.
+//   0 "Taça clássica": a wide silver cup with two loop handles on a plinth.
+//   1 "Copa alta": a tall golden vase with a lid, a finial and long handles.
+//   2 "Esfera armilar": a silver globe inside three golden rings on a stand.
+#include <string>
+
+#include "raylib.h"
+#include "render/Shaders.hpp"
+
+namespace rsf::render {
+
+inline constexpr int kTrophyModels = 3;
+const char* trophyModelName(int model);         // "Taça clássica"...
+const char* trophyModelDescription(int model);  // a line about it
+
+class TrophyModel {
+ public:
+  TrophyModel() = default;
+  TrophyModel(const TrophyModel&) = delete;
+  TrophyModel& operator=(const TrophyModel&) = delete;
+  ~TrophyModel() { shutdown(); }
+
+  // Builds the meshes of a model in the competition's colours (rebuilt only
+  // when something changed).
+  void set(int model, Color primary, Color secondary);
+  void shutdown();
+  bool ready() const { return mesh_.vaoId != 0; }
+  int model() const { return model_; }
+  // Its height in metres (standing on y = 0) and how far it reaches from
+  // its axis (the handles, the ribbons): for framing it.
+  float height() const;
+  float radius() const { return radius_; }
+  int triangles() const { return triangles_; }
+
+  // Draws it standing at `pos`, turned `yawDeg` (both faces of the thin
+  // parts), `scale` times its size.
+  void draw(const ShaderLib& lib, Vector3 pos, float yawDeg, float scale = 1.0f) const;
+
+ private:
+  Mesh mesh_{};
+  Material material_{};
+  bool material_ok_ = false;
+  int model_ = -1;
+  Color primary_{}, secondary_{};
+  int triangles_ = 0;
+  float radius_ = 0.2f;
+};
+
+}  // namespace rsf::render

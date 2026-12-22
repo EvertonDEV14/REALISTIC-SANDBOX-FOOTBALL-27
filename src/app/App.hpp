@@ -15,6 +15,7 @@
 #include "imports/MediaLibrary.hpp"
 #include "leagues/Database.hpp"
 #include "storage/Settings.hpp"
+#include "tournament/Tournament.hpp"
 #include "ui/Input.hpp"
 
 namespace rsf {
@@ -56,6 +57,7 @@ class App {
   MediaLibrary& media() { return media_; }
   EquipmentLibrary& equipment() { return equipment_; }
   CareerStore& careers() { return careers_; }
+  TournamentStore& tournaments() { return tournaments_; }
   AudioManager& audio() { return audio_; }
   Input& input() { return input_; }
   float time() const { return time_; }
@@ -117,6 +119,7 @@ class App {
   MediaLibrary media_;
   EquipmentLibrary equipment_;
   CareerStore careers_;
+  TournamentStore tournaments_;
   AudioManager audio_;
   Input input_;
   std::vector<std::unique_ptr<Screen>> screens_;

@@ -34,7 +34,7 @@ class ShaderLib {
 
   void applyEnvironment(const Environment& e);
 
-  Shader lit{}, pitch{}, player{}, crowd{}, sky{}, flat{};
+  Shader lit{}, pitch{}, player{}, crowd{}, sky{}, flat{}, metal{};
 
   struct {
     LightLocs l;
@@ -55,6 +55,10 @@ class ShaderLib {
     int mvp = -1, time = -1, excite = -1, cheer = -1, dejected = -1, ball = -1, colA = -1, colB = -1;
     int instA = -1, instB = -1, instC = -1, instD = -1;  // per-instance attributes
   } crowdU;
+  struct {
+    LightLocs l;
+    int envTint = -1, envSpin = -1;
+  } metalU;
   struct {
     int zenith = -1, horizon = -1, ground = -1, sunDir = -1, sunColor = -1, stars = -1, clouds = -1, time = -1, cloudColor = -1,
         sunSize = -1;

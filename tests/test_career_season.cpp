@@ -418,7 +418,12 @@ TEST_CASE("carreira: partida 3D completa (CPU x CPU) com o elenco da carreira â€
   CHECK_EQ(setup->humanSide, home ? 0 : 1);
   CHECK_EQ(setup->context.lockedSide, home ? 1 : 0);
   const TeamSelection& mine = home ? setup->home : setup->away;
-  CHECK_EQ(mine.squad.size(), c.squad.size() - 1);  // the banned one is out
+  // the banned one is out (and anyone hurt in the pre-season's training:
+  // the sessions' injuries depend on the career, as in a real one)
+  size_t available = 0;
+  for (const Player& p : c.squad) available += career::unavailableReason(c, p, k->id).empty() ? 1 : 0;
+  CHECK(available <= c.squad.size() - 1);
+  CHECK_EQ(mine.squad.size(), available);
   for (const Player& p : mine.squad) CHECK(p.id != banned.playerId);
   CHECK(mine.condition.at(tiredId) < 0.61f);
   // the match as the match screen plays it (the computer on both sides)

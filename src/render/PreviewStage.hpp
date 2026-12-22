@@ -8,6 +8,7 @@
 #include "render/ModelFile.hpp"
 #include "render/PlayerModel.hpp"
 #include "render/Shaders.hpp"
+#include "render/TrophyModel.hpp"
 #include "teams/Kit.hpp"
 
 namespace rsf::render {
@@ -59,6 +60,14 @@ class PreviewStage {
   // from facing the camera.
   static void poseFigure(const FigureStyle& st, float yawDeg, float time, float dt, AnimState& anim, Pose& pose);
 
+  // A trophy model (0..2) in a competition's colours, standing on the floor.
+  void setTrophy(int model, Color primary, Color secondary);
+  bool hasTrophy() const { return trophy_.ready(); }
+  float trophyHeight() const { return trophy_.height(); }
+  float trophyRadius() const { return trophy_.radius(); }
+  // `envSpin` turns the studio's lights (the reflections move as it turns).
+  void drawTrophy(float yawDeg, float envSpin = 0.0f) const;
+
   // TTF used for the shirt numbers (set before the first figure).
   void setFontFile(std::string ttf) { fontFile_ = std::move(ttf); }
   // Player in a relaxed pose (optional imported boots).
@@ -92,6 +101,7 @@ class PreviewStage {
   std::string kitTexPath_;
   BootModels boots_;
   int bootFit_ = -1;
+  TrophyModel trophy_;
   AnimState anim_{};
   Pose pose_{};
   bool figureOk_ = false;

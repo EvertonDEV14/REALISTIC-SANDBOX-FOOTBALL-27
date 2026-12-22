@@ -27,6 +27,8 @@ uint64_t mix(uint64_t a, uint64_t b) {
   return z ^ (z >> 31);
 }
 
+}  // namespace
+
 // ---------------------------------------------------------------------------
 // The rules of each country's league (the criteria of its regulations) and
 // the yellow cards that lead to a ban.
@@ -43,6 +45,8 @@ int relegationZone(const std::string& country, int clubs) {
   if (clubs < 10) return 0;
   return country == "BRA" ? 4 : 3;
 }
+
+namespace {
 
 int yellowLimit(const comp::Competition& c) { return c.kind == "league" && c.country != "BRA" ? 5 : 3; }
 
@@ -264,7 +268,9 @@ void fillLeague(const League& l, const CareerSave& c, comp::Competition& L, int 
   if (L.seed <= 1) L.seed = mix(hashString(c.id), hashString(l.id + "|" + c.season));
 }
 
-const Stadium* biggestStadium(const Database& db, const std::string& country, int rank = 0) {
+}  // namespace
+
+const Stadium* biggestStadium(const Database& db, const std::string& country, int rank) {
   std::vector<const Stadium*> list;
   for (const Stadium* s : db.stadiums())
     if (s && (country.empty() || s->country == country) && s->capacity > 0) list.push_back(s);
@@ -275,6 +281,53 @@ const Stadium* biggestStadium(const Database& db, const std::string& country, in
   if (list.empty()) return nullptr;
   return list[static_cast<size_t>(rank) % list.size()];
 }
+
+void nationalCupModel(const Database& db, const std::string& country, comp::Competition& N) {
+  N.id = kNationalCupId;
+  N.name = kNationalCupName;
+  N.shortName = kNationalCupName;
+  N.kind = "cup";
+  N.country = country;
+  N.primary = Rgb{176, 132, 36};
+  N.secondary = Rgb{18, 54, 40};
+  N.trophy = 1;
+  N.rules = comp::Rules{};
+  N.rules.format = comp::Format::Knockout;
+  // two legs in Brazil (and a final of two legs); one match elsewhere, the
+  // final at the country's biggest stadium
+  const bool bra = country == "BRA";
+  N.rules.knockoutLegs = bra ? 2 : 1;
+  N.rules.finalLegs = bra ? 2 : 1;
+  N.rules.awayGoals = false;
+  N.finalVenue.clear();
+  if (!bra)
+    if (const Stadium* s = biggestStadium(db, country)) N.finalVenue = s->id;
+}
+
+void internationalCupModel(const Database& db, int clubs, int venueRank, comp::Competition& I) {
+  I.id = kInternationalCupId;
+  I.name = kInternationalCupName;
+  I.shortName = "Copa Internacional";
+  I.kind = "international";
+  I.primary = Rgb{18, 36, 92};
+  I.secondary = Rgb{214, 222, 236};
+  I.trophy = 2;
+  I.rules = comp::Rules{};
+  I.rules.format = comp::Format::GroupsKnockout;
+  I.rules.groups = clubs >= 32 ? 8 : 4;
+  I.rules.qualifiers = 2;
+  I.rules.legs = 2;
+  I.rules.knockoutLegs = 2;
+  I.rules.finalLegs = 1;
+  I.rules.awayGoals = false;
+  I.rules.tieBreaks = {comp::TieBreak::HeadToHead, comp::TieBreak::GoalDifference, comp::TieBreak::GoalsFor, comp::TieBreak::Wins,
+                       comp::TieBreak::Lots};
+  I.rules.promoted = 2;
+  I.finalVenue.clear();
+  if (const Stadium* s = biggestStadium(db, "", venueRank)) I.finalVenue = s->id;
+}
+
+namespace {
 
 int countryQuota(const std::map<std::string, int>& quotas, const std::string& leagueId) {
   auto it = quotas.find(leagueId);
@@ -671,35 +724,18 @@ bool setupSeason(const Database& db, CareerSave& c, std::string* err) {
   // the international cup: the best of each league of the universe
   if (!quotas.empty() && !c.competition(kInternationalCupId)) {
     comp::Competition I;
-    I.id = kInternationalCupId;
-    I.name = kInternationalCupName;
-    I.shortName = "Copa Internacional";
-    I.kind = "international";
-    I.primary = Rgb{18, 36, 92};
-    I.secondary = Rgb{214, 222, 236};
-    I.trophy = 2;
-    I.seed = mix(hashString(c.id), hashString(std::string(kInternationalCupId) + "|" + c.season));
     std::vector<std::string> clubs;
     for (const auto& [lid, q] : internationalQualifiers(db, c.lastOrder, c.lastCupWinners))
       for (const auto& id : q) clubs.push_back(id);
     clubs = byStrength(db, c, clubs);
+    const int n = static_cast<int>(clubs.size());
+    internationalCupModel(db, n, (c.seasonNumber - 1) % 5, I);
+    I.seed = mix(hashString(c.id), hashString(std::string(kInternationalCupId) + "|" + c.season));
     for (const auto& id : clubs) {
       const Club* cl = db.club(id);
       I.countries.push_back(cl ? cl->country : "");
     }
     I.clubs = clubs;
-    const int n = static_cast<int>(clubs.size());
-    I.rules.format = comp::Format::GroupsKnockout;
-    I.rules.groups = n >= 32 ? 8 : 4;
-    I.rules.qualifiers = 2;
-    I.rules.legs = 2;
-    I.rules.knockoutLegs = 2;
-    I.rules.finalLegs = 1;
-    I.rules.awayGoals = false;
-    I.rules.tieBreaks = {comp::TieBreak::HeadToHead, comp::TieBreak::GoalDifference, comp::TieBreak::GoalsFor, comp::TieBreak::Wins,
-                         comp::TieBreak::Lots};
-    I.rules.promoted = 2;
-    if (const Stadium* s = biggestStadium(db, "", (c.seasonNumber - 1) % 5)) I.finalVenue = s->id;
     if (comp::validate(I.rules, n).empty()) {
       // the group stage in the first half of the season, the knockout after
       const std::vector<int> blocks = comp::dateBlocks(I.rules, n);
@@ -721,25 +757,9 @@ bool setupSeason(const Database& db, CareerSave& c, std::string* err) {
   // the national cup: every club of the league
   if (!c.competition(kNationalCupId)) {
     comp::Competition N;
-    N.id = kNationalCupId;
-    N.name = kNationalCupName;
-    N.shortName = kNationalCupName;
-    N.kind = "cup";
-    N.country = league->country;
-    N.primary = Rgb{176, 132, 36};
-    N.secondary = Rgb{18, 54, 40};
-    N.trophy = 1;
+    nationalCupModel(db, league->country, N);
     N.seed = mix(hashString(c.id), hashString(std::string(kNationalCupId) + "|" + c.season));
     N.clubs = leagueOrder(db, c, *league, c.lastOrder);
-    N.rules.format = comp::Format::Knockout;
-    // two legs in Brazil (and a final of two legs); one match elsewhere, the
-    // final at the country's biggest stadium
-    const bool bra = league->country == "BRA";
-    N.rules.knockoutLegs = bra ? 2 : 1;
-    N.rules.finalLegs = bra ? 2 : 1;
-    N.rules.awayGoals = false;
-    if (!bra)
-      if (const Stadium* s = biggestStadium(db, league->country)) N.finalVenue = s->id;
     const int n = static_cast<int>(N.clubs.size());
     if (comp::validate(N.rules, n).empty()) {
       const std::vector<Date> dates =

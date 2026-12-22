@@ -26,6 +26,7 @@ bool PreviewStage::init() {
 
 void PreviewStage::shutdown() {
   if (inPass_) end();
+  trophy_.shutdown();
   ball_.shutdown();
   ballOk_ = false;
   clearModel();
@@ -109,6 +110,18 @@ void PreviewStage::drawBall(float spinDeg) const {
   b.rot = QuaternionFromAxisAngle({0, 1, 0}, spinDeg * DEG2RAD);
   ball_.drawBlob(lib_, b);
   ball_.draw(lib_, b);
+}
+
+void PreviewStage::setTrophy(int model, Color primary, Color secondary) {
+  if (!init()) return;
+  trophy_.set(model, primary, secondary);
+}
+
+void PreviewStage::drawTrophy(float yawDeg, float envSpin) const {
+  if (!inPass_ || !trophy_.ready()) return;
+  gfx::setFloat(lib_.metal, lib_.metalU.envSpin, envSpin);
+  trophy_.draw(lib_, {0, 0, 0}, yawDeg);
+  gfx::setFloat(lib_.metal, lib_.metalU.envSpin, 0.0f);
 }
 
 bool PreviewStage::setModel(const std::string& absPath, std::string* err) {

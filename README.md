@@ -20,8 +20,13 @@ de 1.700 jogadores reais. Todas as avaliações são estimativas próprias do jo
 > jogadores e da torcida, goleiros, reinícios, câmeras, HUD, rede do gol,
 > áudio da torcida e o fim dos acréscimos — veja
 > [`docs/RELATORIO-ETAPA2.5.md`](docs/RELATORIO-ETAPA2.5.md). O Modo Carreira
-> tem a base (criação, elenco, calendário, finanças estimadas), mas ainda não
-> avança o calendário nem joga as partidas da temporada.
+> (só como técnico de clube) é jogável: calendário, liga e copas, partidas da
+> temporada em 3D ou simuladas, temporadas seguidas, mercado, coletivas,
+> treinos, patrocínios fictícios e central de notícias. O **Modo Torneio** joga
+> as competições do jogo com os seus formatos ou um torneio criado por você
+> (nome, cores, três troféus 3D, pontos corridos, mata-mata ou grupos +
+> mata-mata, regras, participantes de qualquer liga ou criados por você e o
+> estádio da final), rodada a rodada até a tela do campeão.
 
 ## Baixar e jogar (Windows)
 
@@ -360,6 +365,9 @@ src/
   render/         cena 3D: shaders, gramado, gols e rede, estádio, torcida,
                   jogadores, bola, sombras, céu e chuva, níveis de qualidade
   career/         Modo Carreira (dados, calendário, saves, menu, criação, hub)
+  competitions/   motor das competições (liga, mata-mata, grupos + mata-mata)
+  tournament/     Modo Torneio (modelos do jogo, criador, hub, saves)
+  celebration/    tela do campeão (troféu 3D, confete nas cores do clube)
   customization/  Personalização: editores de clubes, estádios, jogadores,
                   equipamentos, sons e biblioteca de mídia; IA facial
   imports/        validação, conversão, cópia e catálogo de imagens, áudios e
