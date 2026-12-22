@@ -246,12 +246,15 @@ class ScreenshotTour : public AppDriver {
         {"18-hub-elenco", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Squad)); }, 0.8f},
         {"19-hub-temporada", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Season)); }, 0.8f},
         {"20-hub-escritorio", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Office)); }, 0.8f},
-        {"21-hub-desenvolvimento", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Development)); }, 0.8f},
+        // (official Etapa 3, items 2.2 to 2.6) the sponsors' offers, the training plan
+        {"20b-hub-patrocinios", [](App& a) { tourCommand(a, "office-view", 1); }, 0.8f},
+        {"21-hub-treinos", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Development)); }, 0.8f},
         // the season (official Etapa 3, item 2.1): AVANÇAR to the match day,
         // the match simulated and its report, the competitions' tables, the
         // match played in 3D (lineup, pre-match), the season's end, the history
         {"21a-hub-dia-de-jogo",
          [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Central, CareerHubAction::Advance)); }, 1.0f},
+        {"21a2-hub-coletiva-pre-jogo", [](App& a) { tourCommand(a, "press", 0); }, 0.8f},
         {"21b-hub-resultado",
          [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Central, CareerHubAction::SimulateToday)); }, 1.0f},
         {"21c-hub-central-apos-jogo", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Central)); }, 0.8f},
@@ -282,6 +285,21 @@ class ScreenshotTour : public AppDriver {
          },
          1.0f},
         {"21k-hub-nova-temporada", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Central)); }, 0.8f},
+        // the market of the new season's window, the news, the sponsors, the training after a season
+        {"21l-hub-mercado", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Market)); }, 0.8f},
+        {"21m-hub-mercado-proposta", [](App& a) { tourCommand(a, "offer", 0); }, 0.8f},
+        {"21n-hub-mercado-negociacoes", [](App& a) { tourCommand(a, "market-view", 2); }, 0.8f},
+        {"21o-hub-mercado-contratos", [](App& a) { tourCommand(a, "market-view", 3); }, 0.8f},
+        {"21p-hub-mercado-movimentacoes",
+         [](App& a) {
+           tourCommand(a, "market-view", 4);
+           tourCommand(a, "moves-all", 1);
+         },
+         0.8f},
+        {"21q-hub-noticias", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::News)); }, 0.8f},
+        {"21r-hub-escritorio-nova-temporada", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Office)); }, 0.8f},
+        {"21s-hub-patrocinios-nova-temporada", [](App& a) { tourCommand(a, "office-view", 1); }, 0.8f},
+        {"21t-hub-treinos-nova-temporada", [this](App& a) { a.resetTo(makeCareerHubScreen(careerId_, CareerHubTab::Development)); }, 0.8f},
         {"22-personalizacao",
          [this](App& a) {
            samples_ = prepareSamples(a);

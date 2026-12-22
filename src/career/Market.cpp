@@ -53,7 +53,15 @@ TransferOffer* openOffer(CareerSave& c, const std::string& playerId, bool buying
   return nullptr;
 }
 
-std::string newOfferId(const CareerSave& c) { return str::fmt("of-%s-%zu", c.currentDate.iso().c_str(), c.world.offers.size() + 1); }
+std::string newOfferId(const CareerSave& c) {
+  // unique even after the oldest offers were dropped
+  for (size_t n = c.world.offers.size() + 1;; ++n) {
+    std::string id = str::fmt("of-%s-%zu", c.currentDate.iso().c_str(), n);
+    bool used = false;
+    for (const TransferOffer& o : c.world.offers) used = used || o.id == id;
+    if (!used) return id;
+  }
+}
 
 // the place of a player among a squad by overall (1 = the best)
 int rankIn(const std::vector<Player>& squad, const Player& p) {
@@ -249,6 +257,11 @@ Answer makeOffer(const Database& db, CareerSave& c, const std::string& playerId,
   const bool first = !o;
   if (!o) {
     TransferOffer n;
+    // the offers his club turned down in the last two weeks count: it
+    // tires of low offers (three and the talks are closed)
+    for (const TransferOffer& x : c.world.offers)
+      if (x.playerId == playerId && x.buyer == c.clubId && x.state == "rejected" && c.currentDate.toDays() - x.made.toDays() <= 14)
+        n.rounds = std::max(n.rounds, x.rounds);
     n.id = newOfferId(c);
     n.playerId = playerId;
     n.seller = seller;

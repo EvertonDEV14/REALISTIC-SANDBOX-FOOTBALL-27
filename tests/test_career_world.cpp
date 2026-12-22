@@ -227,6 +227,51 @@ TEST_CASE("carreira/mercado: proposta recusada, contraproposta, acordo, contrato
   CHECK_EQ(duplicatedPlayers(w.db, c), 0);
 }
 
+TEST_CASE("carreira/mercado: três propostas baixas recusadas encerram as negociações por 14 dias") {
+  CwWorld w("cw-closed");
+  REQUIRE(w.loaded);
+  CareerSave c;
+  REQUIRE(newCareer(w.db, "bra-flamengo", c));
+  c.finances.transferBudget = 2e9;
+  auto target = sellable(w.db, c, 6, 14);
+  REQUIRE(target.has_value());
+  career::SquadCache squads(w.db, c);
+  const career::SaleView view = career::saleView(w.db, c, *target, c.clubId, squads);
+  // three low offers: each one a new offer, the rounds add up
+  std::vector<std::string> ids;
+  for (int i = 0; i < 3; ++i) {
+    const career::Answer a = career::makeOffer(w.db, c, target->id, view.asking * 0.4, false);
+    CHECK(!a.ok);
+    const TransferOffer* o = career::findOffer(c, a.offerId);
+    REQUIRE(o);
+    CHECK_EQ(o->state, std::string("rejected"));
+    CHECK_EQ(o->rounds, i + 1);
+    ids.push_back(a.offerId);
+  }
+  CHECK(ids[0] != ids[1] && ids[1] != ids[2]);  // the ids never repeat
+  REQUIRE(c.world.talksClosed.count(target->id) == 1);
+  CHECK(c.world.talksClosed[target->id] == c.currentDate.addDays(14));
+  CHECK(career::findOffer(c, ids[2])->note.find("Negociações encerradas por 14 dias") != std::string::npos);
+  // even the asking price is turned down now, with the reason
+  career::SquadCache again(w.db, c);
+  const career::SaleView closed = career::saleView(w.db, c, *target, c.clubId, again);
+  CHECK(!closed.forSale);
+  CHECK(closed.reason.find("encerrou as negociações") != std::string::npos);
+  const career::Answer full = career::makeOffer(w.db, c, target->id, view.asking, false);
+  CHECK(!full.ok);
+  CHECK(full.text.find("encerrou as negociações") != std::string::npos);
+  // two weeks later the club listens again; offers older than 14 days no longer count
+  c.currentDate = c.currentDate.addDays(15);
+  career::SquadCache later(w.db, c);
+  CHECK(career::saleView(w.db, c, *target, c.clubId, later).forSale);
+  if (career::windowOn(c, c.currentDate)) {
+    const career::Answer a = career::makeOffer(w.db, c, target->id, view.asking * 0.4, false);
+    const TransferOffer* o = career::findOffer(c, a.offerId);
+    REQUIRE(o);
+    CHECK_EQ(o->rounds, 1);
+  }
+}
+
 TEST_CASE("carreira/mercado: janela fechada, agentes livres, empréstimo, renovação e rescisão") {
   CwWorld w("cw-rules");
   REQUIRE(w.loaded);
@@ -679,6 +724,15 @@ TEST_CASE("carreira: save com mercado, patrocínios, notícias, treinos e coleti
     playSeason(w.db, a);
     REQUIRE(career::seasonOver(a));
     REQUIRE(career::startNextSeason(w.db, a, &err));
+    // each sponsor slot: a deal in force, or offers valid on the new season's first day (they
+    // used to be dated from the old season's end and expire before the first day of the new one)
+    career::sponsorDay(w.db, a);
+    for (const char* slot : career::kSponsorSlots) {
+      bool covered = career::activeSponsor(a, slot) != nullptr;
+      for (const SponsorDeal& d : a.sponsors)
+        if (!d.signedDeal && d.slot == slot && !(d.offerExpires < a.currentDate)) covered = true;
+      CHECK(covered);
+    }
     CHECK_EQ(duplicatedPlayers(w.db, a), 0);
     CHECK(a.squad.size() >= static_cast<size_t>(career::kMinSquad));
     CHECK(a.squad.size() <= static_cast<size_t>(career::kMaxSquad));

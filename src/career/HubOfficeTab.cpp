@@ -1,6 +1,8 @@
 #include <algorithm>
 
 #include "career/HubState.hpp"
+#include "career/Press.hpp"
+#include "career/Sponsors.hpp"
 #include "core/Strings.hpp"
 #include "core/Utf8.hpp"
 #include "graphics/Draw.hpp"
@@ -67,9 +69,146 @@ void financesPanel(App& app, State& s, Rectangle r) {
   (void)app;
 }
 
+// ---------------------------------------------------------------------------
+// The sponsors (item 2.5)
+// ---------------------------------------------------------------------------
+// The deal of a slot in force this season.
+void dealCard(const CareerSave& c, const SponsorDeal& d, Rectangle r) {
+  draw::rounded(r, 10, Color{12, 16, 30, 230});
+  draw::rect({r.x, r.y + 10, 6, r.height - 20}, theme::lime);
+  const float x = r.x + 24, w = r.width - 44;
+  float y = r.y + 16;
+  drawTextBox(d.brand, {x, y, w, 46}, ts(Face::Display, 38, theme::lime), HAlign::Left, VAlign::Middle, 22);
+  y += 48;
+  drawTextBox(utf8::upper(d.sector), {x, y, w, 24}, ts(Face::Label, 18, theme::textMuted), HAlign::Left);
+  y += 34;
+  const int left = career::seasonsLeft(c, d);
+  drawTextBox(str::money(d.perSeason, c.finances.currency) + " por temporada" + str::fmt("  \xE2\x80\xA2  %d temporada(s) restante(s)", left),
+              {x, y, w, 30}, ts(Face::BodySemi, 22, theme::text), HAlign::Left, VAlign::Middle, 14);
+  y += 34;
+  drawTextBox("Recebido nesta temporada: " + str::money(d.paidThisSeason, c.finances.currency) + " de " +
+                  str::money(d.dueThisSeason, c.finances.currency),
+              {x, y, w, 28}, ts(Face::Body, 19, theme::textSoft), HAlign::Left, VAlign::Middle, 13);
+  y += 40;
+  drawTextBox("META DA TEMPORADA", {x, y, w, 24}, ts(Face::Label, 18, theme::textMuted), HAlign::Left);
+  y += 26;
+  drawWrapped(career::sponsorGoalText(c, d), {x, y, w, 56}, ts(Face::Heading, 23, theme::cyan), 1.15f);
+  y += 60;
+  const career::GoalProgress g = career::sponsorProgress(c, d);
+  std::string state;
+  Color sc = theme::text;
+  if (!g.applies) {
+    state = "O clube não disputa a competição da meta nesta temporada.";
+    sc = theme::textMuted;
+  } else if (d.metSeason == c.seasonNumber || g.met) {
+    state = "Meta cumprida: bônus de " + str::money(d.bonus, c.finances.currency) + (d.metSeason == c.seasonNumber ? " recebido." : " ao fim.");
+    sc = theme::limeText;
+  } else if (g.failed || d.missedSeason == c.seasonNumber) {
+    state = "Meta perdida" + (d.cutIfMissed > 0 ? str::fmt(": a próxima temporada paga %d%% menos.", static_cast<int>(d.cutIfMissed * 100 + 0.5))
+                                               : std::string("."));
+    sc = theme::warning;
+  } else {
+    std::u32string first = utf8::decode(g.text);  // the progress starts the line: capitalised
+    if (!first.empty()) first[0] = utf8::toUpper(first[0]);
+    state = utf8::encode(first) + "  \xE2\x80\xA2  bônus de " + str::money(d.bonus, c.finances.currency);
+  }
+  if (g.applies && g.target > 0 && d.goalKind != "position" && d.goalKind != "stage" && d.goalKind != "unbeaten")
+    widgets::progressBar({x, y + 4, w, 10}, std::clamp(static_cast<float>(g.now) / static_cast<float>(g.target), 0.0f, 1.0f),
+                         g.met ? theme::lime : theme::cyan, Color{255, 255, 255, 24});
+  y += 22;
+  drawWrapped(state, {x, y, w, r.y + r.height - y - 10}, ts(Face::BodySemi, 20, sc), 1.25f);
+}
+
+// An offer for an empty slot, with its buttons; returns true when something changed.
+bool offerCard(App& app, State& s, const SponsorDeal& d, Rectangle r, int index) {
+  CareerSave& c = s.career;
+  draw::rounded(r, 10, Color{22, 28, 44, 235});
+  draw::roundedOutline(r, 10, 1.0f, theme::panelBorder);
+  const float x = r.x + 18, w = r.width - 36;
+  float y = r.y + 10;
+  drawTextBox(d.brand, {x, y, w - 150, 34}, ts(Face::Heading, 27, theme::text), HAlign::Left, VAlign::Middle, 16);
+  drawTextBox(utf8::upper(d.sector), {x + w - 150, y, 150, 34}, ts(Face::Label, 16, theme::textMuted), HAlign::Right, VAlign::Middle, 11);
+  y += 36;
+  drawTextBox(str::money(d.perSeason, c.finances.currency) + str::fmt(" por temporada  \xE2\x80\xA2  %d temporada(s)", d.seasons), {x, y, w, 26},
+              ts(Face::BodySemi, 20, theme::limeText), HAlign::Left, VAlign::Middle, 13);
+  y += 28;
+  std::string terms = "Meta: " + career::sponsorGoalText(c, d) + "  \xE2\x80\xA2  bônus " + str::money(d.bonus, c.finances.currency);
+  if (d.cutIfMissed > 0) terms += str::fmt("  \xE2\x80\xA2  corte de %d%% se não cumprir", static_cast<int>(d.cutIfMissed * 100 + 0.5));
+  drawWrapped(terms, {x, y, w, 48}, ts(Face::Body, 18, theme::textSoft), 1.2f);
+  const float by = r.y + r.height - 50;
+  drawTextBox("Até " + d.offerExpires.br(), {x, by, 140, 40}, ts(Face::Label, 17, theme::textMuted), HAlign::Left);
+  widgets::ButtonOpts yes;
+  yes.style = widgets::Style::Primary;
+  yes.textSize = 20;
+  const std::string id = d.id, brand = d.brand;
+  if (widgets::button(wid("hub.o.sign", index), {x + w - 300, by, 160, 42}, "Assinar", yes)) {
+    const std::string why = career::signSponsor(app.db(), c, id);
+    if (why.empty()) app.toast("Contrato assinado com " + brand + ".", ToastKind::Success);
+    else app.toast(why, ToastKind::Warning);
+    s.dirty = s.autosave = true;
+    return true;
+  }
+  widgets::ButtonOpts no;
+  no.textSize = 20;
+  if (widgets::button(wid("hub.o.decline", index), {x + w - 130, by, 130, 42}, "Recusar", no)) {
+    career::declineSponsor(c, id);
+    s.dirty = true;
+    return true;
+  }
+  return false;
+}
+
+void sponsorsView(App& app, State& s, Rectangle area) {
+  CareerSave& c = s.career;
+  const float gap = 16;
+  const float colW = (area.width - 2 * gap) / 3;
+  int index = 0;
+  for (int k = 0; k < 3; ++k) {
+    const std::string slot = career::kSponsorSlots[k];
+    Rectangle col{area.x + static_cast<float>(k) * (colW + gap), area.y, colW, area.height};
+    widgets::panel(col);
+    widgets::sectionTitle({col.x + 16, col.y + 12, col.width - 32, 40}, career::sponsorSlotName(slot));
+    Rectangle inner{col.x + 14, col.y + 64, col.width - 28, col.height - 78};
+    if (const SponsorDeal* d = career::activeSponsor(c, slot)) {
+      dealCard(c, *d, {inner.x, inner.y, inner.width, std::min(inner.height, 420.0f)});
+      continue;
+    }
+    std::vector<const SponsorDeal*> offers;
+    for (const SponsorDeal& d : c.sponsors)
+      if (!d.signedDeal && d.slot == slot && !(d.offerExpires < c.currentDate)) offers.push_back(&d);
+    if (offers.empty()) {
+      drawWrapped("Sem patrocinador. Novas propostas chegam pela caixa de entrada ao longo da temporada (o mercado procura o clube "
+                  "às segundas-feiras).",
+                  {inner.x + 20, inner.y + 30, inner.width - 40, 160}, ts(Face::Heading, 22, theme::textMuted), 1.3f, HAlign::Center);
+      continue;
+    }
+    drawTextBox("SEM PATROCINADOR: PROPOSTAS", {inner.x, inner.y, inner.width, 28}, ts(Face::Label, 18, theme::warning), HAlign::Left);
+    const float cardH = std::min(176.0f, (inner.height - 34 - 10 * static_cast<float>(offers.size() - 1)) / static_cast<float>(offers.size()));
+    float y = inner.y + 34;
+    for (const SponsorDeal* d : offers) {
+      if (offerCard(app, s, *d, {inner.x, y, inner.width, cardH}, index++)) return;  // the list changed
+      y += cardH + 10;
+    }
+  }
+}
+
 }  // namespace
 
 void officeTab(App& app, State& s, Rectangle area) {
+  const std::vector<std::string> views = {"Caixa de entrada", "Patrocínios"};
+  int sponsorOffers = 0;
+  for (const SponsorDeal& d : s.career.sponsors) sponsorOffers += !d.signedDeal && !(d.offerExpires < s.career.currentDate) ? 1 : 0;
+  segmented("hub.o.view", {area.x, area.y, 640, 54}, views, s.officeView, {s.career.unreadCount(), sponsorOffers});
+  const CareerSave& c = s.career;
+  drawTextBox("Patrocínios na temporada: " + str::money(career::sponsorIncomeSeason(c), c.finances.currency) +
+                  str::fmt("     Torcida: %s (%d)     Diretoria: %d", career::fanMoodLabel(c.press.fanSupport), c.press.fanSupport, c.boardConfidence),
+              {area.x + 660, area.y, area.width - 660, 54}, ts(Face::BodySemi, 22, theme::textSoft), HAlign::Right, VAlign::Middle, 14);
+  area.y += 64;
+  area.height -= 64;
+  if (s.officeView == 1) {
+    sponsorsView(app, s, area);
+    return;
+  }
   Ui& u = ui();
   auto order = inboxOrder(s);
   Rectangle inbox{area.x, area.y, 600, area.height};

@@ -2,6 +2,7 @@
 #include <optional>
 
 #include "career/HubState.hpp"
+#include "career/Press.hpp"
 #include "core/Strings.hpp"
 #include "core/Utf8.hpp"
 #include "graphics/Canvas.hpp"
@@ -232,7 +233,7 @@ void centralTab(App& app, State& s, Rectangle area) {
   nextMatchPanel(app, s, next);
 
   float tileY = area.y + 450, tileH = area.height - 450;
-  float tileW = (area.width - 1034 - 16) / 2;
+  float tileW = (area.width - 1034 - 32) / 3;
   double avgAge = 0;
   int counted = 0;
   for (const auto& p : s.career.squad)
@@ -249,9 +250,20 @@ void centralTab(App& app, State& s, Rectangle area) {
     const Player& p = s.career.squad[static_cast<size_t>(i)];
     if (p.potential > p.overall()) ++growing;
   }
-  if (widgets::tile(wid("hub.c.dev"), {area.x + 1034 + tileW + 16, tileY, tileW, tileH}, "Desenvolvimento",
+  if (widgets::tile(wid("hub.c.dev"), {area.x + 1034 + tileW + 16, tileY, tileW, tileH}, "Treinos",
                     str::fmt("%d jovem(ns) com margem de evolução", growing), Icon::Chart))
     s.tab = CareerHubTab::Development;
+  // the press: the conference waiting (before the match, or a special one)
+  std::optional<career::PressConference> pc = career::specialConference(app.db(), s.career);
+  if (!pc) pc = career::preMatchConference(app.db(), s.career);
+  const std::string mood = str::fmt("Torcida %s  \xE2\x80\xA2  diretoria %d", career::fanMoodLabel(s.career.press.fanSupport),
+                                    s.career.boardConfidence);
+  // without a conference waiting, the tile opens the news (what the press is saying)
+  if (widgets::tile(wid("hub.c.press"), {area.x + 1034 + 2 * (tileW + 16), tileY, tileW, tileH}, "Imprensa",
+                    pc ? "Coletiva aguardando o técnico" : mood, Icon::Users, true, pc ? "1" : "")) {
+    if (pc) openPressConference(app, s, *pc);
+    else s.tab = CareerHubTab::News;
+  }
 }
 
 }  // namespace rsf::hub

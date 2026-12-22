@@ -15,7 +15,7 @@ std::unique_ptr<Screen> makeCareerMenuScreen();
 std::unique_ptr<Screen> makeNewCareerScreen(int startStep = 0, const std::string& clubId = {});
 
 // Hub tabs.
-enum class CareerHubTab { Central = 0, Squad, Season, Office, Development };
+enum class CareerHubTab { Central = 0, Squad, Season, Market, News, Office, Development };
 
 // What the hub does on its first frame (the screenshot tour): AVANÇAR
 // (to the match day, or the season's end), today's match simulated, or

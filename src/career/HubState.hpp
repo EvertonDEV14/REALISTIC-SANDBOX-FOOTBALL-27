@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -7,6 +8,8 @@
 #include "app/App.hpp"
 #include "career/Career.hpp"
 #include "career/CareerMenuScreen.hpp"
+#include "career/Market.hpp"
+#include "career/Press.hpp"
 #include "career/Season.hpp"
 #include "quickmatch/MatchSetup.hpp"
 #include "teams/Formation.hpp"
@@ -17,6 +20,19 @@
 namespace rsf::hub {
 
 enum class SquadView { Overview, Attributes, Development };
+
+// A player as the market sees him (worked out once per day and change).
+struct MarketLook {
+  std::string key;
+  bool found = false;
+  Player player;
+  std::string clubId;       // "" sem clube
+  career::SaleView sale;    // his club's view of a sale (value for all)
+  Contract contract;
+  int years = 0;            // seasons left on the contract
+  double demand = 0;        // the wage he asks to join (euros a week)
+  std::string offerId;      // an open negotiation with him
+};
 enum class SquadSort { Position, Number, Name, Age, Overall, Potential };
 
 struct State {
@@ -52,10 +68,25 @@ struct State {
   // this and close when the hub is gone (a dialog outlives a screen that is
   // replaced while it is open).
   std::weak_ptr<State> self;
-  // Office tab
+  // Office tab: 0 the inbox, 1 the sponsors and the board
+  int officeView = 0;
   widgets::ListState inboxList;
-  // Development tab
+  // Development tab: the young (or the whole squad) and their training
   widgets::ListState devList;
+  bool devWholeSquad = false;
+  // Market tab: 0 search, 1 shortlist, 2 negotiations, 3 contracts, 4 moves
+  int marketView = 0;
+  int marketRev = 0;  // bumped by every market action (the views are worked out again)
+  MarketLook look;
+  career::PlayerFilter marketFilter;
+  int marketMinOvr = 0, marketMaxAge = 0, marketMaxValue = 0, marketLeague = 0;  // indices of the filter choices
+  std::vector<career::MarketRow> marketRows;
+  std::string marketKey;  // the search the rows are for
+  widgets::ListState marketList, shortList, offersList, contractsList, movesList;
+  bool movesMineOnly = true;
+  // News tab
+  int newsFilter = 0;
+  widgets::ListState newsList;
 };
 
 void refresh(State& s);
@@ -99,7 +130,27 @@ Color roleColor(const std::string& role);
 void centralTab(App& app, State& s, Rectangle area);
 void squadTab(App& app, State& s, Rectangle area);
 void seasonTab(App& app, State& s, Rectangle area);
+void marketTab(App& app, State& s, Rectangle area);
+void newsTab(App& app, State& s, Rectangle area);
 void officeTab(App& app, State& s, Rectangle area);
 void developmentTab(App& app, State& s, Rectangle area);
+
+// ---- the press (HubPress.cpp) ----
+// A press conference: the questions one by one, the answers, what changed.
+// `then` runs when it closes (held, skipped or left for later).
+void openPressConference(App& app, State& s, const career::PressConference& pc, std::function<void()> then = {});
+// The special conference waiting (a signing, a title, a crisis), if any.
+bool openSpecialConference(App& app, State& s);
+
+// ---- the market's dialogs (HubMarketTab.cpp) ----
+// An offer for a player of another club (the screenshot tour opens it too).
+void openOfferDialog(App& app, State& s, const std::string& playerId, bool loan);
+
+// ---- shared drawing helpers (HubMarketTab.cpp) ----
+// A row of focusable buttons, one of them active (sub-views of a tab).
+bool segmented(const char* idBase, Rectangle r, const std::vector<std::string>& labels, int& active,
+               const std::vector<int>& badges = {});
+// The kit a player of any club is shown in (nullptr: no club).
+const Kit* kitOfClub(App& app, const std::string& clubId, const Player& p);
 
 }  // namespace rsf::hub

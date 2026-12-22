@@ -2,6 +2,10 @@
 
 #include "app/App.hpp"
 #include "career/HubState.hpp"
+#include "career/Market.hpp"
+#include "career/News.hpp"
+#include "career/Press.hpp"
+#include "career/World.hpp"
 #include "core/Log.hpp"
 #include "core/Strings.hpp"
 #include "core/Utf8.hpp"
@@ -176,6 +180,18 @@ class CareerHubScreen : public Screen {
     if (s_.loaded && s_.dirty) save(app, false);
   }
 
+  // (screenshot tour) the views of the tabs, a dialog of the market or of
+  // the press: run on the next frame, where the app is at hand
+  bool tourCommand(std::string_view name, int value) override {
+    static const char* kKnown[] = {"market-view", "office-view", "offer", "press", "moves-all", "close-dialogs"};
+    for (const char* k : kKnown)
+      if (name == k) {
+        tour_.push_back({std::string(name), value});
+        return true;
+      }
+    return false;
+  }
+
   void frame(App& app) override {
     Ui& u = ui();
     if (!s_.loaded) return;
@@ -185,6 +201,8 @@ class CareerHubScreen : public Screen {
       s_.autosave = false;
       save(app, false);
     }
+    for (const auto& [name, value] : tour_) runTourCommand(app, name, value);
+    tour_.clear();
     if (action_ != CareerHubAction::None) {
       const CareerHubAction a = action_;
       action_ = CareerHubAction::None;
@@ -198,10 +216,13 @@ class CareerHubScreen : public Screen {
     }
     drawTop(app);
 
-    std::vector<std::string> labels = {"Central", "Elenco", "Temporada", "Escritório", "Desenvolvimento"};
-    int unread = s_.career.unreadCount();
+    // (the order of CareerHubTab)
+    std::vector<std::string> labels = {"Central", "Elenco", "Temporada", "Mercado", "Notícias", "Escritório", "Treinos"};
+    const int unread = s_.career.unreadCount();
+    const int offers = career::offersWaiting(s_.career);
+    const int news = career::unreadNews(s_.career);
     int active = static_cast<int>(s_.tab);
-    widgets::tabs(wid("hub.tabs"), {64, 168, 1260, 64}, labels, active, {0, 0, 0, unread, 0});
+    widgets::tabs(wid("hub.tabs"), {64, 168, 1556, 64}, labels, active, {0, 0, 0, offers, news, unread, 0});
     s_.tab = static_cast<CareerHubTab>(active);
     if (widgets::flatButton(wid("hub.save"), {1636, 170, 220, 58}, "Salvar", {widgets::Style::Secondary, Icon::Save, true, {}, 24}))
       save(app, true);
@@ -210,6 +231,8 @@ class CareerHubScreen : public Screen {
       case CareerHubTab::Central: hub::centralTab(app, s_, kContent); break;
       case CareerHubTab::Squad: hub::squadTab(app, s_, kContent); break;
       case CareerHubTab::Season: hub::seasonTab(app, s_, kContent); break;
+      case CareerHubTab::Market: hub::marketTab(app, s_, kContent); break;
+      case CareerHubTab::News: hub::newsTab(app, s_, kContent); break;
       case CareerHubTab::Office: hub::officeTab(app, s_, kContent); break;
       case CareerHubTab::Development: hub::developmentTab(app, s_, kContent); break;
     }
@@ -278,6 +301,35 @@ class CareerHubScreen : public Screen {
     drawTextBox(sub, {1056, 92, 800, 30}, ts(Face::Label, 23, theme::limeText), HAlign::Right, VAlign::Middle, 16);
   }
 
+  void runTourCommand(App& app, const std::string& name, int value) {
+    if (name == "close-dialogs") app.closeDialogs();
+    else if (name == "market-view") {
+      app.closeDialogs();
+      s_.tab = CareerHubTab::Market;
+      s_.marketView = value;
+    } else if (name == "office-view") {
+      s_.officeView = value;
+    } else if (name == "moves-all") {
+      s_.movesMineOnly = value == 0;
+    } else if (name == "offer") {
+      // the first player of the search the club can make an offer for
+      career::PlayerFilter f;
+      f.minOvr = 70;
+      career::SquadCache squads(app.db(), s_.career);
+      for (const career::MarketRow& r : career::searchPlayers(app.db(), s_.career, f, 60)) {
+        const auto p = career::careerPlayer(app.db(), s_.career, r.playerId);
+        if (!p || r.clubId.empty()) continue;
+        if (!career::saleView(app.db(), s_.career, *p, s_.career.clubId, squads).forSale) continue;
+        hub::openOfferDialog(app, s_, r.playerId, value != 0);
+        break;
+      }
+    } else if (name == "press") {
+      if (!hub::openSpecialConference(app, s_))
+        if (auto pc = career::preMatchConference(app.db(), s_.career)) hub::openPressConference(app, s_, *pc);
+    }
+  }
+
+  std::vector<std::pair<std::string, int>> tour_;
   std::string id_;
   CareerHubAction action_ = CareerHubAction::None;
   std::shared_ptr<hub::State> state_ = std::make_shared<hub::State>();

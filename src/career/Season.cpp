@@ -1172,10 +1172,12 @@ bool startNextSeason(const Database& db, CareerSave& c, std::string* err) {
     c.finances.wageBudgetWeekly = std::max(c.finances.wageBudgetWeekly, f.wageBudgetWeekly);
   }
   refreshWages(c);
-  sponsorSeasonStart(db, c);
   c.press.promise.clear();
+  // the calendar moves to the new pre-season first: the sponsors' offers are
+  // dated from it (made on the old season's last day, they had expired)
   if (auto m = nextMatch(c)) c.currentDate = std::min(fixtureOf(c, *m)->date.addDays(-6), c.seasonStart.addDays(-1));
   else c.currentDate = c.seasonStart.addDays(-1);
+  sponsorSeasonStart(db, c);
   std::string body = "Começa a temporada " + c.season + ". Objetivo da diretoria: " + c.objective + ".";
   for (const comp::Competition& k : c.competitions)
     if (comp::takesPart(k, c.clubId)) body += "\n• " + k.name;

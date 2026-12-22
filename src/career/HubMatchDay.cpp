@@ -155,11 +155,26 @@ class ReportDialog : public Dialog {
     WidgetId id = wid("rep.ok");
     ui().setDefaultFocus(id);
     bool done = widgets::button(id, {r.x + r.width - 280, r.y + r.height - 64, 280, 64}, "Continuar", bo);
+    // the press conference after the match (the coach may leave it to the press officer)
+    if (auto pc = career::postMatchConference(db, c, rep_)) {
+      widgets::ButtonOpts press;
+      press.icon = Icon::Users;
+      if (widgets::button(wid("rep.press"), {r.x + r.width - 280 - 20 - 330, r.y + r.height - 64, 330, 64}, "Coletiva pós-jogo", press)) {
+        State& s = *held;
+        App* ap = &app;
+        std::weak_ptr<State> weak = held;
+        openPressConference(app, s, *pc, [weak, ap]() {
+          if (auto h = weak.lock()) openSpecialConference(*ap, *h);
+        });
+        return false;
+      }
+    }
     Ui& u = ui();
     if (u.interactive() && u.in().pressed(Action::Back)) {
       u.in().consume(Action::Back);
       done = true;
     }
+    if (done) openSpecialConference(app, *held);  // a title, a crisis: the press is waiting
     return !done;
   }
 
@@ -254,6 +269,18 @@ class MatchDayDialog : public Dialog {
       return false;
     }
     bool done = widgets::button(wid("md.back"), {r.x, by, 240, 64}, "Voltar", back);
+    // the press conference before the match
+    if (auto pc = career::preMatchConference(db, c)) {
+      widgets::ButtonOpts press;
+      press.icon = Icon::Users;
+      if (widgets::button(wid("md.press"), {r.x + 260, by, 330, 64}, "Coletiva pré-jogo", press)) openPressConference(app, s_, *pc);
+    } else if (!c.press.promise.empty()) {
+      drawTextBox("Você prometeu a vitória na coletiva.", {r.x + 260, by, 330, 64}, ts(Face::BodySemi, 20, theme::warning), HAlign::Left,
+                  VAlign::Middle, 13);
+    } else {
+      drawTextBox("Coletiva pré-jogo realizada.", {r.x + 260, by, 330, 64}, ts(Face::BodySemi, 20, theme::textMuted), HAlign::Left,
+                  VAlign::Middle, 13);
+    }
     Ui& u = ui();
     if (u.interactive() && u.in().pressed(Action::Back)) {
       u.in().consume(Action::Back);
@@ -375,6 +402,7 @@ void advanceAction(App& app, State& s) {
   } else {
     app.toast(str::fmt("%d dia(s) depois.", rep.days), ToastKind::Info);
   }
+  openSpecialConference(app, s);  // a conference waiting goes on top (a crisis before the match)
 }
 
 void simulateToday(App& app, State& s) {
