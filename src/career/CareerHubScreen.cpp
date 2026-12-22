@@ -198,6 +198,8 @@ class CareerHubScreen : public Screen {
     if (!s_.loaded) return;
     // a match played in 3D is back: its result is recorded and shown
     hub::collectPlayedMatch(app, s_);
+    // a title won: the champion's screen (after the report)
+    hub::showNewTitles(app, s_);
     if (s_.autosave) {
       s_.autosave = false;
       save(app, false);

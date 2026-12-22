@@ -39,13 +39,6 @@ std::string clubName(const Database& db, const std::string& id) {
 }
 
 // "2 x 1", "1 x 1 (pên. 4 x 3)", "2 x 2 (prorr.)"
-std::string scoreText(const comp::Fixture& f) {
-  std::string s = str::fmt("%d x %d", f.hg, f.ag);
-  if (f.penalties) s += str::fmt("  (pên. %d x %d)", f.hp, f.ap);
-  else if (f.extraTime) s += "  (prorr.)";
-  return s;
-}
-
 std::string venueOf(const Database& db, const comp::Fixture& f) {
   const Stadium* st = nullptr;
   if (!f.venue.empty()) st = db.stadium(f.venue);
@@ -304,7 +297,15 @@ class TournamentHubScreen : public Screen {
     }
     auto slot = std::make_shared<std::optional<MatchOutcome>>();
     m->context.onFinished = [slot](const MatchOutcome& o) { *slot = o; };
+    // the title it decides (worked out on a copy, at the final whistle) and
+    // whether its ceremony and the champion's screen were shown
+    auto copy = std::make_shared<const TournamentSave>(t_);
+    const Database* db = &app.db();
+    m->context.titleOf = [copy, db, fixtureId](const MatchOutcome& o) { return tournament::titleDecidedBy(*db, *copy, fixtureId, o); };
+    auto celebrated = std::make_shared<bool>(false);
+    m->context.onTitleCelebrated = [celebrated] { *celebrated = true; };
     pending_ = slot;
+    pendingCelebrated_ = celebrated;
     pendingFixture_ = fixtureId;
     app.push(makeLineupScreen(m));
   }
@@ -312,7 +313,9 @@ class TournamentHubScreen : public Screen {
   void collectPlayed(App& app) {
     if (!pending_ || !pending_->has_value()) return;
     const MatchOutcome o = **pending_;
+    const bool celebrated = pendingCelebrated_ && *pendingCelebrated_;
     pending_.reset();
+    pendingCelebrated_.reset();
     const comp::Fixture* f = t_.comp.fixture(pendingFixture_);
     if (!f || f->played) return;
     std::vector<std::string> notes;
@@ -320,6 +323,16 @@ class TournamentHubScreen : public Screen {
     if (!tournament::recordPlayed(app.db(), t_, pendingFixture_, o, &notes, &err)) {
       app.error("Não foi possível registrar a partida", err);
       return;
+    }
+    if (celebrated) {
+      // the title was decided with the round's other matches of the
+      // computer, as the ceremony showed it: they are played now, and the
+      // champion's screen was already seen
+      const int n = tournament::completeTitleRound(app.db(), t_);
+      if (n > 0)
+        notes.push_back(str::fmt("%s %d partida%s da rodada %s simulada%s com o título decidido.", n == 1 ? "A outra" : "As outras", n,
+                                 n == 1 ? "" : "s", n == 1 ? "foi" : "foram", n == 1 ? "" : "s"));
+      if (t_.comp.finished) t_.championSeen = true;
     }
     changed();
     showResult(app, pendingFixture_, notes);
@@ -355,32 +368,8 @@ class TournamentHubScreen : public Screen {
   }
 
   void openChampion(App& app) {
-    const comp::Competition& c = t_.comp;
-    ChampionInfo info;
-    info.competitionName = c.name;
-    info.clubId = c.champion;
-    info.trophy = c.trophy;
-    info.primary = c.primary;
-    info.secondary = c.secondary;
     const Database& db = app.db();
-    // the final (or the last match of the champion)
-    const comp::Fixture* last = nullptr;
-    for (const comp::Fixture& f : c.fixtures)
-      if (f.played && f.involves(c.champion) && (!last || last->date < f.date || (last->date == f.date && last->id < f.id))) last = &f;
-    if (c.rules.format != comp::Format::League && last) {
-      info.lines.push_back("Final: " + clubName(db, last->home) + " " + scoreText(*last) + " " + clubName(db, last->away));
-    } else if (c.rules.format == comp::Format::League) {
-      const auto rows = comp::standings(c, 0, 0);
-      if (!rows.empty())
-        info.lines.push_back(str::fmt("%d pontos em %d jogos (%d vitórias)", rows.front().points, rows.front().played, rows.front().won));
-    }
-    if (!c.runnerUp.empty()) info.lines.push_back("Vice-campeão: " + clubName(db, c.runnerUp));
-    const auto scorers = comp::topScorers(c, 1);
-    if (!scorers.empty()) {
-      std::string who = tournament::playerName(db, scorers.front().first);
-      if (!who.empty()) info.lines.push_back(str::fmt("Artilheiro: %s (%d gols)", who.c_str(), scorers.front().second));
-    }
-    app.push(makeChampionScreen(std::move(info)));
+    app.push(makeChampionScreen(championInfoOf(db, t_.comp, [&db](const std::string& id) { return tournament::playerName(db, id); })));
   }
 
   void runTourCommand(App& app, const std::string& name, int value) {
@@ -548,7 +537,7 @@ class TournamentHubScreen : public Screen {
       crestAndName(db, f->home, {r.x + 20, y, cw, crest + 40}, crest, 22, mine(f->home));
       crestAndName(db, f->away, {r.x + 20 + cw, y, cw, crest + 40}, crest, 22, mine(f->away));
       y += crest + 52;
-      drawTextBox(f->played ? scoreText(*f) : std::string("x"), {r.x + 20, y, r.width - 40, 54}, ts(Face::Display, f->played ? 46 : 40, theme::text),
+      drawTextBox(f->played ? fixtureScoreText(*f) : std::string("x"), {r.x + 20, y, r.width - 40, 54}, ts(Face::Display, f->played ? 46 : 40, theme::text),
                   HAlign::Center, VAlign::Middle, 22);
       y += 58;
       const std::string venue = venueOf(db, *f);
@@ -779,6 +768,7 @@ class TournamentHubScreen : public Screen {
   TournamentSave t_;
   bool loaded_ = false, failed_ = false, dirty_ = false, autosave_ = false;
   std::shared_ptr<std::optional<MatchOutcome>> pending_;
+  std::shared_ptr<bool> pendingCelebrated_;  // the match's title ceremony was shown
   int pendingFixture_ = -1;
   std::string roundKey_, gamesPlacedFor_;
   widgets::ListState roundList_, tableList_, cupList_, gamesList_, scorersList_;

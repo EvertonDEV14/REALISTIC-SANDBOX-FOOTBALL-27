@@ -5,11 +5,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "app/App.hpp"
 #include "audio/MatchAudio.hpp"
+#include "celebration/ChampionScreen.hpp"
 #include "controls/Bindings.hpp"
 #include "core/Log.hpp"
 #include "core/Strings.hpp"
@@ -212,6 +214,12 @@ class MatchScreen : public Screen {
   // or when the match is left (the rest then simulated).
   void reportResult(bool abandoned);
   bool reported_ = false;
+  // The title the result decides (MatchContext::titleOf, at the final
+  // whistle): its champion's screen, and the hub told it was shown.
+  void celebrateTitle(App& app);
+  std::optional<TitleDecision> title_;
+  bool titleAsked_ = false;
+  bool titleCelebrated_ = false;
   // the team whose tactics the player changes (the home side when the
   // computer plays both)
   int tacticsTeam() const { return std::max(0, session_->match().config().humanTeam); }
@@ -526,9 +534,17 @@ void MatchScreen::updatePlay(App& app, float dt) {
   kickoffWhistled_ = m.phase() == Phase::Kickoff ? (kickoffWhistled_ || koReady) : false;
 
   if (stage_ == Stage::Play && m.phase() == Phase::HalfTime && m.phaseTime() > 2.5f) stage_ = Stage::HalfTime;
+  // the final whistle: whether the result decides a title (item 5.3), asked
+  // once, at once (the ceremony starts from the whistle)
+  if (stage_ == Stage::Play && m.phase() == Phase::FullTime && !titleAsked_) {
+    titleAsked_ = true;
+    if (setup_->context.titleOf) title_ = setup_->context.titleOf(outcomeOf(m, false));
+    if (title_) log::info("Título decidido: %s campeão de %s.", title_->info.clubId.c_str(), title_->info.competitionName.c_str());
+  }
   if (stage_ == Stage::Play && m.phase() == Phase::FullTime && m.phaseTime() > 3.0f) {
     stage_ = Stage::FullTime;
     reportResult(false);
+    if (title_) celebrateTitle(app);
   }
 
   session_->setPenaltyAimShown(prefs.hud.penaltyAim);  // (hidden, the aim still follows the mouse and the keys)
@@ -653,7 +669,7 @@ void MatchScreen::leaveMatch(App& app) {
                 "A partida será encerrada e o restante será simulado a partir do placar atual. O resultado conta na carreira.",
                 "Sair e simular", [this, &app] {
                   reportResult(true);
-                  app.popUntil("career-hub");
+                  app.popUntil(setup_->context.hubScreen);
                 }, true);
     return;
   }
@@ -666,6 +682,13 @@ void MatchScreen::reportResult(bool abandoned) {
   MatchOutcome o = outcomeOf(session_->match(), abandoned && stage_ != Stage::FullTime);
   if (o.abandoned && (stage_ == Stage::Intro || stage_ == Stage::Loading)) o.minute = 0;  // left before the kick-off
   setup_->context.onFinished(o);
+}
+
+void MatchScreen::celebrateTitle(App& app) {
+  if (!title_ || titleCelebrated_) return;
+  titleCelebrated_ = true;
+  app.push(makeChampionScreen(title_->info));
+  if (setup_->context.onTitleCelebrated) setup_->context.onTitleCelebrated();
 }
 
 void MatchScreen::drawPause(App& app) {
@@ -816,7 +839,7 @@ void MatchScreen::frame(App& app) {
       ui().setDefaultFocus(go);
       primary.icon = Icon::ChevronRight;
       if (widgets::button(go, {panel.x + panel.width - bw, by, bw, 68}, "Continuar", primary)) {
-        app.popUntil("career-hub");
+        app.popUntil(setup_->context.hubScreen);
         return;
       }
     } else {

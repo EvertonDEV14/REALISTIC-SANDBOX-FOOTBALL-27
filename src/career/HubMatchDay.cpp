@@ -5,6 +5,7 @@
 
 #include "app/Dialogs.hpp"
 #include "career/CareerMatch.hpp"
+#include "celebration/ChampionScreen.hpp"
 #include "career/HubState.hpp"
 #include "core/Random.hpp"
 #include "core/Strings.hpp"
@@ -195,7 +196,20 @@ void playMatch(App& app, State& s, bool preMatch = false) {
   }
   auto slot = std::make_shared<std::optional<MatchOutcome>>();
   m->context.onFinished = [slot](const MatchOutcome& o) { *slot = o; };
+  // the title it decides (worked out on a copy of the career, at the final
+  // whistle: the career does not change during the match) and whether its
+  // ceremony and the champion's screen were shown
+  const Database* db = &app.db();
+  std::weak_ptr<State> weak = s.self;
+  m->context.titleOf = [db, weak](const MatchOutcome& o) -> std::optional<TitleDecision> {
+    const auto held = weak.lock();
+    if (!held) return std::nullopt;
+    return career::titleDecidedBy(*db, held->career, o);
+  };
+  auto celebrated = std::make_shared<bool>(false);
+  m->context.onTitleCelebrated = [celebrated] { *celebrated = true; };
   s.pendingOutcome = slot;
+  s.pendingCelebrated = celebrated;
   app.push(preMatch ? makePreMatchScreen(m) : makeLineupScreen(m));
 }
 
@@ -425,7 +439,9 @@ void playToday(App& app, State& s, bool preMatch) {
 void collectPlayedMatch(App& app, State& s) {
   if (!s.pendingOutcome || !s.pendingOutcome->has_value()) return;
   const MatchOutcome o = **s.pendingOutcome;
+  const bool celebrated = s.pendingCelebrated && *s.pendingCelebrated;
   s.pendingOutcome.reset();
+  s.pendingCelebrated.reset();
   CareerSave& c = s.career;
   if (!career::matchToday(c)) return;
   std::string err;
@@ -434,9 +450,36 @@ void collectPlayedMatch(App& app, State& s) {
     app.error("Não foi possível registrar a partida", err);
     return;
   }
+  // the ceremony after the final whistle showed the champion's screen
+  if (celebrated)
+    if (const comp::Competition* k = career::competitionOf(c, rep->ref); k && k->finished)
+      s.titlesSeen.insert(str::fmt("%d|%s", c.seasonNumber, k->id.c_str()));
   s.dirty = s.autosave = true;
   refresh(s);
   app.openDialog(std::make_unique<ReportDialog>(s, *rep));
+}
+
+void showNewTitles(App& app, State& s) {
+  const CareerSave& c = s.career;
+  std::vector<const comp::Competition*> fresh;
+  for (const comp::Competition& k : c.competitions) {
+    if (!k.finished || k.champion != c.clubId) continue;
+    const std::string key = str::fmt("%d|%s", c.seasonNumber, k.id.c_str());
+    if (!s.titlesSeen.count(key)) {
+      if (!s.titlesPrimed) s.titlesSeen.insert(key);  // won before the hub opened
+      else fresh.push_back(&k);
+    }
+  }
+  s.titlesPrimed = true;
+  // (after the match report and the other dialogs)
+  if (fresh.empty() || app.hasDialog()) return;
+  const Database& db = app.db();
+  // pushed last first: the first title is on top
+  for (auto it = fresh.rbegin(); it != fresh.rend(); ++it) {
+    const comp::Competition& k = **it;
+    s.titlesSeen.insert(str::fmt("%d|%s", c.seasonNumber, k.id.c_str()));
+    app.push(makeChampionScreen(championInfoOf(db, k, [&db, &c](const std::string& id) { return career::careerPlayerName(db, c, id); })));
+  }
 }
 
 std::vector<int> seasonViews(const State& s) {

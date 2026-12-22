@@ -2,9 +2,11 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "celebration/ChampionInfo.hpp"
 #include "leagues/Database.hpp"
 #include "storage/Settings.hpp"
 #include "teams/Formation.hpp"
@@ -54,17 +56,38 @@ struct MatchOutcome {
   int minute = 90;         // the minute it was left
 };
 
-// A match of a competition (a career; later a tournament): its name in the
-// intro and on the scoreboard, the side the player cannot change and where
-// the result goes. Empty for a quick match (a friendly).
+// A final (official Etapa 3, items 5.1 and 5.2): the walk-out of a decision
+// (the stadium full, smoke, paper and flags in the stands) and, in the match
+// that decides it, the competition's trophy on its pedestal by the tunnel.
+struct FinalShow {
+  bool on = false;           // a final, or one of its legs
+  bool trophyOnShow = false; // the match that decides it (a single final, its second leg)
+  int trophy = 0;            // the trophy model (render::TrophyModel, 0..2)
+  Rgb primary{40, 60, 160}, secondary{255, 255, 255};  // the competition's colours
+};
+
+// A match of a competition (a career, a tournament): its name in the intro
+// and on the scoreboard, the side the player cannot change and where the
+// result goes. Empty for a quick match (a friendly).
 struct MatchContext {
   std::string competitionId;    // the replays' transition shows its mark
   std::string competitionName;  // "Premier League 2026/27", "Copa Nacional"
   std::string stageLabel;       // "Rodada 12", "Semifinal — jogo de volta"
   int lockedSide = -1;          // the computer's side: its lineup is not edited
+  // the screen the match goes back to when it is over or left (the one that
+  // started it, which then records the result)
+  std::string hubScreen = "career-hub";
+  FinalShow finalShow;
   // called once when the match ends (or is left: abandoned); the match
   // screen then only offers to continue
   std::function<void(const MatchOutcome&)> onFinished;
+  // The title the result decides, if any (item 5.3): asked once at the
+  // final whistle, worked out on a copy of the mode's save (the result is
+  // recorded as always when the match screen goes back to the hub).
+  std::function<std::optional<TitleDecision>(const MatchOutcome&)> titleOf;
+  // the title ceremony and the champion's screen were shown (the hub does
+  // not show that screen again)
+  std::function<void()> onTitleCelebrated;
   bool active() const { return static_cast<bool>(onFinished); }
 };
 

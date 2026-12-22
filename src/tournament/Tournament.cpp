@@ -477,7 +477,7 @@ std::shared_ptr<MatchSetup> matchSetup(const Database& db, const TournamentSave&
   if (!f->venue.empty() && db.stadium(f->venue)) m->stadiumId = f->venue;
   // the light and the weather of the day (the same each time it is opened)
   Rng rng(mixSeed(t.comp.seed, static_cast<uint64_t>(fixtureId) * 31u + 7u));
-  const bool final = !f->venue.empty() || fixtureLabel(t, *f).rfind("Final", 0) == 0;
+  const bool final = comp::isFinal(t.comp, *f);
   m->timeOfDay = final ? "night" : (rng.uniform() < 0.45 ? "night" : rng.uniform() < 0.5 ? "evening" : "afternoon");
   const double w = rng.uniform();
   m->weather = w < 0.15 ? "rain" : w < 0.4 ? "cloudy" : "clear";
@@ -486,6 +486,14 @@ std::shared_ptr<MatchSetup> matchSetup(const Database& db, const TournamentSave&
   m->context.stageLabel = fixtureLabel(t, *f);
   // the computer's side keeps the lineup it chose (none when the player has both)
   m->context.lockedSide = side < 0 || both ? -1 : 1 - side;
+  m->context.hubScreen = "tournament-hub";
+  // a final: its walk-out and, in the match that decides it, the trophy
+  FinalShow& fs = m->context.finalShow;
+  fs.on = final;
+  fs.trophyOnShow = comp::decidesFinal(t.comp, *f);
+  fs.trophy = t.comp.trophy;
+  fs.primary = t.comp.primary;
+  fs.secondary = t.comp.secondary;
   return m;
 }
 
@@ -520,6 +528,20 @@ bool recordPlayed(const Database& db, TournamentSave& t, int fixtureId, const Ma
     if (notes) notes->push_back("A prorrogação e a disputa de pênaltis foram simuladas: a partida 3D ainda não tem prorrogação e pênaltis.");
   }
   return comp::record(t.comp, fixtureId, r, err);
+}
+
+std::optional<TitleDecision> titleDecidedBy(const Database& db, const TournamentSave& t, int fixtureId, const MatchOutcome& o) {
+  if (o.abandoned || t.comp.finished) return std::nullopt;
+  TournamentSave copy = t;
+  if (!recordPlayed(db, copy, fixtureId, o, nullptr, nullptr)) return std::nullopt;
+  if (!copy.comp.finished) completeTitleRound(db, copy);
+  return titleDecidedIn(db, copy.comp, fixtureId, true, [&db](const std::string& id) { return playerName(db, id); });
+}
+
+int completeTitleRound(const Database& db, TournamentSave& t) {
+  // (each simulated result comes from the fixture's own seed: the same in
+  // the copy above and here)
+  return t.comp.finished ? 0 : simulateRound(db, t, false);
 }
 
 std::pair<int, int> progress(const comp::Competition& c) {

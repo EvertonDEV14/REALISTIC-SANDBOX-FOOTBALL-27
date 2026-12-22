@@ -180,6 +180,10 @@ bool alive(const Competition& c, const std::string& club);
 bool takesPart(const Competition& c, const std::string& club);
 // "Final", "Semifinal", "Quartas de final"... for a knockout round of `clubs` clubs.
 std::string knockoutRoundName(int clubs);
+// Whether a fixture belongs to the final (the knockout's last round), and
+// whether it is the match that decides it: a single final, or its second leg.
+bool isFinal(const Competition& c, const Fixture& f);
+bool decidesFinal(const Competition& c, const Fixture& f);
 // Where a club finished or how far it went: "Campeão", "Vice-campeão",
 // "3º lugar", "Semifinal"... ("" while it is still in it).
 std::string reachedLabel(const Competition& c, const std::string& club);

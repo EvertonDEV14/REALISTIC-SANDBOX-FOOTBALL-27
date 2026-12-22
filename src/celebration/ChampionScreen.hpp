@@ -2,24 +2,17 @@
 // The champion's screen (official Etapa 3, item 5.4): "CAMPEÃO DO [NOME DA
 // COMPETIÇÃO]" and the club's name, its crest and the competition's 3D
 // trophy turning in the light, confetti in the club's colours and moving
-// spotlights: nothing on it is a static picture. Shown when a tournament
-// (and, later, a career competition) gets its champion.
+// spotlights: nothing on it is a static picture. Shown after the title
+// ceremony of a final played in 3D, and when a tournament or a competition
+// of the career gets its champion otherwise.
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "app/Screen.hpp"
-#include "core/Color.hpp"
+#include "celebration/ChampionInfo.hpp"
 
 namespace rsf {
-
-struct ChampionInfo {
-  std::string competitionName;  // as the competition is called
-  std::string clubId;
-  int trophy = 0;                    // the trophy model (0..2)
-  Rgb primary{40, 60, 160}, secondary{255, 255, 255};  // the competition's colours (the trophy's ribbons)
-  std::vector<std::string> lines;    // the campaign ("Final: ...", "Artilheiro: ...")
-};
 
 // "CAMPEÃO DA COPA NACIONAL", "CAMPEÃO DO CAMPEONATO BRASILEIRO SÉRIE A":
 // the article agrees with the competition's name (DO when unknown).

@@ -4,6 +4,7 @@
 // simulated to a champion, and the tournaments saved and opened again.
 // Each test plays the tournament, not only builds it.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <map>
@@ -170,8 +171,14 @@ TEST_CASE("torneio: cada modelo é jogado até o campeão") {
         early += g.minute <= 2 ? 1 : 0;
       }
     if (goals >= 40) {
+      // the mean minute of goals spread evenly over 1..90 is 45.5, give or
+      // take 4 standard deviations of the mean of this many (a cup has only
+      // some 40-60 goals: a fixed band would fail now and then by chance)
       const double mean = sum / goals;
-      CHECK(mean > 38.0 && mean < 53.0);
+      const double band = 4.0 * (89.0 / std::sqrt(12.0)) / std::sqrt(static_cast<double>(goals));
+      const bool spread = std::fabs(mean - 45.5) < band;
+      if (!spread) std::printf("    %s: %d gols, minuto médio %.1f (45,5 +- %.1f)\n", p.key.c_str(), goals, mean, band);
+      CHECK(spread);
       CHECK(early * 10 < goals);  // about 2 in 90 when spread evenly
     }
     // the scorers come from the clubs' squads

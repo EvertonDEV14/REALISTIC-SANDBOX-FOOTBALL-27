@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "celebration/ChampionInfo.hpp"
 #include "competitions/Competition.hpp"
 #include "core/Json.hpp"
 
@@ -110,6 +111,16 @@ std::shared_ptr<MatchSetup> matchSetup(const Database& db, const TournamentSave&
 // match left before the end its remaining minutes; `notes` says so.
 bool recordPlayed(const Database& db, TournamentSave& t, int fixtureId, const MatchOutcome& o, std::vector<std::string>* notes,
                   std::string* err = nullptr);
+// The title a 3D match decides (official Etapa 3, item 5.3), worked out on a
+// copy of the tournament: its result recorded and, when that is not the
+// last match, the round's other matches of the computer simulated (as
+// completeTitleRound then simulates them in the real one); the tournament
+// then finished with one of the two clubs as the champion.
+std::optional<TitleDecision> titleDecidedBy(const Database& db, const TournamentSave& t, int fixtureId, const MatchOutcome& o);
+// After the title ceremony of a match recorded with recordPlayed: the
+// round's other matches of the computer, which decided it with that match.
+// Returns how many were simulated.
+int completeTitleRound(const Database& db, TournamentSave& t);
 
 // Matches played and the matches known so far (later knockout rounds are
 // added as the stages are drawn).

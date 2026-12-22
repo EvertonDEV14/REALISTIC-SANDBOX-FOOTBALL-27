@@ -585,6 +585,12 @@ std::string knockoutRoundName(int clubs) {
   }
 }
 
+bool isFinal(const Competition& c, const Fixture& f) {
+  return !c.stages.empty() && f.stage == static_cast<int>(c.stages.size()) - 1 && c.stages.back().kind == StageKind::Knockout;
+}
+
+bool decidesFinal(const Competition& c, const Fixture& f) { return isFinal(c, f) && (c.stages.back().legs < 2 || f.leg >= 2); }
+
 bool start(Competition& c, const std::vector<Date>& datesIn, std::string* err) {
   const int n = static_cast<int>(c.clubs.size());
   const std::string why = validate(c.rules, n);

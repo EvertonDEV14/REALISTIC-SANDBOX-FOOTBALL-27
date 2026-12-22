@@ -2,6 +2,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -63,6 +64,12 @@ struct State {
   // A match played in 3D: the match screen leaves its result here; the hub
   // records it when it is back on top.
   std::shared_ptr<std::optional<MatchOutcome>> pendingOutcome;
+  // ... and whether its title ceremony and the champion's screen were shown
+  std::shared_ptr<bool> pendingCelebrated;
+  // The titles of the managed club whose champion's screen was shown (or
+  // that were won before the hub opened): "season|competition".
+  std::set<std::string> titlesSeen;
+  bool titlesPrimed = false;
   bool autosave = false;  // a day went by or a match was recorded: saved on the next frame
   // The state itself, as the hub screen owns it: the season's dialogs keep
   // this and close when the hub is gone (a dialog outlives a screen that is
@@ -113,6 +120,11 @@ void advanceAction(App& app, State& s);
 std::string advanceTitle(const State& s);
 // A match played in 3D came back: its result is recorded and shown.
 void collectPlayedMatch(App& app, State& s);
+// The champion's screen of each title the managed club won (official Etapa
+// 3, item 5.4) since the hub opened, once no dialog is open: after a match
+// simulated or played (unless its ceremony already showed it), or a day of
+// the calendar simulated. The titles won before are only noted.
+void showNewTitles(App& app, State& s);
 // Today's match simulated (the report shown), or played in 3D (the lineup,
 // or with `preMatch` the pre-match screen); playToday goes to the next
 // match day first when there is none today.
