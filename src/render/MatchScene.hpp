@@ -12,6 +12,8 @@
 #include "render/Atmosphere.hpp"
 #include "render/BallModel.hpp"
 #include "render/BootModels.hpp"
+#include "render/Ceremony.hpp"
+#include "render/CeremonyRenderer.hpp"
 #include "render/CrowdMood.hpp"
 #include "render/CrowdRenderer.hpp"
 #include "render/DepthOfField.hpp"
@@ -30,6 +32,15 @@ namespace rsf::render {
 inline constexpr int kScenePlayers = 22;
 inline constexpr int kSceneOfficials = 3;
 inline constexpr int kSceneFigures = kScenePlayers + kSceneOfficials;
+// The extras of a title ceremony (official Etapa 3, item 5), indexed after
+// the players and the officials: two authorities of the competition, then
+// the staff of each club (its coach and the coach's assistant; the
+// champion's walk up for their medals and stand in the team photo).
+inline constexpr int kSceneExtras = 6;
+inline constexpr int kExtraAuthority = 0;  // + 0..1
+inline constexpr int kExtraStaff = 2;      // + 2 * side + 0..1 (0 the coach, 1 the assistant)
+inline constexpr int kSceneCast = kSceneFigures + kSceneExtras;
+static_assert(kSceneCast <= kCeremonyCast, "CeremonyFrame::medal has room for every figure");
 
 // One person on the pitch as the renderer needs it.
 struct SceneFigure {
@@ -50,6 +61,11 @@ struct SceneFigure {
 struct SceneSetup {
   std::array<SceneFigure, kScenePlayers> players;
   std::array<SceneFigure, kSceneOfficials> officials;
+  // A match that may decide a title (a final, a league's last round): the
+  // podium, the trophy and the effects of the ceremony, and its extras
+  // (built only then: ceremony.on).
+  CeremonySetup ceremony;
+  std::array<SceneFigure, kSceneExtras> extras;
   StadiumSpec stadium;
   BoardContent boards;
   PitchLook pitch;
@@ -72,6 +88,11 @@ struct SceneFrame {
   std::array<bool, kScenePlayers> active{};
   std::array<match::Body, kSceneOfficials> officials{};
   bool officialsVisible = true;
+  // the extras of the title ceremony (SceneSetup::extras) and what of the
+  // ceremony is on show
+  std::array<match::Body, kSceneExtras> extras{};
+  std::array<bool, kSceneExtras> extrasActive{};
+  CeremonyFrame ceremony;
   match::BallState ball;
   bool ballVisible = true;
   int controlled = -1;      // human player (ground ring)
@@ -112,6 +133,7 @@ struct SceneStats {
   bool degradedShaders = false;
   int renderWidth = 0, renderHeight = 0;
   bool dofDrawn = false;  // the last frame went through the depth of field
+  int ceremonyParticles = 0;  // confetti, sparks, smoke drawn in the last frame (a final)
 };
 
 // The clip planes the match scene is drawn with.
@@ -152,6 +174,12 @@ class MatchScene {
   const PitchRenderer& pitch() const { return pitch_; }
   const QualityProfile& profile() const { return profile_; }
   const SceneStats& stats() const { return stats_; }
+  const CeremonyRenderer& ceremony() const { return ceremony_; }
+  // Where figure i (a player, an official or an extra) is drawn this frame:
+  // its pose, false when it is not on show.
+  const Pose* pose(int i) const {
+    return i >= 0 && i < kSceneCast && drawn_[static_cast<size_t>(i)] ? &poses_[static_cast<size_t>(i)] : nullptr;
+  }
   bool floodlightsOn() const { return atmo_.floodlightsOn(); }
   const WeatherSetup& weather() const { return atmo_.weather(); }
 
@@ -172,6 +200,8 @@ class MatchScene {
   match::BallState drawnBall(const SceneFrame& frame) const;
   // Level of detail of each figure from its height on screen.
   void chooseLods(const Camera3D& cam, int viewportHeight);
+  // The body of figure i of the frame (players, officials, extras).
+  static const match::Body& bodyOf(const SceneFrame& f, int i);
 
   bool ready_ = false;
   SceneSetup setup_;
@@ -187,13 +217,15 @@ class MatchScene {
   GroundShadows shadows_;
   SceneFont font_;
   BootModels boots_;
-  std::array<int, kSceneFigures> bootFit_{};
+  CeremonyRenderer ceremony_;
+  bool extrasBuilt_ = false;
+  std::array<int, kSceneCast> bootFit_{};
   std::vector<std::pair<std::string, Texture2D>> kitTextures_;  // by absolute path
-  std::array<FigureStyle, kSceneFigures> styles_{};
-  std::array<AnimState, kSceneFigures> anim_{};
-  std::array<Pose, kSceneFigures> poses_{};
-  std::array<bool, kSceneFigures> drawn_{};
-  std::array<int, kSceneFigures> lod_{};
+  std::array<FigureStyle, kSceneCast> styles_{};
+  std::array<AnimState, kSceneCast> anim_{};
+  std::array<Pose, kSceneCast> poses_{};
+  std::array<bool, kSceneCast> drawn_{};
+  std::array<int, kSceneCast> lod_{};
   Texture2D ringTex_{};
   Texture2D arrowTex_{};
   Texture2D blobTex_{};

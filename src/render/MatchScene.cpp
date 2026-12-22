@@ -133,6 +133,10 @@ bool MatchScene::init(const SceneSetup& setup, std::string* warning) {
     buildFigure(i, setup.players[static_cast<size_t>(i)]);
   }
   for (int k = 0; k < kSceneOfficials; ++k) buildFigure(kScenePlayers + k, setup.officials[static_cast<size_t>(k)]);
+  // a final: the extras of its title ceremony
+  extrasBuilt_ = setup.ceremony.on;
+  if (extrasBuilt_)
+    for (int k = 0; k < kSceneExtras; ++k) buildFigure(kSceneFigures + k, setup.extras[static_cast<size_t>(k)]);
 
   w.clear();
   pitch_.init(setup.pitch, profile_.grassTexture, profile_.anisotropic, setup.grassTexture, &w);
@@ -145,6 +149,7 @@ bool MatchScene::init(const SceneSetup& setup, std::string* warning) {
   w.clear();
   stadium_.init(setup.stadium, setup.boards, profile_.stadiumDetail, font_, &w);
   note(w);
+  ceremony_.init(setup.ceremony, font_, stadium_, setup.quality, gfx::hash32(static_cast<uint32_t>(setup.crowd.seed) + 0xCE7Eu));
   CrowdSetup cs = setup.crowd;
   cs.density *= profile_.crowdDensity;
   cs.detailed = cs.detailed && profile_.crowdDetailed;
@@ -190,6 +195,8 @@ void MatchScene::shutdown() {
   kitTextures_.clear();
   boots_.shutdown();
   bootFit_.fill(-1);
+  ceremony_.shutdown();
+  extrasBuilt_ = false;
   model_.shutdown();
   pitch_.shutdown();
   for (auto& n : nets_) n.shutdown();
@@ -267,11 +274,22 @@ void MatchScene::update(const SceneFrame& f, const CrowdMood& mood, float dt) {
     drawn_[k] = f.officialsVisible;
     if (drawn_[k]) PlayerModel::computePose(f.officials[static_cast<size_t>(j)], styles_[k], time_, dt, anim_[k], poses_[k]);
   }
+  for (int j = 0; j < kSceneExtras; ++j) {
+    auto k = static_cast<size_t>(kSceneFigures + j);
+    drawn_[k] = extrasBuilt_ && f.extrasActive[static_cast<size_t>(j)];
+    if (drawn_[k]) PlayerModel::computePose(f.extras[static_cast<size_t>(j)], styles_[k], time_, dt, anim_[k], poses_[k]);
+  }
   float wind = atmo_.weather().wind;
   for (auto& n : nets_) n.update(dt, f.ball, time_, wind);
   stadium_.update(dt, time_, wind);
   crowd_.update(dt, time_, wind, mood, lastVisible_);
   atmo_.updateRain(dt, lastCamPos_, time_);
+}
+
+const match::Body& MatchScene::bodyOf(const SceneFrame& f, int i) {
+  if (i < kScenePlayers) return f.players[static_cast<size_t>(i)];
+  if (i < kSceneFigures) return f.officials[static_cast<size_t>(i - kScenePlayers)];
+  return f.extras[static_cast<size_t>(std::min(i - kSceneFigures, kSceneExtras - 1))];
 }
 
 match::BallState MatchScene::drawnBall(const SceneFrame& f) const {
@@ -302,7 +320,7 @@ void MatchScene::renderShadows(const SceneFrame& f, const Environment& env) {
   stats_.shadowLights = shadows_.lightCount();
   stats_.shadowTriangles = 0;
   shadows_.render([&](const Matrix& flat) {
-    for (int i = 0; i < kSceneFigures; ++i) {
+    for (int i = 0; i < kSceneCast; ++i) {
       auto k = static_cast<size_t>(i);
       if (!drawn_[k]) continue;
       model_.drawShadow(lib_, styles_[k], poses_[k], flat);
@@ -427,10 +445,10 @@ void MatchScene::drawDecals(const SceneFrame& f, const Camera3D& cam) const {
   rlDisableDepthMask();
   // soft contact shadows when the projected shadows are off
   if (!shadows_.enabled()) {
-    for (int i = 0; i < kSceneFigures; ++i) {
+    for (int i = 0; i < kSceneCast; ++i) {
       if (!drawn_[static_cast<size_t>(i)]) continue;
-      const match::Body& b = i < kScenePlayers ? f.players[static_cast<size_t>(i)] : f.officials[static_cast<size_t>(i - kScenePlayers)];
-      groundQuad(blobTex_, b.pos, 0.55f, 0.42f, b.facing, Color{0, 0, 0, 120}, 0.018f);
+      const match::Body& b = bodyOf(f, i);
+      groundQuad(blobTex_, b.pos, 0.55f, 0.42f, b.facing, Color{0, 0, 0, 120}, 0.018f + b.floorY);
     }
   }
   float t = time_;
@@ -492,7 +510,8 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
   cv.height = viewH_;
   cv.ball = f.ball.pos;
   crowd_.draw(lib_, mood, visible, cv);
-  for (int i = 0; i < kSceneFigures; ++i) {
+  ceremony_.drawOpaque(lib_, f.ceremony, poses_.data(), drawn_.data(), kSceneCast);
+  for (int i = 0; i < kSceneCast; ++i) {
     auto k = static_cast<size_t>(i);
     if (drawn_[k]) model_.draw(lib_, styles_[k], poses_[k], {0, 0, 0, 0}, lod_[k]);
   }
@@ -508,13 +527,16 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
   drawDecals(f, cam);
   for (const auto& n : nets_) n.drawNet(lib_);
   stadium_.drawTransparent(lib_);
+  ceremony_.drawEffects(cam, f.ceremony, time_);
+  stats_.ceremonyParticles = ceremony_.particlesDrawn();
   atmo_.drawRain(cam);
   if (atmo_.floodlightsOn() && profile_.glow) atmo_.drawGlows(cam, stadium_.lamps(), 7.0f);
   gfx::end3D();
 
-  size_t tris = stadium_.triangles() + crowd_.trianglesDrawn() + nets_[0].triangles() + nets_[1].triangles() + 2 * 12 * 8 * 2;
+  size_t tris = stadium_.triangles() + crowd_.trianglesDrawn() + nets_[0].triangles() + nets_[1].triangles() + 2 * 12 * 8 * 2 +
+                ceremony_.triangles(f.ceremony);
   stats_.figuresFull = stats_.figuresLight = 0;
-  for (int i = 0; i < kSceneFigures; ++i) {
+  for (int i = 0; i < kSceneCast; ++i) {
     auto k = static_cast<size_t>(i);
     if (!drawn_[k]) continue;
     tris += model_.triangles(styles_[k], poses_[k], lod_[k]);
@@ -526,7 +548,7 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
 }
 
 void MatchScene::chooseLods(const Camera3D& cam, int viewportHeight) {
-  for (int i = 0; i < kSceneFigures; ++i) {
+  for (int i = 0; i < kSceneCast; ++i) {
     auto k = static_cast<size_t>(i);
     if (!drawn_[k]) continue;
     const Pose& p = poses_[k];

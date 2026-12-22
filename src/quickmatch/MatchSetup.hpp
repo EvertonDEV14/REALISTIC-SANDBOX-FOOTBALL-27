@@ -62,6 +62,9 @@ struct MatchOutcome {
 struct FinalShow {
   bool on = false;           // a final, or one of its legs
   bool trophyOnShow = false; // the match that decides it (a single final, its second leg)
+  // the competition may end with this match (trophyOnShow, or a league's
+  // last matchday): the scene is ready for the title ceremony
+  bool titleAtStake = false;
   int trophy = 0;            // the trophy model (render::TrophyModel, 0..2)
   Rgb primary{40, 60, 160}, secondary{255, 255, 255};  // the competition's colours
 };

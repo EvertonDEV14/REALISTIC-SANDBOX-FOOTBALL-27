@@ -268,7 +268,7 @@ ATTR vec4 vertexColor;
 uniform mat4 mvp;
 uniform mat4 matModel;
 uniform vec4 uBones[48];
-uniform vec4 uSlotColors[14];
+uniform vec4 uSlotColors[15];
 uniform float uProp;
 uniform float uHairStyle;
 uniform float uBeardStyle;
@@ -350,7 +350,18 @@ void main() {
   if (uShadowPass > 0.5) { FRAG = vec4(1.0); return; }
   vec3 base = vColor;
   float slot = floor(vSlot + 0.5);
-  if (slot < 0.5) {
+  if (slot < 0.5 && uPattern > 9.5) {
+    // a suit (10): the white shirt in a V under the collar and the tie down
+    // it; a training top (11): a zip down the front. No number.
+    float fu = vUv.x > 0.5 ? vUv.x - 1.0 : vUv.x;
+    if (uPattern < 10.5) {
+      float open = (vUv.y - 0.6) / 0.34;
+      if (open > 0.0 && abs(fu) < 0.075 * open) base = abs(fu) < 0.011 + 0.008 * (1.0 - open) ? uShirt2 : uShirt3;
+    } else if (abs(fu) < 0.005) {
+      base = uShirt3;
+    }
+    if (vUv.y > 0.94) base = uShirt3;
+  } else if (slot < 0.5) {
     base = mix(base, uShirt2, kitMask(vUv));
     // kit texture: the image centre is the chest, its top row the collar
     // (u + 0.5 with a repeating texture keeps the back seam continuous)
@@ -370,7 +381,7 @@ void main() {
     }
   } else if (slot < 1.5) {
     if (uPattern > 5.5 && uPattern < 6.5) base = uShirt2;
-    if (vUv.y > 0.86) base = uShirt3;
+    if (vUv.y > 0.86 && uPattern < 9.5) base = uShirt3;
   } else if (slot > 4.5 && slot < 5.5 && uHeadTex > 0.5) {
     vec2 fuv = vec2((vUv.x - 0.5) / 0.36 + 0.5, 1.0 - (vUv.y - 0.12) / 0.66);
     if (fuv.x > 0.0 && fuv.x < 1.0 && fuv.y > 0.0 && fuv.y < 1.0) {
@@ -389,9 +400,13 @@ void main() {
   vec3 v = normalize(uViewPos - vPos);
   float ndl = dot(n, -uSunDir);
   float lam = max(ndl, 0.0);
-  bool limb = (slot > 7.5 && slot < 8.5) || (slot > 9.5 && slot < 10.5);  // hands, forearms
+  // what is bare skin besides the head (uLimbSkin bits: 1 forearms, 2 hands, 4 legs)
+  bool hands = slot > 7.5 && slot < 8.5, forearms = slot > 9.5 && slot < 10.5, legs = slot > 13.5;
+  bool limb = hands || forearms || legs;
+  bool bare = (hands && mod(floor(uLimbSkin / 2.0), 2.0) > 0.5) || (forearms && mod(uLimbSkin, 2.0) > 0.5) ||
+              (legs && mod(floor(uLimbSkin / 4.0), 2.0) > 0.5);
   vec3 c;
-  if ((slot > 3.5 && slot < 5.5) || (limb && uLimbSkin > 0.5)) {
+  if ((slot > 3.5 && slot < 5.5) || bare) {
     // skin: the sun reaches a little past the terminator, reddened there by
     // the skin it goes through; a soft sheen
     float wrap = clamp((ndl + 0.3) / 1.3, 0.0, 1.0);

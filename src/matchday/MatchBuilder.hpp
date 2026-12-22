@@ -59,6 +59,11 @@ bool autoCapApplies(const Settings& s, const render::GpuInfo& gpu);
 MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settings& prefs, const AppPaths& paths);
 // 3D figure of a player wearing `kit` (goalkeepers get the keeper's gloves).
 render::SceneFigure figureFor(const Player& p, const Kit& kit, bool keeper);
+// The title ceremony of a match that may decide a title (a final, a
+// league's last matchday): the podium, the trophy and the competition's
+// colours and name, its two authorities and each club's coach and assistant
+// (official Etapa 3, item 5). Nothing for any other match.
+void fillCeremony(render::SceneSetup& sc, const MatchContext& ctx, const Club& home, const Club& away, uint64_t seed);
 
 // The venue of a match: stadium (null = default venue for 30.000), pitch,
 // LED boards and the supporters of both clubs (the kits worn give the fans'

@@ -36,6 +36,12 @@ class TrophyModel {
   // its axis (the handles, the ribbons): for framing it.
   float height() const;
   float radius() const { return radius_; }
+  // Where it is held with both hands: half the width between the hands and
+  // the height of the hold (the handles; the stem of the globe), metres.
+  Vector2 grip() const;
+  // Where the hands hold it raised overhead, as high as the arms go: the
+  // lower part of the handles (the stem of the globe), same units.
+  Vector2 liftGrip() const;
   int triangles() const { return triangles_; }
 
   // Draws it standing at `pos`, turned `yawDeg` (both faces of the thin

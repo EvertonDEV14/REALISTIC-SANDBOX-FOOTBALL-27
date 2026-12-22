@@ -993,6 +993,31 @@ void MatchHud::drawIntro(const MatchIntro& intro) {
   }
 }
 
+void MatchHud::drawCeremony(const TitleCeremony& c) {
+  const float fl = c.flash();
+  if (fl > 0.01f) draw::rect(canvas::visibleArea(), Color{255, 255, 255, static_cast<unsigned char>(std::clamp(fl, 0.0f, 1.0f) * 255.0f)});
+  const CeremonyCaption cap = c.caption();
+  if (!cap.on) return;
+  const float fade = cap.fade;
+  const TeamInfo& champ = teams_[static_cast<size_t>(std::clamp(c.champion(), 0, 1))];
+  const bool crest = champ.club && c.step() == CeremonyStep::Joy;
+  const float h = cap.note.empty() ? 118.0f : 152.0f;
+  Rectangle r{60, canvas::kHeight - 84 - h, crest ? 980.0f : 860.0f, h};
+  draw::rounded(r, 10, alphaOf(Color{12, 15, 26, 228}, fade));
+  draw::rect({r.x, r.y, 8, r.height}, alphaOf(theme::lime, fade));
+  float x = r.x + 28;
+  if (crest) {
+    drawClubCrest(*champ.club, {x, r.y + 14, 90, 90});
+    x += 108;
+  }
+  const float w = r.x + r.width - 20 - x;
+  drawTextBox(cap.title, {x, r.y + 10, w, 52}, ts(Face::Display, 46, alphaOf(theme::text, fade)), HAlign::Left, VAlign::Middle, 24);
+  drawTextBox(cap.subtitle, {x, r.y + 64, w, 36}, ts(Face::Heading, 28, alphaOf(theme::textSoft, fade)), HAlign::Left,
+              VAlign::Middle, 18);
+  if (!cap.note.empty())
+    drawTextBox(cap.note, {x, r.y + 102, w, 34}, ts(Face::Body, 22, alphaOf(theme::limeText, fade)), HAlign::Left, VAlign::Middle, 15);
+}
+
 void MatchHud::drawSkipHint(const char* text, bool bottom) {
   TextStyle st = ts(Face::Heading, 24, theme::textSoft);
   float w = textWidth(text, st) + 36;

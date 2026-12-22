@@ -184,6 +184,10 @@ std::string knockoutRoundName(int clubs);
 // whether it is the match that decides it: a single final, or its second leg.
 bool isFinal(const Competition& c, const Fixture& f);
 bool decidesFinal(const Competition& c, const Fixture& f);
+// Whether the competition may end with this match (so that its champion
+// may lift the trophy right after it): the match that decides a final, or
+// a match of the last matchday of a league that ends the competition.
+bool mayDecideTitle(const Competition& c, const Fixture& f);
 // Where a club finished or how far it went: "Campeão", "Vice-campeão",
 // "3º lugar", "Semifinal"... ("" while it is still in it).
 std::string reachedLabel(const Competition& c, const std::string& club);

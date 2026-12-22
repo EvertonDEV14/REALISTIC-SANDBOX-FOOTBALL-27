@@ -20,10 +20,20 @@ enum Bone : int {
 inline constexpr int kBoneSlots = 16;  // uniform array size (3 rows each)
 
 // Material slots (colors come from the kit and the appearance).
+// kSlotLeg: the legs between the shorts and the socks (bare: the skin;
+// trousers: their colour).
 enum Slot : int { kSlotShirt, kSlotSleeve, kSlotShorts, kSlotSocks, kSlotSkin, kSlotFace, kSlotHair, kSlotBoots, kSlotGloves,
-                  kSlotBeard, kSlotForearm, kSlotProp, kSlotPropCloth, kSlotSpare, kSlotCount };
+                  kSlotBeard, kSlotForearm, kSlotProp, kSlotPropCloth, kSlotSpare, kSlotLeg, kSlotCount };
 
-enum class FigureRole : uint8_t { Outfield, Keeper, Referee, Assistant };
+// Dignitary: an authority of the competition at a title ceremony (a dark
+// suit, a white shirt and a tie). Staff: the champions' coach and his
+// assistants (the club's training top and trousers). Both in long sleeves
+// and trousers.
+enum class FigureRole : uint8_t { Outfield, Keeper, Referee, Assistant, Dignitary, Staff };
+
+// What of a figure is bare skin (FigureStyle::skinParts), besides the head
+// and the neck.
+inline constexpr int kSkinForearms = 1, kSkinHands = 2, kSkinLegs = 4;
 
 // Everything needed to draw one person (built once per match).
 struct FigureStyle {
@@ -44,6 +54,9 @@ struct FigureStyle {
   // A keeper standing still in a match takes his crouched ready stance.
   // Off the pitch (portraits, editors) he stands like everybody else.
   bool readyStance = true;
+  // kSkin* bits: a footballer's forearms, hands and legs; a keeper's legs
+  // (gloves and long sleeves); hands only in a suit or a training top.
+  int skinParts = kSkinForearms | kSkinHands | kSkinLegs;
 };
 
 // Builds the style of a player from kit, appearance and height.
@@ -148,6 +161,9 @@ struct Pose {
   // part landing on the grass first (the knees of a fall) is lifted a
   // little; much more is a pose going through the ground.
   float groundLift = 0;
+  // The middle of the chest, on the shirt, and the way it faces (world): a
+  // medal hangs there.
+  Vector3 chest{}, chestFwd{0, 0, 1};
 };
 
 // Levels of detail of the footballer: full, and light for figures that are

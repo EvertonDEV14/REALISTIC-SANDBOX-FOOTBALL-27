@@ -491,6 +491,7 @@ std::shared_ptr<MatchSetup> matchSetup(const Database& db, const TournamentSave&
   FinalShow& fs = m->context.finalShow;
   fs.on = final;
   fs.trophyOnShow = comp::decidesFinal(t.comp, *f);
+  fs.titleAtStake = comp::mayDecideTitle(t.comp, *f);
   fs.trophy = t.comp.trophy;
   fs.primary = t.comp.primary;
   fs.secondary = t.comp.secondary;

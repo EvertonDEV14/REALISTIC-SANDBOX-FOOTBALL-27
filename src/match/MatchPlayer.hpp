@@ -57,6 +57,12 @@ enum class Gesture : uint8_t {
   CupEar,      // a hand cupped to the ear, leaning to the stands: "can't hear you"
   Shush,       // a finger on the lips (to the home crowd, away from home)
   SkyPoint,    // both hands pointing to the sky, head back
+  // The title ceremony (official Etapa 3, item 5)
+  Trophy,      // the trophy in both hands, at the chest (Body::actSpeed 0) or lifted overhead (1)
+  Medal,       // the head bowed for the medal put round the neck
+  Present,     // an authority's hands up in front, putting a medal round a neck
+  Anticipate,  // crouched, hands on the knees, bouncing: the moment before the lift
+  PhotoKneel,  // on the knees in the front row of the team photo, hands on the thighs
   Count
 };
 inline float gestureParam(Gesture g) { return static_cast<float>(g); }
@@ -66,7 +72,8 @@ inline Gesture gestureOf(float actParam) {
 }
 // Gestures with the body down on the grass (the legs follow the pose, not the feet).
 inline bool groundGesture(Gesture g) {
-  return g == Gesture::KneeSlide || g == Gesture::KneelHead || g == Gesture::Sit || g == Gesture::Despair;
+  return g == Gesture::KneeSlide || g == Gesture::KneelHead || g == Gesture::Sit || g == Gesture::Despair ||
+         g == Gesture::PhotoKneel;
 }
 
 enum class KickType : uint8_t {
@@ -162,6 +169,10 @@ struct Body {
   // something (rad, + as the facing angle grows): a body running one way
   // while watching the ball on its side.
   float lookTurn = 0.0f;
+  // Height of what the feet stand on (m): 0 on the pitch; a presentation
+  // puts it up on a stage (the podium of a title ceremony). The match never
+  // sets it.
+  float floorY = 0.0f;
   Act act = Act::None;
   float actTime = 0.0f;
   float actDur = 0.0f;

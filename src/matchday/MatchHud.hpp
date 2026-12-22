@@ -10,6 +10,7 @@
 #include "matchday/Cinematics.hpp"
 #include "matchday/MatchBuilder.hpp"
 #include "matchday/MatchIntro.hpp"
+#include "matchday/TitleCeremony.hpp"
 #include "raylib.h"
 #include "storage/Settings.hpp"
 
@@ -99,6 +100,9 @@ class MatchHud {
   // `controlKey`: the key of what the player does in the scene (CineView::control).
   void drawCinematic(const CineView& v, const std::string& skipKey, const std::string& controlKey = std::string());
   void drawIntro(const MatchIntro& intro);
+  // The title ceremony: its captions (the lower third, the champion's crest)
+  // and the white of the photographers' flashes.
+  void drawCeremony(const TitleCeremony& c);
   // Summary panel for half time / full time (content only, buttons are the screen's).
   Rectangle drawSummary(const match::Match& m, bool fullTime);
   void drawSkipHint(const char* text, bool bottom = false);

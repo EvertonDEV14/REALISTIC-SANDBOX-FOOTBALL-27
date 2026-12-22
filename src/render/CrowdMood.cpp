@@ -195,6 +195,13 @@ float CrowdMoodTracker::loudness() const {
   return std::clamp(0.3f + 0.4f * t + 0.6f * c, 0.0f, 1.0f);
 }
 
+void CrowdMoodTracker::hold(int side, float joy, float sadness, float excite) {
+  const int s = side & 1;
+  cheer_[s] = std::clamp(joy, 0.0f, 1.0f);
+  dejected_[s] = std::clamp(sadness, 0.0f, 1.0f);
+  pulse_[s] = std::max(pulse_[s], std::clamp(excite, 0.0f, 1.0f));
+}
+
 std::vector<CrowdReaction> CrowdMoodTracker::takeReactions() {
   std::vector<CrowdReaction> out;
   out.swap(pending_);

@@ -27,6 +27,7 @@
 #include "matchday/MatchBuilder.hpp"
 #include "matchday/MatchHud.hpp"
 #include "matchday/MatchIntro.hpp"
+#include "matchday/TitleCeremony.hpp"
 #include "matchday/MatchOutcome.hpp"
 #include "matchday/MatchSession.hpp"
 #include "matchday/TacticsDialog.hpp"
@@ -56,6 +57,11 @@ using matchday::MatchBundle;
 using matchday::MatchHud;
 using matchday::MatchIntro;
 using matchday::MatchSession;
+using matchday::CeremonyCast;
+using matchday::CeremonyStep;
+using matchday::TitleCeremony;
+using matchday::ceremonyStepKey;
+using matchday::kCeremonySteps;
 using match::Phase;
 using match::RestartKind;
 using Clock = std::chrono::steady_clock;
@@ -146,7 +152,7 @@ class ViewOptionsDialog : public Dialog {
 // ---------------------------------------------------------------------------
 // The match screen
 // ---------------------------------------------------------------------------
-enum class Stage { Loading, Intro, Play, HalfTime, FullTime, Failed };
+enum class Stage { Loading, Intro, Play, HalfTime, FullTime, Ceremony, Failed };
 
 class MatchScreen : public Screen {
  public:
@@ -192,6 +198,15 @@ class MatchScreen : public Screen {
       return cine_.view().wipe > 0.97f && (cine_.scene() == SceneKind::GoalReplay || cine_.scene() == SceneKind::FoulReplay);
     if (what == "cine-replay-seg1") return cine_.replaySegment() >= 1 && cine_.shotTime() >= after;
     if (what == "cine-idle") return !cine_.active();
+    // the title ceremony: "ceremony:<step>" its step on screen ("ceremony:medals@6":
+    // for at least 6 s), "ceremony-medal:<n>" at least n medals handed out
+    if (what.substr(0, 9) == "ceremony:")
+      return stage_ == Stage::Ceremony && what.substr(9) == ceremonyStepKey(ceremony_.step()) && ceremony_.stepTime() >= after;
+    if (what.substr(0, 15) == "ceremony-medal:")
+      return stage_ == Stage::Ceremony && ceremony_.medalsGiven() >= std::atoi(std::string(what.substr(15)).c_str());
+    if (what == "ceremony-done") return ceremony_.done();
+    if (what == "ceremony-captain-medal") return stage_ == Stage::Ceremony && ceremony_.hasMedal(ceremony_.captain());
+    if (what == "ceremony-trophy-held") return stage_ == Stage::Ceremony && ceremony_.trophyHeld() && ceremony_.trophyHeldFor() >= after;
     if (!session_) return false;
     if (what == "phase-play") return session_->match().phase() == Phase::Play;
     if (what == "penalty-ring") return session_->human().penaltyRingLive();
@@ -217,6 +232,11 @@ class MatchScreen : public Screen {
   // The title the result decides (MatchContext::titleOf, at the final
   // whistle): its champion's screen, and the hub told it was shown.
   void celebrateTitle(App& app);
+  // The 3D ceremony of the title (item 5.3), from the final whistle, when
+  // the scene has the podium and the trophy (SceneSetup::ceremony).
+  void startCeremony();
+  void updateCeremony(App& app, float dt);
+  TitleCeremony ceremony_;
   std::optional<TitleDecision> title_;
   bool titleAsked_ = false;
   bool titleCelebrated_ = false;
@@ -421,6 +441,11 @@ void MatchScreen::update(App& app, float dt) {
   const controls::ControlMap& map = prefs.bindings;
   bool dialog = app.hasDialog();
 
+  if (stage_ == Stage::Ceremony) {
+    updateCeremony(app, dt);
+    simMs_ = msSince(t0);
+    if (stage_ == Stage::Ceremony) return;
+  }
   if (stage_ == Stage::Intro) {
     bool skip = !dialog && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ESCAPE) ||
                             IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
@@ -540,6 +565,12 @@ void MatchScreen::updatePlay(App& app, float dt) {
     titleAsked_ = true;
     if (setup_->context.titleOf) title_ = setup_->context.titleOf(outcomeOf(m, false));
     if (title_) log::info("Título decidido: %s campeão de %s.", title_->info.clubId.c_str(), title_->info.competitionName.c_str());
+    // the ceremony from the whistle (the scene ready for it: a final, a
+    // league's last matchday); otherwise the champion's screen after it
+    if (title_ && scene_.ceremony().ready()) {
+      startCeremony();
+      return;
+    }
   }
   if (stage_ == Stage::Play && m.phase() == Phase::FullTime && m.phaseTime() > 3.0f) {
     stage_ = Stage::FullTime;
@@ -549,7 +580,13 @@ void MatchScreen::updatePlay(App& app, float dt) {
 
   session_->setPenaltyAimShown(prefs.hud.penaltyAim);  // (hidden, the aim still follows the mouse and the keys)
   session_->fillFrame(frame_, time_);
-  updateCamera(dt);
+  // after the ceremony its last picture stays behind the summary
+  if (ceremony_.started()) {
+    ceremony_.fillFrame(frame_);
+    ceremony_.driveCamera(cam_, dt);
+  } else {
+    updateCamera(dt);
+  }
   audio_.setListener(cam_.camera());
   reactions_ = session_->crowd().takeReactions();
   audio_.update(dt, session_->crowd(), reactions_);
@@ -684,6 +721,72 @@ void MatchScreen::reportResult(bool abandoned) {
   setup_->context.onFinished(o);
 }
 
+void MatchScreen::startCeremony() {
+  const match::Match& m = session_->match();
+  CeremonyCast cast;
+  cast.champion = std::clamp(title_->side, 0, 1);
+  for (int i = 0; i < render::kScenePlayers && i < static_cast<int>(m.players.size()); ++i) {
+    const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
+    cast.onPitch[static_cast<size_t>(i)] = p.active;
+    cast.team[static_cast<size_t>(i)] = m.teamOf(i);
+    cast.captainRank[static_cast<size_t>(i)] = p.info.captainRank;
+    cast.rating[static_cast<size_t>(i)] = p.info.overall();
+    cast.keeper[static_cast<size_t>(i)] = p.keeper;
+  }
+  cast.homeName = bundle_.names[0];
+  cast.awayName = bundle_.names[1];
+  cast.competition = title_->info.competitionName;
+  const MatchOutcome o = outcomeOf(m, false);
+  cast.homeGoals = o.homeGoals;
+  cast.awayGoals = o.awayGoals;
+  cast.decidedBy = title_->decidedBy;
+  // the confetti and the smoke in the champions' colours (the kit they wear)
+  const Kit& kit = bundle_.config.teams[static_cast<size_t>(cast.champion)].kit;
+  Rgb a = kit.primary, b = kit.secondary;
+  if (colorDistance(a, b) < 40.0f) b = a.isLight() ? Rgb{24, 26, 34} : Rgb{245, 245, 245};
+  cast.primary = Color{a.r, a.g, a.b, 255};
+  cast.secondary = Color{b.r, b.g, b.b, 255};
+  cast.seed = static_cast<uint32_t>(bundle_.config.seed ^ (bundle_.config.seed >> 29));
+  session_->fillFrame(frame_, time_);
+  ceremony_.setGrip(scene_.ceremony().trophyGrip().x);
+  ceremony_.start(frame_, cast, scene_.stadium());
+  stage_ = Stage::Ceremony;
+  paused_ = false;
+  hud_.clearMessages();
+  reportResult(false);
+  log::info("Cerimônia do título: %d medalhas, capitão no slot %d.", ceremony_.medalsDue(), ceremony_.captain());
+}
+
+void MatchScreen::updateCeremony(App& app, float dt) {
+  const controls::ControlMap& map = app.settings().bindings;
+  const bool dialog = app.hasDialog();
+  // Espaço / clique: the next moment; Enter / Esc: to the end
+  const bool all = !dialog && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE));
+  const bool step = !dialog && (IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
+  if (all) ceremony_.skip();
+  else if (step) ceremony_.next();
+  if (all || step) app.input().consumeAll();
+  audio_.setPaused(dialog);
+  session_->frame(dt, false, map, controls::AimInfo{}, false);
+  deliverEvents(session_->frameEvents(), false);
+  ceremony_.update(dialog ? 0.0f : dt, session_->crowd());
+  if (ceremony_.done()) {
+    // the champion's screen; the summary of the match behind it
+    stage_ = Stage::FullTime;
+    celebrateTitle(app);
+    return;
+  }
+  const CeremonyStep cs = ceremony_.step();
+  audio_.setPresentation(cs >= CeremonyStep::Lift && cs <= CeremonyStep::Lap ? 1.0f : 0.75f);
+  session_->fillFrame(frame_, time_);
+  ceremony_.fillFrame(frame_);
+  ceremony_.driveCamera(cam_, dt);
+  audio_.setListener(cam_.camera());
+  reactions_ = session_->crowd().takeReactions();
+  audio_.update(dt, session_->crowd(), reactions_);
+  scene_.update(frame_, session_->crowd().mood(), dialog ? 0.0f : dt);
+}
+
 void MatchScreen::celebrateTitle(App& app) {
   if (!title_ || titleCelebrated_) return;
   titleCelebrated_ = true;
@@ -770,6 +873,9 @@ void MatchScreen::frame(App& app) {
   if (stage_ == Stage::Intro) {
     hud_.drawIntro(intro_);
     hud_.drawSkipHint("Enter / Espaço / clique: pular apresentação");
+  } else if (stage_ == Stage::Ceremony) {
+    hud_.drawCeremony(ceremony_);
+    hud_.drawSkipHint("Espaço / clique: próximo momento   ·   Enter / Esc: pular a cerimônia");
   } else if (stage_ == Stage::Play) {
     const CineView& cv = cine_.view();
     // a replay hides the whole match HUD, the scoreboard too (it goes and
@@ -890,7 +996,14 @@ bool MatchScreen::command(std::string_view c) {
 
 bool MatchScreen::commandImpl(std::string_view c) {
   match::Match& m = session_->match();
-  if (c == "skip-intro") {
+  if (c == "ceremony-next") {
+    if (stage_ == Stage::Ceremony) ceremony_.next();
+  } else if (c.substr(0, 12) == "ceremony-to:") {
+    // (the tour) straight to a step of the title ceremony
+    if (stage_ == Stage::Ceremony)
+      for (int k = 0; k < kCeremonySteps; ++k)
+        if (c.substr(12) == ceremonyStepKey(static_cast<CeremonyStep>(k))) ceremony_.jumpTo(static_cast<CeremonyStep>(k));
+  } else if (c == "skip-intro") {
     if (stage_ == Stage::Intro) {
       intro_.skip();
       startPlay();

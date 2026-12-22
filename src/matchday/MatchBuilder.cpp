@@ -44,7 +44,76 @@ int starOf(const match::TeamSheet& t) {
   return best;
 }
 
+// A figure of a title ceremony: an authority of the competition in a dark
+// suit (its tie in the competition's colour) or one of a club's staff in the
+// club's training top and dark trousers.
+render::SceneFigure ceremonyFigure(const std::string& seedKey, bool authority, Rgb main, Rgb accent, Rgb trousers, int heightCm,
+                                   bool grey) {
+  render::SceneFigure f;
+  f.seedKey = seedKey;
+  f.look = generatedAppearance(seedKey);
+  f.look.build = std::clamp(f.look.build + 0.05f, 0.95f, 1.14f);
+  if (grey) f.look.hairColor = Rgb{148, 146, 142};
+  if (f.look.hair == HairStyle::Long) f.look.hair = HairStyle::Short;
+  f.look.bootColor = authority ? Rgb{18, 18, 22} : Rgb{30, 32, 38};
+  f.look.bootModel.clear();
+  f.heightCm = heightCm;
+  f.role = authority ? render::FigureRole::Dignitary : render::FigureRole::Staff;
+  Kit& k = f.kit;
+  k.pattern = KitPattern::Plain;
+  k.primary = main;
+  k.secondary = accent;
+  k.tertiary = accent;
+  k.shorts = trousers;
+  k.socks = trousers;
+  k.sleevesAuto = false;
+  k.sleeves = main;
+  k.numberAuto = false;
+  k.numberColor = accent;
+  return f;
+}
+
+// A darker shade of a club's colour for its training tops (the lighter of
+// its two colours when both are dark).
+Rgb trainingColor(const Club& c) {
+  auto lum = [](Rgb x) { return 0.299f * x.r + 0.587f * x.g + 0.114f * x.b; };
+  Rgb a = c.primary;
+  if (lum(a) > 200.0f) a = lum(c.secondary) < 200.0f ? c.secondary : Rgb{40, 44, 56};
+  return Rgb{static_cast<uint8_t>(a.r * 0.82f), static_cast<uint8_t>(a.g * 0.82f), static_cast<uint8_t>(a.b * 0.82f)};
+}
+
 }  // namespace
+
+void fillCeremony(render::SceneSetup& sc, const MatchContext& ctx, const Club& home, const Club& away, uint64_t seed) {
+  const FinalShow& fs = ctx.finalShow;
+  render::CeremonySetup& cs = sc.ceremony;
+  cs = render::CeremonySetup{};
+  if (!fs.on && !fs.titleAtStake) return;
+  cs.on = true;
+  cs.trophy = std::clamp(fs.trophy, 0, 2);
+  cs.primary = Color{fs.primary.r, fs.primary.g, fs.primary.b, 255};
+  cs.secondary = Color{fs.secondary.r, fs.secondary.g, fs.secondary.b, 255};
+  cs.title = ctx.competitionName.empty() ? std::string("Final") : ctx.competitionName;
+  // the authorities who hand out the medals and the trophy
+  const std::string tag = std::to_string(seed % 9973);
+  const Rgb suits[2] = {Rgb{28, 32, 44}, Rgb{46, 46, 52}};
+  for (int k = 0; k < 2; ++k)
+    sc.extras[static_cast<size_t>(render::kExtraAuthority + k)] =
+        ceremonyFigure("ceremony-authority-" + tag + "-" + std::to_string(k), true, suits[k], k == 0 ? fs.primary : fs.secondary,
+                       suits[k], 176 + static_cast<int>((seed >> (4 * k)) % 9), k == 0);
+  // the coach and his assistant of each club
+  const Club* clubs[2] = {&home, &away};
+  for (int side = 0; side < 2; ++side) {
+    const Club& c = *clubs[side];
+    const Rgb top = trainingColor(c);
+    Rgb accent = c.secondary;
+    if (colorDistance(accent, top) < 60.0f) accent = top.isLight() ? Rgb{24, 26, 32} : Rgb{238, 238, 240};
+    for (int k = 0; k < 2; ++k)
+      sc.extras[static_cast<size_t>(render::kExtraStaff + 2 * side + k)] =
+          ceremonyFigure("ceremony-staff-" + c.id + "-" + std::to_string(k), false, top, accent, Rgb{26, 28, 34},
+                         174 + static_cast<int>((seed >> (8 + 4 * k + side)) % 12), k == 0 && (seed & 1u));
+  }
+}
 
 render::CrowdSide crowdSideFor(const Club& c, const Kit& kit, const AppPaths* paths) {
   render::CrowdSide s;
@@ -240,6 +309,15 @@ MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settin
   b.stadiumCity = st ? st->city : std::string();
   fillVenue(sc, st, *clubs[0], cfg.teams[0].kit, *clubs[1], cfg.teams[1].kit, b.competition, paths, &db.ads(),
             competitionId(db, setup));
+  // a final (item 5.1): a full house, more flags; a match that may decide a
+  // title: the podium, the trophy and the extras of the ceremony
+  if (setup.context.finalShow.on) {
+    sc.crowd.fill = std::max(sc.crowd.fill, 0.985f);
+    sc.crowd.awayFill = std::max(sc.crowd.awayFill, 0.96f);
+    for (render::CrowdSide* side : {&sc.crowd.home, &sc.crowd.away}) side->flags = std::min(0.2f, side->flags * 1.8f + 0.03f);
+    sc.crowd.maxFlags = std::max(sc.crowd.maxFlags, 520);
+  }
+  fillCeremony(sc, setup.context, *clubs[0], *clubs[1], cfg.seed);
   // weather and light
   render::WeatherSetup& w = sc.weather;
   if (setup.timeOfDay == "day") w.time = render::TimeOfDay::Day;

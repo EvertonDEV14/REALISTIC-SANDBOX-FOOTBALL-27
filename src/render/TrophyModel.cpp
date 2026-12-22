@@ -301,6 +301,24 @@ float TrophyModel::height() const {
   }
 }
 
+Vector2 TrophyModel::grip() const {
+  // (the middle of each handle's curve; the stem under the globe's cradle)
+  switch (model_) {
+    case 1: return {0.177f, 0.47f};
+    case 2: return {0.075f, 0.21f};
+    default: return {0.267f, 0.405f};
+  }
+}
+
+Vector2 TrophyModel::liftGrip() const {
+  // (four fifths along each handle's curve, towards its foot on the body)
+  switch (model_) {
+    case 1: return {0.157f, 0.37f};
+    case 2: return {0.075f, 0.21f};
+    default: return {0.218f, 0.346f};
+  }
+}
+
 void TrophyModel::set(int model, Color primary, Color secondary) {
   model = std::clamp(model, 0, kTrophyModels - 1);
   auto same = [](Color a, Color b) { return a.r == b.r && a.g == b.g && a.b == b.b; };

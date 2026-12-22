@@ -650,8 +650,8 @@ void buildMesh(gfx::MeshBuilder& b, int seg, bool light) {
         }
         rings.push_back(r);
       }
-      loft(b, d, rings, out, Z, ls, kSlotSkin);
-      if (!light) blob(b, {knee.x, knee.y, knee.z + 0.004f}, {0.048f, 0.049f, 0.05f}, 4, 8, tag(), bs(shin, kSlotSkin), 0.5f);
+      loft(b, d, rings, out, Z, ls, kSlotLeg);
+      if (!light) blob(b, {knee.x, knee.y, knee.z + 0.004f}, {0.048f, 0.049f, 0.05f}, 4, 8, tag(), bs(shin, kSlotLeg), 0.5f);
     }
     // shorts: a half from the elastic waistband over the shirt (round the
     // side from the middle of the front to the middle of the back, a little
@@ -2302,6 +2302,58 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
       a.spine.x -= 0.1f * up;
       return in;
     }
+    case Gesture::Trophy: {
+      // the trophy by its handles: held in front of the chest (actSpeed 0) or
+      // raised overhead (1), the head going back to look up at it (the hands:
+      // gestureHands); in at once, held as long as the ceremony needs
+      a.ik = ik0;
+      const float lift = smooth01(std::clamp(b.actSpeed, 0.0f, 1.0f));
+      a.shL = a.shR = {0.95f + 2.0f * lift, 0.0f, 0.32f - 0.12f * lift};
+      a.elL = a.elR = 1.55f - 1.3f * lift;
+      a.spine.x = a.spine.x * (1.0f - lift) - 0.14f * lift;
+      a.head.x = 0.14f * (1.0f - lift) - 0.42f * lift;
+      return std::clamp(sec / 0.45f, 0.0f, 1.0f);
+    }
+    case Gesture::Medal:  // the head bowed for the medal, the arms at the sides
+      a.ik = ik0;
+      a.spine.x += 0.12f;
+      a.head.x = 0.45f;
+      a.shL = a.shR = {0.05f, 0.0f, 0.1f};
+      a.elL = a.elR = 0.2f;
+      return keys(t, {{0.0f, 0.0f}, {0.3f, 1.0f}, {0.72f, 1.0f}, {1.0f, 0.0f}});
+    case Gesture::Present: {
+      // both hands up in front at head height, as over the head of the one
+      // in front, then down again
+      a.ik = ik0;
+      const float up = keys(t, {{0.0f, 0.0f}, {0.35f, 1.0f}, {0.65f, 1.0f}, {1.0f, 0.0f}});
+      a.shL = a.shR = {0.45f + 1.3f * up, 0.0f, 0.24f};
+      a.elL = a.elR = 0.95f - 0.45f * up;
+      a.head.x = 0.12f;
+      return keys(t, {{0.0f, 0.0f}, {0.15f, 1.0f}, {0.85f, 1.0f}, {1.0f, 0.0f}});
+    }
+    case Gesture::Anticipate: {
+      // crouched, the hands on the knees (gestureHands), bouncing a little,
+      // looking up at the captain: about to jump with the trophy
+      const float bounce = 0.5f + 0.5f * std::sin(sec * 2.0f * PI * 1.8f);
+      a.offset.y -= 0.2f + 0.05f * bounce;
+      a.offset.z -= 0.04f;
+      a.pelvis.x += 0.28f;
+      a.spine.x = 0.36f;
+      a.head.x = -0.28f;
+      a.shL = a.shR = {0.75f, 0.0f, 0.22f};
+      a.elL = a.elR = 0.3f;
+      a.clamp = 0.0f;
+      a.ik = 1.0f;
+      mixSolvedLegs(b, st.heightScale, a);
+      return std::clamp(sec / 0.4f, 0.0f, 1.0f);
+    }
+    case Gesture::PhotoKneel:  // the front row of the photo: on the knees, upright, hands on the thighs
+      kneelPose(a, 0.0f);
+      a.spine = {0.02f, 0.0f, 0.0f};
+      a.head = {-0.06f, 0.0f, 0.0f};
+      a.shL = a.shR = {0.35f, 0.0f, 0.25f};
+      a.elL = a.elR = 0.6f;
+      return std::clamp(sec / 0.5f, 0.0f, 1.0f);
     case Gesture::Sit: {
       // on the grass, leaning back, knees up and the feet flat in front, the
       // hands behind on the grass
@@ -2677,6 +2729,35 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, float build) {
         h.pole[1] = {-1.0f, -0.8f, 0.0f};
       }
       break;
+    case Gesture::Trophy: {
+      // the handles of the trophy, either side of it (actDir.x: half the
+      // width between them): in front of the chest, or overhead with the
+      // elbows out (the trophy goes up in front of the face)
+      const float lift = smooth01(std::clamp(b.actSpeed, 0.0f, 1.0f));
+      const float grip = b.actDir.x > 0.04f && b.actDir.x < 0.4f ? b.actDir.x : 0.14f;
+      for (size_t i = 0; i < 2; ++i) {
+        const float sx = i == 0 ? 1.0f : -1.0f;
+        h.on[i] = true;
+        // (overhead: as high as the arms go, the trophy just in front of the head)
+        h.target[i] = at(kSpine, lerp3(Vector3{sx * grip, 0.16f, 0.38f}, Vector3{sx * grip, 1.0f, 0.11f}, lift));
+        h.pole[i] = lerp3(Vector3{sx * 1.0f, -0.6f, -0.2f}, Vector3{sx * 1.0f, 0.1f, 0.0f}, lift);
+      }
+      break;
+    }
+    case Gesture::Anticipate:  // on the knees, just above them
+      h.on = {true, true};
+      h.target[0] = at(kShinL, Vector3{0.0f, 0.03f, 0.1f});
+      h.target[1] = at(kShinR, Vector3{0.0f, 0.03f, 0.1f});
+      h.pole[0] = {1.0f, 0.0f, -0.4f};
+      h.pole[1] = {-1.0f, 0.0f, -0.4f};
+      break;
+    case Gesture::PhotoKneel:  // on the thighs
+      h.on = {true, true};
+      h.target[0] = at(kThighL, Vector3{0.0f, -0.24f, 0.09f});
+      h.target[1] = at(kThighR, Vector3{0.0f, -0.24f, 0.09f});
+      h.pole[0] = {1.0f, -0.3f, -0.5f};
+      h.pole[1] = {-1.0f, -0.3f, -0.5f};
+      break;
     case Gesture::Point: {
       // (actDir in the world; the figure's left is +x, its front +z)
       float lat = b.actDir.x * std::sin(b.facing) - b.actDir.y * std::cos(b.facing);
@@ -2956,10 +3037,25 @@ FigureStyle makeFigureStyle(const Kit& kit, const Appearance& look, int number, 
   s.slots[kSlotProp] = v4(Rgb{40, 40, 44});
   s.slots[kSlotPropCloth] = v4(Rgb{250, 220, 30});
   s.slots[kSlotSpare] = v4(Rgb{230, 40, 40});
+  s.slots[kSlotLeg] = v4(skin);
   s.pattern = static_cast<float>(kit.pattern);
   s.shirt2 = v3(kit.secondary);
   s.shirt3 = v3(kit.tertiary);
-  if (role == FigureRole::Referee || role == FigureRole::Assistant || number <= 0) s.number = {-1, 0, 0, 0};
+  s.skinParts = keeper ? kSkinLegs : kSkinForearms | kSkinHands | kSkinLegs;
+  if (role == FigureRole::Dignitary || role == FigureRole::Staff) {
+    // Long sleeves and trousers (the kit's shorts colour from the waist to
+    // the shoes): a suit (the kit's primary colour, the tie its secondary,
+    // a white shirt at the neck) or the club's training top (a zip and a
+    // collar in the tertiary colour). Shoes: the look's boots colour.
+    s.slots[kSlotForearm] = v4(sleeve);
+    s.slots[kSlotGloves] = v4(skin);
+    s.slots[kSlotSocks] = s.slots[kSlotLeg] = v4(kit.shorts);
+    s.pattern = role == FigureRole::Dignitary ? 10.0f : 11.0f;
+    if (role == FigureRole::Dignitary) s.shirt3 = v3(Rgb{238, 238, 242});
+    s.skinParts = kSkinHands;
+  }
+  if (role != FigureRole::Outfield && role != FigureRole::Keeper) number = 0;
+  if (number <= 0) s.number = {-1, 0, 0, 0};
   else if (number < 10) s.number = {-1, static_cast<float>(number), 1, 0};
   else s.number = {static_cast<float>((number / 10) % 10), static_cast<float>(number % 10), 1, 0};
   s.numberColor = v3(kit.effectiveNumberColor());
@@ -3415,7 +3511,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   }
   for (int i = kBoneCount; i < kBoneSlots; ++i) out.skin[static_cast<size_t>(i)] = MatrixIdentity();
   float yaw = PI * 0.5f - b.facing;
-  out.model = mul(mul(MatrixTranslate(b.pos.x, 0.0f, b.pos.y), MatrixRotateY(yaw)), MatrixScale(hs, hs, hs));
+  out.model = mul(mul(MatrixTranslate(b.pos.x, b.floorY, b.pos.y), MatrixRotateY(yaw)), MatrixScale(hs, hs, hs));
   auto world = [&](Vector3 bindPoint, int bone) {
     return Vector3Transform(Vector3Transform(bindPoint, out.skin[static_cast<size_t>(bone)]), out.model);
   };
@@ -3424,6 +3520,8 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   out.holdsBall = plan.ball;
   if (plan.ball) out.ball = Vector3Transform(plan.point, out.model);
   out.head = world({0.0f, 1.66f, 0.0f}, kHead);
+  out.chest = world({0.0f, 1.27f, 0.125f * st.build}, kSpine);
+  out.chestFwd = Vector3Normalize(Vector3Subtract(world({0.0f, 1.27f, 1.0f}, kSpine), world({0.0f, 1.27f, 0.0f}, kSpine)));
   out.propStyle = 0;
   if (st.role == FigureRole::Assistant) out.propStyle = 1;
   if (b.act == Act::Card && st.role == FigureRole::Referee) {
@@ -3460,7 +3558,7 @@ void PlayerModel::draw(const ShaderLib& lib, const FigureStyle& st, const Pose& 
   gfx::setFloat(sh, lib.playerU.kitTex, st.kitTexture.id ? 1.0f : 0.0f);
   gfx::setFloat(sh, lib.playerU.headTex, st.headTexture.id ? 1.0f : 0.0f);
   // (hands and forearms are skin, but a keeper's are gloves and sleeves)
-  gfx::setFloat(sh, lib.playerU.limbSkin, st.role == FigureRole::Keeper ? 0.0f : 1.0f);
+  gfx::setFloat(sh, lib.playerU.limbSkin, static_cast<float>(st.skinParts));
   gfx::setFloat(sh, lib.playerU.shadowPass, 0.0f);
   gfx::setVec4(sh, lib.playerU.tint, tint);
   material_.shader = sh;

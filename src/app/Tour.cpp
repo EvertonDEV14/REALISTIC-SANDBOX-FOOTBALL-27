@@ -72,6 +72,45 @@ std::string sampleTournament(App& app) {
   return t.id;
 }
 
+// The final of the game's national cup of England, the rounds before it
+// simulated (the tour's title ceremony): the match the player watches, the
+// title it decides worked out at the final whistle as the tournament's hub
+// does it. Nothing is saved.
+std::shared_ptr<MatchSetup> sampleFinal(App& app) {
+  TournamentSave t;
+  for (const tournament::Preset& p : tournament::presets(app.db()))
+    if (p.key == "copa-nacional:ENG") {
+      t.preset = p.key;
+      t.comp = p.comp;
+    }
+  std::string err;
+  if (t.comp.clubs.empty() || !tournament::create(app.db(), t, &err)) {
+    log::error("Tour: final de exemplo: %s", err.empty() ? "a copa nacional não tem clubes" : err.c_str());
+    return nullptr;
+  }
+  int finalId = -1;
+  for (int guard = 0; guard < 50 && !t.comp.finished && finalId < 0; ++guard) {
+    const std::vector<int> round = tournament::roundFixtures(t);
+    if (round.empty()) break;
+    const comp::Fixture* f = t.comp.fixture(round.front());
+    if (round.size() == 1 && f && comp::decidesFinal(t.comp, *f)) finalId = f->id;
+    else tournament::simulateRound(app.db(), t, true);
+  }
+  if (finalId < 0) {
+    log::error("Tour: final de exemplo: a copa não chegou à final");
+    return nullptr;
+  }
+  auto m = tournament::matchSetup(app.db(), t, finalId, app.settings(), true, &err);
+  if (!m) {
+    log::error("Tour: final de exemplo: %s", err.c_str());
+    return nullptr;
+  }
+  auto copy = std::make_shared<const TournamentSave>(t);
+  const Database* db = &app.db();
+  m->context.titleOf = [copy, db, finalId](const MatchOutcome& o) { return tournament::titleDecidedBy(*db, *copy, finalId, o); };
+  return m;
+}
+
 // Creates and saves a career used by the hub screenshots.
 std::string sampleCareer(App& app) {
   NewCareerOptions opt;
@@ -768,6 +807,41 @@ class ScreenshotTour : public AppDriver {
         {"35-cpu-jogo-2", [](App&) {}, 10.0f},
         {"36-cpu-jogo-3", [](App&) {}, 12.0f},
         {"37-controles", [](App& a) { a.resetTo(makeControlsScreen()); }, 0.8f},
+        // The title decided in a final (official Etapa 3, item 5): a cup
+        // final watched (the walk-out of a final), a goal, the final whistle
+        // and the ceremony moment by moment, then the champion's screen.
+        {"38-final-estadio",
+         [this](App& a) {
+           if (!introSaved_) introBefore_ = a.settings().introLength, introSaved_ = true;
+           a.settings().introLength = "normal";
+           if (auto m = sampleFinal(a)) a.resetTo(makeMatchScreen(m));
+         },
+         2.0f},
+        {"38-final-entrada", [](App&) {}, 3.5f},
+        {"38a-cerimonia-apito",
+         [](App& a) {
+           // the scenes of the goal off (straight to the whistle)
+           matchScreenCommand(a.top(), "skip-intro");
+           matchScreenCommand(a.top(), "cine-off");
+           matchScreenCommand(a.top(), "goal");
+           matchScreenCommand(a.top(), "full-time");
+         },
+         0.5f, [](App& a) { return matchScreenQuery(a.top(), "ceremony:whistle@1.3"); }},
+        {"38b-cerimonia-alegria", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "ceremony:joy@2.8"); }},
+        {"38c-cerimonia-tristeza", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "ceremony:sorrow@2.4"); }},
+        {"38d-cerimonia-torcida", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "ceremony:fans@2.8"); }},
+        {"38e-cerimonia-preparacao", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "ceremony:preparation@4.6"); }},
+        {"38f-cerimonia-medalhas", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "ceremony-medal:2"); }},
+        {"38g-cerimonia-medalha-capitao", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "ceremony-captain-medal"); }},
+        {"38h-cerimonia-taca", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "ceremony-trophy-held@1.4"); }},
+        {"38i-cerimonia-suspense", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "ceremony:suspense@1.6"); }},
+        {"38j-cerimonia-levantamento", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "ceremony:lift@1.5"); }},
+        {"38k-cerimonia-confete", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "ceremony:lift@4.6"); }},
+        {"38l-cerimonia-aerea-fogos", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "ceremony:aerial@3.2"); }},
+        {"38m-cerimonia-volta-torcida", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "ceremony:lap@5.6"); }},
+        {"38n-cerimonia-foto", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "ceremony:photo@3.0"); }},
+        {"38o-campeao", [](App&) {}, 0.2f, [](App& a) { return a.top() && std::string(a.top()->name()) == "champion"; }},
+        {"38p-campeao-tela", [](App&) {}, 3.5f},
     };
     // RSF_TOUR_FROM=23 starts the tour at the first step whose name is >= "23" (quicker checks).
     if (const char* from = std::getenv("RSF_TOUR_FROM")) {

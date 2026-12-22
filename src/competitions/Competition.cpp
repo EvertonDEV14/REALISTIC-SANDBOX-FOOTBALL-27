@@ -591,6 +591,15 @@ bool isFinal(const Competition& c, const Fixture& f) {
 
 bool decidesFinal(const Competition& c, const Fixture& f) { return isFinal(c, f) && (c.stages.back().legs < 2 || f.leg >= 2); }
 
+bool mayDecideTitle(const Competition& c, const Fixture& f) {
+  if (decidesFinal(c, f)) return true;
+  if (c.stages.empty() || f.stage != static_cast<int>(c.stages.size()) - 1 || c.stages.back().kind != StageKind::League) return false;
+  // the league's last matchday (no fixture of it in a later round)
+  for (const Fixture& o : c.fixtures)
+    if (o.stage == f.stage && o.round > f.round) return false;
+  return true;
+}
+
 bool start(Competition& c, const std::vector<Date>& datesIn, std::string* err) {
   const int n = static_cast<int>(c.clubs.size());
   const std::string why = validate(c.rules, n);

@@ -50,6 +50,11 @@ class CrowdMoodTracker {
   float sadness(int side) const { return dejected_[side & 1]; }
   float loudness() const;  // overall noise level 0..1 (ambience)
   std::vector<CrowdReaction> takeReactions();
+  // A presentation after the match (the title ceremony): the fans of `side`
+  // at this joy, sadness and excitement (called every frame: update lets
+  // them go down again when it stops), and a reaction for the audio.
+  void hold(int side, float joy, float sadness, float excite);
+  void shout(CrowdShout kind, int side, float strength) { push(kind, side, strength); }
 
  private:
   void push(CrowdShout kind, int side, float strength);

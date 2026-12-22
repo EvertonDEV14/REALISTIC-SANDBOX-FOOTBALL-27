@@ -56,6 +56,7 @@ std::shared_ptr<MatchSetup> matchSetupFor(const Database& db, const CareerSave& 
   FinalShow& fs = m->context.finalShow;
   fs.on = comp::isFinal(*k, *f);
   fs.trophyOnShow = comp::decidesFinal(*k, *f);
+  fs.titleAtStake = comp::mayDecideTitle(*k, *f);
   fs.trophy = k->trophy;
   fs.primary = k->primary;
   fs.secondary = k->secondary;
