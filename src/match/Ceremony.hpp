@@ -1,5 +1,6 @@
 // Ceremonies of a stoppage (Etapa 3): the referee showing a card, a goal
-// celebrated, a big chance missed. They are part of the match: people move
+// celebrated, a big chance missed, a penalty contested (item 6.2 of the
+// official Etapa 3). They are part of the match: people move
 // and gesture (MatchCeremony.cpp) while the clock is stopped, the restart
 // waits for them, and Match::skipCeremony() ends one at once with the match
 // in the state it would have reached (nobody left frozen in a gesture, the
@@ -12,7 +13,7 @@
 
 namespace rsf::match {
 
-enum class CeremonyKind : uint8_t { None, Card, Goal, Miss };
+enum class CeremonyKind : uint8_t { None, Card, Goal, Miss, Protest };
 
 // Four ways a yellow card is taken and four a red one (two straight reds,
 // two second yellows), picked from the moment of the match.
@@ -93,6 +94,33 @@ struct Ceremony {
   // ---- miss ----
   MissReaction miss = MissReaction::HandsOnHead;
   bool decisive = false;       // late, one on one, the equaliser: the special reaction
+  // ---- protest (a penalty given: the defending team at the referee) ----
+  // `team` is the team that contests it, `actor` the one who leads (the
+  // offender, or the nearest), `refSpot` where the referee stands his ground.
+  // Each of the group goes to his own place round the referee (`around`, from
+  // him) and makes his own gestures, one after another (`script`), from his
+  // own moment (`due`): never the same gesture at the same moment.
+  static constexpr int kProtesters = 4;
+  int crowd[kProtesters] = {-1, -1, -1, -1};  // [0] the leader, then the others by how far they come from
+  int crowdCount = 0;
+  Vector2 around[kProtesters] = {};           // their places, from the referee
+  float due[kProtesters] = {0.0f, 0.0f, 0.0f, 0.0f};  // when each one's gestures start
+  uint8_t step[kProtesters] = {0, 0, 0, 0};   // the gesture of his script he is at
+  float gap[kProtesters] = {0.0f, 0.0f, 0.0f, 0.0f};   // his pause between two gestures
+  float scale[kProtesters] = {1.0f, 1.0f, 1.0f, 1.0f};  // his gestures a little longer or shorter
+  int calmer = -1;             // a teammate who comes to take the leader away (now and then)
+  int cheer = -1;              // an attacker who applauds the decision
+  bool heated = false;         // late in a close match: more of them, for longer
+  float refLeaves = 0.0f;      // when the referee walks away to the spot (they follow him a few steps)
+  bool keeperProtests = false; // the keeper, on his way to his line, at the referee too
 };
+
+// A protester's gestures (the leader, the second, the one who stays back in
+// disbelief, the fourth), with their lengths in seconds.
+struct ProtestBeat {
+  uint8_t gesture = 0;  // match::Gesture
+  float length = 0.0f;
+};
+const ProtestBeat* protestScript(int k, int* count);
 
 }  // namespace rsf::match

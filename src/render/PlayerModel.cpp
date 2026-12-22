@@ -2161,6 +2161,40 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
       a.head.x = -0.08f;
       return in;
     }
+    case Gesture::Plead: {  // hands together in front of the chest, pumped at the referee
+      a.ik = ik0;
+      const float pump = 0.5f + 0.5f * std::sin(sec * 2.0f * PI * 1.4f);
+      a.shL = a.shR = {1.15f + 0.15f * pump, 0.0f, 0.18f};
+      a.elL = a.elR = 1.5f;
+      a.spine.x += 0.08f + 0.05f * pump;
+      a.head.x = -0.12f;
+      return in;
+    }
+    case Gesture::WaveOff: {  // the right hand up in front waving side to side, the head shaking
+      a.ik = ik0;
+      const float wave = std::sin(sec * 2.0f * PI * 2.1f);
+      a.shR = {1.3f, 0.0f, 0.3f + 0.38f * wave};
+      a.elR = 1.15f;
+      a.shL = {0.12f, 0.0f, 0.14f};
+      a.elL = 0.35f;
+      a.head.y += 0.22f * std::sin(sec * 2.0f * PI * 1.5f);
+      a.head.x = -0.04f;
+      return in;
+    }
+    case Gesture::RaiseArm: {  // one arm straight up, the hand open (the arm on actDir's side, as Point)
+      a.ik = ik0;
+      const float lat = b.actDir.x * std::sin(b.facing) - b.actDir.y * std::cos(b.facing);
+      const Vector3 up{2.85f, 0.0f, 0.2f};
+      if (lat >= 0.0f) {
+        a.shL = up;
+        a.elL = 0.1f;
+      } else {
+        a.shR = up;
+        a.elR = 0.1f;
+      }
+      a.head.x = -0.08f;
+      return in;
+    }
     case Gesture::HeadDown:  // shoulders down, looking at the grass
       a.ik = ik0;
       a.shL = a.shR = {0.02f, 0.0f, 0.07f};
@@ -2685,6 +2719,11 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, float build) {
     case Gesture::Calm: {
       float bob = 0.04f * std::sin(b.actTime * 2.0f * PI * 1.2f);
       both({0.17f, 0.17f + bob, 0.46f}, kSpine, {1.0f, -0.5f, -0.2f});
+      break;
+    }
+    case Gesture::Plead: {  // palm to palm in front of the chest, pushed out and back
+      const float pump = 0.5f + 0.5f * std::sin(b.actTime * 2.0f * PI * 1.4f);
+      both({0.022f, 0.3f + 0.03f * pump, 0.34f + 0.08f * pump}, kSpine, {0.8f, -0.6f, -0.2f});
       break;
     }
     case Gesture::BadgeKiss: {

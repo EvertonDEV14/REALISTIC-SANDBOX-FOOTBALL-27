@@ -504,6 +504,9 @@ TEST_CASE("zonas: ponto legal mais próximo, fora da região e dentro do campo")
   int dir = m.attackDir(0);
   Vector2 spot{static_cast<float>(dir) * (kHalfLength - kPenaltySpot), 0.0f};
   MatchAccess::startRestart(m, RestartKind::Penalty, 0, spot);
+  // (the defenders' protest at the referee over: nobody is held to the
+  // distances while it goes on)
+  if (m.ceremony().kind == CeremonyKind::Protest) m.skipCeremony();
   int i = 3;  // a Flamengo defender (not the taker)
   if (i == m.restart.taker) i = 4;
   zones::Region r = zones::regionFor(m, i);

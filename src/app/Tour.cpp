@@ -354,6 +354,9 @@ class ScreenshotTour : public AppDriver {
         {"04-config-audio", [](App& a) { a.resetTo(makeSettingsScreen(2)); }, 0.8f},
         {"05-config-controles", [](App& a) { a.resetTo(makeSettingsScreen(3)); }, 0.8f},
         {"06-config-partida", [](App& a) { a.resetTo(makeSettingsScreen(4)); }, 0.8f},
+        // the extended scenes (official Etapa 3, item 6.5): the option and what it does
+        {"06-config-partida-cenas-estendidas", [](App&) { ui().setFocus(wid("set.extended")); }, 0.5f,
+         [](App&) { return ui().isFocused(wid("set.extended")); }},
         {"06b-config-camera-hud", [](App& a) { a.resetTo(makeSettingsScreen(5)); }, 0.8f},
         {"07-config-sobre", [](App& a) { a.resetTo(makeSettingsScreen(6)); }, 0.8f},
         {"08-pr-liga", [](App& a) { a.resetTo(makeQuickMatchLeagueScreen()); }, 0.8f},
@@ -651,10 +654,13 @@ class ScreenshotTour : public AppDriver {
         // the referee, the taker going to the ball, the ball put down on the
         // spot, the wall and the keeper from behind it; then the free-kick
         // camera (the aim view) cuts in
+        // (its extended scene, official Etapa 3 item 6.5: the wall seen from
+        // the goal before the free-kick camera)
         {"29k-cena-falta-derrubado",
          [](App& a) {
            matchScreenCommand(a.top(), "cine-stop");
            matchScreenCommand(a.top(), "cine-full");
+           matchScreenCommand(a.top(), "ext-always");
          },
          0.0f,
          [](App& a) {
@@ -667,22 +673,50 @@ class ScreenshotTour : public AppDriver {
         {"29k2-cena-falta-cobrador", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-taker@0.8"); }},
         {"29k3-cena-falta-bola", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-placing@1.0"); }},
         {"29k4-cena-falta-barreira", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-wall@1.2"); }},
+        {"29k4b-cena-falta-barreira-do-gol", [](App&) {}, 0.0f,
+         [](App& a) { return matchScreenQuery(a.top(), "cine:prep-goalview@1.0"); }},
         {"29k5-cena-falta-mira", [](App&) {}, 1.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-idle"); }},
         // the player's penalty (Etapa 3, item 3.3): the walk to the mark of
         // the taker's own style, the circle pulsing round the ball and the
         // slim bar at the bottom; the cursor on the far top corner and the
         // stutter chosen; the shot released in the green, the run-up with the
         // stop, and how it ends
-        // its presentation first, always (item 10.3): the taker walking to
-        // his mark, the ball on the spot, the keeper on his line
-        {"30-partida-penalti-cena-cobrador",
+        // its presentation first, always (item 10.3), given for a foul in the
+        // box: the defenders contesting it with the referee (official Etapa
+        // 3, item 6.2: the award, the group round him, one of them close, the
+        // referee walking away); then the taker going to the ball, picking it
+        // up, putting it on the spot, squaring up, back to his mark, the
+        // keeper on his line and the two of them waiting (item 6.4)
+        // (a penalty is always one of the important moments, item 6.5: the
+        // foul again after the protest, then the preparation)
+        {"30-partida-penalti-cena-reclamacao",
          [](App& a) {
+           matchScreenCommand(a.top(), "cine-stop");
            matchScreenCommand(a.top(), "cine-full");
-           matchScreenCommand(a.top(), "penalty");
+           matchScreenCommand(a.top(), "ext-important");
          },
-         0.8f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-taker@0.8"); }},
-        {"30-partida-penalti-cena-bola", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-ball@0.6"); }},
+         0.0f,
+         [](App& a) {
+           // with the ball back in play (the player's free kick taken), the foul
+           matchScreenCommand(a.top(), "kick-off");
+           if (matchScreenQuery(a.top(), "phase-play")) matchScreenCommand(a.top(), "foul-penalty");
+           return matchScreenQuery(a.top(), "cine:protest-award@0.8");
+         }},
+        {"30-partida-penalti-cena-reclamacao-grupo", [](App&) {}, 0.0f,
+         [](App& a) { return matchScreenQuery(a.top(), "cine:protest-group@1.0"); }},
+        {"30-partida-penalti-cena-reclamacao-close", [](App&) {}, 0.0f,
+         [](App& a) { return matchScreenQuery(a.top(), "cine:protest-reaction@0.8"); }},
+        {"30-partida-penalti-cena-reclamacao-arbitro", [](App&) {}, 0.0f,
+         [](App& a) { return matchScreenQuery(a.top(), "cine:protest-walk@0.9"); }},
+        {"30-partida-penalti-cena-replay", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-replay-seg1@1.2"); }},
+        {"30-partida-penalti-cena-cobrador", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-taker@0.7"); }},
+        {"30-partida-penalti-cena-bola-nas-maos", [](App&) {}, 0.0f,
+         [](App& a) { return matchScreenQuery(a.top(), "cine:prep-pickup@0.8"); }},
+        {"30-partida-penalti-cena-bola", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-placing@0.8"); }},
+        {"30-partida-penalti-cena-ajuste", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-adjust@0.7"); }},
+        {"30-partida-penalti-cena-recuo", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-stepback@0.6"); }},
         {"30-partida-penalti-cena-goleiro", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-keeper@0.8"); }},
+        {"30-partida-penalti-cena-tensao", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-tension@1.2"); }},
         {"30-partida-penalti", [](App&) {}, 0.5f, [](App& a) { return matchScreenQuery(a.top(), "penalty-ring"); }},
         {"30a-partida-penalti-mira",
          [](App& a) {
@@ -693,23 +727,34 @@ class ScreenshotTour : public AppDriver {
          0.6f},
         {"30a2-partida-penalti-paradinha", [](App& a) { matchScreenCommand(a.top(), "penalty-shoot"); }, 0.85f},
         {"30a3-partida-penalti-desfecho", [](App&) {}, 1.4f},
-        // a corner presented (item 10.2): the hand-held camera on the taker,
-        // close on the ball put down in the arc; then the corner camera
+        // a corner presented (item 10.2; official Etapa 3, item 6.3): the
+        // hand-held camera on the taker already by the flag, the ball picked
+        // up there and put down in the arc, his steps back, the arm raised
+        // to the box; then the corner camera
+        // (its extended scene, item 6.5: then the box waiting for it)
         {"30b-partida-escanteio-cena",
          [](App& a) {
            matchScreenCommand(a.top(), "cine-stop");
            matchScreenCommand(a.top(), "cine-full");
+           matchScreenCommand(a.top(), "ext-always");
            matchScreenCommand(a.top(), "cine-present-next");
            matchScreenCommand(a.top(), "corner");
          },
-         0.5f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-taker@1.0"); }},
+         0.5f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-taker@0.9"); }},
+        {"30b-partida-escanteio-cena-bola-nas-maos", [](App&) {}, 0.0f,
+         [](App& a) { return matchScreenQuery(a.top(), "cine:prep-pickup@0.7"); }},
         {"30b-partida-escanteio-cena-bola", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-placing@0.9"); }},
+        {"30b-partida-escanteio-cena-recuo", [](App&) {}, 0.0f,
+         [](App& a) { return matchScreenQuery(a.top(), "cine:prep-stepback@0.7"); }},
+        {"30b-partida-escanteio-cena-braco", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-signal@0.7"); }},
+        {"30b-partida-escanteio-cena-area", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-box@1.0"); }},
         {"30b-partida-escanteio", [](App&) {}, 3.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-idle"); }},
         // corner cameras (Etapa 2.5, item 10): the taker, the ball and the box
         // on screen on either side of the pitch
         {"30b2-partida-escanteio-lado-oposto",
          [](App& a) {
            matchScreenCommand(a.top(), "cine-off");
+           matchScreenCommand(a.top(), "ext-important");
            matchScreenCommand(a.top(), "corner-far");
          },
          4.0f},
@@ -744,6 +789,30 @@ class ScreenshotTour : public AppDriver {
         {"30d5-cena-replay-gol", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-replay-seg1@3.2"); }},
         {"30d6-cena-replay-gol-fim", [](App&) {}, 0.4f,
          [](App& a) { return matchScreenQuery(a.top(), "cine-idle") && matchScreenQuery(a.top(), "phase-play"); }},
+        // the other side scores, in its extended scene (item 6.5): the
+        // scorer, then the player's beaten keeper and defenders, the scorer
+        // again; the fans a little longer; skipped to the replay and back
+        {"30d7-cena-gol-sofrido",
+         [](App& a) {
+           matchScreenCommand(a.top(), "cine-full");
+           matchScreenCommand(a.top(), "ext-always");
+         },
+         0.0f,
+         [](App& a) {
+           if (matchScreenQuery(a.top(), "phase-play")) matchScreenCommand(a.top(), "goal-strike-cpu");
+           return matchScreenQuery(a.top(), "cine:goal-conceded@1.0");
+         }},
+        {"30d8-cena-gol-sofrido-torcida", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:goal-crowd@3.6"); }},
+        {"30d9-cena-gol-sofrido-pulado",
+         [](App& a) {
+           matchScreenCommand(a.top(), "cine-skip");
+           matchScreenCommand(a.top(), "ext-important");
+         },
+         0.0f,
+         [](App& a) {
+           if (matchScreenQuery(a.top(), "cine:replay-broadcast@0.5")) matchScreenCommand(a.top(), "cine-skip");
+           return matchScreenQuery(a.top(), "cine-idle") && matchScreenQuery(a.top(), "phase-play");
+         }},
         // the chance of the match missed (item 13.1): low and close, the
         // black bars and the darkened edges; skipped, the goal kick
         {"30e-cena-chance-decisiva", [](App& a) { matchScreenCommand(a.top(), "miss-decisive"); }, 0.0f,

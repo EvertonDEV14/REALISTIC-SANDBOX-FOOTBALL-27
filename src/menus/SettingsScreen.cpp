@@ -32,6 +32,7 @@ const char* kTimes[] = {"day", "afternoon", "evening", "night"};
 const char* kIntros[] = {"off", "short", "normal", "long"};
 const char* kCinematics[] = {"off", "essential", "full"};
 const char* kReplays[] = {"off", "goals", "all"};
+const char* kExtended[] = {"off", "important", "always"};
 
 enum Tab { kVideo, kGraphics, kAudio, kControls, kMatch, kViewTab, kAbout, kTabCount };
 
@@ -95,7 +96,7 @@ class SettingsScreen : public Screen {
       case kGraphics: graphics(app, list); helpHeight = 300; break;
       case kAudio: audio(app, list); break;
       case kControls: controls(app, list); break;
-      case kMatch: match(app, list); break;
+      case kMatch: match(app, list); helpHeight = 736; break;  // (its descriptions are the longest; the rows reach as far)
       case kViewTab: viewTab(app, list); helpHeight = 300; break;
       default: about(app, list); break;
     }
@@ -109,9 +110,9 @@ class SettingsScreen : public Screen {
   }
 
  private:
-  Rectangle nextRow(const Rectangle& list, float h = 72) {
+  Rectangle nextRow(const Rectangle& list, float h = 72, float gap = 12) {
     Rectangle r{list.x, list.y + rowY_, list.width, h};
-    rowY_ += h + 12;
+    rowY_ += h + gap;
     ++row_;
     return r;
   }
@@ -361,41 +362,48 @@ class SettingsScreen : public Screen {
 
   void match(App& app, const Rectangle& list) {
     rowY_ = 0;
+    // (ten options: rows a little lower than the other tabs' so that all fit
+    // above the hint bar; each description says where the option applies)
+    auto row = [this](const Rectangle& l) { return nextRow(l, 64, 10); };
     Settings& s = app.settings();
     WidgetId idHalf = wid("set.half");
     ui().setDefaultFocus(idHalf);
-    if (int d = widgets::selector(idHalf, nextRow(list), "Duração de cada tempo", str::fmt("%d minutos", s.halfLengthMinutes))) {
+    if (int d = widgets::selector(idHalf, row(list), "Duração de cada tempo", str::fmt("%d minutos", s.halfLengthMinutes))) {
       s.halfLengthMinutes = std::clamp(s.halfLengthMinutes + d, 3, 10);
       app.saveSettings();
     }
-    describe(idHalf, "Duração de cada tempo", "Tempo real de cada metade da partida (o relógio do jogo corre proporcionalmente até 45 minutos).");
+    describe(idHalf, "Duração de cada tempo",
+             "Tempo real de cada metade da partida (o relógio do jogo corre proporcionalmente até 45 minutos). É o padrão do "
+             "pré-jogo de cada Partida Rápida, onde ainda pode ser trocada.");
     WidgetId idDiff = wid("set.diff");
-    if (int d = widgets::selector(idDiff, nextRow(list), "Dificuldade", difficultyLabel(s.difficulty))) {
+    if (int d = widgets::selector(idDiff, row(list), "Dificuldade", difficultyLabel(s.difficulty))) {
       s.difficulty = (s.difficulty + d + 5) % 5;
       app.saveSettings();
     }
-    describe(idDiff, "Dificuldade", "Nível do time controlado pelo computador: velocidade de decisão, precisão e agressividade. Também aparece no pré-jogo.");
+    describe(idDiff, "Dificuldade",
+             "Nível do time controlado pelo computador: velocidade de decisão, precisão e agressividade. É o padrão do pré-jogo "
+             "de cada Partida Rápida, onde ainda pode ser trocada.");
     WidgetId idWeather = wid("set.weather");
-    if (int d = widgets::selector(idWeather, nextRow(list), "Clima", weatherLabel(s.weather))) {
+    if (int d = widgets::selector(idWeather, row(list), "Clima", weatherLabel(s.weather))) {
       int i = (indexOfStr(kWeathers, 3, s.weather) + d + 3) % 3;
       s.weather = kWeathers[i];
       app.saveSettings();
     }
-    describe(idWeather, "Clima", "Condição do tempo padrão das partidas rápidas.");
+    describe(idWeather, "Clima", "Condição do tempo padrão das partidas rápidas. Ainda pode ser trocada no pré-jogo.");
     WidgetId idTime = wid("set.time");
-    if (int d = widgets::selector(idTime, nextRow(list), "Horário", timeOfDayLabel(s.timeOfDay))) {
+    if (int d = widgets::selector(idTime, row(list), "Horário", timeOfDayLabel(s.timeOfDay))) {
       int i = (indexOfStr(kTimes, 4, s.timeOfDay) + d + 4) % 4;
       s.timeOfDay = kTimes[i];
       app.saveSettings();
     }
-    describe(idTime, "Horário", "Horário padrão das partidas rápidas.");
+    describe(idTime, "Horário", "Horário padrão das partidas rápidas. Ainda pode ser trocado no pré-jogo.");
     WidgetId idOff = wid("set.offside");
-    if (widgets::toggle(idOff, nextRow(list), "Impedimento", s.offside)) app.saveSettings();
+    if (widgets::toggle(idOff, row(list), "Impedimento", s.offside)) app.saveSettings();
     describe(idOff, "Impedimento",
              "Liga ou desliga a marcação de impedimento. Ligado, o assistente levanta a bandeira e o time adversário cobra um tiro "
              "livre indireto. Vale para todas as partidas.");
     WidgetId idIntro = wid("set.intro");
-    if (int d = widgets::selector(idIntro, nextRow(list), "Apresentação da partida", introLengthLabel(s.introLength))) {
+    if (int d = widgets::selector(idIntro, row(list), "Apresentação da partida", introLengthLabel(s.introLength))) {
       int i = (indexOfStr(kIntros, 4, s.introLength) + d + 4) % 4;
       s.introLength = kIntros[i];
       app.saveSettings();
@@ -403,9 +411,9 @@ class SettingsScreen : public Screen {
     describe(idIntro, "Apresentação da partida",
              "Cena antes do apito inicial: o estádio, a entrada dos times pelo túnel e as escalações com formação, números e "
              "jogador em destaque. Curta (10 s), normal (18 s), longa (30 s) ou desligada. Sempre pode ser pulada com Enter, "
-             "Espaço ou clique.");
+             "Espaço ou clique. Vale para todas as partidas (numa final, com as Cenas estendidas, a entrada é completa).");
     WidgetId idNet = wid("set.net");
-    if (widgets::selector(idNet, nextRow(list), "Rede do gol", netTensionLabel(s.netTension))) {
+    if (widgets::selector(idNet, row(list), "Rede do gol", netTensionLabel(s.netTension))) {
       s.netTension = s.netTension == "firm" ? "loose" : "firm";
       app.saveSettings();
     }
@@ -414,7 +422,7 @@ class SettingsScreen : public Screen {
              "fundo, a rede balança mais e volta devagar. Vale para a bola dentro do gol e para o movimento da rede em todas "
              "as partidas.");
     WidgetId idCine = wid("set.cine");
-    if (int d = widgets::selector(idCine, nextRow(list), "Cenas cinematográficas", cinematicsLabel(s.cinematics))) {
+    if (int d = widgets::selector(idCine, row(list), "Cenas cinematográficas", cinematicsLabel(s.cinematics))) {
       int i = (indexOfStr(kCinematics, 3, s.cinematics) + d + 3) % 3;
       s.cinematics = kCinematics[i];
       app.saveSettings();
@@ -424,9 +432,10 @@ class SettingsScreen : public Screen {
              "comemoração do gol e a torcida, as chances perdidas e a preparação de faltas, escanteios, laterais, tiros de "
              "meta e pênaltis. Essenciais: só cartões, gols, chances decisivas e pênaltis. Desligadas: a câmera da partida "
              "mostra tudo. "
-             "Pule uma cena com a tecla Pular cena (o cartão, só depois de 2,5 s); a partida continua do ponto certo.");
+             "Pule uma cena com a tecla Pular cena (o cartão, só depois de 2,5 s); a partida continua do ponto certo. Vale "
+             "para todas as partidas.");
     WidgetId idReplays = wid("set.replays");
-    if (int d = widgets::selector(idReplays, nextRow(list), "Replays", replaysLabel(s.replays))) {
+    if (int d = widgets::selector(idReplays, row(list), "Replays", replaysLabel(s.replays))) {
       int i = (indexOfStr(kReplays, 3, s.replays) + d + 3) % 3;
       s.replays = kReplays[i];
       app.saveSettings();
@@ -434,13 +443,21 @@ class SettingsScreen : public Screen {
     describe(idReplays, "Replays",
              "Depois de um gol: a transição com o logotipo da competição e o lance de novo por câmeras escolhidas pela jogada "
              "(principal, atrás do gol, lateral, close na finalização, cinematográfica), com câmera lenta. Gols e faltas: também "
-             "a falta que valeu cartão. A partida fica parada durante o replay e volta exatamente de onde estava.");
-    Rectangle note = nextRow(list, 96);
-    widgets::card(note, Color{30, 40, 70, 200});
-    drawIcon(Icon::Info, {note.x + 20, note.y + 30, 34, 34}, theme::info);
-    drawWrapped("Duração, dificuldade, clima e horário são o padrão do pré-jogo de cada Partida Rápida, onde ainda podem ser "
-                "trocados. Impedimento, apresentação, rede do gol, cenas e replays valem para todas as partidas.",
-                {note.x + 72, note.y + 12, note.width - 92, 76}, ts(Face::BodyMedium, 23, theme::textSoft), 1.3f);
+             "a falta que valeu cartão (e, nas Cenas estendidas, a do pênalti). A partida fica parada durante o replay e volta "
+             "exatamente de onde estava. Vale para todas as partidas.");
+    WidgetId idExtended = wid("set.extended");
+    if (int d = widgets::selector(idExtended, row(list), "Cenas estendidas", extendedScenesLabel(s.extendedScenes))) {
+      int i = (indexOfStr(kExtended, 3, s.extendedScenes) + d + 3) % 3;
+      s.extendedScenes = kExtended[i];
+      app.saveSettings();
+    }
+    describe(idExtended, "Cenas estendidas",
+             "Cenas completas nos lances importantes, um pouco mais longas, sem deixar a partida lenta. Gol: a comemoração e a "
+             "torcida por mais tempo, a reação de quem sofreu o gol e o replay com uma câmera a mais. Pênalti: o lance de novo "
+             "depois da reclamação. Escanteio: a área esperando a cobrança. Falta de frente para o gol: a barreira vista do "
+             "gol. Cartão: mais um ângulo da falta. Final ou jogo que decide título: tudo isso e a entrada dos times completa. "
+             "Nos momentos importantes: pênaltis, expulsões, a reta final de jogos equilibrados e gols que empatam ou "
+             "desempatam depois dos 70 minutos. Tudo pode ser pulado com a tecla Pular cena. Vale para todas as partidas.");
   }
 
   // ---- Gráficos ----------------------------------------------------------

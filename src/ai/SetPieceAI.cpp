@@ -507,9 +507,12 @@ PlayerCommand restartPrepCommand(const Match& m) {
         else look(c, r.spot);
         break;
       }
+      // (a penalty: while the defenders are at the referee about it he waits
+      // a couple of metres from the ball)
+      const float off = r.kind == RestartKind::Penalty && m.ceremony().kind == CeremonyKind::Protest ? 2.4f : 0.42f;
       Vector2 to{r.fetchAt.x - b.pos.x, r.fetchAt.y - b.pos.y};
       float l = len(to);
-      Vector2 stand = l > 0.5f ? Vector2{r.fetchAt.x - to.x / l * 0.42f, r.fetchAt.y - to.y / l * 0.42f} : b.pos;
+      Vector2 stand = l > off + 0.08f ? Vector2{r.fetchAt.x - to.x / l * off, r.fetchAt.y - to.y / l * off} : b.pos;
       moveTo(c, p, roundGoal(b.pos, stand, end), 0.45f, 0.1f);
       walk(c, l > 6.0f ? 0.85f : 0.6f);  // a jog, slowing down to the ball
       if (l < 2.2f) face(c, r.fetchAt);
@@ -517,19 +520,39 @@ PlayerCommand restartPrepCommand(const Match& m) {
       break;
     }
     case PrepStage::Carry: {
+      // (turned the way he puts it down: a corner's across the pitch)
+      const Vector2 pd = r.placeDir;
       float scale = hold::bodyScale(b.height);
-      Vector2 stand{r.spot.x - d.x * hold::kPlaceAhead * scale, r.spot.y - d.y * hold::kPlaceAhead * scale};
+      Vector2 stand{r.spot.x - pd.x * hold::kPlaceAhead * scale, r.spot.y - pd.y * hold::kPlaceAhead * scale};
       moveTo(c, p, roundGoal(b.pos, stand, end), 0.3f, 0.12f);
       walk(c, 0.48f);  // a brisk walk with the ball in his hands
-      if (dist(b.pos, stand) < 1.6f) face(c, Vector2{r.spot.x + d.x * 6.0f, r.spot.y + d.y * 6.0f});
+      if (dist(b.pos, stand) < 1.6f) face(c, Vector2{r.spot.x + pd.x * 6.0f, r.spot.y + pd.y * 6.0f});
       else look(c, r.spot);
       break;
     }
-    case PrepStage::Place: face(c, Vector2{r.spot.x + d.x * 6.0f, r.spot.y + d.y * 6.0f}); break;
-    case PrepStage::StepBack:
-      // backwards to the start of the run-up, the eyes on the ball
-      moveTo(c, p, r.mark, 0.2f, 0.15f);
+    case PrepStage::Place: face(c, Vector2{r.spot.x + r.placeDir.x * 6.0f, r.spot.y + r.placeDir.y * 6.0f}); break;
+    case PrepStage::Adjust: {
+      // a penalty: up from the ball, a short step back, squared up to the
+      // goal, the eyes on the keeper
+      float scale = hold::bodyScale(b.height);
+      Vector2 over{r.spot.x - d.x * 0.85f * scale, r.spot.y - d.y * 0.85f * scale};
+      moveTo(c, p, over, 0.2f, 0.12f);
+      walk(c, 0.22f);
+      face(c, Vector2{r.spot.x + d.x * 11.0f, r.spot.y + d.y * 11.0f});
+      break;
+    }
+    case PrepStage::Signal: {
+      // a corner: at his mark, the arm up, turned to the box
+      moveTo(c, p, r.mark, 0.2f, 0.3f);
       walk(c, 0.3f);
+      face(c, Vector2{end * (kHalfLength - 11.0f), 0.0f});
+      break;
+    }
+    case PrepStage::StepBack:
+      // backwards to the start of the run-up, the eyes on the ball (a
+      // corner: a few slow steps, composing himself before the arm goes up)
+      moveTo(c, p, r.mark, 0.2f, 0.15f);
+      walk(c, r.kind == RestartKind::Corner ? 0.22f : 0.3f);
       look(c, bp);
       break;
     case PrepStage::Set:

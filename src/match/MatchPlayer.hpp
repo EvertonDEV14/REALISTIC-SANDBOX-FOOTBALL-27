@@ -63,6 +63,11 @@ enum class Gesture : uint8_t {
   Present,     // an authority's hands up in front, putting a medal round a neck
   Anticipate,  // crouched, hands on the knees, bouncing: the moment before the lift
   PhotoKneel,  // on the knees in the front row of the team photo, hands on the thighs
+  // A penalty contested (official Etapa 3, item 6.2)
+  Plead,       // both hands together in front of the chest, pumped at the referee: "please"
+  WaveOff,     // one hand up in front waving side to side, the head shaking: "no, never" (the referee: "away")
+  // The corner (official Etapa 3, item 6.3)
+  RaiseArm,    // one arm straight up, the hand open: the signal before the corner is taken (the arm on Body::actDir's side)
   Count
 };
 inline float gestureParam(Gesture g) { return static_cast<float>(g); }

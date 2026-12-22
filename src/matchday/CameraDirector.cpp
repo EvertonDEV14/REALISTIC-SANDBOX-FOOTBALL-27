@@ -42,12 +42,15 @@ bool freeKickAiming(const match::Match& m) {
          (r.stage == match::PrepStage::StepBack || r.stage == match::PrepStage::Set || r.stage == match::PrepStage::RunUp);
 }
 
-// The penalty taker is at the ball: the penalty camera takes over (the main
-// camera shows him walking up).
+// The penalty taker has put the ball on the spot: the penalty camera takes
+// over (the main camera shows the protest and him fetching the ball).
 bool takerAtSpot(const match::Match& m, Vector2 taker) {
   const match::RestartState& r = m.restart;
-  if (r.ready || r.timer > 6.0f) return true;
-  return r.taker >= 0 && Vector2Distance(taker, r.spot) < 5.0f;
+  if (r.ready || r.timer > 30.0f) return true;
+  if (r.stage == match::PrepStage::Adjust || r.stage == match::PrepStage::StepBack || r.stage == match::PrepStage::Set ||
+      r.stage == match::PrepStage::RunUp)
+    return true;
+  return r.stage == match::PrepStage::None && r.taker >= 0 && Vector2Distance(taker, r.spot) < 5.0f;
 }
 
 // Where the corner taker stands: just behind the ball, outside the pitch
@@ -166,8 +169,7 @@ void CameraDirector::update(const match::Match& m, render::MatchCamera& cam, con
   // ---- the camera ----
   switch (shot_) {
     case CameraShot::Play:
-      if (restart && (r.stage == match::PrepStage::Fetch || r.stage == match::PrepStage::Carry ||
-                      r.stage == match::PrepStage::Place || r.stage == match::PrepStage::StepBack)) {
+      if (restart && match::preparingStage(r.stage)) {
         // a goal kick being prepared: the keeper fetching the ball, carrying it
         // and putting it down (the ball that went out is not followed)
         Vector3 keeper{in.taker.x, 0.0f, in.taker.y};

@@ -121,10 +121,17 @@ enum class PrepStage : uint8_t {
   Fetch,     // going for the ball
   Carry,     // carrying it in his hands to the spot
   Place,     // putting it down (Act::PlaceBall)
+  Adjust,    // a penalty: standing over the ball, squaring up to the goal and the keeper
   StepBack,  // walking back to the start of his run-up
+  Signal,    // a corner: at the start of his run-up, an arm raised to the box
   Set,       // at the start of the run-up: the kick can be ordered
   RunUp,     // running up to the ball; the kick goes when he is at it
 };
+// The taker is still preparing it (the skip key ends that: Match::skipRestartPrep).
+inline bool preparingStage(PrepStage s) {
+  return s == PrepStage::Fetch || s == PrepStage::Carry || s == PrepStage::Place || s == PrepStage::Adjust ||
+         s == PrepStage::StepBack || s == PrepStage::Signal;
+}
 
 struct RestartState {
   RestartKind kind = RestartKind::None;
@@ -147,14 +154,17 @@ struct RestartState {
   Vector2 fetchAt{0.0f, 0.0f};  // where he is going: the ball, or the spare balls by the boards
   bool spare = false;           // a ball from beside the boards behind the goal (the one that went out is withdrawn)
   bool fetchOwn = false;        // the ball that went out stopped behind his goal: he picks that one up
-  Vector2 kickDir{1.0f, 0.0f};  // the way the ball will be kicked (the taker faces it to put it down)
+  Vector2 kickDir{1.0f, 0.0f};  // the way the ball will be kicked
+  // The way the taker faces to put the ball down: the kick's (a corner: from
+  // beyond the touchline, clear of the corner flag).
+  Vector2 placeDir{1.0f, 0.0f};
   Vector2 mark{0.0f, 0.0f};     // start of the run-up
   KickOrder runOrder{};         // the kick ordered at the mark, struck at the end of the run-up
   // A kick ordered while the taker walks back to his mark or before the
   // restart can be taken (the wall still forming): kept in runOrder, the
   // run-up starts as soon as it can.
   bool runQueued = false;
-  bool ballBack = false;        // a free kick: the ball has been brought back to the spot
+  bool ballBack = false;        // a free kick, a corner, a penalty: the ball has been brought back (to the spot, by the flag, by the spot)
   // A penalty's run-up (PenaltyStyle, PenaltyRun): how long he has been in
   // the check of his stride before the ball (the stutter, the pause;
   // seconds, < 0 not yet), whether the keeper went early (-1 not decided
@@ -378,6 +388,12 @@ class Match {
   // A goal's pause: the seconds of it still to go (the celebration), <= 0
   // when it would end now (0 in any other phase).
   float goalPauseLeft() const { return phase_ == Phase::GoalPause ? goalPauseLength() - phaseTime_ : 0.0f; }
+  // A goal's celebration goes on a little longer (at most 4 s more each
+  // time): the extended scene of the presentation shows more of it (the
+  // beaten side, the fans for longer: item 6.5 of the official Etapa 3).
+  void lengthenCeremony(float seconds) {
+    if (ceremony_.kind == CeremonyKind::Goal) ceremony_.length += seconds < 0.0f ? 0.0f : (seconds > 4.0f ? 4.0f : seconds);
+  }
 
   // ---- State ----
   const MatchConfig& config() const { return cfg_; }
@@ -385,6 +401,9 @@ class Match {
   float phaseTime() const { return phaseTime_; }
   int half() const { return half_; }
   float clockSeconds() const { return static_cast<float>(clock_); }  // game seconds since kick-off of the half
+  // The minute of the match being played (0..90 and over in added time, with
+  // the fraction): the moment of the game the ceremonies and the scenes weigh.
+  float matchMinute() const { return (half_ == 1 ? 0.0f : 45.0f) + clockSeconds() / 60.0f; }
   // How the clock runs now (see ClockMode) and how fast: game seconds a real
   // second (0 stopped or frozen, 1 in a scene, clockRate() in play).
   ClockMode clockMode() const;
@@ -518,6 +537,9 @@ class Match {
   void startCardCeremony(int player, int kind);
   void startGoalCeremony(int scoringTeam, int scorer, int assist, int end);
   void startMissCeremony(int shooter, bool decisive);
+  // A penalty given: the defending team at the referee (item 6.2 of the
+  // official Etapa 3); `restart` is the penalty (its offender leads them).
+  void startProtestCeremony();
   void ceremonyCommands();
   void updateCeremony();
   void watchShot();
@@ -537,7 +559,8 @@ class Match {
   void giveCard(int player, int kind);
   void checkOffsideOnTouch(int i);
   void armOffside(int passer);
-  void startRestart(RestartKind kind, int team, Vector2 spot);
+  // (`offender`, `victim`: the foul it is for, -1 none)
+  void startRestart(RestartKind kind, int team, Vector2 spot, int offender = -1, int victim = -1);
   void updateRestart();
   void takeRestartIfCpu();
   void chooseTaker();
@@ -556,6 +579,7 @@ class Match {
   void beginGoalKickFetch();
   void beginFreeKickPrep();
   void beginPenaltyPrep();
+  void beginCornerPrep();
   void updatePrep();
   void takePrepSpare();
   void putPrepBallDown(Vector3 at);

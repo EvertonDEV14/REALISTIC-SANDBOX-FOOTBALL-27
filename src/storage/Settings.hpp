@@ -57,6 +57,12 @@ struct Settings {
   // (goals and the fouls that drew a card), goals or off.
   std::string cinematics = "full";  // full | essential | off
   std::string replays = "all";      // all | goals | off
+  // The extended scenes (item 6.5 of the official Etapa 3): the scenes
+  // shown in full, with more of the moment (the beaten side after a goal,
+  // more replay angles, the penalty's foul again, the box before a corner,
+  // the wall from the goal, the whole walk-out of a final), in the moments
+  // that matter, always, or never. Missing in older files: "important".
+  std::string extendedScenes = "important";  // off | important | always
 
   // Graphics of the match (schema 2)
   std::string quality = "auto";  // auto | minimal | low | medium | high | ultra
@@ -93,7 +99,13 @@ const char* introLengthLabel(const std::string& key);
 const char* netTensionLabel(const std::string& key);  // "Firme" / "Solta"
 const char* cinematicsLabel(const std::string& key);  // "Completas" / "Essenciais" / "Desligadas"
 const char* replaysLabel(const std::string& key);     // "Gols e faltas" / "Só gols" / "Desligados"
+const char* extendedScenesLabel(const std::string& key);  // "Nos momentos importantes" / "Sempre" / "Desligadas"
 float introSeconds(const std::string& key);  // 0 = no presentation
+// The length of a match's presentation: the setting's, or the long one (the
+// whole walk-out) when the extended scenes ask for it: always, or in a big
+// match (a final, a title at stake) in the moments that matter. Never when
+// the presentation is off.
+float introSecondsFor(const Settings& s, bool bigMatch);
 
 Json settingsToJson(const Settings& s);
 // Reads known fields over `base` (unknown or invalid values keep the base value).

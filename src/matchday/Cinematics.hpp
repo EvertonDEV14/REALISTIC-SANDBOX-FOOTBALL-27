@@ -10,13 +10,18 @@
 //    again from several cameras, back to the game;
 //  - a big chance missed: the shooter's reaction (the decisive one: on the
 //    grass, held longer);
-//  - the preparation of set pieces: corners (often, a hand-held camera, the
-//    ball put down in the arc, the walk back), throw-ins (now and then), goal
-//    kicks (the keeper fetching the ball, putting it down, walking back),
-//    penalties (always) and free kicks (a shot at goal always, the others
-//    now and then, more often the nearer the goal: the player brought down
-//    and the referee just after the foul, the taker going to the ball, the
-//    ball put down on the spot, the wall and the keeper from behind it).
+//  - the preparation of set pieces: corners (often, a hand-held camera: the
+//    taker by the flag, the ball put down in the arc, the steps back, the arm
+//    raised to the box: item 6.3 of the official Etapa 3), throw-ins (now
+//    and then), goal kicks (the keeper fetching the ball, putting it down,
+//    walking back), penalties (always: the defenders contesting it with the
+//    referee, item 6.2; then the taker going to the ball, picking it up,
+//    putting it on the spot, squaring up, walking back, the keeper and the
+//    two of them waiting, item 6.4) and free kicks (a shot at goal always,
+//    the others now and then, more often the nearer the goal: the player
+//    brought down and the referee just after the foul, the taker going to
+//    the ball, the ball put down on the spot, the wall and the keeper from
+//    behind it).
 //
 // What happens in those moments is the match's own (MatchCeremony.cpp,
 // MatchPrep.cpp): this director only chooses the cameras, the depth of field
@@ -50,12 +55,28 @@ enum class CinematicLevel : uint8_t {
   Full,       // also the other misses and the preparation of free kicks, corners, throw-ins and goal kicks
 };
 enum class ReplayLevel : uint8_t { Off, Goals, GoalsAndFouls };
+// The extended scenes (item 6.5 of the official Etapa 3): the scenes shown
+// in full, with more of the moment, never, in the moments that matter
+// (CinematicDirector::extendedFor), or always. They extend the scenes the
+// two settings above show; they never show one those settings leave out.
+enum class ExtendedLevel : uint8_t { Off, Important, Always };
 struct CinematicPrefs {
   CinematicLevel scenes = CinematicLevel::Full;
   ReplayLevel replays = ReplayLevel::GoalsAndFouls;
+  ExtendedLevel extended = ExtendedLevel::Important;
 };
 CinematicLevel cinematicLevelFromKey(const std::string& key);  // "off" | "essential" | "full"
 ReplayLevel replayLevelFromKey(const std::string& key);        // "off" | "goals" | "all"
+ExtendedLevel extendedLevelFromKey(const std::string& key);    // "off" | "important" | "always"
+
+// The moments the extended scenes are about.
+enum class Moment : uint8_t {
+  Goal,      // the celebration and its replay
+  Card,      // the card and the foul again (a decision of the referee)
+  Penalty,   // the protest, the foul again, the preparation
+  Corner,
+  FreeKick,
+};
 
 enum class SceneKind : uint8_t {
   None,
@@ -69,6 +90,7 @@ enum class SceneKind : uint8_t {
   GoalKickPrep,
   PenaltyPrep,
   FreeKickPrep,  // a foul's free kick: the player brought down, the taker, the ball, the wall
+  PenaltyProtest,  // a penalty given: the defenders at the referee, him waving them away (then PenaltyPrep)
 };
 const char* sceneKindLabel(SceneKind k);
 
@@ -99,6 +121,19 @@ enum class CineShot : uint8_t {
   PrepPickUp,       // a throw-in: the ball picked up
   FoulDown,         // a free kick: the player brought down, the referee coming over
   PrepWall,         // a free kick: the wall and the keeper, from behind the ball
+  // a penalty contested (item 6.2 of the official Etapa 3)
+  ProtestAward,     // the referee pointing to the spot, the defenders coming at him
+  ProtestGroup,     // hand-held: the group round him, arms out
+  ProtestReaction,  // close on one of them
+  ProtestWalkAway,  // the referee walking away from them: the decision stands
+  // the penalty (item 6.4) and the corner (item 6.3)
+  PrepAdjust,       // a penalty: him over the ball on the spot, squaring up, from the goal
+  PrepTension,      // a penalty: the taker and the keeper, the wait, from behind the goal
+  PrepSignal,       // a corner: the arm raised to the box
+  // the extended scenes (item 6.5)
+  GoalConceded,     // a goal: the other side beaten, the keeper and the defenders
+  PrepBox,          // a corner: the box waiting for it, from behind the goal
+  PrepGoalView,     // a free kick at goal: the wall and the taker, from behind the goal
 };
 const char* cineShotLabel(CineShot s);  // "Câmera atrás do gol"...
 const char* cineShotKey(CineShot s);    // "replay-behind"... (the screenshot tour's names)
@@ -142,7 +177,9 @@ class CinematicDirector {
 
   // The stands (the fans of each side, the crowd shot) and the match seed
   // (which set pieces are presented: the same seed, the same choices).
-  void setup(const render::StandVolumes& stands, uint32_t seed);
+  // `bigMatch`: a final or a match that may decide a title (all of its
+  // moments matter for the extended scenes).
+  void setup(const render::StandVolumes& stands, uint32_t seed, bool bigMatch = false);
   void setPrefs(const CinematicPrefs& p) { prefs_ = p; }
   const CinematicPrefs& prefs() const { return prefs_; }
 
@@ -177,8 +214,19 @@ class CinematicDirector {
     return h;
   }
   // Which set pieces are presented (the same seed, the same choices).
-  // `shooting`: a direct free kick close enough to shoot (always shown).
-  bool presents(match::RestartKind kind, int serial, float attackDepth, bool shooting = false) const;
+  // `shooting`: a direct free kick close enough to shoot (always shown);
+  // `extended`: its extended scene is due (a corner always shown, a free
+  // kick always in the half it attacks).
+  bool presents(match::RestartKind kind, int serial, float attackDepth, bool shooting = false, bool extended = false) const;
+  // Whether a moment of the match gets its extended scene now: never,
+  // always, or when it matters: everything of a final or a match that may
+  // decide a title; a penalty; a red card; a goal that levels it or puts a
+  // side ahead from the 70th minute; and anything in the last quarter of an
+  // hour of a close game (a goal in it at most). `severe`: a red card.
+  bool extendedFor(const match::Match& m, Moment what, bool severe = false) const;
+  // The scene on screen is in its extended form.
+  bool extended() const { return extended_; }
+  bool bigMatch() const { return bigMatch_; }
   int restartsSeen() const { return restartSerial_; }
   // The replays waiting for their moment.
   bool goalReplayPending() const { return goalReplayNext_; }
@@ -198,6 +246,7 @@ class CinematicDirector {
     float time = -1.0f;
     int player = -1, other = -1, team = -1, end = 1;
     bool penalty = false, captured = false;
+    bool replayed = false;  // shown again already (a card's replay): never twice
     ReplayClip clip;
   };
   // A replay: the transition over the screen, the match settled behind it
@@ -208,8 +257,9 @@ class CinematicDirector {
   void end(Handback h);
   void setShot(CineShot s);
   void startReplay(SceneKind k, const ReplayClip& clip, std::vector<Segment> segments);
-  void goalSegments(std::vector<Segment>& out) const;
-  void foulSegments(std::vector<Segment>& out) const;
+  // (`extended`: the extended scene's replay, more cameras)
+  void goalSegments(std::vector<Segment>& out, bool extended) const;
+  void foulSegments(std::vector<Segment>& out, bool extended, bool penalty = false) const;
   void pollNewScenes(match::Match& m);
   void onGoal(const match::Match& m, const match::GoalRecord& g);
   void onCard(const match::Match& m, const match::CardRecord& c);
@@ -227,6 +277,10 @@ class CinematicDirector {
   void updateGoal(match::Match& m, const render::SceneFrame& live);
   void updateMiss(match::Match& m, const render::SceneFrame& live);
   void updatePrep(match::Match& m, const render::SceneFrame& live);
+  void updateProtest(match::Match& m, const render::SceneFrame& live);
+  void startPrep(const match::Match& m, SceneKind k);
+  bool startPenaltyReplay(const match::Match& m);
+  bool penaltyReplayWanted(const match::Match& m) const;  // the penalty's foul again, before its preparation
   void updateReplay(match::Match& m);
   void replayCamera(const Segment& s);
 
@@ -238,6 +292,17 @@ class CinematicDirector {
   CinematicPrefs prefs_;
   render::StandVolumes stands_;
   uint32_t seed_ = 1;
+  bool bigMatch_ = false;
+  // the extended scenes (item 6.5)
+  bool extended_ = false;        // the scene on screen is the extended one
+  bool lengthened_ = false;      // ... a goal: its celebration made longer, once
+  bool concededShown_ = false;   // ... a goal: the beaten side shown
+  bool penaltyReplay_ = false;   // the replay on screen is the penalty's foul (the preparation follows it)
+  bool penaltyReplayDue_ = false;  // ... and is to follow the protest
+  bool goalExtended_ = false;    // the last goal's scenes are the extended ones (decided when it was scored)
+  bool foulSevere_ = false;      // the last card was a red one
+  bool restartExtended_ = false; // the restart under way gets its extended scene
+  float clearWipe_ = 0.0f;       // a scene that follows a replay: the transition still clearing off it
 
   SceneKind scene_ = SceneKind::None;
   CineShot shot_ = CineShot::None;

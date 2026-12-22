@@ -306,7 +306,7 @@ TEST_CASE("HUD desenhado: pênalti do jogador — faixa embaixo com o estilo do 
     m.players[static_cast<size_t>(i)].info.penStyle = PenaltyStyle::Pause;
   Vector2 spot{static_cast<float>(m.attackDir(0)) * (kHalfLength - kPenaltySpot), 0.0f};
   MatchAccess::startRestart(m, RestartKind::Penalty, 0, spot);
-  for (int k = 0; k < 60 * 12 && !hc.penaltyRingLive(); ++k) frame();
+  for (int k = 0; k < 60 * 30 && !hc.penaltyRingLive(); ++k) frame();
   REQUIRE(hc.penaltyRingLive());
   REQUIRE(hc.penaltyStyle() == PenaltyStyle::Pause);
 

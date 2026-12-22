@@ -325,9 +325,11 @@ TEST_CASE("pênalti (jogador): estilo e mira, o círculo travado ao soltar e a m
     Match& m = s.m;
     MatchAccess::startRestart(m, RestartKind::Penalty, 0, s.spot(0));
     s.aimAt(0, 2.5f, 0.8f);
-    // he walks to his mark by himself; the circle pulses once he can take it, starting large
+    // he prepares it by himself (after the defenders' protest: he picks the
+    // ball up, puts it on the spot, squares up, walks back to his mark); the
+    // circle pulses once he can take it, starting large
     int f = 0;
-    for (; f < 60 * 12 && !s.hc.penaltyRingLive(); ++f) s.frame();
+    for (; f < 60 * 30 && !s.hc.penaltyRingLive(); ++f) s.frame();
     REQUIRE(s.hc.penaltyRingLive());
     REQUIRE(s.hc.penaltyTaking());
     CHECK(s.hc.penaltyRing() > 0.9f);
@@ -611,7 +613,7 @@ TEST_CASE("pênalti (jogador): mira escondida pela opção — some da cena, mas
   aim.goalValid = true;
   aim.goalPlane = Vector3{goalLineX(m.attackDir(0)), 0.8f, 2.5f};
   aim.pointerMoved = true;
-  for (int k = 0; k < 60 * 12 && !session.human().penaltyRingLive(); ++k) session.frame(kDt, true, map, aim, true);
+  for (int k = 0; k < 60 * 30 && !session.human().penaltyRingLive(); ++k) session.frame(kDt, true, map, aim, true);
   REQUIRE(session.human().penaltyRingLive());
   auto frame = std::make_unique<render::SceneFrame>();
   session.fillFrame(*frame, 0.0f);

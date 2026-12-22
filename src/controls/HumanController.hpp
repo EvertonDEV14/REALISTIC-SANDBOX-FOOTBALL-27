@@ -114,6 +114,11 @@ class HumanController {
   // The celebration button, as if pressed now (a goal celebrated by the
   // player: Match::celebrationControl). The shot button is it then.
   void celebrate() { celebrateLatched_ = true; }
+  // The movement keys held towards `dir` (a direction on the pitch) for
+  // `seconds`, with the sprint key or not: a run, as if the keys were down.
+  // The keys the player presses still come first; it ends when the input
+  // stops (a scene) or with reset().
+  void holdMove(Vector2 dir, bool sprint, float seconds);
   bool celebrating() const { return celebrating_; }  // the player moves the scorer of his goal
 
  private:
@@ -134,6 +139,9 @@ class HumanController {
   bool tackleLatched_ = false;
   bool slideLatched_ = false;
   bool celebrateLatched_ = false;  // the celebration button, for the next step
+  Vector2 heldMove_{0.0f, 0.0f};   // holdMove: the direction, the sprint, the time left
+  bool heldSprint_ = false;
+  float heldFor_ = 0.0f;
   bool celebrating_ = false;
   bool press_ = false;
   bool jockey_ = false;

@@ -22,6 +22,7 @@ void Settings::clamp() {
   if (netTension != "firm" && netTension != "loose") netTension = "loose";
   if (cinematics != "full" && cinematics != "essential" && cinematics != "off") cinematics = "full";
   if (replays != "all" && replays != "goals" && replays != "off") replays = "all";
+  if (extendedScenes != "off" && extendedScenes != "important" && extendedScenes != "always") extendedScenes = "important";
   if (quality != "auto" && quality != "minimal" && quality != "low" && quality != "medium" && quality != "high" && quality != "ultra")
     quality = "auto";
   if (autoQualityCap != "minimal" && autoQualityCap != "low" && autoQualityCap != "medium" && autoQualityCap != "high") {
@@ -103,6 +104,12 @@ const char* replaysLabel(const std::string& k) {
   return "Gols e faltas";
 }
 
+const char* extendedScenesLabel(const std::string& k) {
+  if (k == "off") return "Desligadas";
+  if (k == "always") return "Sempre";
+  return "Nos momentos importantes";
+}
+
 const char* introLengthLabel(const std::string& k) {
   if (k == "off") return "Desligada";
   if (k == "short") return "Curta";
@@ -115,6 +122,13 @@ float introSeconds(const std::string& k) {
   if (k == "short") return 10.0f;
   if (k == "long") return 30.0f;
   return 18.0f;
+}
+
+float introSecondsFor(const Settings& s, bool bigMatch) {
+  const float secs = introSeconds(s.introLength);
+  if (secs <= 0.0f) return 0.0f;
+  const bool whole = s.extendedScenes == "always" || (bigMatch && s.extendedScenes == "important");
+  return whole ? std::max(secs, introSeconds("long")) : secs;
 }
 
 namespace {
@@ -171,7 +185,8 @@ Json settingsToJson(const Settings& s) {
                 {"introLength", s.introLength},
                 {"netTension", s.netTension},
                 {"cinematics", s.cinematics},
-                {"replays", s.replays}}},
+                {"replays", s.replays},
+                {"extendedScenes", s.extendedScenes}}},
               {"graphics",
                {{"quality", s.quality},
                 {"renderScale", s.renderScale},
@@ -218,6 +233,7 @@ Settings settingsFromJson(const Json& j, const Settings& base) {
     s.netTension = jstr(*m, "netTension", s.netTension);
     s.cinematics = jstr(*m, "cinematics", s.cinematics);
     s.replays = jstr(*m, "replays", s.replays);
+    s.extendedScenes = jstr(*m, "extendedScenes", s.extendedScenes);
   }
   if (const Json* g = jobj(j, "graphics")) {
     s.quality = jstr(*g, "quality", s.quality);

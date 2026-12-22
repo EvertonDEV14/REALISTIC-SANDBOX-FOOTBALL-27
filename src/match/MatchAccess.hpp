@@ -30,6 +30,23 @@ struct MatchAccess {
     m.lastTeam = m.teamOf(offender);
     m.callFoul(offender, victim, severity, false, m.players[static_cast<size_t>(victim)].body.pos);
   }
+  // The same foul made by a standing tackle: `offender` lunges at `victim`
+  // (the tackle's motion, already resolved: the foul is its contact, it
+  // wins no ball) and the referee gives it.
+  static void tackleFoul(Match& m, int offender, int victim, float severity) {
+    MatchPlayer& o = m.players[static_cast<size_t>(offender)];
+    const Vector2 v = m.players[static_cast<size_t>(victim)].body.pos;
+    const Vector2 d{v.x - o.body.pos.x, v.y - o.body.pos.y};
+    if (len(d) > 0.05f) {
+      o.body.actDir = norm(d);
+      o.body.facing = angleOf(d);
+    }
+    o.body.act = Act::Tackle;
+    o.body.actTime = 0.0f;
+    o.body.actDur = 0.42f;
+    o.kickReleased = true;  // resolved: tackleContacts leaves it alone
+    foul(m, offender, victim, severity);
+  }
   static void setScore(Match& m, int home, int away) {
     m.teams[0].score = home;
     m.teams[1].score = away;

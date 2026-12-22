@@ -141,6 +141,9 @@ Region regionFor(const Match& m, int i) {
   // like everybody (the restart waits for the ceremony in any case)
   const Ceremony& c = m.ceremony();
   if (c.kind == CeremonyKind::Card && (i == c.actor || i == c.other)) return r;
+  // a penalty contested: nobody is held to the distances until it is over
+  // (the group round the referee in the area; the kick waits for it anyway)
+  if (c.kind == CeremonyKind::Protest) return r;
   bool opponent = team != rs.team;
   int dir = m.attackDir(rs.team);  // the taking team attacks towards +dir
   Vector2 spot = rs.spot;

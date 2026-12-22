@@ -9,7 +9,15 @@ namespace rsf::controls {
 
 using namespace rsf::match;
 
+void HumanController::holdMove(Vector2 dir, bool sprint, float seconds) {
+  const float l = len(dir);
+  heldMove_ = l > 1e-3f ? Vector2{dir.x / l, dir.y / l} : Vector2{0.0f, 0.0f};
+  heldSprint_ = sprint;
+  heldFor_ = l > 1e-3f ? std::max(0.0f, seconds) : 0.0f;
+}
+
 void HumanController::reset() {
+  heldFor_ = 0.0f;
   fkAim_ = false;
   penTake_ = penRingOn_ = false;
   penLocked_ = -1.0f;
@@ -92,6 +100,7 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
   if (!inputEnabled || team < 0 || c < 0) {
     move_ = Vector2{0, 0};
     sprint_ = false;
+    heldFor_ = 0.0f;  // a held run ends with the input
     charging_ = false;
     press_ = jockey_ = shield_ = false;
     fkAim_ = false;
@@ -111,6 +120,14 @@ void HumanController::frame(Match& m, const ControlMap& map, const AimInfo& aim,
   float l = len(mv);
   move_ = l > 1e-3f ? Vector2{mv.x / l, mv.y / l} : Vector2{0, 0};
   sprint_ = down(map, Cmd::Sprint);
+  if (heldFor_ > 0.0f) {
+    // the keys held by a script (holdMove), unless the player presses some
+    heldFor_ -= dt;
+    if (l <= 1e-3f) {
+      move_ = heldMove_;
+      sprint_ = sprint_ || heldSprint_;
+    }
+  }
 
   // ---- a goal of his celebrated by the player: he runs the scorer and the
   // shot button starts the celebration (nothing else: no kick, no tackle) ----

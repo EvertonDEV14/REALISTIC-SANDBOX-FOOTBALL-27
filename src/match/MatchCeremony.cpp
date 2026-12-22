@@ -148,7 +148,7 @@ void Match::gesture(int i, Gesture g, float dur, Vector2 dir) {
 }
 
 bool Match::ceremonyHolds() const {
-  if (ceremony_.kind == CeremonyKind::Card) return true;
+  if (ceremony_.kind == CeremonyKind::Card || ceremony_.kind == CeremonyKind::Protest) return true;
   if (ceremony_.kind == CeremonyKind::Miss) return ceremony_.decisive;
   return false;
 }
@@ -291,7 +291,7 @@ bool Match::skipCeremony() {
     if (a == Act::Celebrate || a == Act::React) calm(i);
   }
   Official& ref = officials[0];
-  if (ref.body.act == Act::Card) ref.body.act = Act::None;
+  if (ref.body.act == Act::Card || ref.body.act == Act::React) ref.body.act = Act::None;
   if (ceremony_.kind == CeremonyKind::Card) {
     calm(ceremony_.actor);
     calm(ceremony_.other);
@@ -325,6 +325,7 @@ void Match::startCardCeremony(int i, int kind) {
   // one card shown at a time: a second one in the same stoppage is shown at
   // once, without the walk up to the player
   if (ceremony_.kind == CeremonyKind::Goal || ceremony_.kind == CeremonyKind::Card) return;
+  if (ceremony_.kind == CeremonyKind::Protest) skipCeremony();  // the card ends the protest
   MatchPlayer& p = players[i];
   Ceremony c;
   c.kind = CeremonyKind::Card;
@@ -499,6 +500,126 @@ void Match::startMissCeremony(int shooter, bool decisive) {
   ceremony_ = c;
 }
 
+// ---------------------------------------------------------------------------
+// A penalty contested (item 6.2 of the official Etapa 3)
+// ---------------------------------------------------------------------------
+
+namespace {
+constexpr uint8_t beatOf(Gesture x) { return static_cast<uint8_t>(x); }
+}  // namespace
+
+// Each one of the group has his own gestures, one after another: the leader
+// at the referee with his arms out, then pointing out of the area (it was
+// outside, he got the ball), then pleading; the second waving it away ("no,
+// never"), arms out, hands on the hips; the one who stays back with his
+// hands on his head, then his head back to the sky; the fourth (a heated
+// moment) arms out, pleading, the wave.
+const ProtestBeat* protestScript(int k, int* count) {
+  static const ProtestBeat lead[] = {
+      {beatOf(Gesture::Protest), 1.5f}, {beatOf(Gesture::Point), 1.1f}, {beatOf(Gesture::Plead), 1.4f}};
+  static const ProtestBeat second[] = {
+      {beatOf(Gesture::WaveOff), 1.3f}, {beatOf(Gesture::Protest), 1.4f}, {beatOf(Gesture::HandsOnHips), 1.6f}};
+  static const ProtestBeat back[] = {{beatOf(Gesture::HandsOnHead), 1.9f}, {beatOf(Gesture::LookUp), 1.4f}};
+  static const ProtestBeat fourth[] = {
+      {beatOf(Gesture::Protest), 1.2f}, {beatOf(Gesture::Plead), 1.2f}, {beatOf(Gesture::WaveOff), 1.1f}};
+  switch (k) {
+    case 0: *count = 3; return lead;
+    case 1: *count = 3; return second;
+    case 2: *count = 2; return back;
+    default: *count = 3; return fourth;
+  }
+}
+
+void Match::startProtestCeremony() {
+  if (!cfg_.ceremonies || phase_ != Phase::Restart || restart.kind != RestartKind::Penalty) return;
+  if (ceremony_.kind != CeremonyKind::None) return;  // a card being shown comes first (with its own reaction)
+  const int def = other(restart.team);
+  const Vector2 rp = officials[0].body.pos;
+  Ceremony c;
+  c.kind = CeremonyKind::Protest;
+  c.team = def;
+  // the moment: late in a close match more of them go, for longer; a team
+  // well beaten hardly bothers
+  const float minute = (half_ == 1 ? 0.0f : 45.0f) + clockSeconds() / 60.0f;
+  const int diff = teams[def].score - teams[restart.team].score;
+  c.heated = minute > 70.0f && diff >= -1 && diff <= 1;
+  int want = c.heated ? 4 : (chance(rng_, 0.45f) ? 3 : 2);
+  if (diff <= -3) want = 1;
+  // who: the one who gave it away leads (if he is not far off), then the nearest
+  std::vector<std::pair<float, int>> nearBy;
+  for (int k = 0; k < kPlayersPerTeam; ++k) {
+    int i = first(def) + k;
+    const MatchPlayer& p = players[i];
+    if (!p.active || p.keeper) continue;
+    float d = dist(p.body.pos, rp);
+    if (d < 24.0f) nearBy.push_back({d, i});
+  }
+  std::sort(nearBy.begin(), nearBy.end());
+  int lead = -1;
+  const int off = restart.offender;
+  if (off >= 0 && teamOf(off) == def && players[off].active && !players[off].keeper && dist(players[off].body.pos, rp) < 24.0f)
+    lead = off;
+  else if (!nearBy.empty())
+    lead = nearBy.front().second;
+  if (lead < 0) return;
+  c.crowd[c.crowdCount++] = lead;
+  for (const auto& [d, i] : nearBy)
+    if (i != lead && c.crowdCount < std::min(want, Ceremony::kProtesters)) c.crowd[c.crowdCount++] = i;
+  c.actor = lead;
+  // their places round the referee: the leader face to face, the second
+  // and the fourth to either side of him, the third further back
+  Vector2 u = norm(Vector2{players[lead].body.pos.x - rp.x, players[lead].body.pos.y - rp.y});
+  if (len(u) < 0.5f) u = Vector2{-static_cast<float>(attackDir(restart.team)), 0.0f};
+  auto turn = [](Vector2 v, float a) {
+    return Vector2{v.x * std::cos(a) - v.y * std::sin(a), v.x * std::sin(a) + v.y * std::cos(a)};
+  };
+  float s1 = 1.0f;
+  if (c.crowdCount > 1) {
+    Vector2 q = players[c.crowd[1]].body.pos;
+    s1 = cross(u, Vector2{q.x - rp.x, q.y - rp.y}) >= 0.0f ? 1.0f : -1.0f;
+  }
+  const float spread[Ceremony::kProtesters] = {0.0f, 0.95f * s1, -0.55f * s1, -1.1f * s1};
+  const float reach[Ceremony::kProtesters] = {1.35f, 1.9f, 4.6f, 2.05f};
+  for (int k = 0; k < c.crowdCount; ++k) {
+    Vector2 v = turn(u, spread[k] + frand(rng_, -0.12f, 0.12f));
+    float r = reach[k] * frand(rng_, 0.92f, 1.1f);
+    c.around[k] = Vector2{v.x * r, v.y * r};
+    // each from his own moment, his gestures a little longer or shorter
+    c.due[k] = k == 0 ? frand(rng_, 0.0f, 0.15f) : 0.2f * static_cast<float>(k) + frand(rng_, 0.15f, 0.6f);
+    c.scale[k] = frand(rng_, 0.85f, 1.2f);
+    c.gap[k] = frand(rng_, 0.08f, 0.4f);
+  }
+  // now and then a cooler head comes to take the leader away
+  if (chance(rng_, c.heated ? 0.6f : 0.35f)) {
+    float best = -1.0f;
+    for (int k = 0; k < kPlayersPerTeam; ++k) {
+      int i = first(def) + k;
+      const MatchPlayer& p = players[i];
+      bool inCrowd = false;
+      for (int j = 0; j < c.crowdCount; ++j) inCrowd = inCrowd || c.crowd[j] == i;
+      if (!p.active || p.keeper || inCrowd || dist(p.body.pos, rp) > 32.0f) continue;
+      if (p.sk.composure > best) best = p.sk.composure, c.calmer = i;
+    }
+  }
+  // an attacker applauds the decision (not the taker, not the one brought down)
+  if (chance(rng_, 0.7f)) {
+    float best = 25.0f;
+    for (int k = 0; k < kPlayersPerTeam; ++k) {
+      int i = first(restart.team) + k;
+      const MatchPlayer& p = players[i];
+      if (!p.active || p.keeper || i == restart.taker || i == restart.victim) continue;
+      float d = dist(p.body.pos, restart.spot);
+      if (d < best) best = d, c.cheer = i;
+    }
+  }
+  c.keeperProtests = chance(rng_, c.heated ? 0.6f : 0.35f);
+  c.refSpot = clampToRect(rp, kHalfLength - 1.0f, kHalfWidth - 1.0f);
+  c.refLeaves = c.heated ? 4.6f : 3.6f;
+  c.length = c.refLeaves + (c.heated ? 2.2f : 1.8f);
+  restart.ready = false;
+  ceremony_ = c;
+}
+
 void Match::watchShot() {
   // a new shot: was it a clear chance?
   for (const MatchEvent& e : events) {
@@ -574,6 +695,42 @@ void Match::ceremonyCommands() {
       float L = std::max(0.1f, len(toRef));
       Vector2 at{a.x + toRef.x / L * 0.75f - toRef.y / L * 0.45f, a.y + toRef.y / L * 0.75f + toRef.x / L * 0.45f};
       goTo(commands[c.other], players[c.other], at, kRun, true, a);
+    }
+    return;
+  }
+  if (c.kind == CeremonyKind::Protest) {
+    // the group round the referee, each at his place; when he walks away to
+    // the spot they follow him a few steps, then go to their places (the
+    // set-piece AI); the cooler head between the leader and the referee; the
+    // attacker who applauds stops for it
+    const Vector2 rp = officials[0].body.pos;
+    for (int k = 0; k < c.crowdCount; ++k) {
+      const int i = c.crowd[k];
+      if (i < 0 || !players[i].active) continue;
+      MatchPlayer& p = players[i];
+      Vector2 place{c.refSpot.x + c.around[k].x, c.refSpot.y + c.around[k].y};
+      if (c.time >= c.refLeaves) {
+        if (c.time > c.refLeaves + 0.7f + 0.4f * static_cast<float>(k)) continue;  // let go
+        Vector2 from = norm(Vector2{p.body.pos.x - rp.x, p.body.pos.y - rp.y});
+        float r = 1.7f + 0.5f * static_cast<float>(k);
+        place = Vector2{rp.x + from.x * r, rp.y + from.y * r};
+      }
+      const float far = dist(p.body.pos, place);
+      // the leader runs at him; the others come at a run, the one who stays back at a jog
+      const float pace = k == 2 ? kJog : kRun;
+      goTo(commands[i], p, place, pace, k == 0 && far > 8.0f, rp);
+    }
+    if (c.calmer >= 0 && players[c.calmer].active && c.crowd[0] >= 0 && c.time > 0.9f &&
+        c.time < c.refLeaves + 1.4f) {
+      const Vector2 a = players[c.crowd[0]].body.pos;
+      Vector2 toRef{rp.x - a.x, rp.y - a.y};
+      float L = std::max(0.1f, len(toRef));
+      Vector2 at{a.x + toRef.x / L * 0.75f - toRef.y / L * 0.45f, a.y + toRef.y / L * 0.75f + toRef.x / L * 0.45f};
+      goTo(commands[c.calmer], players[c.calmer], at, kRun, true, a);
+    }
+    if (c.cheer >= 0 && players[c.cheer].active && c.time < 2.2f) {
+      MatchPlayer& q = players[c.cheer];
+      goTo(commands[c.cheer], q, q.body.pos, kWalk, false, restart.spot);
     }
     return;
   }
@@ -758,6 +915,67 @@ void Match::updateCeremony() {
     if (p.leaving && p.leaveWait > 0.0f && t >= react + 2.2f) p.leaveWait = 0.0f;
     if (c.time >= c.length) {
       if (ref.body.act == Act::Card) ref.body.act = Act::None;
+      ceremony_ = Ceremony{};
+    }
+    return;
+  }
+  if (c.kind == CeremonyKind::Protest) {
+    if (phase_ != Phase::Restart || restart.kind != RestartKind::Penalty) {
+      skipCeremony();
+      return;
+    }
+    Official& ref = officials[0];
+    const Vector2 rp = ref.body.pos;
+    const Vector2 outOfArea{-static_cast<float>(attackDir(restart.team)), 0.0f};
+    // each one's gestures, one after another from his own moment (the
+    // first once he is nearly there: the arms go on as he slows down; or
+    // once he has been on his way long enough)
+    for (int k = 0; k < c.crowdCount; ++k) {
+      const int i = c.crowd[k];
+      if (i < 0 || !players[i].active) continue;
+      int n = 0;
+      const ProtestBeat* script = protestScript(k, &n);
+      if (c.step[k] >= n || c.time < c.due[k] || !canStartAction(players[i])) continue;
+      const Body& b = players[i].body;
+      if (c.step[k] == 0) {
+        Vector2 place{c.refSpot.x + c.around[k].x, c.refSpot.y + c.around[k].y};
+        if (dist(b.pos, place) > 4.5f && c.time < c.due[k] + 1.6f) continue;
+      }
+      const ProtestBeat& beat = script[c.step[k]];
+      const Gesture gs = static_cast<Gesture>(beat.gesture);
+      Vector2 dir{rp.x - b.pos.x, rp.y - b.pos.y};
+      if (gs == Gesture::Point) dir = outOfArea;  // it was outside the area
+      const float L = beat.length * c.scale[k];
+      gesture(i, gs, L, dir);
+      c.due[k] = c.time + L + c.gap[k];
+      c.step[k]++;
+    }
+    // the cooler head: easy, easy (hands out at the leader)
+    if (c.calmer >= 0 && crossed(c.prev, c.time, c.heated ? 2.7f : 2.3f) && canStartAction(players[c.calmer])) {
+      Vector2 a = c.crowd[0] >= 0 ? players[c.crowd[0]].body.pos : rp;
+      gesture(c.calmer, Gesture::Calm, 2.0f, Vector2{a.x - players[c.calmer].body.pos.x, a.y - players[c.calmer].body.pos.y});
+    }
+    if (c.cheer >= 0 && crossed(c.prev, c.time, 0.45f) && canStartAction(players[c.cheer])) gesture(c.cheer, Gesture::Applaud, 1.4f);
+    if (c.keeperProtests && crossed(c.prev, c.time, 0.7f)) {
+      int gk = keeperOf(c.team);
+      if (gk >= 0 && canStartAction(players[gk]))
+        gesture(gk, Gesture::Protest, 1.8f, Vector2{rp.x - players[gk].body.pos.x, rp.y - players[gk].body.pos.y});
+    }
+    // the referee: his arm to the spot (from the award), then waving them
+    // away; in a heated moment, hands down: calm down
+    auto refGesture = [&](Gesture gs, float dur) {
+      if (ref.body.act != Act::None && ref.body.act != Act::Signal && ref.body.act != Act::Whistle) return;
+      Vector2 a = c.crowd[0] >= 0 ? players[c.crowd[0]].body.pos : restart.spot;
+      ref.body.act = Act::React;
+      ref.body.actParam = gestureParam(gs);
+      ref.body.actTime = 0.0f;
+      ref.body.actDur = dur;
+      ref.body.actDir = norm(Vector2{a.x - rp.x, a.y - rp.y});
+    };
+    if (crossed(c.prev, c.time, 1.55f)) refGesture(Gesture::WaveOff, 1.5f);
+    if (c.heated && crossed(c.prev, c.time, c.refLeaves - 1.2f)) refGesture(Gesture::Calm, 1.1f);
+    if (c.time >= c.length) {
+      if (ref.body.act == Act::React) ref.body.act = Act::None;
       ceremony_ = Ceremony{};
     }
     return;

@@ -11,6 +11,7 @@ namespace {
 float sgn(float v) { return v >= 0.0f ? 1.0f : -1.0f; }
 constexpr float kZoneTolerance = 0.15f;  // metres inside a restart zone still accepted
 constexpr float kZoneWait = 6.0f;        // longest wait for the distances (s)
+constexpr float kPenaltyWait = 0.9f;     // a penalty taker's moment at his mark before the whistle (s)
 
 // A set piece worth playing before the end of the half: a corner, or a free
 // kick or a throw-in in the attacking third. A goal kick, a dropped ball or a
@@ -115,7 +116,10 @@ void Match::callFoul(int offender, int victim, float severity, bool, Vector2 whe
   int offTeam = teamOf(offender);
   int vicTeam = other(offTeam);
   stats.team[offTeam].fouls++;
-  emit(EventType::Foul, offTeam, offender, severity, victim);
+  // (in the box the fouling team defends: a penalty; the event says so, as
+  // its type documents: extra 1)
+  const bool penalty = inPenaltyArea(where, -attackDir(offTeam));
+  emit(EventType::Foul, offTeam, offender, severity, victim, penalty ? 1 : 0);
   MatchPlayer& v = players[victim];
   v.body.act = Act::Fall;
   v.body.actTime = 0.0f;
@@ -125,7 +129,6 @@ void Match::callFoul(int offender, int victim, float severity, bool, Vector2 whe
   if (owner == victim && !v.body.holdingBall) owner = -1;
   loseTime(6.0f, false);
 
-  bool penalty = inPenaltyArea(where, -attackDir(offTeam));
   // Denying an obvious goal-scoring opportunity: last defender, attacker
   // heading to goal in the final third.
   bool dogso = false;
@@ -167,10 +170,11 @@ void Match::callFoul(int offender, int victim, float severity, bool, Vector2 whe
   if (card) giveCard(offender, card);
   if (penalty) {
     int end = attackDir(vicTeam);
-    startRestart(RestartKind::Penalty, vicTeam, Vector2{static_cast<float>(end) * (kHalfLength - kPenaltySpot), 0.0f});
+    startRestart(RestartKind::Penalty, vicTeam, Vector2{static_cast<float>(end) * (kHalfLength - kPenaltySpot), 0.0f}, offender,
+                 victim);
   } else {
     Vector2 spot = clampToRect(where, kHalfLength - 0.5f, kHalfWidth - 0.5f);
-    startRestart(RestartKind::FreeKick, vicTeam, spot);
+    startRestart(RestartKind::FreeKick, vicTeam, spot, offender, victim);
   }
 }
 
@@ -275,7 +279,7 @@ void Match::checkOffsideOnTouch(int i) {
   startRestart(RestartKind::IndirectFreeKick, other(t), spot);
 }
 
-void Match::startRestart(RestartKind kind, int team, Vector2 spot) {
+void Match::startRestart(RestartKind kind, int team, Vector2 spot, int offender, int victim) {
   phase_ = Phase::Restart;
   phaseTime_ = 0.0f;
   setPieceKicker_ = -1;  // a dead ball: the last set piece is over
@@ -283,6 +287,8 @@ void Match::startRestart(RestartKind kind, int team, Vector2 spot) {
   restart.kind = kind;
   restart.team = team;
   restart.spot = spot;
+  restart.offender = offender;
+  restart.victim = victim;
   restart.cpuDelay = frand(rng_, 0.7f, 1.6f);
   owner = -1;
   passPending = false;
@@ -313,9 +319,10 @@ void Match::startRestart(RestartKind kind, int team, Vector2 spot) {
     default: loseTime(3.0f, false); break;
   }
   chooseTaker();
-  // a free kick to shoot from: the taker prepares it (MatchPrep.cpp); a
-  // penalty: he goes to the start of his run-up
+  // a free kick to shoot from, a corner, a penalty: the taker prepares it
+  // (MatchPrep.cpp)
   if (shootingFreeKick(kind, spot, oppGoal(team))) beginFreeKickPrep();
+  if (kind == RestartKind::Corner) beginCornerPrep();
   if (kind == RestartKind::Penalty) beginPenaltyPrep();
   emit(EventType::Whistle, team, -1, 0.0f, -1, static_cast<int>(kind));
   Official& ref = officials[0];
@@ -326,6 +333,8 @@ void Match::startRestart(RestartKind kind, int team, Vector2 spot) {
     ref.body.actDir = Vector2{static_cast<float>(attackDir(team)), 0.0f};
     if (kind == RestartKind::Penalty) ref.body.actDir = norm(Vector2{spot.x - ref.body.pos.x, spot.y - ref.body.pos.y});
   }
+  // a penalty: the defenders at the referee about it (MatchCeremony.cpp)
+  if (kind == RestartKind::Penalty) startProtestCeremony();
   // A defending human gets a player who is not in the wall / not the keeper.
   if (cfg_.humanTeam >= 0 && cfg_.humanTeam != team && controlled_ >= 0 && players[controlled_].keeper &&
       kind != RestartKind::Penalty)
@@ -423,8 +432,14 @@ void Match::updateRestart() {
   }
   if (prepared) {
     // ready at the start of his run-up, once the others have cleared the area
+    // (a penalty: the keeper on his line, and his moment there first)
     bool set = restart.stage == PrepStage::Set;
     bool clearNow = zones::allClear(*this, kZoneTolerance) || restart.stageTime >= kZoneWait;
+    if (set && restart.kind == RestartKind::Penalty && restart.stageTime < 6.0f) {
+      int gk = keeperOf(other(restart.team));
+      float lineX = static_cast<float>(attackDir(restart.team)) * (kHalfLength - 0.25f);
+      if (restart.stageTime < kPenaltyWait || (gk >= 0 && std::fabs(players[gk].body.pos.x - lineX) > 0.8f)) set = false;
+    }
     if (set && clearNow && !substitutionUnderway() && !ceremonyHolds() && !presentationHold()) {
       restart.ready = true;
       restart.readyTime = restart.timer;

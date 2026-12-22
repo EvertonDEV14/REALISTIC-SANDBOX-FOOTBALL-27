@@ -43,6 +43,57 @@ TEST_CASE("configurações: padrão, gravação e arquivo corrompido") {
   std::filesystem::remove_all(paths.saves);
 }
 
+// The extended scenes (item 6.5 of the official Etapa 3): the option is
+// saved, a file written before it existed gets the default (the important
+// moments) without losing its other values, a value nobody knows falls back
+// to it; with it on, a big match (a final, a title at stake) shows its
+// walk-out whole, never shorter than the player chose and never with the
+// presentation off.
+TEST_CASE("configurações: cenas estendidas — salvas, arquivo antigo e valor inválido usam os momentos importantes; entrada em campo completa") {
+  Settings d;
+  CHECK_EQ(d.extendedScenes, std::string("important"));
+  CHECK_EQ(std::string(extendedScenesLabel("off")), std::string("Desligadas"));
+  CHECK_EQ(std::string(extendedScenesLabel("important")), std::string("Nos momentos importantes"));
+  CHECK_EQ(std::string(extendedScenesLabel("always")), std::string("Sempre"));
+  AppPaths paths;
+  paths.root = rsftest::root();
+  paths.saves = rsftest::tempDir("settings-extended");
+  std::string warn, err;
+  for (const char* key : {"off", "always", "important"}) {
+    Settings s = loadSettings(paths, &warn);
+    s.extendedScenes = key;
+    REQUIRE(saveSettings(paths, s, &err));
+    CHECK_EQ(loadSettings(paths, &warn).extendedScenes, std::string(key));
+  }
+  const char* old = R"({"schemaVersion": 2, "match": {"halfLengthMinutes": 7, "replays": "goals", "cinematics": "essential"}})";
+  REQUIRE(writeFileBytes(paths.saves / "settings.json", old, std::strlen(old)));
+  Settings o = loadSettings(paths, &warn);
+  CHECK_EQ(o.extendedScenes, std::string("important"));
+  CHECK_EQ(o.halfLengthMinutes, 7);
+  CHECK_EQ(o.replays, std::string("goals"));
+  CHECK_EQ(o.cinematics, std::string("essential"));
+  const char* odd = R"({"schemaVersion": 2, "match": {"extendedScenes": "talvez"}})";
+  REQUIRE(writeFileBytes(paths.saves / "settings.json", odd, std::strlen(odd)));
+  CHECK_EQ(loadSettings(paths, &warn).extendedScenes, std::string("important"));
+  std::filesystem::remove_all(paths.saves);
+
+  // the walk-out: whole in a big match, as chosen otherwise
+  Settings w;
+  w.introLength = "normal";
+  w.extendedScenes = "important";
+  CHECK_EQ(introSecondsFor(w, false), introSeconds("normal"));
+  CHECK_EQ(introSecondsFor(w, true), introSeconds("long"));
+  w.extendedScenes = "always";
+  CHECK_EQ(introSecondsFor(w, false), introSeconds("long"));
+  w.extendedScenes = "off";
+  CHECK_EQ(introSecondsFor(w, true), introSeconds("normal"));
+  w.extendedScenes = "always";
+  w.introLength = "off";  // the player's choice of no walk-out stands
+  CHECK_EQ(introSecondsFor(w, true), 0.0f);
+  w.introLength = "long";
+  CHECK_EQ(introSecondsFor(w, true), introSeconds("long"));
+}
+
 TEST_CASE("uniformes: detecção de cores conflitantes") {
   Kit white, white2, red, navy;
   white.primary = white2.primary = Rgb{255, 255, 255};

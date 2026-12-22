@@ -18,6 +18,19 @@
 // up to it, picks it up, puts it down on the spot facing the goal, steps back
 // to the start of a longer, angled run-up and takes aim; the kick, once
 // ordered, is struck at the end of the run-up.
+//
+// Corner (official Etapa 3, item 6.3): the ball comes back by the corner
+// flag, just beyond the touchline (a ball boy, not shown); the taker goes to
+// it, picks it up, puts it down in the arc, takes a few steps back and
+// raises an arm to the box (PrepStage::Signal); then it can be taken, the
+// cross struck at the end of his short run-up.
+//
+// Penalty (item 6.4): the ball still in the area is picked up where it lies,
+// one that went away comes back beside the spot. The taker waits by it while
+// the defenders contest the decision (the protest, MatchCeremony.cpp), then
+// picks it up, puts it on the spot, squares up over it (PrepStage::Adjust),
+// walks back to the start of his run-up and waits there for the keeper on
+// his line and the whistle.
 #include <algorithm>
 #include <cmath>
 
@@ -57,6 +70,19 @@ constexpr float kRunUpSide = 1.1f;     // ...and this far to the side of his kic
 constexpr float kFreeKickBack = 3.6f;  // a free kick: a longer run-up...
 constexpr float kFreeKickSide = 1.7f;  // ...from wider (the angle to curl it with the inside of the foot)
 constexpr float kShootingRange = 35.0f;  // a free kick this close to the goal is a chance to shoot
+constexpr float kCornerBack = 2.7f;      // a corner: a few steps back from the ball...
+constexpr float kCornerSide = 0.8f;      // ...out to the side of his kicking foot
+constexpr float kSignalTime = 0.9f;      // a corner: the arm up this long before it can be taken
+constexpr float kAdjustTime = 1.25f;     // a penalty: squaring up over the ball
+constexpr float kPenaltyLies = 16.0f;    // a penalty: a ball this close to the spot, in the area, is picked up where it lies
+constexpr float kFetchGiveUp = 18.0f;    // the ball put down for a taker who never got to it (held up)
+
+// A corner: where the ball comes back (by a ball boy, not shown): just
+// beyond the touchline, a couple of metres along it from the flag.
+Vector2 cornerBallPoint(Vector2 spot) {
+  const float end = spot.x > 0.0f ? 1.0f : -1.0f, side = spot.y > 0.0f ? 1.0f : -1.0f;
+  return Vector2{end * (kHalfLength - 1.8f), side * (kHalfWidth + 0.75f)};
+}
 
 }  // namespace
 
@@ -77,18 +103,46 @@ void Match::beginFreeKickPrep() {
   restart.fetchAt = restart.spot;
   Vector2 g = oppGoal(restart.team);
   restart.kickDir = norm(Vector2{g.x - restart.spot.x, g.y - restart.spot.y});
+  restart.placeDir = restart.kickDir;
 }
 
-// A penalty: the ball is put on the spot for him (no fetching it); he goes to
-// the start of an angled run-up and, once everyone is in place (the keeper on
-// his line), is Set: the kick, once ordered, is struck at the end of the
-// run-up, as he takes it (PenaltyStyle: his own, the one he always takes; the
-// player may choose another for this kick before ordering it).
+// A penalty: he picks the ball up (where it lies in the area, or beside the
+// spot where it is brought back), puts it on the spot, squares up over it and
+// goes to the start of an angled run-up; once everyone is in place (the
+// keeper on his line) and he has had his moment there, he is Set: the kick,
+// once ordered, is struck at the end of the run-up, as he takes it
+// (PenaltyStyle: his own, the one he always takes; the player may choose
+// another for this kick before ordering it).
 void Match::beginPenaltyPrep() {
-  Vector2 g = oppGoal(restart.team);
-  restart.kickDir = norm(Vector2{g.x - restart.spot.x, g.y - restart.spot.y});
-  PenaltyStyle style = restart.taker >= 0 ? players[restart.taker].info.penaltyStyle() : PenaltyStyle::Normal;
+  RestartState& r = restart;
+  r.stage = PrepStage::Fetch;
+  r.stageTime = 0.0f;
+  r.spare = false;
+  r.fetchOwn = false;
+  r.ballBack = false;
+  r.fetchAt = r.spot;
+  Vector2 g = oppGoal(r.team);
+  r.kickDir = norm(Vector2{g.x - r.spot.x, g.y - r.spot.y});
+  r.placeDir = r.kickDir;
+  PenaltyStyle style = r.taker >= 0 ? players[r.taker].info.penaltyStyle() : PenaltyStyle::Normal;
   setPenaltyStyle(style);
+}
+
+// A corner: the ball comes back by the flag; he puts it down in the arc
+// facing across the pitch from beyond the touchline (the flag beside him, not
+// in his way), steps back, raises an arm and crosses it towards the box.
+void Match::beginCornerPrep() {
+  RestartState& r = restart;
+  r.stage = PrepStage::Fetch;
+  r.stageTime = 0.0f;
+  r.spare = false;
+  r.fetchOwn = false;
+  r.ballBack = false;
+  r.fetchAt = cornerBallPoint(r.spot);
+  const float end = r.spot.x > 0.0f ? 1.0f : -1.0f, side = r.spot.y > 0.0f ? 1.0f : -1.0f;
+  r.kickDir = norm(Vector2{-r.spot.x * 0.2f, -r.spot.y});  // towards the penalty spot (as the set-piece AI places him)
+  r.placeDir = norm(Vector2{0.35f * end, -side});
+  placeRunUpMark();
 }
 
 void Match::setPenaltyStyle(PenaltyStyle s) {
@@ -127,9 +181,19 @@ void Match::placeRunUpMark() {
     float inside = r.contactSet ? insideOfFoot(r.contact, rightFoot) : 1.0f;
     back = kFreeKickBack;
     side = kFreeKickSide * clampf(0.55f + 0.75f * inside, 0.25f, 1.0f);
+  } else if (r.kind == RestartKind::Corner) {
+    back = kCornerBack;
+    side = kCornerSide;
   }
   if (!rightFoot) side = -side;
   r.mark = Vector2{s.x - d.x * back + left.x * side, s.y - d.y * back + left.y * side};
+  if (r.kind == RestartKind::Corner) {
+    // beyond the lines, short of the advertising boards
+    const float bx = kHalfLength + kBoardsBehind - 0.7f, bz = kHalfWidth + kBoardsBehind - 0.7f;
+    r.mark.x = clampf(r.mark.x, -bx, bx);
+    r.mark.y = clampf(r.mark.y, -bz, bz);
+    return;
+  }
   // the mark stays on the pitch
   r.mark.x = clampf(r.mark.x, -kHalfLength + 0.3f, kHalfLength - 0.3f);
   r.mark.y = clampf(r.mark.y, -kHalfWidth + 0.3f, kHalfWidth - 0.3f);
@@ -144,6 +208,7 @@ void Match::beginGoalKickFetch() {
   float side = std::fabs(ball.pos.z) > 0.05f ? (ball.pos.z > 0.0f ? 1.0f : -1.0f) : (restart.spot.y >= 0.0f ? 1.0f : -1.0f);
   restart.fetchAt = spareStand(restart.spot.x > 0.0f ? 1 : -1, side);
   restart.kickDir = norm(Vector2{-restart.spot.x * 0.2f, -restart.spot.y});
+  restart.placeDir = restart.kickDir;
 }
 
 // He picks up a spare ball where they are kept (restart.fetchAt): the ball that
@@ -165,15 +230,16 @@ void Match::putPrepBallDown(Vector3 where) {
     float fromLine = clampf((kHalfLength - std::fabs(s.x)), 0.3f, 5.2f);
     s.x = static_cast<float>(end) * (kHalfLength - fromLine);
     s.y = clampf(s.y, -(kGoalHalfWidth + 5.2f), kGoalHalfWidth + 5.2f);
-  } else if (freeKick) {
-    s = restart.spot;  // where the foul was (his hands put it there within a few centimetres)
+  } else if (freeKick || restart.kind == RestartKind::Corner || restart.kind == RestartKind::Penalty) {
+    s = restart.spot;  // the foul's spot, the arc, the penalty mark (his hands put it there within a few centimetres)
   }
   restart.spot = s;
   ball = BallState{};
   ball.pos = at(s, kBallRadius);
   ball.onGround = true;
   restart.placed = true;
-  restart.stage = PrepStage::StepBack;
+  // (a penalty: he squares up over it first)
+  restart.stage = restart.kind == RestartKind::Penalty ? PrepStage::Adjust : PrepStage::StepBack;
   restart.stageTime = 0.0f;
   placeRunUpMark();
 }
@@ -217,6 +283,52 @@ void Match::updatePrep() {
         }
         break;
       }
+      if (r.kind == RestartKind::Corner || r.kind == RestartKind::Penalty) {
+        // The ball comes back to him: a corner's by the flag, a penalty's
+        // beside the spot (not shown); a penalty's still in the area, at rest
+        // or nearly, is picked up where it lies.
+        const bool penalty = r.kind == RestartKind::Penalty;
+        if (!r.ballBack && !r.fetchOwn && r.timer > 0.9f) {
+          const Vector3 bp = ball.pos;
+          const bool lies = penalty && ball.inGoal == 0 && bp.y < 0.3f && ball.groundSpeed() < 2.0f &&
+                            std::fabs(bp.x) < kHalfLength - 0.3f && std::fabs(bp.z) < kHalfWidth - 0.3f &&
+                            dist(ballGround(), r.spot) < kPenaltyLies;
+          if (lies) {
+            r.fetchOwn = true;
+          } else {
+            if (penalty) {
+              // beside the spot, on the side he comes from
+              Vector2 n{-r.kickDir.y, r.kickDir.x};
+              float s = (b.pos.x - r.spot.x) * n.x + (b.pos.y - r.spot.y) * n.y >= 0.0f ? 1.0f : -1.0f;
+              r.fetchAt = Vector2{r.spot.x - r.kickDir.x * 1.6f + n.x * s * 1.1f, r.spot.y - r.kickDir.y * 1.6f + n.y * s * 1.1f};
+            } else {
+              r.fetchAt = cornerBallPoint(r.spot);
+            }
+            ball = BallState{};
+            ball.pos = at(r.fetchAt, kBallRadius);
+            ball.onGround = true;
+            r.ballBack = true;
+          }
+        }
+        if (r.fetchOwn) r.fetchAt = ballGround();
+        // (a penalty: not while they are at the referee about it)
+        const bool waiting = penalty && ceremony_.kind == CeremonyKind::Protest;
+        const bool still = (r.ballBack || r.fetchOwn) && ball.groundSpeed() < 0.9f && ball.pos.y < 0.4f;
+        if (!waiting && still && r.stageTime > 0.6f && dist(b.pos, ballGround()) < 0.75f && len(b.vel) < 2.4f &&
+            b.act == Act::None) {
+          b.holdingBall = true;
+          b.holdTime = 0.0f;
+          b.holdFrom = hold::toLocal(b, ball.pos, scale);
+          ball.vel = ball.spin = Vector3{0.0f, 0.0f, 0.0f};
+          r.stage = PrepStage::Carry;
+          r.stageTime = 0.0f;
+        } else if (r.stageTime > kFetchGiveUp && !waiting) {
+          // he never got to it (held up): the ball is put on the spot for him
+          b.holdingBall = false;
+          putPrepBallDown(at(r.spot, kBallRadius));
+        }
+        break;
+      }
       // Where the ball ends up decides which ball he goes for. Until then he
       // heads for the spare balls.
       if (!r.spare && !r.fetchOwn) {
@@ -247,8 +359,8 @@ void Match::updatePrep() {
     }
     case PrepStage::Carry: {
       // standing where his hands put the ball on the spot, turned the way it
-      // will be kicked: he puts it down
-      Vector2 d = r.kickDir;
+      // will be kicked (a corner: across the pitch): he puts it down
+      Vector2 d = r.placeDir;
       Vector2 stand{r.spot.x - d.x * hold::kPlaceAhead * scale, r.spot.y - d.y * hold::kPlaceAhead * scale};
       float turned = std::fabs(wrapAngle(b.facing - angleOf(d)));
       bool there = dist(b.pos, stand) < 0.35f && len(b.vel) < 1.3f && turned < 0.35f;
@@ -257,8 +369,9 @@ void Match::updatePrep() {
         b.act = Act::PlaceBall;
         b.actTime = 0.0f;
         b.actDur = kPlaceDur;
-        // a free kick goes exactly on the spot of the foul: the hands put it there
-        b.placeOnSpot = r.kind == RestartKind::FreeKick;
+        // a free kick goes exactly on the spot of the foul, a corner in the
+        // arc, a penalty on the mark: the hands put it there
+        b.placeOnSpot = r.kind == RestartKind::FreeKick || r.kind == RestartKind::Corner || r.kind == RestartKind::Penalty;
         b.placeSpot = r.spot;
         r.stage = PrepStage::Place;
         r.stageTime = 0.0f;
@@ -277,8 +390,29 @@ void Match::updatePrep() {
         }
       }
       break;
+    case PrepStage::Adjust:
+      // a penalty: up from the ball, a short step back, squared up to the
+      // goal and the keeper (restartPrepCommand); then the walk back
+      if (r.stageTime >= kAdjustTime && b.act != Act::PlaceBall) {
+        r.stage = PrepStage::StepBack;
+        r.stageTime = 0.0f;
+      }
+      break;
     case PrepStage::StepBack:
       if ((dist(b.pos, r.mark) < 0.45f && len(b.vel) < 1.2f) || r.stageTime > 7.0f) {
+        r.stageTime = 0.0f;
+        if (r.kind == RestartKind::Corner) {
+          // an arm raised to the box: the one opposite his kicking foot
+          r.stage = PrepStage::Signal;
+          const Vector2 left{std::sin(b.facing), -std::cos(b.facing)};
+          gesture(tk, Gesture::RaiseArm, 1.25f, p.info.rightFooted() ? left : Vector2{-left.x, -left.y});
+        } else {
+          r.stage = PrepStage::Set;
+        }
+      }
+      break;
+    case PrepStage::Signal:
+      if (r.stageTime >= kSignalTime) {
         r.stage = PrepStage::Set;
         r.stageTime = 0.0f;
       }
@@ -303,19 +437,20 @@ void Match::updatePrep() {
 bool Match::skipRestartPrep() {
   RestartState& r = restart;
   if (phase_ != Phase::Restart) return false;
-  // a penalty: the walk up to the spot and to the mark, everyone out of the area
-  bool penaltyWalk = r.kind == RestartKind::Penalty && r.stage == PrepStage::None && !r.ready;
-  if (!penaltyWalk && r.stage != PrepStage::Fetch && r.stage != PrepStage::Carry && r.stage != PrepStage::Place &&
-      r.stage != PrepStage::StepBack)
-    return false;
+  const bool penalty = r.kind == RestartKind::Penalty;
+  // a penalty: the protest at the referee, the walk up to the spot and to the
+  // mark, everyone out of the area
+  bool penaltyWalk = penalty && r.stage == PrepStage::None && !r.ready;
+  if (!penaltyWalk && !preparingStage(r.stage)) return false;
+  if (penalty && ceremony_.kind == CeremonyKind::Protest) skipCeremony();
   int tk = r.taker;
   if (tk >= 0) {
     Body& b = players[tk].body;
     b.holdingBall = false;
-    if (b.act == Act::PlaceBall) b.act = Act::None;
+    if (b.act == Act::PlaceBall || b.act == Act::React) b.act = Act::None;
   }
   if (!r.placed) putPrepBallDown(at(r.spot, kBallRadius));
-  if (penaltyWalk) {
+  if (penalty) {
     // the keeper on his line, in the middle of the goal
     int gk = keeperOf(other(r.team));
     if (gk >= 0 && players[gk].active) {
@@ -355,7 +490,8 @@ bool Match::skipRestartPrep() {
     q.actHit = q.actEta = -1.0f;
   }
   r.stage = PrepStage::Set;
-  r.stageTime = 0.0f;
+  // (a penalty: the moment at his mark taken as had: it can be taken at once)
+  r.stageTime = penalty ? 1.0f : 0.0f;
   return true;
 }
 
@@ -366,8 +502,9 @@ void Match::prepTakerCommand() {
   if (tk < 0 || !players[tk].active) return;
   PlayerCommand ordered = commands[tk];  // a kick ordered this step (the CPU or the human)
   commands[tk] = restartPrepCommand(*this);
-  // ordered on the way back to the mark or at it: kept until it can be taken
-  if (ordered.kick && !r.runQueued && (r.stage == PrepStage::StepBack || r.stage == PrepStage::Set)) {
+  // ordered over the ball, on the way back to the mark or at it: kept until it can be taken
+  if (ordered.kick && !r.runQueued &&
+      (r.stage == PrepStage::Adjust || r.stage == PrepStage::StepBack || r.stage == PrepStage::Signal || r.stage == PrepStage::Set)) {
     r.runOrder = ordered.order;
     r.runQueued = true;
   }

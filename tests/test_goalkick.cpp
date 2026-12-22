@@ -334,7 +334,9 @@ TEST_CASE("tiro de meta: só nos tiros de meta de verdade (escanteio e reinício
   for (int k = 0; k < 60 * 20 && m.phase() != Phase::Play; ++k) m.step();
   CHECK(m.phase() == Phase::Play);
 
-  // a defender's touch puts it out over his own line: a corner, no fetch
+  // a defender's touch puts it out over his own line: a corner, no goal
+  // kick's fetch (no spare ball from behind the goal): the corner's own
+  // preparation, the ball brought back by the flag (official Etapa 3, 6.3)
   Match c(goalKickConfig(67, -1));
   pastKickoff(c);
   REQUIRE(c.phase() == Phase::Play);
@@ -347,7 +349,10 @@ TEST_CASE("tiro de meta: só nos tiros de meta de verdade (escanteio e reinício
     c.step();
     if (c.phase() == Phase::Restart) {
       corner = c.restart.kind == RestartKind::Corner;
-      CHECK(c.restart.stage == PrepStage::None);
+      CHECK(c.restart.stage == PrepStage::Fetch);
+      CHECK(!c.restart.spare);
+      const Vector2 flag{c.restart.spot.x > 0.0f ? kHalfLength : -kHalfLength, c.restart.spot.y > 0.0f ? kHalfWidth : -kHalfWidth};
+      CHECK(dist(c.restart.fetchAt, flag) < 3.0f);
       break;
     }
   }

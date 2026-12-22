@@ -72,6 +72,7 @@ matchday::CinematicPrefs cinematicPrefs(const Settings& s) {
   matchday::CinematicPrefs p;
   p.scenes = matchday::cinematicLevelFromKey(s.cinematics);
   p.replays = matchday::replayLevelFromKey(s.replays);
+  p.extended = matchday::extendedLevelFromKey(s.extendedScenes);
   return p;
 }
 
@@ -274,6 +275,13 @@ class MatchScreen : public Screen {
   std::string tourTactics_;       // tour: "hold" (a player dragged on the tactics board) or "drop"
   Vector2 tourDragAt_{0, 0};      // ... where (shape coordinates)
   int tourSlot_ = -1;             // tour: the slot the tactics commands work on
+  // tour: the run that ends in the penalty ("foul-penalty"): the player's
+  // forward going into the box with the ball, the defender after him, since
+  // when (match time)
+  struct TourRun {
+    int victim = -1, offender = -1;
+    float since = -1.0f;
+  } tourRun_;
   bool diagnostics_ = false;
   bool snapCamera_ = true;
   bool kickoffWhistled_ = false;
@@ -337,9 +345,12 @@ void MatchScreen::load(App& app) {
 
   cam_.setPrefs(cameraPrefs(prefs));
   cine_.setPrefs(cinematicPrefs(prefs));
-  cine_.setup(scene_.stadium().standVolumes(), static_cast<uint32_t>(bundle_.config.seed ^ (bundle_.config.seed >> 32)));
+  // a final or a match that may decide a title: all of its moments matter
+  // for the extended scenes, its walk-out shown whole (item 6.5)
+  const bool bigMatch = setup_->context.finalShow.on || setup_->context.finalShow.titleAtStake;
+  cine_.setup(scene_.stadium().standVolumes(), static_cast<uint32_t>(bundle_.config.seed ^ (bundle_.config.seed >> 32)), bigMatch);
   diagnostics_ = prefs.diagnostics;
-  float secs = introSeconds(prefs.introLength);
+  float secs = introSecondsFor(prefs, bigMatch);
   if (secs > 0.0f) {
     intro_.start(secs, scene_.stadium().tunnelMouth(), front, static_cast<uint32_t>(bundle_.config.seed));
     // a final: the walk-out of a decision (items 5.1 and 5.2), drawn by the
@@ -919,8 +930,7 @@ void MatchScreen::frame(App& app) {
       // a set piece being prepared (the ball fetched, put down, the walk back)
       // can be skipped: the taker is then at his mark
       const match::PrepStage st = m.restart.stage;
-      bool preparing = m.phase() == Phase::Restart && (st == match::PrepStage::Fetch || st == match::PrepStage::Carry ||
-                                                       st == match::PrepStage::Place || st == match::PrepStage::StepBack);
+      bool preparing = m.phase() == Phase::Restart && match::preparingStage(st);
       if (preparing && !paused_ && !skipKey.empty())
         hud_.drawSkipHint(("[" + controls::bindingLabel(skipKey) + "] pular a preparação").c_str());
     }
@@ -1104,6 +1114,11 @@ bool MatchScreen::commandImpl(std::string_view c) {
     // not again while his shot is on its way, as it can be asked every frame)
     int team = std::max(0, m.config().humanTeam);
     match::MatchAccess::strikeToScore(m, m.first(team) + match::kPlayersPerTeam - 1);
+  } else if (c == "goal-strike-cpu") {
+    // the same by the other side: the computer's celebration (its scorer;
+    // in the extended scene, the player's beaten keeper and defenders)
+    int team = m.config().humanTeam >= 0 ? 1 - m.config().humanTeam : 1;
+    match::MatchAccess::strikeToScore(m, m.first(team) + match::kPlayersPerTeam - 1);
   } else if (c == "celebrate") {
     // the key of the celebration (the player's goal, his scorer run where he wanted)
     session_->human().celebrate();
@@ -1234,6 +1249,84 @@ bool MatchScreen::commandImpl(std::string_view c) {
         match::MatchAccess::foul(m, off, vic, 0.5f);
       }
     }
+  } else if (c == "foul-penalty") {
+    // A penalty given as in play (official Etapa 3, items 6.2 and 6.5): the
+    // player's forward runs at the box with the ball, the nearest defender
+    // chases him and, once he is in the box and the defender has caught him,
+    // brings him down with a tackle from behind. Two of the defender's
+    // teammates stay between them and the goal (no clear chance denied: no
+    // card); the referee follows the play. Called again and again while the
+    // ball is in play: the first call sets the run up, the next ones give
+    // the foul once it can be (the run lasts long enough for the replay of
+    // the foul to show only the run, and is set up again if it went wrong).
+    const int team = std::max(0, m.config().humanTeam);
+    if (m.phase() != Phase::Play) {
+      tourRun_ = TourRun{};
+    } else {
+      const float end = static_cast<float>(m.attackDir(team));
+      const float now = m.simTime();
+      TourRun& run = tourRun_;
+      const bool stale = run.since < 0.0f || now - run.since > 6.0f || now < run.since;
+      if (stale) {
+        const Vector2 from{end * (52.5f - 27.0f), 4.0f};
+        auto nearest = [&](int t, bool forward) {
+          int best = -1;
+          float bd = 1e9f;
+          for (int k = 0; k < match::kPlayersPerTeam; ++k) {
+            int i = m.first(t) + k;
+            const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
+            if (!p.active || p.keeper) continue;
+            float d = match::dist(p.body.pos, from) - (forward && p.role == rsf::Pos::ST ? 30.0f : 0.0f);
+            if (d < bd) bd = d, best = i;
+          }
+          return best;
+        };
+        const int vic = nearest(team, true), off = nearest(1 - team, false);
+        if (vic >= 0 && off >= 0) {
+          const Vector2 toGoal{end, 0.0f};
+          match::MatchPlayer& vp = m.players[static_cast<size_t>(vic)];
+          vp.body.pos = from;
+          vp.body.vel = Vector2{toGoal.x * 6.0f, 0.0f};
+          vp.body.facing = match::angleOf(toGoal);
+          vp.body.act = match::Act::None;
+          match::MatchPlayer& op = m.players[static_cast<size_t>(off)];
+          op.body.pos = Vector2{from.x - end * 3.6f, from.y - 1.2f};
+          op.body.vel = Vector2{toGoal.x * 6.5f, 0.0f};
+          op.body.facing = match::angleOf(toGoal);
+          op.body.act = match::Act::None;
+          for (int k = 0, placed = 0; k < match::kPlayersPerTeam && placed < 2; ++k) {
+            int i = m.first(1 - team) + k;
+            match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
+            if (!p.active || p.keeper || i == off) continue;
+            p.body.pos = Vector2{end * (52.5f - 6.5f), placed == 0 ? -4.5f : 5.5f};
+            p.body.vel = Vector2{0.0f, 0.0f};
+            ++placed;
+          }
+          // the referee up with the play, to the side of the run (close
+          // enough to give it and for the defenders to go to him)
+          m.officials[0].body.pos = Vector2{end * (52.5f - 25.0f), -9.0f};
+          m.officials[0].body.vel = Vector2{end * 5.0f, 0.0f};
+          // the ball at his feet, his: the player runs him at the goal
+          m.ball = match::BallState{};
+          m.ball.pos = Vector3{from.x + end * 0.45f, match::kBallRadius, from.y};
+          m.offsideArmed = false;
+          match::MatchAccess::giveBall(m, vic, true);
+          m.switchTo(vic);
+          session_->human().holdMove(toGoal, true, 4.5f);
+          run = TourRun{vic, off, now};
+        }
+      } else {
+        const match::MatchPlayer& vp = m.players[static_cast<size_t>(run.victim)];
+        const match::MatchPlayer& op = m.players[static_cast<size_t>(run.offender)];
+        const bool inBox = match::inPenaltyArea(vp.body.pos, static_cast<int>(end)) &&
+                           std::fabs(vp.body.pos.x) < 52.5f - 1.5f;
+        const bool caught = match::dist(op.body.pos, vp.body.pos) < 1.5f;
+        if (inBox && now - run.since > 2.2f && (caught || now - run.since > 3.2f)) {
+          match::MatchAccess::tackleFoul(m, run.offender, run.victim, 0.3f);
+          run = TourRun{};
+        }
+      }
+    }
   } else if (c == "miss-decisive") {
     // the player's striker misses the chance of the match from the edge of
     // the box: wide, a goal kick (the decisive miss and its reaction)
@@ -1260,6 +1353,11 @@ bool MatchScreen::commandImpl(std::string_view c) {
     // the cinematic scenes as Configurações > Partida would set them (this match only)
     CinematicPrefs p = cine_.prefs();
     p.scenes = cinematicLevelFromKey(std::string(c.substr(5)));
+    cine_.setPrefs(p);
+  } else if (c == "ext-off" || c == "ext-important" || c == "ext-always") {
+    // the extended scenes as Configurações > Partida would set them (this match only)
+    CinematicPrefs p = cine_.prefs();
+    p.extended = matchday::extendedLevelFromKey(std::string(c.substr(4)));
     cine_.setPrefs(p);
   } else if (c == "cine-skip") {
     // the skip key

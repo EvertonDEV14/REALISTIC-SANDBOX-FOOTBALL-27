@@ -13,9 +13,15 @@
 //    the replay and from the replay to the game, the goal counted once;
 //  - a decisive miss holds the restart and is shown with the dramatic look;
 //    an ordinary one only with the full presentation;
-//  - the preparation of a penalty is always shown before the kick; corners
-//    and goal kicks often, by the match's seed; skipping puts the taker at
-//    his mark;
+//  - the preparation of a penalty is always shown before the kick: the
+//    defenders contesting it with the referee (item 6.2 of the official
+//    Etapa 3: the award, the group, one of them close, the referee walking
+//    away), then the taker going to the ball, picking it up, putting it on
+//    the spot, squaring up, walking back, the keeper and the two of them
+//    waiting (item 6.4); corners and goal kicks often, by the match's seed (a
+//    corner: opening on the taker by the flag, the ball picked up and put
+//    down in the arc, the steps back, the arm raised, item 6.3); skipping
+//    puts the taker at his mark (during the protest too, in one press);
 //  - a free kick: a shot at goal always (the player brought down and the
 //    referee, the taker, the ball put down, the wall and the keeper; the kick
 //    waits for it and the free-kick camera cuts in), the others now and then
@@ -1164,7 +1170,48 @@ TEST_CASE("cinemáticas: chance decisiva perdida — tarjas, vinheta, segura a c
   }
 }
 
-TEST_CASE("cinemáticas: pênalti — a preparação é sempre apresentada (cobrador, bola, goleiro) e o chute espera por ela") {
+TEST_CASE("cinemáticas: pênalti — o cobrador já perto da bola aparece inteiro, da cabeça aos pés") {
+  // (after the protest or the replay of the foul he may be a couple of
+  // metres from the spot: the camera ahead of him is then close to him)
+  for (uint32_t seed : {47u, 48u}) {
+    Rig r(seed, prefsOf(CinematicLevel::Full, ReplayLevel::Off));
+    runToPlay(r);
+    run(r, 3.0f);
+    Match& m = r.m();
+    const float end = static_cast<float>(m.attackDir(0));
+    const Vector2 spot{end * (kHalfLength - 11.0f), 0.0f};
+    MatchAccess::startRestart(m, RestartKind::Penalty, 0, spot);
+    REQUIRE(m.phase() == Phase::Restart);
+    REQUIRE(m.restart.taker >= 0);
+    m.players[static_cast<size_t>(m.restart.taker)].body.pos = Vector2{spot.x - end * 3.2f, 1.5f};
+    tick(r);
+    int frames = 0, whole = 0;
+    ShotLog log;
+    for (int k = 0; k < 60 * 30 && (r.cine.scene() == SceneKind::PenaltyPrep || r.cine.scene() == SceneKind::PenaltyProtest);
+         ++k) {
+      log.add(r.cine.view().shot);
+      if (r.cine.scene() == SceneKind::PenaltyProtest) {
+        // (still getting up from the foul while they argue: he is a few
+        // metres from the ball when the preparation begins)
+        Body& tb = m.players[static_cast<size_t>(m.restart.taker)].body;
+        tb.pos = Vector2{spot.x - end * 3.2f, 1.5f};
+        tb.vel = Vector2{0.0f, 0.0f};
+      }
+      if (r.cine.view().shot == CineShot::PrepTaker && r.cine.shotTime() > 0.3f) {
+        ++frames;
+        const Vector2 t = r.frame.players[static_cast<size_t>(m.restart.taker)].pos;
+        whole += onScreen(r, Vector3{t.x, 1.8f, t.y}) && onScreen(r, Vector3{t.x, 0.08f, t.y}) ? 1 : 0;
+      }
+      tick(r);
+    }
+    log.print("cobrador perto");
+    std::printf("  cobrador perto da bola (seed %u): inteiro %d/%d\n", seed, whole, frames);
+    CHECK(frames > 20);  // his shot was shown
+    CHECK(whole == frames);
+  }
+}
+
+TEST_CASE("cinemáticas: pênalti — a preparação é sempre apresentada (cobrador, bola, ajuste, recuo, goleiro, tensão) e o chute espera por ela") {
   auto award = [](Rig& r) {
     runToPlay(r);
     run(r, 3.0f);
@@ -1173,21 +1220,29 @@ TEST_CASE("cinemáticas: pênalti — a preparação é sempre apresentada (cobr
                               Vector2{static_cast<float>(m.attackDir(0)) * (kHalfLength - 11.0f), 0.0f});
     REQUIRE(m.phase() == Phase::Restart);
   };
+  auto penaltyScene = [](const Rig& r) {
+    return r.cine.scene() == SceneKind::PenaltyPrep || r.cine.scene() == SceneKind::PenaltyProtest;
+  };
   {
     Rig r(41, prefsOf(CinematicLevel::Essential, ReplayLevel::GoalsAndFouls));
     award(r);
     tick(r);
-    REQUIRE(r.cine.scene() == SceneKind::PenaltyPrep);
+    // (the defenders at the referee first, when any are near him)
+    const bool protest = r.m().ceremony().kind == CeremonyKind::Protest;
+    REQUIRE(r.cine.scene() == (protest ? SceneKind::PenaltyProtest : SceneKind::PenaltyPrep));
     CHECK(r.cine.view().holdRestart);
     ShotLog log;
     bool taken = false;
-    for (int k = 0; k < 60 * 20 && r.cine.scene() == SceneKind::PenaltyPrep; ++k) {
+    for (int k = 0; k < 60 * 40 && penaltyScene(r); ++k) {
       log.add(r.cine.view().shot);
       taken = taken || r.m().phase() != Phase::Restart;
       tick(r);
     }
     log.print("pênalti");
-    CHECK(log.inOrder({CineShot::PrepTaker, CineShot::PrepBall, CineShot::PrepKeeper}));
+    // item 6.4 of the official Etapa 3, in its order
+    CHECK(log.inOrder({CineShot::PrepTaker, CineShot::PrepPickUp, CineShot::PrepPlacing, CineShot::PrepAdjust,
+                       CineShot::PrepStepBack, CineShot::PrepKeeper, CineShot::PrepTension}));
+    CHECK(log.shortest() > 0.85f);  // none of them a flash
     CHECK(!taken);
     REQUIRE(!r.handbacks.empty());
     CHECK(r.handbacks.back() == Handback::Cut);  // the penalty camera cuts in
@@ -1209,7 +1264,7 @@ TEST_CASE("cinemáticas: pênalti — a preparação é sempre apresentada (cobr
     award(r);
     tick(r);
     tick(r);
-    REQUIRE(r.cine.scene() == SceneKind::PenaltyPrep);
+    REQUIRE(penaltyScene(r));
     CHECK(skipScene(r));
     CHECK(!r.cine.active());
     const RestartState& rs = r.m().restart;
@@ -1217,6 +1272,110 @@ TEST_CASE("cinemáticas: pênalti — a preparação é sempre apresentada (cobr
     CHECK(dist(r.m().players[static_cast<size_t>(rs.taker)].body.pos, rs.mark) < 0.01f);  // at his mark at once
     REQUIRE(!r.handbacks.empty());
     CHECK(r.handbacks.back() == Handback::Cut);
+  }
+}
+
+namespace {
+
+// A foul in the box of team 1 on an attacker of team 0, the referee close by
+// and two defenders between it and the goal (no clear chance: no card): the
+// penalty, contested.
+void penaltyFoulInBox(Rig& r) {
+  Match& m = r.m();
+  const float end = static_cast<float>(m.attackDir(0));
+  int off = -1, vic = -1;
+  for (int k = 0; k < kPlayersPerTeam; ++k) {
+    int i = m.first(1) + k, j = m.first(0) + k;
+    if (off < 0 && m.players[i].active && m.players[i].role == Pos::CB) off = i;
+    if (vic < 0 && m.players[j].active && m.players[j].role == Pos::ST) vic = j;
+  }
+  REQUIRE(off >= 0);
+  REQUIRE(vic >= 0);
+  m.players[vic].body.pos = Vector2{end * (kHalfLength - 9.0f), 3.0f};
+  m.players[vic].body.vel = Vector2{0.0f, 0.0f};
+  m.players[off].body.pos = Vector2{end * (kHalfLength - 8.2f), 2.4f};
+  m.players[off].body.vel = Vector2{0.0f, 0.0f};
+  m.officials[0].body.pos = Vector2{end * (kHalfLength - 19.0f), -6.0f};
+  int cover = 0;
+  for (int k = 0; k < kPlayersPerTeam && cover < 2; ++k) {
+    int i = m.first(1) + k;
+    if (i == off || !m.players[i].active || m.players[i].keeper) continue;
+    m.players[i].body.pos = Vector2{end * (kHalfLength - 4.5f), cover == 0 ? -5.0f : 6.5f};
+    m.players[i].body.vel = Vector2{0.0f, 0.0f};
+    ++cover;
+  }
+  MatchAccess::foul(m, off, vic, 0.3f);
+  deliver(r);
+  REQUIRE(m.restart.kind == RestartKind::Penalty);
+}
+
+}  // namespace
+
+TEST_CASE("cinemáticas: pênalti contestado — o árbitro, o grupo, um deles de perto, o árbitro se afastando; depois a preparação (E3 6.2)") {
+  {
+    Rig r(44, prefsOf(CinematicLevel::Essential, ReplayLevel::Off));
+    runToPlay(r);
+    run(r, 3.0f);
+    REQUIRE(r.m().phase() == Phase::Play);
+    penaltyFoulInBox(r);
+    REQUIRE(r.m().ceremony().kind == CeremonyKind::Protest);
+    tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::PenaltyProtest);
+    CHECK(r.cine.view().holdRestart);
+    CHECK(r.cine.view().letterbox > 0.99f);
+    CHECK(r.cine.view().skippable);
+    ShotLog log;
+    for (int k = 0; k < 60 * 12 && r.cine.scene() == SceneKind::PenaltyProtest; ++k) {
+      log.add(r.cine.view().shot);
+      tick(r);
+    }
+    log.print("reclamação");
+    CHECK(log.inOrder({CineShot::ProtestAward, CineShot::ProtestGroup, CineShot::ProtestReaction, CineShot::ProtestWalkAway}));
+    CHECK(log.shortest() > 0.95f);
+    // the taker's preparation on the same screen: the match camera did not come back in between
+    CHECK(r.cine.scene() == SceneKind::PenaltyPrep);
+    CHECK(r.handbacks.empty());
+    CHECK(r.m().phase() == Phase::Restart);
+  }
+  {
+    // one press: the protest and the preparation skipped, the taker at his mark
+    Rig r(45, prefsOf(CinematicLevel::Essential, ReplayLevel::Off));
+    runToPlay(r);
+    run(r, 3.0f);
+    REQUIRE(r.m().phase() == Phase::Play);
+    penaltyFoulInBox(r);
+    run(r, 1.5f);
+    REQUIRE(r.cine.scene() == SceneKind::PenaltyProtest);
+    CHECK(skipScene(r));
+    CHECK(!r.cine.active());
+    CHECK(r.m().ceremony().kind == CeremonyKind::None);
+    const RestartState& rs = r.m().restart;
+    CHECK(rs.stage == PrepStage::Set);
+    CHECK(dist(r.m().players[static_cast<size_t>(rs.taker)].body.pos, rs.mark) < 0.01f);
+    REQUIRE(!r.handbacks.empty());
+    CHECK(r.handbacks.back() == Handback::Cut);
+    bool again = false;
+    for (int k = 0; k < 60 * 15 && r.m().phase() == Phase::Restart; ++k) {
+      tick(r);
+      again = again || r.cine.active();
+    }
+    CHECK(!again);  // no preparation scene after it
+    CHECK(r.m().phase() != Phase::Restart);  // taken
+  }
+  {
+    // no presentation: the protest happens all the same, shown by the match camera
+    Rig r(46, prefsOf(CinematicLevel::Off, ReplayLevel::Off));
+    runToPlay(r);
+    run(r, 3.0f);
+    REQUIRE(r.m().phase() == Phase::Play);
+    penaltyFoulInBox(r);
+    CHECK(r.m().ceremony().kind == CeremonyKind::Protest);
+    bool any = false;
+    for (int k = 0; k < 60 * 4; ++k) {
+      tick(r);
+      any = any || r.cine.active();
+    }
+    CHECK(!any);
   }
 }
 
@@ -1233,8 +1392,11 @@ TEST_CASE("cinemáticas: escanteio e tiro de meta — a preparação segue o cob
     cornerDone = true;
     const float end = static_cast<float>(m.attackDir(0));
     MatchAccess::startRestart(m, RestartKind::Corner, 0, Vector2{end * (kHalfLength - 0.35f), kHalfWidth - 0.35f});
-    tick(r);
+    // it opens on him already by the flag (item 6.3 of the official Etapa 3)
+    for (int k = 0; k < 60 * 20 && !r.cine.active() && m.phase() == Phase::Restart; ++k) tick(r);
     REQUIRE(r.cine.scene() == SceneKind::CornerPrep);
+    const Vector2 flag{end * kHalfLength, kHalfWidth};
+    CHECK(dist(m.players[static_cast<size_t>(m.restart.taker)].body.pos, flag) < 5.5f);
     CHECK(!r.cine.view().holdRestart);  // the corner is not held for it
     CHECK(r.cine.view().letterbox < 0.01f);
     ShotLog log;
@@ -1245,9 +1407,11 @@ TEST_CASE("cinemáticas: escanteio e tiro de meta — a preparação segue o cob
     log.print("escanteio");
     REQUIRE(!log.shots.empty());
     CHECK(log.shots.front() == CineShot::PrepTaker);
-    // the ball in the arc as he gets to it, on the screen for its moment
-    // (not a flash before the camera goes back) though the corner is not held
-    CHECK(log.inOrder({CineShot::PrepTaker, CineShot::PrepPlacing}));
+    // by the flag, the ball picked up and put down in the arc, the steps
+    // back, the arm raised; each on the screen for its moment (not a flash
+    // before the camera goes back) though the corner is not held
+    CHECK(log.inOrder({CineShot::PrepTaker, CineShot::PrepPickUp, CineShot::PrepPlacing, CineShot::PrepStepBack,
+                       CineShot::PrepSignal}));
     CHECK(log.seconds(CineShot::PrepPlacing) > 1.15f);
     CHECK(log.shortest() > 0.95f);
     CHECK(!r.cine.active());
@@ -1269,7 +1433,7 @@ TEST_CASE("cinemáticas: escanteio e tiro de meta — a preparação segue o cob
     mineDone = true;
     const float end = static_cast<float>(m.attackDir(0));
     MatchAccess::startRestart(m, RestartKind::Corner, 0, Vector2{end * (kHalfLength - 0.35f), kHalfWidth - 0.35f});
-    tick(r);
+    for (int k = 0; k < 60 * 20 && !r.cine.active() && m.phase() == Phase::Restart; ++k) tick(r);
     REQUIRE(r.cine.scene() == SceneKind::CornerPrep);
     ShotLog log;
     bool held = false;
@@ -1279,7 +1443,8 @@ TEST_CASE("cinemáticas: escanteio e tiro de meta — a preparação segue o cob
       tick(r);
     }
     log.print("escanteio do jogador");
-    CHECK(log.inOrder({CineShot::PrepTaker, CineShot::PrepPlacing}));
+    CHECK(log.inOrder({CineShot::PrepTaker, CineShot::PrepPickUp, CineShot::PrepPlacing, CineShot::PrepStepBack,
+                       CineShot::PrepSignal}));
     CHECK(log.seconds(CineShot::PrepPlacing) > 1.15f);
     CHECK(log.shortest() > 0.95f);
     CHECK(!held);
@@ -1717,3 +1882,378 @@ TEST_CASE("cinemáticas: o fim do tempo encerra tudo; a espera da apresentação
   CHECK(h.presentationHold());  // a new hold starts its own count
 }
 
+
+// ---------------------------------------------------------------------------
+// The extended scenes (item 6.5 of the official Etapa 3): complete scenes in
+// the important moments, a little longer, never slow; each can be skipped.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+CinematicPrefs extendedPrefs(matchday::ExtendedLevel level, CinematicLevel scenes = CinematicLevel::Full,
+                             ReplayLevel replays = ReplayLevel::GoalsAndFouls) {
+  CinematicPrefs p = prefsOf(scenes, replays);
+  p.extended = level;
+  return p;
+}
+
+// Whether `who` stands between the director's camera and `at` (a body: a
+// vertical capsule 0.28 m round and 1.85 m tall): in the picture is not
+// enough, it has to be seen.
+bool hiddenBy(const Rig& r, Vector3 at, int who) {
+  const Vector3 cam = r.cam.camera().position;
+  const Vector2 p = r.frame.players[static_cast<size_t>(who)].pos;
+  const Vector2 a{cam.x, cam.z}, b{at.x, at.z};
+  const Vector2 ab{b.x - a.x, b.y - a.y};
+  const float len2 = ab.x * ab.x + ab.y * ab.y;
+  if (len2 < 1e-4f) return false;
+  const float t = std::clamp(((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2, 0.0f, 1.0f);
+  if (t < 0.02f || t > 0.97f) return false;
+  const Vector2 q{a.x + ab.x * t, a.y + ab.y * t};
+  if (dist(q, p) > 0.28f) return false;
+  return cam.y + (at.y - cam.y) * t < 1.85f;  // the line passes through him, not over his head
+}
+
+}  // namespace
+
+TEST_CASE("cenas estendidas (E3 6.5): quais momentos são importantes — desligadas, nos momentos importantes, sempre, jogo grande") {
+  using matchday::ExtendedLevel;
+  using matchday::Moment;
+  CHECK(matchday::extendedLevelFromKey("off") == ExtendedLevel::Off);
+  CHECK(matchday::extendedLevelFromKey("always") == ExtendedLevel::Always);
+  CHECK(matchday::extendedLevelFromKey("important") == ExtendedLevel::Important);
+  CHECK(matchday::extendedLevelFromKey("???") == ExtendedLevel::Important);
+  CHECK(CinematicPrefs{}.extended == ExtendedLevel::Important);  // the default
+  CHECK(std::string(matchday::cineShotLabel(CineShot::GoalConceded)).size() > 3);
+  CHECK(std::string(matchday::cineShotKey(CineShot::PrepBox)) == "prep-box");
+  CHECK(std::string(matchday::cineShotKey(CineShot::PrepGoalView)) == "prep-goalview");
+
+  const CinematicPrefs p = extendedPrefs(ExtendedLevel::Important);
+  Rig r(81, p);
+  Match& m = r.m();
+  runToPlay(r);
+  run(r, 2.0f);
+  // early on, level: a penalty and a red card only
+  CHECK(r.cine.extendedFor(m, Moment::Penalty));
+  CHECK(r.cine.extendedFor(m, Moment::Card, true));
+  CHECK(!r.cine.extendedFor(m, Moment::Card, false));
+  CHECK(!r.cine.extendedFor(m, Moment::Goal));
+  CHECK(!r.cine.extendedFor(m, Moment::Corner));
+  CHECK(!r.cine.extendedFor(m, Moment::FreeKick));
+  // the last quarter of an hour, a goal in it: all of them
+  MatchAccess::setHalf(m, 2);
+  MatchAccess::setClock(m, 33.0f * 60.0f, 0);  // 78'
+  MatchAccess::setScore(m, 1, 0);
+  CHECK(m.matchMinute() > 77.9f);
+  CHECK(m.matchMinute() < 78.1f);
+  CHECK(r.cine.extendedFor(m, Moment::Goal));
+  CHECK(r.cine.extendedFor(m, Moment::Corner));
+  CHECK(r.cine.extendedFor(m, Moment::FreeKick));
+  CHECK(r.cine.extendedFor(m, Moment::Card, false));
+  // ... not in a rout (the penalty still)
+  MatchAccess::setScore(m, 3, 0);
+  CHECK(!r.cine.extendedFor(m, Moment::Goal));
+  CHECK(!r.cine.extendedFor(m, Moment::Corner));
+  CHECK(r.cine.extendedFor(m, Moment::Penalty));
+  // a goal from the 70th minute that levels it or puts a side ahead
+  MatchAccess::setScore(m, 1, 1);
+  MatchAccess::setClock(m, 26.0f * 60.0f, 0);  // 71'
+  CHECK(r.cine.extendedFor(m, Moment::Goal));
+  CHECK(!r.cine.extendedFor(m, Moment::Corner));
+  // off: nothing, not even a penalty; always: everything, whatever the moment
+  r.cine.setPrefs(extendedPrefs(ExtendedLevel::Off));
+  CHECK(!r.cine.extendedFor(m, Moment::Penalty));
+  CHECK(!r.cine.extendedFor(m, Moment::Card, true));
+  r.cine.setPrefs(extendedPrefs(ExtendedLevel::Always));
+  MatchAccess::setHalf(m, 1);
+  MatchAccess::setClock(m, 60.0f, 0);
+  MatchAccess::setScore(m, 4, 0);
+  CHECK(r.cine.extendedFor(m, Moment::Corner));
+  CHECK(r.cine.extendedFor(m, Moment::Goal));
+  // a big match (a final, a title at stake): every moment at the default level
+  r.cine.setPrefs(p);
+  CHECK(!r.cine.extendedFor(m, Moment::Corner));
+  r.cine.setup(render::standVolumes(render::StadiumSpec{}), directorSeed(81), true);
+  CHECK(r.cine.bigMatch());
+  CHECK(r.cine.extendedFor(m, Moment::Corner));
+  CHECK(r.cine.extendedFor(m, Moment::Goal));
+  r.cine.setPrefs(extendedPrefs(ExtendedLevel::Off));
+  CHECK(!r.cine.extendedFor(m, Moment::Corner));  // off is off
+  // in its extended scene a corner is always presented, a free kick in the
+  // half it attacks too; the essential presentation shows neither
+  r.cine.setPrefs(p);
+  int corners = 0, plain = 0;
+  for (int serial = 1; serial <= 16; ++serial) {
+    corners += r.cine.presents(RestartKind::Corner, serial, 1.0f, false, true) ? 1 : 0;
+    plain += r.cine.presents(RestartKind::Corner, serial, 1.0f, false, false) ? 1 : 0;
+    CHECK(r.cine.presents(RestartKind::FreeKick, serial, 0.4f, false, true));
+  }
+  CHECK_EQ(corners, 16);
+  CHECK(plain < 16);
+  r.cine.setPrefs(extendedPrefs(ExtendedLevel::Important, CinematicLevel::Essential));
+  CHECK(!r.cine.presents(RestartKind::Corner, 1, 1.0f, false, true));
+  CHECK(!r.cine.presents(RestartKind::FreeKick, 1, 0.4f, false, true));
+}
+
+TEST_CASE("cenas estendidas (E3 6.5): gol — comemoração um pouco mais longa, quem sofreu o gol, a torcida por mais tempo e o replay com todos os ângulos") {
+  struct Seen {
+    ShotLog goal, replay;
+    float length = 0.0f, scene = 0.0f, replaySeconds = 0.0f;
+    int keeperFrames = 0, keeperSeen = 0;
+  };
+  auto watch = [](matchday::ExtendedLevel level) {
+    Rig r(21, extendedPrefs(level));
+    runToPlay(r);
+    run(r, 4.0f);
+    Match& m = r.m();
+    MatchAccess::scoreGoal(m, midfielder(m, 0));
+    deliver(r);
+    tick(r);
+    Seen s;
+    REQUIRE(r.cine.scene() == SceneKind::Goal);
+    s.length = m.ceremony().length;
+    const int keeper = m.ceremony().keeper;
+    int frames = 0;
+    for (int k = 0; k < 60 * 30 && r.cine.scene() == SceneKind::Goal; ++k, ++frames) {
+      s.goal.add(r.cine.view().shot);
+      if (r.cine.view().shot == CineShot::GoalConceded && r.cine.shotTime() > 0.25f && keeper >= 0) {
+        ++s.keeperFrames;
+        const Vector2 kp = r.frame.players[static_cast<size_t>(keeper)].pos;
+        s.keeperSeen += onScreen(r, Vector3{kp.x, 0.6f, kp.y}) ? 1 : 0;
+      }
+      tick(r);
+    }
+    s.scene = static_cast<float>(frames) / 60.0f;
+    frames = 0;
+    for (int k = 0; k < 60 * 40 && r.cine.scene() == SceneKind::GoalReplay; ++k, ++frames) {
+      tick(r);
+      if (r.cine.view().replay) s.replay.add(r.cine.view().shot);
+    }
+    s.replaySeconds = static_cast<float>(frames) / 60.0f;
+    for (int k = 0; k < 60 * 15 && m.phase() != Phase::Play; ++k) tick(r);
+    CHECK(m.phase() == Phase::Play);  // and the game goes on
+    CHECK_EQ(m.teams[0].score, 1);
+    CHECK_EQ(countEvents(r, EventType::Goal), 1);
+    return s;
+  };
+  const Seen off = watch(matchday::ExtendedLevel::Off);
+  const Seen ext = watch(matchday::ExtendedLevel::Always);
+  off.goal.print("gol, cenas estendidas desligadas");
+  ext.goal.print("gol, cena estendida");
+  off.replay.print("replay, cenas estendidas desligadas");
+  ext.replay.print("replay estendido");
+  std::printf("  comemoração %.1f s -> %.1f s, cena %.1f s -> %.1f s, replay %.1f s -> %.1f s; goleiro na tela %d/%d\n", off.length,
+              ext.length, off.scene, ext.scene, off.replaySeconds, ext.replaySeconds, ext.keeperSeen, ext.keeperFrames);
+  // the celebration a little longer, the beaten side shown, then the scorer again
+  CHECK(std::fabs(ext.length - off.length - 1.6f) < 0.05f);
+  CHECK(!off.goal.has(CineShot::GoalConceded));
+  CHECK(ext.goal.inOrder({CineShot::GoalScorer, CineShot::GoalConceded, CineShot::GoalScorer, CineShot::GoalCrowd}));
+  CHECK(ext.goal.seconds(CineShot::GoalConceded) > 1.6f);
+  REQUIRE(ext.keeperFrames > 30);
+  CHECK(ext.keeperSeen == ext.keeperFrames);
+  CHECK(ext.goal.seconds(CineShot::GoalCrowd) > off.goal.seconds(CineShot::GoalCrowd) + 1.0f);
+  // more of it, never much more (not slow)
+  CHECK(ext.scene > off.scene + 0.5f);
+  CHECK(ext.scene < off.scene + 4.5f);
+  // one camera more: the low one from the touchline and the slow one round
+  // the scorer, both (one of them in turn otherwise)
+  CHECK_EQ(ext.replay.shots.size(), off.replay.shots.size() + 1);
+  CHECK(ext.replay.has(CineShot::ReplaySide));
+  CHECK(ext.replay.has(CineShot::ReplayCinematic));
+  CHECK(ext.replay.has(CineShot::ReplayBehindGoal) || ext.replay.has(CineShot::ReplayCloseUp));
+  CHECK(ext.replaySeconds < off.replaySeconds + 9.0f);
+}
+
+TEST_CASE("cenas estendidas (E3 6.5): pênalti — a reclamação, o lance de novo, a preparação na mesma tela; pular no replay leva o cobrador à marca") {
+  {
+    // the default (the important moments: a penalty always is one)
+    Rig r(44, prefsOf(CinematicLevel::Essential, ReplayLevel::GoalsAndFouls));
+    runToPlay(r);
+    run(r, 3.0f);
+    REQUIRE(r.m().phase() == Phase::Play);
+    penaltyFoulInBox(r);
+    // (the foul event says it was in the box: what the replay is chosen by)
+    bool inBox = false;
+    for (const MatchEvent& e : r.events) inBox = inBox || (e.type == EventType::Foul && e.extra == 1);
+    CHECK(inBox);
+    tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::PenaltyProtest);
+    int frames = 0;
+    for (int k = 0; k < 60 * 12 && r.cine.scene() == SceneKind::PenaltyProtest; ++k, ++frames) tick(r);
+    const float protest = static_cast<float>(frames) / 60.0f;
+    REQUIRE(r.cine.scene() == SceneKind::FoulReplay);  // the foul again
+    CHECK(r.cine.extended());
+    CHECK(r.cine.view().holdRestart);
+    run(r, 1.0f);
+    CHECK(std::string(r.cine.view().skipLabel) == "pular o replay e a preparação");  // what the key does
+    ShotLog replay;
+    frames = 0;
+    for (int k = 0; k < 60 * 20 && r.cine.scene() == SceneKind::FoulReplay; ++k, ++frames) {
+      if (r.cine.view().replay) replay.add(r.cine.view().shot);
+      tick(r);
+    }
+    const float again = static_cast<float>(frames) / 60.0f;
+    replay.print("o lance do pênalti de novo");
+    CHECK(replay.inOrder({CineShot::ReplayBroadcast, CineShot::ReplayBehindGoal, CineShot::ReplayCloseUp}));
+    // then the preparation on the same screen (the match camera not back in
+    // between), the transition clearing off it
+    REQUIRE(r.cine.scene() == SceneKind::PenaltyPrep);
+    CHECK(r.handbacks.empty());
+    CHECK(r.m().phase() == Phase::Restart);
+    CHECK(r.cine.view().wipe > 0.5f);
+    run(r, 0.6f);
+    CHECK(r.cine.view().wipe < 0.01f);
+    frames = 0;
+    for (int k = 0; k < 60 * 30 && r.cine.scene() == SceneKind::PenaltyPrep; ++k, ++frames) tick(r);
+    const float prep = static_cast<float>(frames) / 60.0f + 0.6f;
+    std::printf("  reclamação %.1f s, replay %.1f s, preparação %.1f s\n", protest, again, prep);
+    CHECK(again < 11.0f);
+    for (int k = 0; k < 60 * 20 && r.m().phase() == Phase::Restart; ++k) tick(r);
+    CHECK(r.m().phase() != Phase::Restart);  // taken
+  }
+  {
+    // skipped during the replay: the taker at his mark, nothing more
+    Rig r(45, prefsOf(CinematicLevel::Essential, ReplayLevel::GoalsAndFouls));
+    runToPlay(r);
+    run(r, 3.0f);
+    penaltyFoulInBox(r);
+    for (int k = 0; k < 60 * 14 && r.cine.scene() != SceneKind::FoulReplay; ++k) tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::FoulReplay);
+    run(r, 1.5f);
+    CHECK(skipScene(r));
+    CHECK(!r.cine.active());
+    const RestartState& rs = r.m().restart;
+    CHECK(rs.stage == PrepStage::Set);
+    CHECK(dist(r.m().players[static_cast<size_t>(rs.taker)].body.pos, rs.mark) < 0.01f);
+    bool again = false;
+    for (int k = 0; k < 60 * 15 && r.m().phase() == Phase::Restart; ++k) {
+      tick(r);
+      again = again || r.cine.active();
+    }
+    CHECK(!again);
+    CHECK(r.m().phase() != Phase::Restart);
+  }
+  {
+    // the extended scenes off, or the replays of fouls off: no replay
+    for (int variant = 0; variant < 2; ++variant) {
+      Rig r(46, variant == 0 ? extendedPrefs(matchday::ExtendedLevel::Off, CinematicLevel::Essential)
+                             : extendedPrefs(matchday::ExtendedLevel::Always, CinematicLevel::Essential, ReplayLevel::Goals));
+      runToPlay(r);
+      run(r, 3.0f);
+      penaltyFoulInBox(r);
+      bool replayed = false;
+      for (int k = 0; k < 60 * 14 && r.cine.scene() != SceneKind::PenaltyPrep; ++k) {
+        replayed = replayed || r.cine.scene() == SceneKind::FoulReplay;
+        tick(r);
+      }
+      CHECK(!replayed);
+      CHECK(r.cine.scene() == SceneKind::PenaltyPrep);
+    }
+  }
+}
+
+TEST_CASE("cenas estendidas (E3 6.5): escanteio — sempre apresentado; depois do braço levantado, a área esperando a cobrança") {
+  Rig r(51, extendedPrefs(matchday::ExtendedLevel::Always));
+  runToPlay(r);
+  run(r, 3.0f);
+  Match& m = r.m();
+  REQUIRE(m.phase() == Phase::Play);
+  const float end = static_cast<float>(m.attackDir(0));
+  MatchAccess::startRestart(m, RestartKind::Corner, 0, Vector2{end * (kHalfLength - 0.35f), kHalfWidth - 0.35f});
+  for (int k = 0; k < 60 * 20 && !r.cine.active() && m.phase() == Phase::Restart; ++k) tick(r);
+  REQUIRE(r.cine.scene() == SceneKind::CornerPrep);
+  CHECK(r.cine.extended());
+  CHECK(r.cine.view().holdRestart);  // the computer's corner waits for the box
+  ShotLog log;
+  bool taken = false;
+  int boxFrames = 0, boxPlayers = 0, boxSeen = 0, frames = 0;
+  for (int k = 0; k < 60 * 25 && r.cine.scene() == SceneKind::CornerPrep; ++k, ++frames) {
+    log.add(r.cine.view().shot);
+    taken = taken || m.phase() != Phase::Restart;
+    if (r.cine.view().shot == CineShot::PrepBox && r.cine.shotTime() > 0.4f) {
+      ++boxFrames;
+      for (int i = 0; i < render::kScenePlayers; ++i) {
+        if (!r.frame.active[static_cast<size_t>(i)] || i == m.restart.taker) continue;
+        const Vector2 p = r.frame.players[static_cast<size_t>(i)].pos;
+        if (p.x * end > kHalfLength - kPenaltyAreaDepth + 1.0f && std::fabs(p.y) < kPenaltyAreaHalfWidth - 1.0f) {
+          ++boxPlayers;
+          boxSeen += onScreen(r, Vector3{p.x, 1.0f, p.y}) ? 1 : 0;
+        }
+      }
+    }
+    tick(r);
+  }
+  log.print("escanteio estendido");
+  std::printf("  cena %.1f s; jogadores da área na tela %d/%d\n", static_cast<float>(frames) / 60.0f, boxSeen, boxPlayers);
+  CHECK(log.inOrder({CineShot::PrepTaker, CineShot::PrepPlacing, CineShot::PrepStepBack, CineShot::PrepSignal, CineShot::PrepBox}));
+  CHECK(log.seconds(CineShot::PrepBox) > 1.7f);
+  CHECK(log.shots.back() == CineShot::PrepBox);
+  CHECK(!taken);
+  REQUIRE(boxFrames > 60);
+  REQUIRE(boxPlayers > 0);
+  CHECK(boxSeen >= boxPlayers * 9 / 10);
+  CHECK(static_cast<float>(frames) / 60.0f < 16.0f);
+  REQUIRE(!r.handbacks.empty());
+  CHECK(r.handbacks.back() == Handback::Smooth);
+  for (int k = 0; k < 60 * 15 && m.phase() == Phase::Restart; ++k) tick(r);
+  CHECK(m.phase() != Phase::Restart);  // then it is taken
+}
+
+TEST_CASE("cenas estendidas (E3 6.5): falta perigosa — depois da barreira, a barreira vista do gol; então a câmera da falta") {
+  Rig r(71, extendedPrefs(matchday::ExtendedLevel::Always));
+  runToPlay(r);
+  run(r, 3.0f);
+  Match& m = r.m();
+  REQUIRE(m.phase() == Phase::Play);
+  const FoulGiven f = foulAt(m, 21.0f, 3.0f);
+  REQUIRE(f.victim >= 0);
+  deliver(r);
+  REQUIRE(m.restart.kind == RestartKind::FreeKick);
+  tick(r);
+  REQUIRE(r.cine.scene() == SceneKind::FreeKickPrep);
+  CHECK(r.cine.extended());
+  ShotLog log;
+  bool taken = false;
+  int viewFrames = 0, wallSeen = 0, ballSeen = 0, takerSeen = 0, frames = 0;
+  for (int k = 0; k < 60 * 30 && r.cine.scene() == SceneKind::FreeKickPrep; ++k, ++frames) {
+    log.add(r.cine.view().shot);
+    taken = taken || m.phase() != Phase::Restart;
+    if (r.cine.view().shot == CineShot::PrepGoalView && r.cine.shotTime() > 0.3f) {
+      ++viewFrames;
+      // the wall from their heads to their legs
+      wallSeen += onScreen(r, Vector3{m.restart.wallCenter.x, 1.85f, m.restart.wallCenter.y}) &&
+                          onScreen(r, Vector3{m.restart.wallCenter.x, 0.4f, m.restart.wallCenter.y})
+                      ? 1
+                      : 0;
+      // the ball and the taker in the picture, and seen: over or past the wall
+      const Vector3 ball{m.ball.pos.x, 0.11f, m.ball.pos.z};
+      const Vector2 t = r.frame.players[static_cast<size_t>(m.restart.taker)].pos;
+      const Vector3 taker{t.x, 1.4f, t.y};
+      bool ballHidden = false, takerHidden = false;
+      for (int k = 0; k < m.restart.wallCount; ++k) {
+        const int w = m.restart.wall[static_cast<size_t>(k)];
+        if (w < 0) continue;
+        ballHidden = ballHidden || hiddenBy(r, ball, w);
+        takerHidden = takerHidden || hiddenBy(r, taker, w);
+      }
+      ballSeen += onScreen(r, ball) && !ballHidden ? 1 : 0;
+      takerSeen += onScreen(r, taker) && !takerHidden ? 1 : 0;
+    }
+    tick(r);
+  }
+  log.print("falta perigosa estendida");
+  std::printf("  cena %.1f s; a barreira %d/%d, a bola %d/%d, o cobrador %d/%d\n", static_cast<float>(frames) / 60.0f, wallSeen,
+              viewFrames, ballSeen, viewFrames, takerSeen, viewFrames);
+  CHECK(log.inOrder({CineShot::FoulDown, CineShot::PrepTaker, CineShot::PrepPlacing, CineShot::PrepWall, CineShot::PrepGoalView}));
+  CHECK(log.seconds(CineShot::PrepGoalView) > 1.7f);
+  CHECK(!taken);
+  REQUIRE(viewFrames > 60);
+  CHECK(wallSeen == viewFrames);
+  CHECK(ballSeen == viewFrames);
+  CHECK(takerSeen == viewFrames);
+  CHECK(static_cast<float>(frames) / 60.0f < 20.0f);
+  REQUIRE(!r.handbacks.empty());
+  CHECK(r.handbacks.back() == Handback::Cut);
+  for (int k = 0; k < 60 * 25 && m.phase() == Phase::Restart; ++k) tick(r);
+  CHECK(m.phase() != Phase::Restart);
+}

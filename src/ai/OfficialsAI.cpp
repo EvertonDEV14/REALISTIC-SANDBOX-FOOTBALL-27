@@ -11,10 +11,13 @@ namespace {
 // `shuffle`: an assistant on the touchline, who side-steps along it square
 // to the play for longer than the referee does. `toPlayer`: the player the
 // referee walks straight up to (a card to show him), not kept away from.
-void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool shuffle, int toPlayer = -1) {
+// `standGround`: players round him (a penalty contested): he stays where he
+// is, turned to `toPlayer`, instead of keeping his distance from them.
+void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool shuffle, int toPlayer = -1,
+                  bool standGround = false) {
   Body& b = o.body;
   // avoid players and the ball
-  for (int i = 0; i < static_cast<int>(m.players.size()); ++i) {
+  for (int i = 0; i < static_cast<int>(m.players.size()) && !standGround; ++i) {
     const MatchPlayer& p = m.players[i];
     if (!p.active || i == toPlayer) continue;
     Vector2 d{target.x - p.body.pos.x, target.y - p.body.pos.y};
@@ -81,10 +84,15 @@ void officialsUpdate(Match& m) {
   // a goal: back towards the centre circle for the kick-off
   if (m.phase() == Phase::GoalPause) tgt = Vector2{0.0f, -6.0f};
   // a card: up to the player, a couple of metres from him, to show it
-  bool showing = m.ceremony().kind == CeremonyKind::Card;
-  if (showing) tgt = m.ceremony().refSpot;
+  const Ceremony& cer = m.ceremony();
+  bool showing = cer.kind == CeremonyKind::Card;
+  // a penalty contested (item 6.2 of the official Etapa 3): he stands his
+  // ground where he gave it, facing the one who leads them, then walks away
+  // to his place for the kick
+  bool contested = cer.kind == CeremonyKind::Protest && cer.time < cer.refLeaves;
+  if (showing || contested) tgt = cer.refSpot;
   else tgt = clampToRect(tgt, kHalfLength - 4.0f, kHalfWidth - 3.0f);
-  moveOfficial(ref, tgt, kDt, m, false, showing ? m.ceremony().actor : -1);
+  moveOfficial(ref, tgt, kDt, m, false, showing || contested ? cer.actor : -1, contested);
   if (!m.events.empty()) {
     for (const auto& e : m.events) {
       if ((e.type == EventType::Whistle || e.type == EventType::Foul || e.type == EventType::Goal) && ref.body.act == Act::None) {
