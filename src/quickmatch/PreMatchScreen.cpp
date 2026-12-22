@@ -122,8 +122,8 @@ class PreMatchScreen : public Screen {
     }
     const Kit& hk = kitOrHome(*home, m_->home.kitId);
     const Kit& ak = kitOrHome(*away, m_->away.kitId);
-    TeamRatings hr = teamRatings(db.squad(home->id), m_->home.lineup);
-    TeamRatings ar = teamRatings(db.squad(away->id), m_->away.lineup);
+    TeamRatings hr = teamRatings(squadOf(db, m_->home), m_->home.lineup);
+    TeamRatings ar = teamRatings(squadOf(db, m_->away), m_->away.lineup);
     // photo of the venue (imported in the stadium editor) behind everything
     if (const Stadium* venue = db.stadium(m_->stadiumId); venue && !venue->image.empty()) {
       if (const Texture2D* photo = textures().get(venue->image, 2048)) {
@@ -143,6 +143,7 @@ class PreMatchScreen : public Screen {
     const Stadium* st = db.stadium(m_->stadiumId);
     std::string venue = st ? st->name : std::string("Estádio a definir");
     std::string comp = competitionLabel(db, *m_);
+    if (!m_->context.stageLabel.empty()) comp += "  \xE2\x80\xA2  " + m_->context.stageLabel;
     std::string dur = str::fmt("2 \xC3\x97 %d minutos", m_->halfLengthMinutes);
     TextStyle meta = ts(Face::Heading, 28, theme::text);
     float w1 = textWidth(venue, meta), w2 = textWidth(comp, meta), w3 = textWidth(dur, meta);
@@ -206,13 +207,18 @@ class PreMatchScreen : public Screen {
                        {"Uniformes", Icon::Shirt, true},
                        {"Configurações da partida", Icon::Gear, true},
                        {"Trocar clubes", Icon::Swap, true}};
-    float tw = (1920 - 2 * 64 - 4 * 12) / 5.0f;
+    // a career's match: the clubs and the kits come from the calendar
+    const bool career = m_->context.active();
+    const int order[5] = {0, 1, 3, 2, 4};
+    const int count = career ? 3 : 5;
+    float tw = (1920 - 2 * 64 - (count - 1) * 12) / static_cast<float>(count);
     int chosen = -1;
-    for (int i = 0; i < 5; ++i) {
+    for (int k = 0; k < count; ++k) {
+      const int i = career ? order[k] : k;
       WidgetId id = wid("pm.tile", i);
       if (i == 0) u.setDefaultFocus(id);
-      Rectangle r{64 + i * (tw + 12), 914, tw, 92};
-      if (widgets::menuTile(id, r, tiles[i].title, tiles[i].icon, tiles[i].enabled)) chosen = i;
+      Rectangle r{64 + k * (tw + 12), 914, tw, 92};
+      if (widgets::menuTile(id, r, career && i == 1 ? "Escalação" : tiles[i].title, tiles[i].icon, tiles[i].enabled)) chosen = i;
     }
     switch (chosen) {
       case 0: app.push(makeMatchScreen(m_)); break;

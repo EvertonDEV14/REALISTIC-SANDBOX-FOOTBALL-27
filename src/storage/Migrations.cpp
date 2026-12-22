@@ -47,6 +47,20 @@ MigrationResult migrateCareer(Json& j) {
       if (!doc.contains("inbox")) doc["inbox"] = Json::array();
       if (!doc.contains("finances")) doc["finances"] = Json::object();
     }
+    if (from == 1) {
+      // Etapa 3: the season is played on the competition engine. The league
+      // calendar of version 1 (nothing played: that version had no matches)
+      // is kept as it was, with its dates and pairings; it becomes the
+      // league competition when the career is read, and the cups are created
+      // when it is opened with the game's data. The old file stays as
+      // <id>.json.v1.bak.
+      if (doc.contains("fixtures")) {
+        doc["v1Fixtures"] = doc["fixtures"];
+        doc.erase("fixtures");
+      }
+      doc.erase("table");  // derived from the results
+      doc["needsSetup"] = true;
+    }
   });
 }
 

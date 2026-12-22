@@ -73,6 +73,7 @@ struct GoalRecord {
   int minute = 0;   // displayed minute (e.g. 45 + 2 -> 47 shown as "45+2")
   int added = 0;
   std::string scorerName, assistName;
+  std::string scorerId;  // the player's id (the index may hold a substitute later)
 };
 
 struct CardRecord {
@@ -81,6 +82,7 @@ struct CardRecord {
   int kind = 1;  // 1 yellow, 2 red, 3 second yellow
   int minute = 0;
   std::string name;
+  std::string playerId;
 };
 
 struct SubRecord {

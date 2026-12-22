@@ -5,7 +5,8 @@
 namespace rsf::match {
 
 TeamSheet makeTeamSheet(const Database& db, const Club& club, const std::string& kitId, const Lineup& lineupIn,
-                        const std::string& keeperKitId) {
+                        const std::string& keeperKitId, const std::vector<Player>* squadOverride,
+                        const std::map<std::string, float>* condition) {
   TeamSheet s;
   s.clubId = club.id;
   s.name = club.name;
@@ -20,7 +21,8 @@ TeamSheet makeTeamSheet(const Database& db, const Club& club, const std::string&
     s.keeperKit.type = KitType::Goalkeeper;
     s.keeperKit.primary = Rgb{40, 40, 44};
   }
-  const auto& squad = db.squad(club.id);
+  const auto& squad = squadOverride && !squadOverride->empty() ? *squadOverride : db.squad(club.id);
+  if (condition) s.condition = *condition;
   Lineup lineup = lineupIn;
   bool valid = !squad.empty();
   for (int idx : lineup.starters) valid = valid && idx >= 0 && idx < static_cast<int>(squad.size());

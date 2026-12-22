@@ -130,6 +130,9 @@ struct Competition {
 
 // How many dated rounds the competition takes (its matchdays and legs, in order).
 int roundCount(const Rules& r, int clubs);
+// The same dates grouped as they are played: a matchday of a league or of
+// the groups is a block of 1, a knockout round a block of its legs (1 or 2).
+std::vector<int> dateBlocks(const Rules& r, int clubs);
 // `count` dates from `from` to `to` on the given weekdays (0 Monday .. 6
 // Sunday), at least `minGap` days apart and as evenly spread as the window
 // allows (past `to` when it is too short for them).
@@ -185,6 +188,7 @@ std::string reachedLabel(const Competition& c, const std::string& club);
 struct SideStrength {
   int att = 60, mid = 60, def = 60, ovr = 60;
   std::vector<std::pair<std::string, float>> scorers;  // who may score, and how likely (weights)
+  std::string penaltyTaker;                             // who takes the penalties ("": one of the scorers)
 };
 // A result from the strengths: goals for each side by their attack against
 // the other's defence, the home side a little stronger (not at a neutral
@@ -192,6 +196,15 @@ struct SideStrength {
 Result simulate(const Competition& c, const Fixture& f, const SideStrength& home, const SideStrength& away, Rng& rng);
 Result simulateMatch(const SideStrength& home, const SideStrength& away, bool neutral, const Decider& d, const Rules& rules,
                      Rng& rng);
+
+// The rest of a match left at `minute` with the score `sofar` (its goals
+// kept), then extra time and penalties where a winner is needed.
+Result simulateFrom(const Result& sofar, int minute, const SideStrength& home, const SideStrength& away, bool neutral,
+                    const Decider& d, const Rules& rules, Rng& rng);
+// A result after 90 minutes (played in 3D, or simulated) with the extra time
+// and the shoot-out added when the tie needs a winner and is still level.
+Result settle(const Result& regular, const SideStrength& home, const SideStrength& away, bool neutral, const Decider& d,
+              const Rules& rules, Rng& rng);
 
 // Its top scorers (player id, goals), most first.
 std::vector<std::pair<std::string, int>> topScorers(const Competition& c, size_t max = 10);

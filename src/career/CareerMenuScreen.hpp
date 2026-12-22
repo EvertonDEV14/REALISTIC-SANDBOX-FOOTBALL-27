@@ -17,7 +17,13 @@ std::unique_ptr<Screen> makeNewCareerScreen(int startStep = 0, const std::string
 // Hub tabs.
 enum class CareerHubTab { Central = 0, Squad, Season, Office, Development };
 
-// Hub of a saved career (loads it from disk).
-std::unique_ptr<Screen> makeCareerHubScreen(const std::string& careerId, CareerHubTab tab = CareerHubTab::Central);
+// What the hub does on its first frame (the screenshot tour): AVANÇAR
+// (to the match day, or the season's end), today's match simulated, or
+// played in 3D (the lineup, or the pre-match screen).
+enum class CareerHubAction { None, Advance, SimulateToday, PlayToday, PreMatchToday };
+// Hub of a saved career (loads it from disk). `compView`: the competition
+// shown in the Season tab (an index into its tabs; past the last: the history).
+std::unique_ptr<Screen> makeCareerHubScreen(const std::string& careerId, CareerHubTab tab = CareerHubTab::Central,
+                                            CareerHubAction action = CareerHubAction::None, int compView = 0);
 
 }  // namespace rsf

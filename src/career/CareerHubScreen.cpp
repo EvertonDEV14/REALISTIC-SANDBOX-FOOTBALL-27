@@ -124,9 +124,13 @@ void markRead(State& s, int index) {
 }
 
 std::string seasonPhase(const State& s) {
-  if (s.career.currentDate < s.career.seasonStart) return "Pré-temporada";
-  if (const Fixture* f = s.career.nextFixture()) return str::fmt("Rodada %d", f->round);
-  return "Temporada encerrada";
+  const CareerSave& c = s.career;
+  if (career::seasonOver(c)) return "Temporada encerrada";
+  if (career::matchToday(c)) return "Dia de jogo";
+  if (c.currentDate < c.seasonStart) return "Pré-temporada";
+  if (const comp::Competition* lg = c.league())
+    if (const comp::Fixture* f = comp::nextFixtureOf(*lg, c.clubId)) return str::fmt("Rodada %d", f->round);
+  return "Temporada";
 }
 
 Color roleColor(const std::string& role) {
@@ -144,7 +148,11 @@ constexpr Rectangle kContent{64, 250, 1792, 750};
 
 class CareerHubScreen : public Screen {
  public:
-  CareerHubScreen(std::string id, CareerHubTab tab) : id_(std::move(id)) { s_.tab = tab; }
+  CareerHubScreen(std::string id, CareerHubTab tab, CareerHubAction action, int compView) : id_(std::move(id)), action_(action) {
+    s_.self = state_;
+    s_.tab = tab;
+    s_.compView = compView;
+  }
   const char* name() const override { return "career-hub"; }
   Backdrop backdrop() const override { return Backdrop::Hub; }
 
@@ -159,6 +167,8 @@ class CareerHubScreen : public Screen {
       return;
     }
     s_.loaded = true;
+    // a save of an older version gets its cups; the squad its status
+    career::completeLoad(app.db(), s_.career);
     hub::refresh(s_);
   }
 
@@ -169,6 +179,23 @@ class CareerHubScreen : public Screen {
   void frame(App& app) override {
     Ui& u = ui();
     if (!s_.loaded) return;
+    // a match played in 3D is back: its result is recorded and shown
+    hub::collectPlayedMatch(app, s_);
+    if (s_.autosave) {
+      s_.autosave = false;
+      save(app, false);
+    }
+    if (action_ != CareerHubAction::None) {
+      const CareerHubAction a = action_;
+      action_ = CareerHubAction::None;
+      switch (a) {
+        case CareerHubAction::Advance: hub::advanceAction(app, s_); break;
+        case CareerHubAction::SimulateToday: hub::simulateToday(app, s_); break;
+        case CareerHubAction::PlayToday: hub::playToday(app, s_, false); break;
+        case CareerHubAction::PreMatchToday: hub::playToday(app, s_, true); break;
+        case CareerHubAction::None: break;
+      }
+    }
     drawTop(app);
 
     std::vector<std::string> labels = {"Central", "Elenco", "Temporada", "Escritório", "Desenvolvimento"};
@@ -252,14 +279,16 @@ class CareerHubScreen : public Screen {
   }
 
   std::string id_;
-  hub::State s_;
+  CareerHubAction action_ = CareerHubAction::None;
+  std::shared_ptr<hub::State> state_ = std::make_shared<hub::State>();
+  hub::State& s_ = *state_;
   bool failed_ = false;
 };
 
 }  // namespace
 
-std::unique_ptr<Screen> makeCareerHubScreen(const std::string& careerId, CareerHubTab tab) {
-  return std::make_unique<CareerHubScreen>(careerId, tab);
+std::unique_ptr<Screen> makeCareerHubScreen(const std::string& careerId, CareerHubTab tab, CareerHubAction action, int compView) {
+  return std::make_unique<CareerHubScreen>(careerId, tab, action, compView);
 }
 
 }  // namespace rsf

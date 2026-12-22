@@ -4,7 +4,7 @@
 #include <cmath>
 #include <ctime>
 
-#include "career/Fixtures.hpp"
+#include "career/Season.hpp"
 #include "core/Random.hpp"
 #include "core/Strings.hpp"
 #include "core/Utf8.hpp"
@@ -138,11 +138,13 @@ bool createCareer(const Database& db, const NewCareerOptions& opt, CareerSave& c
   TeamRatings tr = clubStrength(squad);
   c.finances = estimateFinances(club->country, tr.ovr);
 
-  c.fixtures = generateDoubleRoundRobin(league->clubs, hashString(c.id), c.seasonStart, c.seasonEnd);
-  for (const auto& cid : league->clubs) c.table.push_back(StandingRow{cid});
+  // the season's competitions: the league, the national cup and, for the
+  // best clubs, the international cup (their calendar without clashes)
+  if (!career::setupSeason(db, c, err)) return false;
   // The career starts in the week of the club's debut (still in pre-season),
   // so the debut shows up in the hub's seven-day agenda.
-  if (const Fixture* first = c.nextFixture()) c.currentDate = std::min(first->date.addDays(-6), c.seasonStart.addDays(-1));
+  const auto first = career::nextMatch(c);
+  if (first) c.currentDate = std::min(career::fixtureOf(c, *first)->date.addDays(-6), c.seasonStart.addDays(-1));
 
   // Welcome messages
   const Date d = c.currentDate;
@@ -167,18 +169,24 @@ bool createCareer(const Database& db, const NewCareerOptions& opt, CareerSave& c
   if (prospect)
     staffBody += "\nMaior promessa: " + prospect->name + ", potencial estimado " + std::to_string(prospect->potential) + ".";
   c.inbox.push_back(message("msg-staff-squad", d, "Auxiliar técnico", "staff", "Relatório do elenco", staffBody));
-  if (const Fixture* f = c.nextFixture()) {
-    bool home = f->homeId == club->id;
-    const Club* opp = db.club(home ? f->awayId : f->homeId);
+  if (first) {
+    const comp::Fixture* f = career::fixtureOf(c, *first);
+    const comp::Competition* k = career::competitionOf(c, *first);
+    bool home = f->home == club->id;
+    const Club* opp = db.club(home ? f->away : f->home);
     c.inbox.push_back(message("msg-calendar", d, "Calendário", "calendar", "Primeira rodada",
                               "A estreia está prevista para " + f->date.longPt() + ", " + (home ? "em casa" : "fora de casa") +
-                                  ", contra o " + (opp ? opp->name : std::string("adversário")) +
-                                  ".\n\nO calendário é gerado pelo jogo para esta carreira e não corresponde à tabela oficial."));
+                                  ", contra o " + (opp ? opp->name : std::string("adversário")) + " (" + k->name +
+                                  ").\n\nO calendário é gerado pelo jogo para esta carreira e não corresponde à tabela oficial."));
   }
-  c.inbox.push_back(message("msg-system-stage", d, "RSF27", "system", "Fundação do modo carreira",
-                            "Esta versão traz a base do modo carreira: elenco, calendário, classificação, finanças "
-                            "estimadas e mensagens. As partidas da carreira ainda não podem ser disputadas nesta versão; "
-                            "as partidas jogáveis estão na Partida Rápida."));
+  std::string comps;
+  for (const auto& k : c.competitions)
+    if (comp::takesPart(k, c.clubId)) comps += "\n• " + k.name;
+  c.inbox.push_back(message("msg-system-stage", d, "RSF27", "system", "Competições da temporada",
+                            "O " + club->name + " disputa nesta temporada:" + comps +
+                                "\n\nA Copa Nacional e a Copa Internacional de Clubes RSF27 são formatos do jogo (não são "
+                                "competições oficiais): os dados do jogo não trazem as copas reais. Use AVANÇAR na Central "
+                                "para seguir no calendário; nos dias de jogo, jogue a partida em 3D ou simule o resultado."));
   return true;
 }
 
@@ -186,42 +194,161 @@ int CareerSave::unreadCount() const {
   return static_cast<int>(std::count_if(inbox.begin(), inbox.end(), [](const InboxMessage& m) { return !m.read; }));
 }
 
-const Fixture* CareerSave::nextFixture() const {
-  for (const auto& f : fixtures)
-    if (!f.played && (f.homeId == clubId || f.awayId == clubId)) return &f;
+const comp::Competition* CareerSave::competition(const std::string& cid) const {
+  for (const auto& k : competitions)
+    if (k.id == cid) return &k;
   return nullptr;
 }
 
-std::vector<const Fixture*> CareerSave::clubFixtures() const {
-  std::vector<const Fixture*> out;
-  for (const auto& f : fixtures)
-    if (f.homeId == clubId || f.awayId == clubId) out.push_back(&f);
-  std::sort(out.begin(), out.end(), [](const Fixture* a, const Fixture* b) { return a->round < b->round; });
-  return out;
+comp::Competition* CareerSave::competition(const std::string& cid) {
+  for (auto& k : competitions)
+    if (k.id == cid) return &k;
+  return nullptr;
 }
 
-std::vector<StandingRow> CareerSave::sortedTable(const Database& db) const {
-  std::vector<StandingRow> t = table;
-  auto name = [&](const std::string& id) {
-    const Club* c = db.club(id);
-    return utf8::fold(c ? c->name : id);
-  };
-  std::stable_sort(t.begin(), t.end(), [&](const StandingRow& a, const StandingRow& b) {
-    if (a.points != b.points) return a.points > b.points;
-    if (a.won != b.won) return a.won > b.won;
-    if (a.goalDifference() != b.goalDifference()) return a.goalDifference() > b.goalDifference();
-    if (a.goalsFor != b.goalsFor) return a.goalsFor > b.goalsFor;
-    return name(a.clubId) < name(b.clubId);
-  });
-  return t;
-}
+const comp::Competition* CareerSave::league() const { return competition(leagueId); }
 
-int CareerSave::clubPosition(const Database& db) const {
-  auto t = sortedTable(db);
+int CareerSave::clubPosition() const {
+  const comp::Competition* lg = league();
+  if (!lg || lg->stages.empty()) return 0;
+  const auto t = comp::standings(*lg, 0, 0);
   for (size_t i = 0; i < t.size(); ++i)
-    if (t[i].clubId == clubId) return static_cast<int>(i) + 1;
+    if (t[i].club == clubId) return static_cast<int>(i) + 1;
   return 0;
 }
+
+namespace {
+
+Json squadStatusToJson(const SquadStatus& s) {
+  Json j{{"player", s.playerId}, {"fitness", s.fitness}, {"apps", s.apps}, {"goals", s.goals},
+         {"yellowCards", s.yellowCards}, {"redCards", s.redCards}, {"morale", s.morale}};
+  if (s.injuryDays > 0) {
+    j["injuryDays"] = s.injuryDays;
+    j["injury"] = s.injury;
+  }
+  if (!s.bans.empty()) j["bans"] = s.bans;
+  if (!s.yellows.empty()) j["yellows"] = s.yellows;
+  return j;
+}
+
+SquadStatus squadStatusFromJson(const Json& j) {
+  SquadStatus s;
+  s.playerId = jstr(j, "player");
+  s.fitness = std::clamp(jint(j, "fitness", 100), 0, 100);
+  s.injuryDays = std::max(0, jint(j, "injuryDays", 0));
+  s.injury = jstr(j, "injury");
+  s.apps = jint(j, "apps");
+  s.goals = jint(j, "goals");
+  s.yellowCards = jint(j, "yellowCards");
+  s.redCards = jint(j, "redCards");
+  s.morale = std::clamp(jint(j, "morale", 70), 0, 100);
+  for (const char* key : {"bans", "yellows"})
+    if (const Json* m = jobj(j, key))
+      for (auto it = m->begin(); it != m->end(); ++it)
+        if (it.value().is_number_integer()) (std::string(key) == "bans" ? s.bans : s.yellows)[it.key()] = it.value().get<int>();
+  return s;
+}
+
+Json entryToJson(const SeasonRecord::Entry& e) {
+  return Json{{"competition", e.competitionId}, {"name", e.name}, {"reached", e.reached}, {"champion", e.champion},
+              {"position", e.position}};
+}
+
+SeasonRecord::Entry entryFromJson(const Json& j) {
+  return SeasonRecord::Entry{jstr(j, "competition"), jstr(j, "name"), jstr(j, "reached"), jstr(j, "champion"), jint(j, "position")};
+}
+
+Json recordToJson(const SeasonRecord& r) {
+  Json comps = Json::array(), others = Json::array();
+  for (const auto& e : r.competitions) comps.push_back(entryToJson(e));
+  for (const auto& e : r.otherLeagues) others.push_back(entryToJson(e));
+  return Json{{"season", r.season},
+              {"clubId", r.clubId},
+              {"leagueId", r.leagueId},
+              {"objective", r.objective},
+              {"objectiveMet", r.objectiveMet},
+              {"competitions", comps},
+              {"otherLeagues", others},
+              {"played", r.played},
+              {"won", r.won},
+              {"drawn", r.drawn},
+              {"lost", r.lost},
+              {"goalsFor", r.goalsFor},
+              {"goalsAgainst", r.goalsAgainst},
+              {"topScorerId", r.topScorerId},
+              {"topScorerName", r.topScorerName},
+              {"topScorerGoals", r.topScorerGoals}};
+}
+
+SeasonRecord recordFromJson(const Json& j) {
+  SeasonRecord r;
+  r.season = jstr(j, "season");
+  r.clubId = jstr(j, "clubId");
+  r.leagueId = jstr(j, "leagueId");
+  r.objective = jstr(j, "objective");
+  r.objectiveMet = jbool(j, "objectiveMet", false);
+  if (const Json* a = jarr(j, "competitions"))
+    for (const auto& e : *a) r.competitions.push_back(entryFromJson(e));
+  if (const Json* a = jarr(j, "otherLeagues"))
+    for (const auto& e : *a) r.otherLeagues.push_back(entryFromJson(e));
+  r.played = jint(j, "played");
+  r.won = jint(j, "won");
+  r.drawn = jint(j, "drawn");
+  r.lost = jint(j, "lost");
+  r.goalsFor = jint(j, "goalsFor");
+  r.goalsAgainst = jint(j, "goalsAgainst");
+  r.topScorerId = jstr(j, "topScorerId");
+  r.topScorerName = jstr(j, "topScorerName");
+  r.topScorerGoals = jint(j, "topScorerGoals");
+  return r;
+}
+
+// A save of version 1 had the league's fixtures only (none played: the
+// version had no matches). They become the league competition, with the
+// same dates and the same pairings; its name, rules and the cups are filled
+// when the career is opened with the database (career::completeLoad).
+void leagueFromV1(CareerSave& c, const Json& fixtures) {
+  comp::Competition L;
+  L.id = c.leagueId;
+  L.name = L.shortName = c.leagueId;
+  L.kind = "league";
+  L.seed = hashString(c.id + "|" + c.leagueId);
+  comp::Stage st;
+  st.kind = comp::StageKind::League;
+  st.name = "Fase única";
+  st.legs = 2;
+  st.drawn = true;
+  std::vector<std::string> clubs;
+  std::map<int, Date> roundDates;
+  for (const auto& f : fixtures) {
+    comp::Fixture fx;
+    fx.id = L.nextId++;
+    fx.stage = 0;
+    fx.group = 0;
+    fx.round = std::max(1, jint(f, "round", 1));
+    fx.date = Date::parse(jstr(f, "date")).value_or(c.seasonStart);
+    fx.home = jstr(f, "home");
+    fx.away = jstr(f, "away");
+    if (fx.home.empty() || fx.away.empty()) continue;
+    if (jbool(f, "played", false)) {
+      fx.played = true;
+      fx.hg = std::max(0, jint(f, "homeGoals", 0));
+      fx.ag = std::max(0, jint(f, "awayGoals", 0));
+    }
+    for (const std::string* id : {&fx.home, &fx.away})
+      if (std::find(clubs.begin(), clubs.end(), *id) == clubs.end()) clubs.push_back(*id);
+    roundDates.emplace(fx.round, fx.date);
+    L.fixtures.push_back(fx);
+  }
+  if (clubs.size() < 2) return;
+  for (const auto& [round, date] : roundDates) st.dates.push_back(date);
+  st.groups.push_back(clubs);
+  L.clubs = clubs;
+  L.stages.push_back(st);
+  c.competitions.push_back(std::move(L));
+}
+
+}  // namespace
 
 Json careerToJson(const CareerSave& c) {
   Json j = Json::object();
@@ -245,16 +372,20 @@ Json careerToJson(const CareerSave& c) {
   Json squad = Json::array();
   for (const auto& p : c.squad) squad.push_back(playerToJson(p));
   j["squad"] = squad;
-  Json fx = Json::array();
-  for (const auto& f : c.fixtures)
-    fx.push_back(Json{{"round", f.round}, {"date", f.date.iso()}, {"home", f.homeId}, {"away", f.awayId},
-                      {"played", f.played}, {"homeGoals", f.homeGoals}, {"awayGoals", f.awayGoals}});
-  j["fixtures"] = fx;
-  Json table = Json::array();
-  for (const auto& r : c.table)
-    table.push_back(Json{{"clubId", r.clubId}, {"played", r.played}, {"won", r.won}, {"drawn", r.drawn},
-                         {"lost", r.lost}, {"goalsFor", r.goalsFor}, {"goalsAgainst", r.goalsAgainst}, {"points", r.points}});
-  j["table"] = table;
+  j["seasonNumber"] = c.seasonNumber;
+  Json comps = Json::array();
+  for (const auto& k : c.competitions) comps.push_back(comp::toJson(k));
+  j["competitions"] = comps;
+  Json status = Json::array();
+  for (const auto& s : c.status) status.push_back(squadStatusToJson(s));
+  j["squadStatus"] = status;
+  Json history = Json::array();
+  for (const auto& r : c.history) history.push_back(recordToJson(r));
+  j["history"] = history;
+  j["lastOrder"] = c.lastOrder;
+  j["lastCupWinners"] = c.lastCupWinners;
+  j["boardConfidence"] = c.boardConfidence;
+  if (c.needsSetup) j["needsSetup"] = true;
   Json inbox = Json::array();
   for (const auto& m : c.inbox)
     inbox.push_back(Json{{"id", m.id}, {"date", m.date.iso()}, {"from", m.from}, {"category", m.category},
@@ -304,15 +435,32 @@ bool careerFromJson(const Json& j, CareerSave& c, std::string* err) {
         c.squad.push_back(std::move(p));
       }
     }
-  if (const Json* fx = jarr(j, "fixtures"))
-    for (const auto& f : *fx)
-      c.fixtures.push_back(Fixture{jint(f, "round", 1), Date::parse(jstr(f, "date")).value_or(c.seasonStart),
-                                   jstr(f, "home"), jstr(f, "away"), jbool(f, "played", false), jint(f, "homeGoals", 0),
-                                   jint(f, "awayGoals", 0)});
-  if (const Json* t = jarr(j, "table"))
-    for (const auto& r : *t)
-      c.table.push_back(StandingRow{jstr(r, "clubId"), jint(r, "played"), jint(r, "won"), jint(r, "drawn"),
-                                    jint(r, "lost"), jint(r, "goalsFor"), jint(r, "goalsAgainst"), jint(r, "points")});
+  c.seasonNumber = std::max(1, jint(j, "seasonNumber", 1));
+  if (const Json* comps = jarr(j, "competitions"))
+    for (const auto& kj : *comps) {
+      comp::Competition k;
+      std::string kerr;
+      if (comp::fromJson(kj, k, &kerr)) c.competitions.push_back(std::move(k));
+    }
+  if (c.competitions.empty())
+    if (const Json* fx = jarr(j, "v1Fixtures")) leagueFromV1(c, *fx);
+  if (const Json* st = jarr(j, "squadStatus"))
+    for (const auto& sj : *st) {
+      SquadStatus s = squadStatusFromJson(sj);
+      if (!s.playerId.empty()) c.status.push_back(std::move(s));
+    }
+  if (const Json* h = jarr(j, "history"))
+    for (const auto& r : *h) c.history.push_back(recordFromJson(r));
+  if (const Json* lo = jobj(j, "lastOrder"))
+    for (auto it = lo->begin(); it != lo->end(); ++it)
+      if (it.value().is_array())
+        for (const auto& id : it.value())
+          if (id.is_string()) c.lastOrder[it.key()].push_back(id.get<std::string>());
+  if (const Json* cw = jobj(j, "lastCupWinners"))
+    for (auto it = cw->begin(); it != cw->end(); ++it)
+      if (it.value().is_string()) c.lastCupWinners[it.key()] = it.value().get<std::string>();
+  c.boardConfidence = std::clamp(jint(j, "boardConfidence", 60), 0, 100);
+  c.needsSetup = jbool(j, "needsSetup", false) || c.competitions.size() < 2;
   if (const Json* in = jarr(j, "inbox"))
     for (const auto& m : *in)
       c.inbox.push_back(InboxMessage{jstr(m, "id"), Date::parse(jstr(m, "date")).value_or(c.currentDate),

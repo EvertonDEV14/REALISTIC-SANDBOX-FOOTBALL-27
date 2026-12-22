@@ -391,7 +391,7 @@ void Match::bringOn(int i, int bench) {
   p.info = in;
   p.sk = skillsFrom(p.info);
   p.topSpeed = 6.7f + 2.5f * p.sk.pace;
-  p.energy = 1.0f;
+  p.energy = cfg_.teams[static_cast<size_t>(p.team & 1)].freshness(in.id);
   p.yellows = 0;
   p.recover = p.touchCooldown = p.kickBuffer = 0.0f;
   p.kickPending = p.kickReleased = false;

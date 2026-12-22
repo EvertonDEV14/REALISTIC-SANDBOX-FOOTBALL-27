@@ -126,7 +126,7 @@ void Match::setupTeams() {
       p.topSpeed = 6.7f + 2.5f * p.sk.pace;
       if (p.keeper) p.topSpeed = std::min(p.topSpeed, 7.4f);
       p.body.height = p.info.heightCm > 0 ? static_cast<float>(p.info.heightCm) / 100.0f : 1.80f;
-      p.energy = 1.0f;
+      p.energy = sheet.freshness(p.info.id);
     }
     teams[t].bench = sheet.bench;
     teams[t].benchUsed.assign(sheet.bench.size(), false);

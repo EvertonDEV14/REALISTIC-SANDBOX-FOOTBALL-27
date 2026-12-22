@@ -25,6 +25,7 @@
 #include "matchday/MatchBuilder.hpp"
 #include "matchday/MatchHud.hpp"
 #include "matchday/MatchIntro.hpp"
+#include "matchday/MatchOutcome.hpp"
 #include "matchday/MatchSession.hpp"
 #include "matchday/TacticsDialog.hpp"
 #include "matchday/ViewOptions.hpp"
@@ -207,6 +208,10 @@ class MatchScreen : public Screen {
   void drawPause(App& app);
   void drawDiagnostics(App& app);
   void leaveMatch(App& app);
+  // A competition's match (a career): its result goes back once, at the end
+  // or when the match is left (the rest then simulated).
+  void reportResult(bool abandoned);
+  bool reported_ = false;
   // the team whose tactics the player changes (the home side when the
   // computer plays both)
   int tacticsTeam() const { return std::max(0, session_->match().config().humanTeam); }
@@ -521,7 +526,10 @@ void MatchScreen::updatePlay(App& app, float dt) {
   kickoffWhistled_ = m.phase() == Phase::Kickoff ? (kickoffWhistled_ || koReady) : false;
 
   if (stage_ == Stage::Play && m.phase() == Phase::HalfTime && m.phaseTime() > 2.5f) stage_ = Stage::HalfTime;
-  if (stage_ == Stage::Play && m.phase() == Phase::FullTime && m.phaseTime() > 3.0f) stage_ = Stage::FullTime;
+  if (stage_ == Stage::Play && m.phase() == Phase::FullTime && m.phaseTime() > 3.0f) {
+    stage_ = Stage::FullTime;
+    reportResult(false);
+  }
 
   session_->setPenaltyAimShown(prefs.hud.penaltyAim);  // (hidden, the aim still follows the mouse and the keys)
   session_->fillFrame(frame_, time_);
@@ -640,7 +648,24 @@ void MatchScreen::drawDiagnostics(App& app) {
 }
 
 void MatchScreen::leaveMatch(App& app) {
+  if (setup_->context.active()) {
+    app.confirm("Sair da partida",
+                "A partida será encerrada e o restante será simulado a partir do placar atual. O resultado conta na carreira.",
+                "Sair e simular", [this, &app] {
+                  reportResult(true);
+                  app.popUntil("career-hub");
+                }, true);
+    return;
+  }
   app.confirm("Sair da partida", "A partida será encerrada e o resultado não será registrado.", "Sair", [&app] { app.pop(); }, true);
+}
+
+void MatchScreen::reportResult(bool abandoned) {
+  if (reported_ || !setup_->context.onFinished || !session_) return;
+  reported_ = true;
+  MatchOutcome o = outcomeOf(session_->match(), abandoned && stage_ != Stage::FullTime);
+  if (o.abandoned && (stage_ == Stage::Intro || stage_ == Stage::Loading)) o.minute = 0;  // left before the kick-off
+  setup_->context.onFinished(o);
 }
 
 void MatchScreen::drawPause(App& app) {
@@ -785,6 +810,15 @@ void MatchScreen::frame(App& app) {
         app.openDialog(std::make_unique<CommandsDialog>());
       secondary.icon = Icon::Power;
       if (widgets::button(wid("sum.quit"), {panel.x, by, wQuit, 68}, "Sair da partida", secondary)) leaveMatch(app);
+    } else if (setup_->context.active()) {
+      // a career's match: its result is already recorded
+      WidgetId go = wid("sum.continue");
+      ui().setDefaultFocus(go);
+      primary.icon = Icon::ChevronRight;
+      if (widgets::button(go, {panel.x + panel.width - bw, by, bw, 68}, "Continuar", primary)) {
+        app.popUntil("career-hub");
+        return;
+      }
     } else {
       WidgetId again = wid("sum.again");
       ui().setDefaultFocus(again);

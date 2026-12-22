@@ -198,7 +198,8 @@ MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settin
   match::MatchConfig& cfg = b.config;
   for (int t = 0; t < 2; ++t) {
     const Club& c = *clubs[t];
-    cfg.teams[static_cast<size_t>(t)] = match::makeTeamSheet(db, c, sel[t]->kitId, sel[t]->lineup, sel[t]->keeperKitId);
+    cfg.teams[static_cast<size_t>(t)] =
+        match::makeTeamSheet(db, c, sel[t]->kitId, sel[t]->lineup, sel[t]->keeperKitId, &sel[t]->squad, &sel[t]->condition);
     const match::TeamSheet& sh = cfg.teams[static_cast<size_t>(t)];
     b.clubIds[static_cast<size_t>(t)] = c.id;
     b.names[static_cast<size_t>(t)] = c.name;

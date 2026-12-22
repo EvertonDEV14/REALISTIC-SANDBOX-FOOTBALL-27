@@ -3,44 +3,10 @@
 
 #include "TestFramework.hpp"
 #include "career/CareerStore.hpp"
-#include "career/Fixtures.hpp"
+#include "career/Season.hpp"
 #include "leagues/Database.hpp"
 
 using namespace rsf;
-
-TEST_CASE("calendário: turno e returno completos") {
-  std::vector<std::string> clubs;
-  for (int i = 0; i < 20; ++i) clubs.push_back("c" + std::to_string(i));
-  Date start{2026, 8, 21}, end{2027, 5, 30};
-  auto fx = generateDoubleRoundRobin(clubs, 7, start, end);
-  CHECK_EQ(fx.size(), static_cast<size_t>(380));
-  std::map<std::string, int> games, home;
-  std::set<std::string> pairs;
-  std::map<int, std::set<std::string>> perRound;
-  for (const auto& f : fx) {
-    CHECK(f.homeId != f.awayId);
-    games[f.homeId]++;
-    games[f.awayId]++;
-    home[f.homeId]++;
-    CHECK(pairs.insert(f.homeId + ">" + f.awayId).second);  // each ordered pair once
-    CHECK(perRound[f.round].insert(f.homeId).second);
-    CHECK(perRound[f.round].insert(f.awayId).second);
-    CHECK(!(f.date < start) && !(end < f.date));
-  }
-  for (const auto& c : clubs) {
-    CHECK_EQ(games[c], 38);
-    CHECK_EQ(home[c], 19);
-  }
-  CHECK_EQ(perRound.size(), static_cast<size_t>(38));
-  CHECK_EQ(fx.front().date.iso(), std::string("2026-08-21"));
-  // Rounds are in chronological order.
-  for (size_t i = 1; i < fx.size(); ++i)
-    if (fx[i].round > fx[i - 1].round) CHECK(fx[i - 1].date < fx[i].date);
-  // Odd number of clubs uses byes.
-  clubs.pop_back();
-  auto odd = generateDoubleRoundRobin(clubs, 1, start, end);
-  CHECK_EQ(odd.size(), static_cast<size_t>(19 * 18));
-}
 
 TEST_CASE("carreira: criação, salvamento e carregamento") {
   AppPaths paths;
@@ -55,17 +21,20 @@ TEST_CASE("carreira: criação, salvamento e carregamento") {
   CareerSave c;
   REQUIRE(createCareer(db, opt, c, &err));
   CHECK_EQ(c.leagueId, std::string("eng-premier-league"));
-  CHECK_EQ(c.fixtures.size(), static_cast<size_t>(380));
-  CHECK_EQ(c.clubFixtures().size(), static_cast<size_t>(38));
-  CHECK_EQ(c.table.size(), static_cast<size_t>(20));
+  REQUIRE(c.league() != nullptr);
+  CHECK_EQ(c.league()->fixtures.size(), static_cast<size_t>(380));
+  int leagueGames = 0;
+  for (const auto& m : career::clubMatches(c)) leagueGames += career::competitionOf(c, m)->kind == "league" ? 1 : 0;
+  CHECK_EQ(leagueGames, 38);
   CHECK(c.currentDate < c.seasonStart);
   CHECK_EQ(c.seasonStart.iso(), std::string("2026-08-21"));
   CHECK(c.unreadCount() >= 3);
-  CHECK(c.nextFixture() != nullptr);
+  CHECK(career::nextMatch(c).has_value());
   CHECK(!c.objective.empty());
   CHECK(c.finances.transferBudget > 0);
   CHECK_EQ(c.squad.size(), db.squad("eng-arsenal").size());
-  CHECK(c.clubPosition(db) >= 1);
+  CHECK(c.clubPosition() >= 1);
+  CHECK_EQ(c.status.size(), c.squad.size());
 
   CareerStore store(paths);
   REQUIRE(store.save(c, &err));
@@ -75,7 +44,8 @@ TEST_CASE("carreira: criação, salvamento e carregamento") {
   CHECK(store.latest().has_value());
   CareerSave loaded;
   REQUIRE(store.load(c.id, loaded, &err));
-  CHECK_EQ(loaded.fixtures.size(), c.fixtures.size());
+  REQUIRE(loaded.competitions.size() == c.competitions.size());
+  for (size_t k = 0; k < c.competitions.size(); ++k) CHECK(comp::toJson(loaded.competitions[k]) == comp::toJson(c.competitions[k]));
   CHECK_EQ(loaded.inbox.size(), c.inbox.size());
   CHECK_EQ(loaded.squad.size(), c.squad.size());
   CHECK_EQ(loaded.managerName, std::string("Treinador Teste"));

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <optional>
 
 #include "career/HubState.hpp"
 #include "core/Strings.hpp"
@@ -34,31 +35,31 @@ void panelTitle(Rectangle r, std::string_view title, float size = 46) {
               VAlign::Middle, size * 0.6f);
 }
 
-const Fixture* fixtureOn(const CareerSave& c, const Date& d) {
-  for (const auto& f : c.fixtures)
-    if (f.date == d && (f.homeId == c.clubId || f.awayId == c.clubId)) return &f;
-  return nullptr;
+std::optional<career::MatchRef> fixtureOn(const CareerSave& c, const Date& d) {
+  for (const career::MatchRef& m : career::clubMatches(c))
+    if (career::fixtureOf(c, m)->date == d) return m;
+  return std::nullopt;
 }
 
 void calendarPanel(App& app, State& s, Rectangle r) {
   bool focused = false;
-  if (dashPanel(wid("hub.c.calendar"), r, focused)) {
-    ui().cue(Cue::Error);
-    app.toast("Avançar no calendário ainda não está disponível na carreira. Para jogar uma partida, use a Partida Rápida.", ToastKind::Warning);
-  }
+  if (dashPanel(wid("hub.c.calendar"), r, focused)) advanceAction(app, s);
   const CareerSave& c = s.career;
-  // Title: disabled "advance" action with its stage badge.
-  drawTextBox("AVANÇAR", {r.x + 24, r.y + 12, 260, 56}, ts(Face::Display, 50, theme::textDisabled), HAlign::Left);
-  float tw = textWidth("AVANÇAR", ts(Face::Display, 50, WHITE));
-  drawIcon(Icon::Lock, {r.x + 24 + tw + 14, r.y + 26, 28, 28}, theme::textDisabled);
-  widgets::badge({r.x + 24 + tw + 54, r.y + 26, 150, 28}, "Indisponível", theme::panelLighter, theme::textSoft);
+  // Title: the action (advance; the match day; the end of the season)
+  const std::string title = advanceTitle(s);
+  const bool special = title != "AVANÇAR";
+  drawTextBox(title, {r.x + 24, r.y + 12, 520, 56}, ts(Face::Display, 50, special ? theme::lime : theme::text), HAlign::Left);
+  float tw = textWidth(title, ts(Face::Display, 50, WHITE));
+  drawIcon(special ? Icon::Ball : Icon::ChevronRight, {r.x + 24 + tw + 14, r.y + 26, 28, 28}, special ? theme::lime : theme::textSoft);
   const Date& today = c.currentDate;
   std::string month = utf8::upper(monthNamePt(today.month)) + " " + std::to_string(today.year);
   drawTextBox(month, {r.x + r.width - 424, r.y + 14, 400, 34}, ts(Face::Heading, 32, theme::text), HAlign::Right);
   std::string next = "Sem jogos marcados";
-  if (const Fixture* f = c.nextFixture()) {
+  if (career::seasonOver(c)) next = "Todas as competições terminaram";
+  else if (auto m = career::nextMatch(c)) {
+    const comp::Fixture* f = career::fixtureOf(c, *m);
     int days = f->date.toDays() - today.toDays();
-    next = days == 0 ? std::string("Jogo hoje") : str::fmt("Próximo jogo em %d dia(s)  •  %s", days, f->date.br().c_str());
+    next = days <= 0 ? std::string("Jogo hoje") : str::fmt("Próximo jogo em %d dia(s)  •  %s", days, f->date.br().c_str());
   }
   drawTextBox(next, {r.x + r.width - 524, r.y + 48, 500, 26}, ts(Face::Label, 21, theme::textMuted), HAlign::Right);
 
@@ -74,12 +75,16 @@ void calendarPanel(App& app, State& s, Rectangle r) {
     draw::rect({cell.x + (i == 0 ? 0 : 4), cell.y + 32, cell.width - (i == 0 ? 4 : 8), isToday ? 3.0f : 1.0f},
                isToday ? theme::text : Color{255, 255, 255, 50});
     drawTextBox(std::to_string(d.day), {cell.x + 14, cell.y + 38, 70, 52}, ts(Face::Display, 46, theme::text), HAlign::Left);
-    if (const Fixture* f = fixtureOn(c, d)) {
-      bool home = f->homeId == c.clubId;
-      const Club* opp = app.db().club(home ? f->awayId : f->homeId);
+    if (auto m = fixtureOn(c, d)) {
+      const comp::Fixture* f = career::fixtureOf(c, *m);
+      const comp::Competition* k = career::competitionOf(c, *m);
+      bool home = f->home == c.clubId;
+      const Club* opp = app.db().club(home ? f->away : f->home);
       if (opp) drawClubCrest(*opp, {cell.x + cell.width - 58, cell.y + 42, 44, 44});
-      drawTextBox(str::fmt("R%d  •  %s", f->round, home ? "CASA" : "FORA"), {cell.x + 14, cell.y + cellH - 36, cell.width - 20, 26},
-                  ts(Face::Heading, 20, theme::limeText), HAlign::Left, VAlign::Middle, 14);
+      std::string tag = f->played ? str::fmt("%d x %d", f->hg, f->ag) : std::string(home ? "CASA" : "FORA");
+      const std::string comp = k->kind == "league" ? str::fmt("R%d", f->round) : (k->kind == "cup" ? std::string("COPA") : std::string("INT"));
+      drawTextBox(comp + "  •  " + tag, {cell.x + 14, cell.y + cellH - 36, cell.width - 20, 26},
+                  ts(Face::Heading, 20, k->kind == "league" ? theme::limeText : theme::cyan), HAlign::Left, VAlign::Middle, 14);
     }
   }
 }
@@ -121,8 +126,9 @@ void notificationsPanel(State& s, Rectangle r) {
 void standingsPanel(App& app, State& s, Rectangle r) {
   bool focused = false;
   const Database& db = app.db();
-  auto table = s.career.sortedTable(db);
-  int pos = s.career.clubPosition(db);
+  const comp::Competition* lg = s.career.league();
+  std::vector<comp::Row> table = lg && !lg->stages.empty() ? shownTable(db, *lg, 0, 0) : std::vector<comp::Row>{};
+  int pos = s.career.clubPosition();
   if (dashPanel(wid("hub.c.table"), r, focused)) {
     ui().cue(Cue::Confirm);
     s.tab = CareerHubTab::Season;
@@ -138,18 +144,18 @@ void standingsPanel(App& app, State& s, Rectangle r) {
   int first = std::clamp(pos - 1 - rows / 2, 0, std::max(0, n - rows));
   float rowH = 48;
   for (int k = 0; k < rows; ++k) {
-    const StandingRow& row = table[static_cast<size_t>(first + k)];
+    const comp::Row& row = table[static_cast<size_t>(first + k)];
     Rectangle rr{r.x + 12, y + k * rowH, r.width - 24, rowH - 2};
-    bool mine = row.clubId == s.career.clubId;
+    bool mine = row.club == s.career.clubId;
     if (mine) {
       draw::rect(rr, Color{225, 242, 92, 30});
       draw::rect({rr.x, rr.y, 5, rr.height}, theme::lime);
     }
     draw::rect({rr.x, rr.y + rr.height, rr.width, 1}, Color{255, 255, 255, 20});
     drawTextBox(std::to_string(first + k + 1), {rr.x + 12, rr.y, 40, rr.height}, ts(Face::Heading, 26, theme::text), HAlign::Left);
-    const Club* c = db.club(row.clubId);
+    const Club* c = db.club(row.club);
     if (c) drawClubCrest(*c, {rr.x + 56, rr.y + 8, rr.height - 16, rr.height - 16});
-    drawTextBox(c ? c->name : row.clubId, {rr.x + 56 + rr.height, rr.y, rr.width - 56 - rr.height - 150, rr.height},
+    drawTextBox(c ? c->name : row.club, {rr.x + 56 + rr.height, rr.y, rr.width - 56 - rr.height - 150, rr.height},
                 ts(mine ? Face::BodyBold : Face::BodySemi, 24, mine ? theme::lime : theme::text), HAlign::Left, VAlign::Middle, 16);
     drawTextBox(std::to_string(row.played), {rr.x + rr.width - 138, rr.y, 50, rr.height}, ts(Face::Heading, 24, theme::text),
                 HAlign::Center);
@@ -161,16 +167,21 @@ void standingsPanel(App& app, State& s, Rectangle r) {
 void nextMatchPanel(App& app, State& s, Rectangle r) {
   const Database& db = app.db();
   const CareerSave& c = s.career;
-  const Fixture* f = c.nextFixture();
+  const auto ref = career::nextMatch(c);
+  const comp::Fixture* f = ref ? career::fixtureOf(c, *ref) : nullptr;
   Ui& u = ui();
   WidgetId id = wid("hub.c.next");
   bool focused = u.focusable(id, r);
   if (u.activated(id, r)) {
     u.cue(Cue::Confirm);
-    s.tab = CareerHubTab::Season;
-    auto list = c.clubFixtures();
-    for (size_t k = 0; k < list.size(); ++k)
-      if (list[k] == f) s.fixtureList.selected = static_cast<int>(k);
+    if (ref && career::matchToday(c)) {
+      advanceAction(app, s);  // the match day: play it or simulate it
+    } else {
+      s.tab = CareerHubTab::Season;
+      auto list = career::clubMatches(c);
+      for (size_t k = 0; k < list.size(); ++k)
+        if (ref && list[k].comp == ref->comp && list[k].fixture == ref->fixture) s.fixtureList.selected = static_cast<int>(k);
+    }
   }
   if (focused) draw::rect(draw::shrink(r, -8), theme::lime);
   draw::shadow(r, 4, 14, Color{0, 0, 0, 160});
@@ -182,26 +193,26 @@ void nextMatchPanel(App& app, State& s, Rectangle r) {
                 ts(Face::Heading, 30, theme::textSoft), HAlign::Center);
     return;
   }
-  const League* league = db.league(c.leagueId);
-  drawTextBox(str::fmt("%s  •  Rodada %d", league ? league->shortName.c_str() : c.leagueId.c_str(), f->round),
-              {r.x + r.width - 426, r.y + 20, 400, 30}, ts(Face::Label, 22, theme::textSoft), HAlign::Right);
-  const Club* home = db.club(f->homeId);
-  const Club* away = db.club(f->awayId);
+  drawTextBox(fixtureCaption(c, *ref), {r.x + r.width - 526, r.y + 20, 500, 30}, ts(Face::Label, 22, theme::textSoft), HAlign::Right,
+              VAlign::Middle, 15);
+  const Club* home = db.club(f->home);
+  const Club* away = db.club(f->away);
   float cs = 150, cy = r.y + 78;
   float hx = r.x + r.width * 0.25f, ax = r.x + r.width * 0.75f;
   if (home) drawClubCrest(*home, {hx - cs / 2, cy, cs, cs});
   if (away) drawClubCrest(*away, {ax - cs / 2, cy, cs, cs});
   drawTextBox("VS", {r.x + r.width / 2 - 80, cy + 30, 160, 90}, ts(Face::Display, 84, Color{150, 170, 210, 255}), HAlign::Center);
   auto clubName = [](const Club* c, const std::string& id) { return utf8::upper(c ? c->name : id); };
-  drawTextBox(clubName(home, f->homeId), {hx - 170, cy + cs + 10, 340, 40}, ts(Face::Heading, 34, theme::text), HAlign::Center,
+  drawTextBox(clubName(home, f->home), {hx - 170, cy + cs + 10, 340, 40}, ts(Face::Heading, 34, theme::text), HAlign::Center,
               VAlign::Middle, 20);
-  drawTextBox(clubName(away, f->awayId), {ax - 170, cy + cs + 10, 340, 40}, ts(Face::Heading, 34, theme::text), HAlign::Center,
+  drawTextBox(clubName(away, f->away), {ax - 170, cy + cs + 10, 340, 40}, ts(Face::Heading, 34, theme::text), HAlign::Center,
               VAlign::Middle, 20);
   // Bottom strip with date and venue.
   Rectangle strip{r.x + 26, r.y + r.height - 70, r.width - 52, 46};
   draw::rect(strip, Color{5, 8, 23, 200});
-  widgets::badge({strip.x + 10, strip.y + 9, 104, 28}, "Agenda", theme::lime, theme::textOnLime);
-  const Stadium* st = home ? db.stadium(home->stadiumId) : nullptr;
+  const bool today = career::matchToday(c).has_value();
+  widgets::badge({strip.x + 10, strip.y + 9, 104, 28}, today ? "Hoje" : "Agenda", theme::lime, theme::textOnLime);
+  const Stadium* st = !f->venue.empty() ? db.stadium(f->venue) : (home ? db.stadium(home->stadiumId) : nullptr);
   std::string info = f->date.longPt() + (st ? "  •  " + st->name : std::string());
   drawTextBox(info, {strip.x + 128, strip.y, strip.width - 140, strip.height}, ts(Face::BodySemi, 22, theme::text), HAlign::Left,
               VAlign::Middle, 15);

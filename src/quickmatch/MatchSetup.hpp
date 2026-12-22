@@ -1,4 +1,7 @@
 #pragma once
+#include <array>
+#include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -18,6 +21,51 @@ struct TeamSelection {
   std::string keeperKitId;       // goalkeeper kit (primary or secondary)
   bool keeperKitChosen = false;  // picked by the player (otherwise chosen automatically)
   Lineup lineup;
+  // A career's match (Etapa 3): the players the lineup is picked from (the
+  // career's squad without the injured and the suspended) instead of the
+  // database's, and their physical condition at kick-off (0..1 by player
+  // id; absent: fresh). Empty in a quick match.
+  std::vector<Player> squad;
+  std::map<std::string, float> condition;
+};
+
+// The squad a team picks its lineup from: the selection's own (a career),
+// else the club's in the database.
+const std::vector<Player>& squadOf(const Database& db, const TeamSelection& t);
+
+// What a match of a competition gives back when it ends (Etapa 3).
+struct MatchOutcome {
+  int homeGoals = 0, awayGoals = 0;
+  struct Goal {
+    int minute = 0;  // 1..90 (added time counted in its half's last minute)
+    bool home = true;
+    std::string playerId;
+    bool ownGoal = false, penalty = false;
+  };
+  std::vector<Goal> goals;
+  struct Card {
+    bool home = true;
+    std::string playerId;
+    int kind = 1;  // 1 yellow, 2 red, 3 second yellow
+  };
+  std::vector<Card> cards;
+  std::array<std::vector<std::string>, 2> played;  // who played for each side (starters and substitutes)
+  bool abandoned = false;  // left before the end
+  int minute = 90;         // the minute it was left
+};
+
+// A match of a competition (a career; later a tournament): its name in the
+// intro and on the scoreboard, the side the player cannot change and where
+// the result goes. Empty for a quick match (a friendly).
+struct MatchContext {
+  std::string competitionId;    // the replays' transition shows its mark
+  std::string competitionName;  // "Premier League 2026/27", "Copa Nacional"
+  std::string stageLabel;       // "Rodada 12", "Semifinal — jogo de volta"
+  int lockedSide = -1;          // the computer's side: its lineup is not edited
+  // called once when the match ends (or is left: abandoned); the match
+  // screen then only offers to continue
+  std::function<void(const MatchOutcome&)> onFinished;
+  bool active() const { return static_cast<bool>(onFinished); }
 };
 
 // Everything chosen before a match. Etapa 2 (match engine) starts from this.
@@ -30,6 +78,7 @@ struct MatchSetup {
   std::string weather = "clear";
   std::string timeOfDay = "night";
   int humanSide = 0;  // team controlled with keyboard + mouse: 0 home, 1 away, -1 none (CPU x CPU)
+  MatchContext context;  // a competition's match (empty: a friendly)
   // Clubs the kits/lineups were prepared for (to know when to rebuild them).
   std::string preparedHome, preparedAway;
 };

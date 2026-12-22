@@ -80,6 +80,7 @@ void Match::onGoal(int end) {
   g.penalty = penaltyInProgress && lastTouch == penaltyKicker && lastKicker == penaltyKicker;
   g.minute = displayMinute();
   g.added = clock_ > 45.0f * 60.0f ? static_cast<int>((clock_ - 45.0f * 60.0f) / 60.0f) + 1 : 0;
+  if (g.scorer >= 0) g.scorerId = players[g.scorer].info.id;
   if (g.scorer >= 0) g.scorerName = players[g.scorer].info.shortName.empty() ? players[g.scorer].info.name
                                                                              : players[g.scorer].info.shortName;
   if (g.assist >= 0) g.assistName = players[g.assist].info.shortName.empty() ? players[g.assist].info.name
@@ -186,6 +187,7 @@ void Match::giveCard(int player, int kind) {
   c.kind = kind;
   c.minute = displayMinute();
   c.name = p.info.shortName.empty() ? p.info.name : p.info.shortName;
+  c.playerId = p.info.id;
   stats.cards.push_back(c);
   if (kind == 1) stats.team[p.team].yellow++;
   else stats.team[p.team].red++;

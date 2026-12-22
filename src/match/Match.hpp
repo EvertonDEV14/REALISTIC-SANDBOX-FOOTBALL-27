@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include <array>
 #include <string>
 #include <vector>
@@ -32,6 +33,15 @@ struct TeamSheet {
   std::vector<FormationSlot> shape;
   std::vector<Player> starters;  // 11 players in formation slot order (slot 0 = goalkeeper)
   std::vector<Player> bench;
+  // Physical condition at kick-off (0..1 by player id: a career's squad,
+  // tired after the last matches); absent: fresh.
+  std::map<std::string, float> condition;
+  // The energy a player starts with (and comes on with): fresh = 1.
+  float freshness(const std::string& playerId) const {
+    auto it = condition.find(playerId);
+    if (it == condition.end()) return 1.0f;
+    return 0.55f + 0.45f * std::min(1.0f, std::max(0.0f, it->second));
+  }
 };
 
 struct MatchConfig {

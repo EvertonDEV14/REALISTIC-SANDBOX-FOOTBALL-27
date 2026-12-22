@@ -517,6 +517,19 @@ int roundCount(const Rules& r, int clubs) {
   return n;
 }
 
+std::vector<int> dateBlocks(const Rules& r, int clubs) {
+  std::vector<int> out;
+  if (!validate(r, clubs).empty()) return out;
+  if (r.format == Format::League) return std::vector<int>(static_cast<size_t>(roundRobinRounds(clubs, r.legs)), 1);
+  if (r.format == Format::GroupsKnockout) {
+    const std::vector<int> sizes = groupSizes(clubs, r.groups);
+    out.assign(static_cast<size_t>(roundRobinRounds(*std::max_element(sizes.begin(), sizes.end()), r.legs)), 1);
+  }
+  const int rounds = knockoutRounds(knockoutEntrants(r, clubs));
+  for (int k = 0; k < rounds; ++k) out.push_back(legsOfRound(r, k, rounds));
+  return out;
+}
+
 std::vector<Date> spreadDates(const Date& from, const Date& to, int count, const std::vector<int>& weekdays, int minGap) {
   std::vector<Date> out;
   if (count <= 0) return out;
@@ -770,81 +783,119 @@ std::string reachedLabel(const Competition& c, const std::string& club) {
   return "";
 }
 
+namespace {
+// expected goals: the attack against the other side's defence (and the
+// midfields), a little more at home
+double expectedGoals(const SideStrength& a, const SideStrength& b, double base) {
+  const double edge = 0.6 * (a.att - b.def) + 0.4 * (a.mid - b.mid);
+  return std::clamp(base * std::exp(0.05 * edge), 0.12, 4.8);
+}
+
+std::string pickScorer(const SideStrength& s, Rng& rng) {
+  double total = 0;
+  for (const auto& p : s.scorers) total += std::max(0.0f, p.second);
+  if (total <= 0) return "";
+  double x = rng.uniform() * total;
+  for (const auto& p : s.scorers) {
+    x -= std::max(0.0f, p.second);
+    if (x <= 0) return p.first;
+  }
+  return s.scorers.back().first;
+}
+
+// `count` goals of one side between two minutes (own goals and penalties among them)
+void addGoals(Result& r, int count, bool isHome, int from, int to, const SideStrength& home, const SideStrength& away, Rng& rng) {
+  for (int i = 0; i < count; ++i) {
+    GoalRecord g;
+    g.minute = rng.range(from, to);
+    g.home = isHome;
+    const double u = rng.uniform();
+    if (u < 0.035) {  // an own goal: one of the other side's players
+      g.ownGoal = true;
+      g.player = pickScorer(isHome ? away : home, rng);
+    } else {
+      g.penalty = u < 0.035 + 0.085;  // about one goal in twelve from the spot
+      const SideStrength& side = isHome ? home : away;
+      g.player = g.penalty && !side.penaltyTaker.empty() ? side.penaltyTaker : pickScorer(side, rng);
+    }
+    r.goals.push_back(g);
+  }
+}
+
+void sortGoals(Result& r) {
+  std::stable_sort(r.goals.begin(), r.goals.end(), [](const GoalRecord& a, const GoalRecord& b) { return a.minute < b.minute; });
+}
+}  // namespace
+
 Result simulateMatch(const SideStrength& home, const SideStrength& away, bool neutral, const Decider& d, const Rules& rules,
                      Rng& rng) {
   Result r;
-  // expected goals: the attack against the other side's defence (and the
-  // midfields), a little more at home
-  auto lambda = [](const SideStrength& a, const SideStrength& b, double base) {
-    const double edge = 0.6 * (a.att - b.def) + 0.4 * (a.mid - b.mid);
-    return std::clamp(base * std::exp(0.05 * edge), 0.12, 4.8);
-  };
-  const double lh = lambda(home, away, neutral ? 1.30 : 1.46), la = lambda(away, home, neutral ? 1.30 : 1.14);
-  auto scorer = [&](const SideStrength& s) -> std::string {
-    double total = 0;
-    for (const auto& p : s.scorers) total += std::max(0.0f, p.second);
-    if (total <= 0) return "";
-    double x = rng.uniform() * total;
-    for (const auto& p : s.scorers) {
-      x -= std::max(0.0f, p.second);
-      if (x <= 0) return p.first;
-    }
-    return s.scorers.back().first;
-  };
-  auto goals = [&](int count, bool isHome, int from, int to) {
-    for (int i = 0; i < count; ++i) {
-      GoalRecord g;
-      g.minute = rng.range(from, to);
-      g.home = isHome;
-      const double u = rng.uniform();
-      if (u < 0.035) {  // an own goal: one of the other side's players
-        g.ownGoal = true;
-        g.player = scorer(isHome ? away : home);
-      } else {
-        g.penalty = u < 0.035 + 0.09;
-        g.player = scorer(isHome ? home : away);
-      }
-      r.goals.push_back(g);
-    }
-  };
+  const double lh = expectedGoals(home, away, neutral ? 1.30 : 1.46), la = expectedGoals(away, home, neutral ? 1.30 : 1.14);
   r.hg = poisson(lh, rng);
   r.ag = poisson(la, rng);
-  goals(r.hg, true, 1, 90);
-  goals(r.ag, false, 1, 90);
-  if (d.needed) {
-    auto level = [&]() {
-      const int h = r.hg + d.firstHome, a = r.ag + d.firstAway;
-      if (h != a) return false;
-      return !(d.secondLeg && rules.awayGoals && d.firstHome != r.ag);
-    };
-    if (level() && rules.extraTime) {
-      r.extraTime = true;
-      const int eh = poisson(lh / 3.0, rng), ea = poisson(la / 3.0, rng);
-      goals(eh, true, 91, 120);
-      goals(ea, false, 91, 120);
-      r.hg += eh;
-      r.ag += ea;
-    }
-    if (level()) {
-      r.penalties = true;
-      const double ph = std::clamp(0.76 + 0.004 * (home.ovr - away.ovr), 0.65, 0.86);
-      const double pa = std::clamp(0.76 + 0.004 * (away.ovr - home.ovr), 0.65, 0.86);
-      int k = 0;
-      for (; k < 5; ++k) {
-        r.hp += rng.uniform() < ph ? 1 : 0;
-        if (r.hp > r.ap + (5 - k)) break;  // the visitors can no longer catch up
-        r.ap += rng.uniform() < pa ? 1 : 0;
-        if (r.ap > r.hp + (4 - k) || r.hp > r.ap + (4 - k)) break;
-      }
-      while (r.hp == r.ap && k < 40) {  // sudden death
-        r.hp += rng.uniform() < ph ? 1 : 0;
-        r.ap += rng.uniform() < pa ? 1 : 0;
-        ++k;
-      }
-      if (r.hp == r.ap) ++r.hp;
-    }
+  addGoals(r, r.hg, true, 1, 90, home, away, rng);
+  addGoals(r, r.ag, false, 1, 90, home, away, rng);
+  sortGoals(r);
+  return settle(r, home, away, neutral, d, rules, rng);
+}
+
+Result simulateFrom(const Result& sofar, int minute, const SideStrength& home, const SideStrength& away, bool neutral,
+                    const Decider& d, const Rules& rules, Rng& rng) {
+  Result r = sofar;
+  r.extraTime = r.penalties = false;
+  r.hp = r.ap = 0;
+  minute = std::clamp(minute, 0, 90);
+  if (minute < 90) {
+    const double left = (90.0 - minute) / 90.0;
+    const double lh = expectedGoals(home, away, neutral ? 1.30 : 1.46) * left;
+    const double la = expectedGoals(away, home, neutral ? 1.30 : 1.14) * left;
+    const int h = poisson(lh, rng), a = poisson(la, rng);
+    addGoals(r, h, true, minute + 1, 90, home, away, rng);
+    addGoals(r, a, false, minute + 1, 90, home, away, rng);
+    r.hg += h;
+    r.ag += a;
   }
-  std::stable_sort(r.goals.begin(), r.goals.end(), [](const GoalRecord& a, const GoalRecord& b) { return a.minute < b.minute; });
+  sortGoals(r);
+  return settle(r, home, away, neutral, d, rules, rng);
+}
+
+Result settle(const Result& regular, const SideStrength& home, const SideStrength& away, bool neutral, const Decider& d,
+              const Rules& rules, Rng& rng) {
+  Result r = regular;
+  if (!d.needed || r.extraTime || r.penalties) return r;
+  auto level = [&]() {
+    const int h = r.hg + d.firstHome, a = r.ag + d.firstAway;
+    if (h != a) return false;
+    return !(d.secondLeg && rules.awayGoals && d.firstHome != r.ag);
+  };
+  if (level() && rules.extraTime) {
+    r.extraTime = true;
+    const double lh = expectedGoals(home, away, neutral ? 1.30 : 1.46), la = expectedGoals(away, home, neutral ? 1.30 : 1.14);
+    const int eh = poisson(lh / 3.0, rng), ea = poisson(la / 3.0, rng);
+    addGoals(r, eh, true, 91, 120, home, away, rng);
+    addGoals(r, ea, false, 91, 120, home, away, rng);
+    r.hg += eh;
+    r.ag += ea;
+  }
+  if (level()) {
+    r.penalties = true;
+    const double ph = std::clamp(0.76 + 0.004 * (home.ovr - away.ovr), 0.65, 0.86);
+    const double pa = std::clamp(0.76 + 0.004 * (away.ovr - home.ovr), 0.65, 0.86);
+    int k = 0;
+    for (; k < 5; ++k) {
+      r.hp += rng.uniform() < ph ? 1 : 0;
+      if (r.hp > r.ap + (5 - k)) break;  // the visitors can no longer catch up
+      r.ap += rng.uniform() < pa ? 1 : 0;
+      if (r.ap > r.hp + (4 - k) || r.hp > r.ap + (4 - k)) break;
+    }
+    while (r.hp == r.ap && k < 40) {  // sudden death
+      r.hp += rng.uniform() < ph ? 1 : 0;
+      r.ap += rng.uniform() < pa ? 1 : 0;
+      ++k;
+    }
+    if (r.hp == r.ap) ++r.hp;
+  }
+  sortGoals(r);
   return r;
 }
 

@@ -34,15 +34,24 @@ class LineupScreen : public Screen {
       app.pop();
       return;
     }
-    widgets::header("Escalações", "Passo 5 de 5  \xE2\x80\xA2  Titulares, reservas e formação");
+    // a career's match: only the player's side is picked here
+    const int locked = m_->context.lockedSide;
+    if (locked == 0 || locked == 1) team_ = 1 - locked;
+    if (m_->context.active())
+      widgets::header("Escalação", m_->context.competitionName + "  \xE2\x80\xA2  " + m_->context.stageLabel);
+    else
+      widgets::header("Escalações", "Passo 5 de 5  \xE2\x80\xA2  Titulares, reservas e formação");
     std::vector<std::string> labels{"Mandante: " + home->name, "Visitante: " + away->name};
+    if (locked == 0 || locked == 1) labels = {(team_ == 0 ? "Mandante: " + home->name : "Visitante: " + away->name)};
     int before = team_;
-    widgets::tabs(wid("lu.tabs"), {theme::margin, 150, 1000, 64}, labels, team_);
+    int shown = locked == 0 || locked == 1 ? 0 : team_;
+    widgets::tabs(wid("lu.tabs"), {theme::margin, 150, 1000, 64}, labels, shown);
+    if (!(locked == 0 || locked == 1)) team_ = shown;
     if (before != team_) editor_.reset();
 
     const Club& club = team_ == 0 ? *home : *away;
     TeamSelection& t = team_ == 0 ? m_->home : m_->away;
-    const auto& squad = db.squad(club.id);
+    const auto& squad = squadOf(db, t);
     const Kit& kit = kitOrHome(club, t.kitId);
     const Kit& keeperKit = keeperKitOr(club, t.keeperKitId);
     LineupEditor::Result r = editor_.frame(app, squad, t.lineup, kit, keeperKit, club, db.universe().referenceDate, {64, 236, 1792, 764});
@@ -52,13 +61,20 @@ class LineupScreen : public Screen {
     bo.icon = Icon::ChevronRight;
     if (widgets::button(wid("lu.next"), {1606, 150, 250, 60}, "Pré-jogo", bo)) next(app);
 
-    widgets::hintBar({{Action::Confirm, editor_.picking() ? "Trocar com selecionado" : "Selecionar jogador"},
-                      {Action::Back, editor_.picking() ? "Cancelar troca" : "Voltar"},
-                      {Action::PrevTab, "Mandante"},
-                      {Action::NextTab, "Visitante"},
-                      {Action::Option, "Formação"},
-                      {Action::Special, "Reservas"},
-                      {Action::Menu, "Pré-jogo"}});
+    if (locked == 0 || locked == 1)  // a career's match: only the club's own lineup
+      widgets::hintBar({{Action::Confirm, editor_.picking() ? "Trocar com selecionado" : "Selecionar jogador"},
+                        {Action::Back, editor_.picking() ? "Cancelar troca" : "Voltar"},
+                        {Action::Option, "Formação"},
+                        {Action::Special, "Reservas"},
+                        {Action::Menu, "Pré-jogo"}});
+    else
+      widgets::hintBar({{Action::Confirm, editor_.picking() ? "Trocar com selecionado" : "Selecionar jogador"},
+                        {Action::Back, editor_.picking() ? "Cancelar troca" : "Voltar"},
+                        {Action::PrevTab, "Mandante"},
+                        {Action::NextTab, "Visitante"},
+                        {Action::Option, "Formação"},
+                        {Action::Special, "Reservas"},
+                        {Action::Menu, "Pré-jogo"}});
     if (r.message.size()) app.toast(r.message, ToastKind::Info);
     if (!u.interactive()) return;
     Input& in = u.in();

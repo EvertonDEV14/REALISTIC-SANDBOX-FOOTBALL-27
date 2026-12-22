@@ -22,7 +22,12 @@ std::string collectionLabel(const Database& db, const std::string& collection) {
   return l ? l->name : collection;
 }
 
+const std::vector<Player>& squadOf(const Database& db, const TeamSelection& t) {
+  return t.squad.empty() ? db.squad(t.clubId) : t.squad;
+}
+
 std::string competitionLabel(const Database& db, const MatchSetup& m) {
+  if (!m.context.competitionName.empty()) return m.context.competitionName;
   const Club* h = db.club(m.home.clubId);
   const Club* a = db.club(m.away.clubId);
   if (h && a && !h->leagueId.empty() && h->leagueId == a->leagueId) {
@@ -32,6 +37,7 @@ std::string competitionLabel(const Database& db, const MatchSetup& m) {
 }
 
 std::string competitionId(const Database& db, const MatchSetup& m) {
+  if (!m.context.competitionId.empty()) return m.context.competitionId;
   const Club* h = db.club(m.home.clubId);
   const Club* a = db.club(m.away.clubId);
   if (h && a && !h->leagueId.empty() && h->leagueId == a->leagueId && db.league(h->leagueId)) return h->leagueId;
@@ -148,13 +154,13 @@ void prepareMatchDefaults(const Database& db, MatchSetup& m, const Settings& pre
   if (m.preparedHome != h->id) {
     m.home.kitId = h->homeKit().id;
     m.home.keeperKitChosen = false;
-    m.home.lineup = autoLineup(db.squad(h->id), formationById("4-3-3"));
+    m.home.lineup = autoLineup(squadOf(db, m.home), formationById("4-3-3"));
     m.stadiumId = h->stadiumId;
   }
   if (m.preparedAway != a->id || m.preparedHome != h->id) {
     m.away.kitId = chooseAwayKit(*a, kitOrHome(*h, m.home.kitId));
     m.away.keeperKitChosen = false;
-    if (m.preparedAway != a->id) m.away.lineup = autoLineup(db.squad(a->id), formationById("4-3-3"));
+    if (m.preparedAway != a->id) m.away.lineup = autoLineup(squadOf(db, m.away), formationById("4-3-3"));
   }
   refreshKeeperKits(db, m);
   if (m.preparedHome.empty() && m.preparedAway.empty()) {

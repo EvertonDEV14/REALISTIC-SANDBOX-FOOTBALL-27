@@ -1,7 +1,9 @@
 #pragma once
+#include <map>
 #include <string>
 #include <vector>
 
+#include "competitions/Competition.hpp"
 #include "core/Date.hpp"
 #include "core/Json.hpp"
 #include "players/Player.hpp"
@@ -10,20 +12,6 @@
 namespace rsf {
 
 class Database;
-
-struct Fixture {
-  int round = 1;
-  Date date;
-  std::string homeId, awayId;
-  bool played = false;  // matches are played from Etapa 2 on
-  int homeGoals = 0, awayGoals = 0;
-};
-
-struct StandingRow {
-  std::string clubId;
-  int played = 0, won = 0, drawn = 0, lost = 0, goalsFor = 0, goalsAgainst = 0, points = 0;
-  int goalDifference() const { return goalsFor - goalsAgainst; }
-};
 
 struct InboxMessage {
   std::string id;
@@ -44,8 +32,40 @@ struct CareerFinances {
   double balance = 0;
 };
 
+// How a player of the managed squad is during the season (Etapa 3).
+struct SquadStatus {
+  std::string playerId;
+  int fitness = 100;      // physical condition 0..100: a match takes it down, the days rest it back
+  int injuryDays = 0;     // days out injured (0: fit)
+  std::string injury;     // what he has
+  std::map<std::string, int> bans;     // competition id -> matches suspended
+  std::map<std::string, int> yellows;  // competition id -> yellow cards towards a ban
+  // this season, all competitions
+  int apps = 0, goals = 0, yellowCards = 0, redCards = 0;
+  int morale = 70;  // 0..100
+};
+
+// A season of the career, for the history.
+struct SeasonRecord {
+  std::string season;
+  std::string clubId, leagueId;
+  std::string objective;
+  bool objectiveMet = false;
+  struct Entry {
+    std::string competitionId, name;
+    std::string reached;   // "Campeão", "3º lugar", "Semifinal"... (the club's)
+    std::string champion;  // club id
+    int position = 0;      // a league: the club's final place
+  };
+  std::vector<Entry> competitions;  // the club's competitions
+  std::vector<Entry> otherLeagues;  // the other leagues of the universe (their champions)
+  int played = 0, won = 0, drawn = 0, lost = 0, goalsFor = 0, goalsAgainst = 0;  // all competitions
+  std::string topScorerId, topScorerName;
+  int topScorerGoals = 0;
+};
+
 struct CareerSave {
-  int saveVersion = 1;
+  int saveVersion = 2;
   std::string gameVersion;
   std::string id;
   std::string name;  // save name shown in the load list
@@ -61,16 +81,26 @@ struct CareerSave {
   std::string objective;
   std::string formationId = "4-3-3";
   std::vector<Player> squad;  // the managed club's squad (career copy)
-  std::vector<Fixture> fixtures;
-  std::vector<StandingRow> table;
   std::vector<InboxMessage> inbox;
   CareerFinances finances;
+  // ---- Etapa 3: the playable season (save version 2) ----
+  int seasonNumber = 1;
+  std::vector<comp::Competition> competitions;  // this season's: the club's league first, then its cups
+  std::vector<SquadStatus> status;              // the managed squad's condition, injuries, bans, numbers
+  std::vector<SeasonRecord> history;            // the seasons already over
+  // the final tables of the season before (league id -> clubs, first to
+  // last) and the national cup winners (country -> club): the next
+  // international cup comes from them
+  std::map<std::string, std::vector<std::string>> lastOrder;
+  std::map<std::string, std::string> lastCupWinners;
+  int boardConfidence = 60;  // 0..100
+  bool needsSetup = false;   // a save of version 1: its cups are created when it is opened
 
   int unreadCount() const;
-  const Fixture* nextFixture() const;                       // first unplayed fixture of the club
-  std::vector<const Fixture*> clubFixtures() const;         // fixtures of the managed club
-  std::vector<StandingRow> sortedTable(const Database& db) const;
-  int clubPosition(const Database& db) const;               // 1-based
+  const comp::Competition* competition(const std::string& id) const;
+  comp::Competition* competition(const std::string& id);
+  const comp::Competition* league() const;  // the club's league this season
+  int clubPosition() const;                 // 1-based place in its league (0: no league)
 };
 
 struct NewCareerOptions {
@@ -81,9 +111,9 @@ struct NewCareerOptions {
   int boardStrictness = 2;
 };
 
-// Builds a new career at the start of the club's league season: generated
-// calendar (double round robin, not the official fixture list), empty table,
-// welcome messages and estimated budgets.
+// Builds a new career at the start of the club's league season: its
+// competitions and their generated calendar (not the official fixture
+// list), welcome messages and estimated budgets.
 bool createCareer(const Database& db, const NewCareerOptions& opt, CareerSave& out, std::string* err);
 
 // Objective given by the board from the club's strength rank inside the league.
