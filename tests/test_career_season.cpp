@@ -451,15 +451,23 @@ TEST_CASE("carreira: partida 3D completa (CPU x CPU) com o elenco da carreira â€
   const std::string strikerId = m.players[static_cast<size_t>(striker)].info.id;
   const std::string bookedId = m.players[static_cast<size_t>(booked)].info.id;
   bool scoredSet = false, bookedSet = false;
-  int steps = 0;
+  int steps = 0, strikes = 0, scoreAtStrike = -1;
   while (m.phase() != match::Phase::FullTime && steps < 400000) {
     m.step();
     ++steps;
     // the half-time screen: the second half starts when the player goes on
     if (m.phase() == match::Phase::HalfTime && m.phaseTime() > 2.0f) m.continueAfterBreak();
-    if (!scoredSet && m.half() == 1 && m.displayMinute() >= 20 && m.phase() == match::Phase::GoalPause) scoredSet = true;  // the CPU's own
-    if (!scoredSet && m.half() == 1 && m.displayMinute() >= 20 && m.phase() == match::Phase::Play)
-      scoredSet = match::MatchAccess::strikeToScore(m, striker);
+    // the strike, again until it goes in (the keeper of the day can save one:
+    // the calendar, and so the opponent, changes with each career)
+    if (!scoredSet && scoreAtStrike >= 0 && m.teams[team].score > scoreAtStrike) scoredSet = true;
+    if (!scoredSet && strikes < 10 && m.displayMinute() >= 20 && m.displayMinute() < 80 && m.phase() == match::Phase::Play &&
+        !m.shotInFlight) {
+      const int s0 = m.teams[team].score;
+      if (match::MatchAccess::strikeToScore(m, striker)) {
+        ++strikes;
+        scoreAtStrike = s0;
+      }
+    }
     if (!bookedSet && m.half() == 2 && m.displayMinute() >= 60 && m.phase() == match::Phase::Play &&
         m.players[static_cast<size_t>(booked)].active) {
       match::MatchAccess::book(m, booked, 1, 1 - team, m.players[static_cast<size_t>(booked)].body.pos);

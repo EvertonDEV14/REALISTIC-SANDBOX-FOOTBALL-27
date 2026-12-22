@@ -5,6 +5,12 @@
 #include <cmath>
 #include <set>
 
+#include "career/Market.hpp"
+#include "career/News.hpp"
+#include "career/Press.hpp"
+#include "career/Sponsors.hpp"
+#include "career/Training.hpp"
+#include "career/World.hpp"
 #include "core/Random.hpp"
 #include "core/Strings.hpp"
 #include "leagues/Database.hpp"
@@ -122,17 +128,24 @@ class Strengths {
           ++n;
         }
       const int pen = n ? static_cast<int>(std::lround((100.0f - sum / n) / 8.0f)) : 0;
-      s.att -= pen;
-      s.mid -= pen;
-      s.def -= pen;
-      s.ovr -= pen;
+      // the squad's mood, its understanding of the system and the match's preparation (item 2.3)
+      std::vector<std::string> xiIds;
+      for (int idx : l.starters)
+        if (idx >= 0 && idx < static_cast<int>(squad.size())) xiIds.push_back(squad[static_cast<size_t>(idx)].id);
+      std::string key;
+      if (auto m = matchToday(c_)) key = matchKey(c_, *m);
+      const int edge = trainingEdge(c_, xiIds, key) - pen;
+      s.att += edge;
+      s.mid += edge;
+      s.def += edge;
+      s.ovr += edge;
       if (xi) *xi = l;
       if (squadOut) *squadOut = std::move(squad);
       return s;
     }
     auto it = cache_.find(club);
     if (it != cache_.end()) return it->second;
-    return cache_[club] = strengthOf(db_.squad(club), "4-3-3", nullptr);
+    return cache_[club] = strengthOf(clubSquad(db_, c_, club), "4-3-3", nullptr);
   }
 
  private:
@@ -207,25 +220,29 @@ std::vector<Date> planCup(const std::vector<int>& blocks, int from, int to, cons
 // ---------------------------------------------------------------------------
 // The competitions
 // ---------------------------------------------------------------------------
-std::vector<std::string> byStrength(const Database& db, std::vector<std::string> clubs) {
+std::vector<std::string> byStrength(const Database& db, const CareerSave& c, std::vector<std::string> clubs) {
   std::map<std::string, int> ovr;
-  for (const auto& id : clubs) ovr[id] = clubStrength(db.squad(id)).ovr;
+  for (const auto& id : clubs) {
+    const std::vector<Player> sq = clubSquad(db, c, id);
+    ovr[id] = sq.empty() ? 0 : clubStrength(sq).ovr;
+  }
   std::stable_sort(clubs.begin(), clubs.end(), [&](const std::string& a, const std::string& b) { return ovr[a] > ovr[b]; });
   return clubs;
 }
 
 // The clubs of a league, in the order of its last table (when there is one),
 // else by squad strength.
-std::vector<std::string> leagueOrder(const Database& db, const League& l, const std::map<std::string, std::vector<std::string>>& order) {
+std::vector<std::string> leagueOrder(const Database& db, const CareerSave& c, const League& l,
+                                     const std::map<std::string, std::vector<std::string>>& order) {
   auto it = order.find(l.id);
-  if (it == order.end()) return byStrength(db, l.clubs);
+  if (it == order.end()) return byStrength(db, c, l.clubs);
   std::vector<std::string> out;
   for (const auto& id : it->second)
     if (std::find(l.clubs.begin(), l.clubs.end(), id) != l.clubs.end()) out.push_back(id);
   std::vector<std::string> rest;
   for (const auto& id : l.clubs)
     if (std::find(out.begin(), out.end(), id) == out.end()) rest.push_back(id);
-  for (const auto& id : byStrength(db, rest)) out.push_back(id);
+  for (const auto& id : byStrength(db, c, rest)) out.push_back(id);
   return out;
 }
 
@@ -270,19 +287,7 @@ std::string clubName(const Database& db, const std::string& id) {
 }
 
 void post(CareerSave& c, const std::string& from, const std::string& category, const std::string& subject, const std::string& body) {
-  InboxMessage m;
-  m.id = str::fmt("msg-%s-%zu", c.currentDate.iso().c_str(), c.inbox.size());
-  m.date = c.currentDate;
-  m.from = from;
-  m.category = category;
-  m.subject = subject;
-  m.body = body;
-  c.inbox.push_back(std::move(m));
-  // the oldest messages already read go first when the box is full
-  constexpr size_t kMax = 400;
-  for (size_t i = 0; c.inbox.size() > kMax && i < c.inbox.size();)
-    if (c.inbox[i].read) c.inbox.erase(c.inbox.begin() + static_cast<std::ptrdiff_t>(i));
-    else ++i;
+  mail(c, from, category, subject, body);
 }
 
 // ---------------------------------------------------------------------------
@@ -323,7 +328,7 @@ void boardAfter(CareerSave& c, bool won, bool drawn, int myOvr, int theirOvr) {
 // the minutes in the legs, the goals, the injuries.
 void applyToSquad(const Database& db, CareerSave& c, const comp::Competition& comp, const comp::Fixture& f,
                   const comp::Result& r, const std::vector<std::string>& played, const std::vector<PlayedMatch::Card>& cards,
-                  bool injuries, Rng& rng, std::vector<std::string>& notes) {
+                  bool injuries, Rng& rng, std::vector<std::string>& notes, std::vector<std::string>* injured) {
   const bool home = f.home == c.clubId;
   // the bans of this competition are served by this match
   for (SquadStatus& s : c.status) {
@@ -382,6 +387,8 @@ void applyToSquad(const Database& db, CareerSave& c, const comp::Competition& co
       post(c, "Departamento médico", "staff", "Lesão: " + name,
            name + " sofreu " + s.injury + " no jogo contra o " + clubName(db, home ? f.away : f.home) + ". Previsão de retorno: " +
                c.currentDate.addDays(s.injuryDays).br() + ".");
+      newsOfInjury(db, c, id, s.injury, s.injuryDays);
+      if (injured) injured->push_back(id);
     }
 }
 
@@ -438,12 +445,14 @@ DayPlay playOthers(const Database& /*db*/, CareerSave& c, Strengths& st) {
 struct CupWatch {
   std::map<std::string, int> stage;  // competition -> its current stage
   std::map<std::string, bool> alive;
+  std::set<std::string> finished;
 };
 CupWatch watch(const CareerSave& c) {
   CupWatch w;
   for (const comp::Competition& k : c.competitions) {
     w.stage[k.id] = comp::currentStage(k);
     w.alive[k.id] = comp::takesPart(k, c.clubId) && comp::alive(k, c.clubId);
+    if (k.finished) w.finished.insert(k.id);
   }
   return w;
 }
@@ -459,6 +468,7 @@ void announce(const Database& db, CareerSave& c, const CupWatch& before) {
            "O " + clubName(db, c.clubId) + " está fora da " + k.name + " (" + comp::reachedLabel(k, c.clubId) +
                "). A diretoria espera uma reação nas outras competições.");
       c.boardConfidence = std::max(0, c.boardConfidence - 3);
+      newsOfElimination(db, c, k);
     }
     if (isAlive && before.stage.count(k.id) && before.stage.at(k.id) != stage && stage < static_cast<int>(k.stages.size())) {
       const comp::Stage& s = k.stages[static_cast<size_t>(stage)];
@@ -476,6 +486,7 @@ void announce(const Database& db, CareerSave& c, const CupWatch& before) {
                 body += "\n• " + matchLabel(k, f) + ": " + f.date.longPt() + (f.home == c.clubId ? " (em casa)" : " (fora)");
           }
           post(c, k.shortName, "calendar", k.shortName + ": " + s.name, body);
+          newsOfDraw(db, c, k, s.name, t.bye() ? std::string() : (t.a == c.clubId ? t.b : t.a));
         }
       }
     }
@@ -483,12 +494,41 @@ void announce(const Database& db, CareerSave& c, const CupWatch& before) {
       post(c, "Diretoria", "board", "Campeão: " + k.name,
            "Parabéns! O " + clubName(db, c.clubId) + " é campeão da " + k.name + ". A diretoria e a torcida comemoram o título.");
       c.boardConfidence = std::min(100, c.boardConfidence + 15);
+      c.press.fanSupport = std::min(100, c.press.fanSupport + 12);
+      c.press.special.push_back("title:" + k.id);
     }
+    if (k.finished && !before.finished.count(k.id)) newsOfChampion(db, c, k);
   }
-  if (const comp::Competition* lg = c.league())
-    if (lg->finished && before.stage.count(lg->id) && !before.alive.empty()) {
-      // nothing here: the league's end is in the season review
-    }
+  for (comp::Competition& k : c.competitions) {
+    if (k.kind != "league" || !k.finished || before.finished.count(k.id)) continue;
+    newsOfChampion(db, c, k);
+    if (k.champion != c.clubId) continue;
+    post(c, "Diretoria", "board", "Campeão: " + k.name,
+         "Parabéns! O " + clubName(db, c.clubId) + " é campeão da " + k.name + ". A diretoria e a torcida comemoram o título.");
+    c.boardConfidence = std::min(100, c.boardConfidence + 15);
+    c.press.fanSupport = std::min(100, c.press.fanSupport + 12);
+    c.press.special.push_back("title:" + k.id);
+  }
+}
+
+// The end of a day of the career: the market, the sponsors, the week's money.
+void endOfDay(const Database& db, CareerSave& c) {
+  marketDay(db, c);
+  sponsorDay(db, c);
+  if (c.currentDate.weekday() == 6) c.finances.balance += c.finances.incomeWeekly - c.finances.wagesWeekly;  // Sunday
+}
+
+// The strength rank of the club in its league with the squads of the career.
+int careerStrengthRank(const Database& db, const CareerSave& c, int* clubs) {
+  const League* l = db.league(c.leagueId);
+  if (!l) return 1;
+  SquadCache squads(db, c);
+  const int mine = squads.overall(c.clubId);
+  int rank = 1;
+  for (const std::string& id : l->clubs)
+    if (id != c.clubId && squads.overall(id) > mine) ++rank;
+  if (clubs) *clubs = static_cast<int>(l->clubs.size());
+  return rank;
 }
 
 }  // namespace
@@ -501,7 +541,7 @@ comp::SideStrength sideStrength(const std::vector<Player>& squad, const std::str
 }
 
 std::vector<Player> squadFor(const Database& db, const CareerSave& c, const std::string& clubId, const std::string& competitionId) {
-  if (clubId != c.clubId) return db.squad(clubId);
+  if (clubId != c.clubId) return clubSquad(db, c, clubId);
   std::vector<Player> out;
   std::vector<const Player*> tired;
   for (const Player& p : c.squad) {
@@ -582,7 +622,9 @@ std::map<std::string, std::vector<std::string>> internationalQualifiers(const Da
   for (const auto& [leagueId, quota] : internationalQuotas(db)) {
     const League* l = db.league(leagueId);
     if (!l) continue;
-    std::vector<std::string> ranked = leagueOrder(db, *l, order);
+    // without a table, the clubs by the strength of their original squads
+    static const CareerSave kNoCareer;
+    std::vector<std::string> ranked = leagueOrder(db, kNoCareer, *l, order);
     std::vector<std::string> q(ranked.begin(), ranked.begin() + std::min<std::ptrdiff_t>(quota, static_cast<std::ptrdiff_t>(ranked.size())));
     // the national cup winner goes in, in place of the last one of the league
     auto cw = cupWinners.find(l->country);
@@ -607,7 +649,7 @@ bool setupSeason(const Database& db, CareerSave& c, std::string* err) {
   if (!lg) {
     comp::Competition L;
     fillLeague(*league, c, L, countryQuota(quotas, league->id));
-    L.clubs = leagueOrder(db, *league, c.lastOrder);
+    L.clubs = leagueOrder(db, c, *league, c.lastOrder);
     const int n = comp::roundCount(L.rules, static_cast<int>(L.clubs.size()));
     // the weekends of the season (the first round on the first one)
     const std::vector<Date> dates = comp::spreadDates(c.seasonStart, c.seasonEnd, n, {5, 6}, 5);
@@ -640,7 +682,7 @@ bool setupSeason(const Database& db, CareerSave& c, std::string* err) {
     std::vector<std::string> clubs;
     for (const auto& [lid, q] : internationalQualifiers(db, c.lastOrder, c.lastCupWinners))
       for (const auto& id : q) clubs.push_back(id);
-    clubs = byStrength(db, clubs);
+    clubs = byStrength(db, c, clubs);
     for (const auto& id : clubs) {
       const Club* cl = db.club(id);
       I.countries.push_back(cl ? cl->country : "");
@@ -688,7 +730,7 @@ bool setupSeason(const Database& db, CareerSave& c, std::string* err) {
     N.secondary = Rgb{18, 54, 40};
     N.trophy = 1;
     N.seed = mix(hashString(c.id), hashString(std::string(kNationalCupId) + "|" + c.season));
-    N.clubs = leagueOrder(db, *league, c.lastOrder);
+    N.clubs = leagueOrder(db, c, *league, c.lastOrder);
     N.rules.format = comp::Format::Knockout;
     // two legs in Brazil (and a final of two legs); one match elsewhere, the
     // final at the country's biggest stadium
@@ -717,6 +759,17 @@ void completeLoad(const Database& db, CareerSave& c) {
     setupSeason(db, c, &err);
   }
   for (const Player& p : c.squad) statusOf(c, p.id);
+  prepareCareerWorld(db, c);
+}
+
+void prepareCareerWorld(const Database& db, CareerSave& c) {
+  ensureSquadContracts(db, c);
+  if (c.world.budgets.empty()) marketSeasonStart(db, c);
+  ensureSponsors(db, c);
+  for (const Player& p : c.squad) {
+    SquadStatus& s = statusOf(c, p.id);
+    if (s.training.ovrAtSeasonStart == 0) s.training.ovrAtSeasonStart = p.overall();
+  }
 }
 
 std::vector<std::string> calendarClashes(const CareerSave& c, int minRest) {
@@ -811,29 +864,29 @@ const SquadStatus* findStatus(const CareerSave& c, const std::string& playerId) 
 
 AdvanceReport advance(const Database& db, CareerSave& c, int maxDays) {
   AdvanceReport rep;
-  Strengths st(db, c);
   for (int i = 0; i < maxDays; ++i) {
     if (matchToday(c)) {
       rep.stop = StopReason::MatchDay;
       return rep;
     }
     const CupWatch before = watch(c);
-    // today ends: its other matches are played
+    const TableWatch table = tableWatch(c);
+    // today ends: its other matches are played (the squads of the day: the
+    // market moves players between the days)
+    Strengths st(db, c);
     DayPlay dp = playOthers(db, c, st);
     if (!dp.matches.empty()) rep.results.push_back({c.currentDate, dp.matches});
     announce(db, c, before);
+    if (!dp.matches.empty()) newsOfDay(db, c, dp.matches, table);
     if (seasonOver(c)) {
       rep.stop = StopReason::SeasonOver;
       return rep;
     }
-    // a new day: the squad rests, injuries heal
+    endOfDay(db, c);
+    // a new day: injuries heal, the squad trains (and rests)
     c.currentDate = c.currentDate.addDays(1);
     ++rep.days;
     for (SquadStatus& s : c.status) {
-      int stamina = 70;
-      for (const Player& p : c.squad)
-        if (p.id == s.playerId) stamina = p.attributes.get(Attr::Stamina);
-      s.fitness = std::min(100, s.fitness + 6 + stamina / 25);
       if (s.injuryDays > 0 && --s.injuryDays == 0) {
         std::string name = s.playerId;
         for (const Player& p : c.squad)
@@ -843,6 +896,7 @@ AdvanceReport advance(const Database& db, CareerSave& c, int maxDays) {
         s.fitness = std::min(s.fitness, 75);
       }
     }
+    trainingDay(db, c);
   }
   rep.stop = matchToday(c) ? StopReason::MatchDay : StopReason::Limit;
   return rep;
@@ -861,8 +915,10 @@ std::optional<MatchReport> finishMyMatch(const Database& db, CareerSave& c, cons
   rep.result = r;
   rep.simulatedDecider = simulatedDecider;
   const CupWatch before = watch(c);
+  const TableWatch table = tableWatch(c);
   if (!comp::record(k, f.id, r, err)) return std::nullopt;
-  applyToSquad(db, c, k, f, r, played, cards, injuries, rng, rep.notes);
+  applyToSquad(db, c, k, f, r, played, cards, injuries, rng, rep.notes, &rep.injured);
+  rep.cards = cards;
   const bool home = f.home == c.clubId;
   const int mine = home ? r.hg : r.ag, theirs = home ? r.ag : r.hg;
   bool won = mine > theirs, drawn = mine == theirs;
@@ -870,10 +926,16 @@ std::optional<MatchReport> finishMyMatch(const Database& db, CareerSave& c, cons
     won = home ? r.hp > r.ap : r.ap > r.hp;
     drawn = false;
   }
+  moraleAfterMatch(c, played, won, drawn);
   Strengths st(db, c);
   boardAfter(c, won, drawn, st.get(c.clubId, k.id).ovr, st.get(home ? f.away : f.home, k.id).ovr);
   rep.others = playOthers(db, c, st).matches;
   announce(db, c, before);
+  newsOfMyMatch(db, c, rep);
+  newsOfDay(db, c, rep.others, table);
+  pressAfterMatch(db, c, ref);
+  c.training.prepared = 0;
+  c.training.preparedFor.clear();
   return rep;
 }
 
@@ -1026,7 +1088,7 @@ bool startNextSeason(const Database& db, CareerSave& c, std::string* err) {
     comp::Competition L;
     fillLeague(l, c, L, 0);
     L.seed = mix(hashString(c.id), hashString(l.id + "|" + c.season + "|sim"));
-    L.clubs = leagueOrder(db, l, c.lastOrder);
+    L.clubs = leagueOrder(db, c, l, c.lastOrder);
     if (!comp::start(L, {})) continue;
     Strengths st(db, c);
     Rng rng(L.seed);
@@ -1065,21 +1127,24 @@ bool startNextSeason(const Database& db, CareerSave& c, std::string* err) {
   if (c.boardConfidence < 25) verdict += "\n\nA diretoria está insatisfeita e espera uma reação imediata na próxima temporada.";
   post(c, "Diretoria", "board", "Balanço da temporada " + c.season, verdict);
 
-  // the squad: a season older (the young improve, the veterans decline)
-  for (Player& p : c.squad) {
-    const int age = p.age(c.seasonEnd).value_or(26);
-    Rng rng(mix(hashString(p.id), static_cast<uint64_t>(c.seasonNumber)));
-    int delta = 0;
-    if (age <= 21) delta = rng.range(1, 4);
-    else if (age <= 24) delta = rng.range(0, 3);
-    else if (age <= 28) delta = rng.range(0, 1);
-    else if (age <= 31) delta = rng.range(-1, 0);
-    else if (age <= 33) delta = rng.range(-2, -1);
-    else delta = rng.range(-4, -2);
-    if (delta > 0) delta = std::min(delta, std::max(0, p.potential - p.overall()));
-    if (delta != 0)
-      for (int a = 0; a < kAttrCount; ++a) p.attributes.set(attrAt(a), p.attributes.get(attrAt(a)) + delta);
-    if (p.potential < p.overall()) p.potential = p.overall();
+  // the squad: a season older (the veterans decline; the young grew with
+  // the training of the season, see Training.cpp)
+  trainingSeasonEnd(c);
+  // the market and the universe: the loans end, contracts end, the players
+  // of the other clubs grow or decline, veterans retire, the youth teams
+  // promote their players; the sponsors pay what is left
+  std::vector<std::string> moves = marketSeasonEnd(db, c);
+  for (const std::string& line : worldSeasonEnd(db, c)) moves.push_back(line);
+  const std::vector<std::string> sponsorLines = sponsorSeasonEnd(db, c);
+  if (!moves.empty()) {
+    std::string body = "Mudanças no elenco ao fim da temporada " + c.season + ":";
+    for (const std::string& line : moves) body += "\n• " + line;
+    post(c, "Diretor de futebol", "board", "Fim de temporada: o elenco", body);
+  }
+  if (!sponsorLines.empty()) {
+    std::string body;
+    for (const std::string& line : sponsorLines) body += (body.empty() ? "" : "\n") + line;
+    post(c, "Departamento comercial", "board", "Patrocínios: balanço da temporada", body);
   }
   for (SquadStatus& s : c.status) {
     s.apps = s.goals = s.yellowCards = s.redCards = 0;
@@ -1093,9 +1158,22 @@ bool startNextSeason(const Database& db, CareerSave& c, std::string* err) {
   c.seasonEnd = addYears(c.seasonEnd, 1);
   ++c.seasonNumber;
   c.competitions.clear();
-  auto strength = leagueStrengthTable(db, c.leagueId);
-  c.objective = boardObjectiveFor(std::max(1, strengthRank(strength, c.clubId)), static_cast<int>(strength.size()));
+  int leagueClubs = 0;
+  const int rank = careerStrengthRank(db, c, &leagueClubs);
+  c.objective = boardObjectiveFor(std::max(1, rank), std::max(1, leagueClubs));
   if (!setupSeason(db, c, err)) return false;
+  // the money of the new season: the clubs of the AI, the board's budget, the sponsors
+  marketSeasonStart(db, c);
+  if (const Club* cl = db.club(c.clubId)) {
+    SquadCache squads(db, c);
+    const CareerFinances f = estimateFinances(cl->country, squads.overall(c.clubId));
+    const double factor = 0.7 + c.boardConfidence / 200.0;
+    c.finances.transferBudget = std::max(c.finances.transferBudget, std::round(f.transferBudget * factor / 0.5e6) * 0.5e6);
+    c.finances.wageBudgetWeekly = std::max(c.finances.wageBudgetWeekly, f.wageBudgetWeekly);
+  }
+  refreshWages(c);
+  sponsorSeasonStart(db, c);
+  c.press.promise.clear();
   if (auto m = nextMatch(c)) c.currentDate = std::min(fixtureOf(c, *m)->date.addDays(-6), c.seasonStart.addDays(-1));
   else c.currentDate = c.seasonStart.addDays(-1);
   std::string body = "Começa a temporada " + c.season + ". Objetivo da diretoria: " + c.objective + ".";

@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "career/CareerData.hpp"
 #include "competitions/Competition.hpp"
 #include "core/Date.hpp"
 #include "core/Json.hpp"
@@ -30,6 +31,10 @@ struct CareerFinances {
   double wageBudgetWeekly = 0;
   double wagesWeekly = 0;
   double balance = 0;
+  // Etapa 3: the club's weekly income besides the sponsors (tickets, TV,
+  // commercial), estimated when the career starts; the wages are paid every
+  // Monday and the sponsors every month (see career::dailyWorld)
+  double incomeWeekly = 0;
 };
 
 // How a player of the managed squad is during the season (Etapa 3).
@@ -43,6 +48,7 @@ struct SquadStatus {
   // this season, all competitions
   int apps = 0, goals = 0, yellowCards = 0, redCards = 0;
   int morale = 70;  // 0..100
+  PlayerTraining training;  // the individual plan and the training progress (item 2.3)
 };
 
 // A season of the career, for the history.
@@ -95,6 +101,12 @@ struct CareerSave {
   std::map<std::string, std::string> lastCupWinners;
   int boardConfidence = 60;  // 0..100
   bool needsSetup = false;   // a save of version 1: its cups are created when it is opened
+  // ---- Etapa 3, items 2.2 to 2.6 (optional in the save) ----
+  CareerWorld world;                  // the transfers, contracts and offers of the career
+  TrainingPlan training;              // the squad's training
+  std::vector<SponsorDeal> sponsors;  // the deals signed and the offers
+  std::vector<NewsItem> news;         // the news centre, the oldest first
+  PressState press;                   // the press conferences and the fans' mood
 
   int unreadCount() const;
   const comp::Competition* competition(const std::string& id) const;

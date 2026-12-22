@@ -1,5 +1,6 @@
 #include "career/CareerMatch.hpp"
 
+#include "career/World.hpp"
 #include "core/Random.hpp"
 #include "leagues/Database.hpp"
 #include "storage/Settings.hpp"
@@ -30,6 +31,10 @@ std::shared_ptr<MatchSetup> matchSetupFor(const Database& db, const CareerSave& 
       mine.condition[p.id] = (st ? st->fitness : 100) / 100.0f;
     }
   if (mine.squad.size() < 11) return fail("Jogadores insuficientes para a partida (lesões e suspensões).");
+  // the opponent's squad in this career (its transfers)
+  TeamSelection& theirs = home ? m->away : m->home;
+  theirs.squad = clubSquad(db, c, theirs.clubId);
+  if (theirs.squad.size() < 11) theirs.squad.clear();  // never: the database's squad then
   m->humanSide = home ? 0 : 1;
   prepareMatchDefaults(db, *m, prefs);
   // the career's formation; the venue of a final

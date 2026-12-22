@@ -63,6 +63,9 @@ bool setupSeason(const Database& db, CareerSave& c, std::string* err = nullptr);
 // Fills what a save migrated from version 1 lacks (its league's names and
 // rules, the cups) and refreshes the squad status. Call after loading.
 void completeLoad(const Database& db, CareerSave& c);
+// The career's world when it starts or an older save is opened: the
+// contracts of the squad, the money of the other clubs, the sponsors.
+void prepareCareerWorld(const Database& db, CareerSave& c);
 
 // Every pair of matches of the same club fewer than `minRest` days apart
 // (described in Portuguese); empty when the calendar is clean.
@@ -127,6 +130,8 @@ struct MatchReport {
   bool simulatedDecider = false;  // played in 3D, extra time and penalties simulated
   std::vector<std::string> notes;  // "Fulano lesionado (2 semanas)", "Sicrano suspenso"...
   std::vector<MatchRef> others;    // the other matches of the day
+  std::vector<PlayedMatch::Card> cards;  // the managed club's cards
+  std::vector<std::string> injured;      // the managed club's players injured in it
 };
 // Simulates today's match of the club.
 std::optional<MatchReport> simulateMyMatch(const Database& db, CareerSave& c);

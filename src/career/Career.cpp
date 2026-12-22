@@ -187,6 +187,7 @@ bool createCareer(const Database& db, const NewCareerOptions& opt, CareerSave& c
                                 "\n\nA Copa Nacional e a Copa Internacional de Clubes RSF27 são formatos do jogo (não são "
                                 "competições oficiais): os dados do jogo não trazem as copas reais. Use AVANÇAR na Central "
                                 "para seguir no calendário; nos dias de jogo, jogue a partida em 3D ou simule o resultado."));
+  career::prepareCareerWorld(db, c);
   return true;
 }
 
@@ -228,6 +229,7 @@ Json squadStatusToJson(const SquadStatus& s) {
   }
   if (!s.bans.empty()) j["bans"] = s.bans;
   if (!s.yellows.empty()) j["yellows"] = s.yellows;
+  j["training"] = playerTrainingToJson(s.training);
   return j;
 }
 
@@ -246,6 +248,7 @@ SquadStatus squadStatusFromJson(const Json& j) {
     if (const Json* m = jobj(j, key))
       for (auto it = m->begin(); it != m->end(); ++it)
         if (it.value().is_number_integer()) (std::string(key) == "bans" ? s.bans : s.yellows)[it.key()] = it.value().get<int>();
+  if (const Json* t = jobj(j, "training")) s.training = playerTrainingFromJson(*t);
   return s;
 }
 
@@ -396,7 +399,17 @@ Json careerToJson(const CareerSave& c) {
                        {"wageBudgetWeekly", c.finances.wageBudgetWeekly},
                        {"wagesWeekly", c.finances.wagesWeekly},
                        {"balance", c.finances.balance},
+                       {"incomeWeekly", c.finances.incomeWeekly},
                        {"note", "Valores estimados pelo RSF27 (não oficiais)"}};
+  j["world"] = worldToJson(c.world);
+  j["training"] = trainingToJson(c.training);
+  Json sponsors = Json::array();
+  for (const auto& d : c.sponsors) sponsors.push_back(sponsorToJson(d));
+  j["sponsors"] = sponsors;
+  Json news = Json::array();
+  for (const auto& n : c.news) news.push_back(newsToJson(n));
+  j["news"] = news;
+  j["press"] = pressToJson(c.press);
   return j;
 }
 
@@ -472,7 +485,22 @@ bool careerFromJson(const Json& j, CareerSave& c, std::string* err) {
     c.finances.wageBudgetWeekly = jnum(*f, "wageBudgetWeekly");
     c.finances.wagesWeekly = jnum(*f, "wagesWeekly");
     c.finances.balance = jnum(*f, "balance");
+    c.finances.incomeWeekly = jnum(*f, "incomeWeekly");
   }
+  // Etapa 3, items 2.2 to 2.6: absent in older saves (completed by career::completeLoad)
+  if (const Json* w = jobj(j, "world")) worldFromJson(*w, c.world);
+  if (const Json* t = jobj(j, "training")) c.training = trainingFromJson(*t);
+  if (const Json* a = jarr(j, "sponsors"))
+    for (const auto& sj : *a) {
+      SponsorDeal d = sponsorFromJson(sj);
+      if (!d.id.empty()) c.sponsors.push_back(std::move(d));
+    }
+  if (const Json* a = jarr(j, "news"))
+    for (const auto& nj : *a) {
+      NewsItem n = newsFromJson(nj);
+      if (!n.id.empty()) c.news.push_back(std::move(n));
+    }
+  if (const Json* p = jobj(j, "press")) c.press = pressFromJson(*p);
   return true;
 }
 
