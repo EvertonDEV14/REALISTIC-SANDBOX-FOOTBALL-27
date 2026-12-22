@@ -316,9 +316,9 @@ void Match::updateLeaving() {
     if (b.act == Act::Celebrate || b.act == Act::React || b.act == Act::Fall || b.act == Act::GetUp) {
       b.actTime += kDt;
       if (b.actTime >= b.actDur) {
+        b.actDur = b.act == Act::Fall && fall::knockedDown(b) ? fall::kGetUp : 0.6f;
         b.act = b.act == Act::Fall ? Act::GetUp : Act::None;
         b.actTime = 0.0f;
-        b.actDur = 0.6f;
       }
     } else if (b.act != Act::None) {
       b.act = Act::None;
@@ -414,7 +414,7 @@ void Match::bringOn(int i, int bench) {
   if (p.keeper) p.topSpeed = std::min(p.topSpeed, 7.4f);
   p.active = true;
   Body b;
-  b.height = in.heightCm > 0 ? static_cast<float>(in.heightCm) / 100.0f : 1.80f;
+  setPhysique(b, in, p.sk);
   if (rec.halfTime) {
     b.pos = old.pos;
     b.facing = old.facing;

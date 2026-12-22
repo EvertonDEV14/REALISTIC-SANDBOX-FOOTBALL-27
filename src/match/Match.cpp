@@ -125,7 +125,7 @@ void Match::setupTeams() {
       p.sk = skillsFrom(p.info);
       p.topSpeed = 6.7f + 2.5f * p.sk.pace;
       if (p.keeper) p.topSpeed = std::min(p.topSpeed, 7.4f);
-      p.body.height = p.info.heightCm > 0 ? static_cast<float>(p.info.heightCm) / 100.0f : 1.80f;
+      setPhysique(p.body, p.info, p.sk);
       p.energy = sheet.freshness(p.info.id);
     }
     teams[t].bench = sheet.bench;
@@ -575,6 +575,7 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
   MatchPlayer& p = players[i];
   Body& b = p.body;
   if (!p.active) return;
+  b.hitAge = std::min(b.hitAge + kDt, 1.0e3f);
   float maxV = p.maxSpeed();
   Vector2 desired{0.0f, 0.0f};
   bool locked = locksBody(b);
@@ -609,6 +610,13 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
                                                            : std::max(0.0f, 1.0f - 6.0f * kDt);
       b.vel = Vector2{b.vel.x * k, b.vel.y * k};
     }
+  } else if (fall::knockedDown(b)) {
+    // knocked off his feet: on the way he went down, as far as the fall takes
+    // him by the end of this step (fall::distance; the renderer draws the
+    // body from where the fall began by the same measure)
+    const float s0 = len(b.fallVel);
+    const float v = (fall::distance(s0, b.actTime + kDt) - fall::distance(s0, b.actTime)) / kDt;
+    b.vel = s0 > 1e-4f ? Vector2{b.fallVel.x / s0 * v, b.fallVel.y / s0 * v} : Vector2{0.0f, 0.0f};
   } else if (locked) {
     float k = std::max(0.0f, 1.0f - kLockedDrag * kDt);
     b.vel = Vector2{b.vel.x * k, b.vel.y * k};
@@ -753,9 +761,10 @@ void Match::updateActions(int i) {
       break;
     case Act::Fall:
       if (b.actTime >= b.actDur) {
+        // (up from where the contact put him, on his front or his back)
+        b.actDur = fall::knockedDown(b) ? fall::kGetUp : 0.6f;
         b.act = Act::GetUp;
         b.actTime = 0.0f;
-        b.actDur = 0.6f;
       }
       break;
     case Act::GkDive:
@@ -1299,7 +1308,10 @@ void Match::bodyBlocks() {
     ball.vel = Vector3{v.x * damp + b.vel.x, ball.vel.y * 0.5f, v.y * damp + b.vel.y};
     ball.pos.x = b.pos.x + n.x * (r + 0.01f);
     ball.pos.z = b.pos.y + n.y * (r + 0.01f);
-    ball.spin = Vector3{frand(rng_, -8, 8), frand(rng_, -6, 6), frand(rng_, -8, 8)};
+    // (some spin off the body, never more than the speed it leaves with can
+    // carry: a ball dropping dead off a shin does not kick on when it lands)
+    const float spun = std::min(1.0f, Vector3Length(ball.vel) / 4.0f);
+    ball.spin = Vector3{frand(rng_, -8, 8) * spun, frand(rng_, -6, 6) * spun, frand(rng_, -8, 8) * spun};
     bool block = shotInFlight && shotTeam != p.team;
     checkOffsideOnTouch(i);
     if (phase_ != Phase::Play) return;
@@ -1475,13 +1487,20 @@ void Match::tackleContacts(int i) {
       p.touchCooldown = 0.2f;
     }
     // Late contact with the player after winning the ball (rarely called).
+    // (a slide takes the legs, low; a standing tackle the shins)
+    const float low = slide ? 0.10f : 0.25f;
     if (hitsPlayer && slide && fromBehind && carrierVictim && chance(rng_, 0.25f)) {
+      knock(victim, i, low, 1.0f);
       callFoul(i, victim, 0.55f + 0.4f * static_cast<float>(rng_.uniform()), false, b.pos);
     } else if (hitsPlayer && carrierVictim && v) {
-      v->body.act = Act::Fall;
-      v->body.actTime = 0.0f;
-      v->body.actDur = slide ? 0.9f : 0.5f;
-      if (!slide) v->body.act = Act::None, v->recover = 0.35f;
+      knock(victim, i, low, slide ? 0.7f : 0.3f);
+      if (slide) {
+        // the legs taken away with the ball: down he goes
+        fall::start(v->body, 0.9f);
+      } else {
+        // caught by a standing tackle: he stumbles and stays up
+        v->recover = 0.35f;
+      }
     }
     return;
   }
@@ -1492,12 +1511,33 @@ void Match::tackleContacts(int i) {
   pFoul *= 0.75f + 0.5f * p.sk.aggression;
   if (!chance(rng_, clampf(pFoul, 0.05f, 0.97f))) {
     // contact not penalised: the carrier stumbles
+    knock(victim, i, slide ? 0.10f : 0.25f, 0.2f);
     v->recover = 0.25f;
     return;
   }
   float severity = static_cast<float>(rng_.uniform()) * (slide ? 1.0f : 0.6f) + (fromBehind ? 0.35f : 0.0f) +
                    0.15f * p.sk.aggression;
+  knock(victim, i, slide ? 0.10f : 0.25f, 0.3f + 0.7f * severity);
   callFoul(i, victim, severity, false, v->body.pos);
+}
+
+void Match::knock(int victim, int by, float height, float force, float closing) {
+  Body& v = players[victim].body;
+  const Body& o = players[by].body;
+  // the way he is pushed: away from the other, and the way the other was going
+  Vector2 d{v.pos.x - o.pos.x, v.pos.y - o.pos.y};
+  float dl = len(d);
+  Vector2 n = dl > 1e-3f ? Vector2{d.x / dl, d.y / dl} : fromAngle(o.facing);
+  float os = len(o.vel);
+  if (os > 0.5f) n = norm(Vector2{n.x + 0.6f * o.vel.x / os, n.y + 0.6f * o.vel.y / os});
+  if (closing < 0.0f) closing = std::max(0.0f, dot(Vector2{o.vel.x - v.vel.x, o.vel.y - v.vel.y}, n));
+  // the heavier gives the lighter more; a firm body gives way less
+  float share = o.mass / std::max(1.0f, o.mass + v.mass);
+  float dv = (1.2f * share * closing + force) * (1.0f - 0.35f * clampf(v.firm, 0.0f, 1.0f));
+  dv = clampf(dv, 0.3f, 4.5f);
+  v.hitPush = Vector2{n.x * dv, n.y * dv};
+  v.hitHeight = clampf(height, 0.0f, 1.0f);
+  v.hitAge = 0.0f;
 }
 
 void Match::playerCollisions() {
@@ -1521,6 +1561,13 @@ void Match::playerCollisions() {
       if (a.keeper && a.body.holdingBall) ma *= 3.0f;
       if (b.keeper && b.body.holdingBall) mb *= 3.0f;
       float wa = mb / (ma + mb), wb = ma / (ma + mb);
+      // a player lying on the grass is not shoved along it by one on his
+      // feet: that one goes round him
+      const bool downA = a.body.act == Act::Fall, downB = b.body.act == Act::Fall;
+      if (downA != downB) {
+        wa = downA ? 0.0f : 1.0f;
+        wb = 1.0f - wa;
+      }
       // during a restart nobody is pushed into the area he must keep out of:
       // the other player takes the whole correction
       if (zoneRestart) {
@@ -1535,6 +1582,12 @@ void Match::playerCollisions() {
       b.body.pos = Vector2{b.body.pos.x + nrm.x * pen * wb, b.body.pos.y + nrm.y * pen * wb};
       Vector2 rv{b.body.vel.x - a.body.vel.x, b.body.vel.y - a.body.vel.y};
       float vn = dot(rv, nrm);
+      // opponents running into each other in play: both shaken by it (how
+      // hard and from where; not again while the last knock is still fresh)
+      if (!groundA && !groundB && -vn > 1.8f && a.team != b.team && phase_ == Phase::Play) {
+        if (a.body.hitAge > 0.4f) knock(i, j, 0.65f, 0.0f, -vn);
+        if (b.body.hitAge > 0.4f) knock(j, i, 0.65f, 0.0f, -vn);
+      }
       if (vn < 0.0f) {
         a.body.vel = Vector2{a.body.vel.x + nrm.x * vn * wa, a.body.vel.y + nrm.y * vn * wa};
         b.body.vel = Vector2{b.body.vel.x - nrm.x * vn * wb, b.body.vel.y - nrm.y * vn * wb};
@@ -1558,6 +1611,8 @@ void Match::playerCollisions() {
           ball.spin = Vector3{ball.vel.z / kBallRadius, 0.0f, -ball.vel.x / kBallRadius};
           Vector2 toO{o.body.pos.x - c.body.pos.x, o.body.pos.y - c.body.pos.y};
           bool behind = dot(norm(toO), fromAngle(c.body.facing)) < -0.5f;
+          // shoulder to shoulder (from behind: in the back)
+          knock(carrier, other, behind ? 0.70f : 0.80f, 0.4f, -vn);
           if (behind && chance(rng_, 0.45f)) callFoul(other, carrier, 0.3f * static_cast<float>(rng_.uniform()), false,
                                                       c.body.pos);
         }

@@ -76,6 +76,9 @@ class PreviewStage {
   bool hasFigure() const { return figureOk_; }
   float figureHeight() const { return 1.8f * style_.heightScale; }  // metres
   void drawFigure(float yawDeg, float time, float dt);
+  // The figure of setFigure() in a pose worked out elsewhere (a frame of an
+  // animation or of a fall: PlayerModel::computePose with figureStyle()).
+  void drawPose(const Pose& pose);
 
  private:
   bool init();

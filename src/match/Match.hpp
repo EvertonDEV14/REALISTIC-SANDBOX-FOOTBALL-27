@@ -556,6 +556,12 @@ class Match {
   void checkGoalAndOut();
   void onGoal(int scoringEnd);
   void callFoul(int offender, int victim, float severity, bool inBox, Vector2 where);
+  // The contact of `by` on `victim`, `height` up the victim's body (0 the
+  // feet .. 1 the shoulders): the change of velocity it gives him (Body::
+  // hitPush), from the way and the speed they met at (`closing`, m/s; < 0:
+  // from their velocities now), their masses and how firmly he stands;
+  // `force` (m/s) is what the challenge itself carries (a reckless one more).
+  void knock(int victim, int by, float height, float force, float closing = -1.0f);
   void giveCard(int player, int kind);
   void checkOffsideOnTouch(int i);
   void armOffside(int passer);

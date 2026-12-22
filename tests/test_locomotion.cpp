@@ -57,7 +57,7 @@ struct Tally {
   double sum(double x) const { return 100.0 * x / std::max(1.0, moving); }
 };
 
-void count(Tally& t, const match::Body& b, Vector2 ball) {
+void count(Tally& t, const match::Body& b, Vector2 ball, bool ballLive) {
   if (b.act != match::Act::None) return;
   float v = std::hypot(b.vel.x, b.vel.y);
   if (v <= 0.5f) return;
@@ -70,7 +70,9 @@ void count(Tally& t, const match::Body& b, Vector2 ball) {
   t.maxSideways = std::max(t.maxSideways, side);
   // the ball well off to one side of the body: the head is turned that way
   float toBall = match::wrapAngle(std::atan2(ball.y - b.pos.y, ball.x - b.pos.x) - b.facing);
-  if (std::fabs(toBall) > 0.7f && std::fabs(toBall) < 2.0f && std::hypot(ball.x - b.pos.x, ball.y - b.pos.y) > 3.0f) {
+  // (the ball in play or to be played: after a goal the players celebrate
+  // or take it in, and nobody watches the ball being taken back)
+  if (ballLive && std::fabs(toBall) > 0.7f && std::fabs(toBall) < 2.0f && std::hypot(ball.x - b.pos.x, ball.y - b.pos.y) > 3.0f) {
     t.watching++;
     if (b.lookTurn * toBall > 0.0f && std::fabs(b.lookTurn) > 0.35f) t.headRight++;
   }
@@ -105,9 +107,9 @@ TEST_CASE("movimentação sem bola: ninguém corre de lado ou de costas em veloc
         // fetching a ball for a goal kick looks where he is going, not at the
         // one that went out
         if (!p.active || (m.phase() == match::Phase::Restart && i == m.restart.taker)) continue;
-        count(t[p.keeper ? 1 : 0], p.body, ball);
+        count(t[p.keeper ? 1 : 0], p.body, ball, m.phase() != match::Phase::GoalPause);
       }
-      for (size_t k = 0; k < m.officials.size(); ++k) count(t[k == 0 ? 2 : 3], m.officials[k].body, ball);
+      for (size_t k = 0; k < m.officials.size(); ++k) count(t[k == 0 ? 2 : 3], m.officials[k].body, ball, m.phase() != match::Phase::GoalPause);
     }
   }
   const char* names[] = {"jogadores", "goleiros", "árbitro", "assistentes"};

@@ -218,6 +218,12 @@ class MatchScreen : public Screen {
     if (!session_) return false;
     if (what == "phase-play") return session_->match().phase() == Phase::Play;
     if (what == "penalty-ring") return session_->human().penaltyRingLive();
+    // the player brought down by "knock-down": "down-fall@t" t seconds into
+    // his fall, "down-getup@t" into getting up
+    if ((what == "down-fall" || what == "down-getup") && tourDown_ >= 0) {
+      const match::Body& b = session_->match().players[static_cast<size_t>(tourDown_)].body;
+      return b.act == (what == "down-fall" ? match::Act::Fall : match::Act::GetUp) && b.actTime >= after;
+    }
     return false;
   }
 
@@ -282,6 +288,10 @@ class MatchScreen : public Screen {
     int victim = -1, offender = -1;
     float since = -1.0f;
   } tourRun_;
+  // tour: the player brought down by contact in open play ("knock-down"),
+  // and when (match time)
+  int tourDown_ = -1;
+  float tourDownAt_ = -1.0f;
   bool diagnostics_ = false;
   bool snapCamera_ = true;
   bool kickoffWhistled_ = false;
@@ -1247,6 +1257,55 @@ bool MatchScreen::commandImpl(std::string_view c) {
           ++placed;
         }
         match::MatchAccess::foul(m, off, vic, 0.5f);
+      }
+    }
+  } else if (c == "knock-down") {
+    // Physical contact (official Etapa 3, items 8.3, 8.4 and 12): the
+    // player's forward running with the ball through the middle, the
+    // nearest defender's legs through his from behind at full speed. He goes
+    // down by the physics of the fall, lies on the grass and gets up from
+    // where it left him; the referee gives the foul (no card), so the game
+    // waits for him at the spot, where the main camera looks. Once in a
+    // while: the tour asks again every frame until he is down.
+    const int team = std::max(0, m.config().humanTeam);
+    const float now = m.simTime();
+    if (m.phase() == Phase::Play && (tourDownAt_ < 0.0f || now - tourDownAt_ > 8.0f || now < tourDownAt_)) {
+      const float end = static_cast<float>(m.attackDir(team));
+      const Vector2 at{-end * 6.0f, -8.0f};
+      auto nearest = [&](int t) {
+        int best = -1;
+        float bd = 1e9f;
+        for (int k = 0; k < match::kPlayersPerTeam; ++k) {
+          int i = m.first(t) + k;
+          const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
+          if (!p.active || p.keeper) continue;
+          float d = match::dist(p.body.pos, at);
+          if (d < bd) bd = d, best = i;
+        }
+        return best;
+      };
+      const int vic = nearest(team), off = nearest(1 - team);
+      if (vic >= 0 && off >= 0) {
+        match::Body& vb = m.players[static_cast<size_t>(vic)].body;
+        vb.pos = at;
+        vb.vel = Vector2{end * 6.0f, 0.0f};
+        vb.facing = match::angleOf(Vector2{end, 0.0f});
+        vb.act = match::Act::None;
+        // (the ball at his feet, knocked on ahead of him as his legs go)
+        m.ball = match::BallState{};
+        m.ball.pos = Vector3{at.x + end * 0.45f, match::kBallRadius, at.y};
+        m.offsideArmed = false;
+        match::MatchAccess::giveBall(m, vic, false);
+        match::Body& ob = m.players[static_cast<size_t>(off)].body;
+        ob.pos = Vector2{at.x - end * 0.7f, at.y};
+        ob.vel = Vector2{end * 7.0f, 0.0f};
+        ob.facing = vb.facing;
+        ob.act = match::Act::None;
+        // the defender's legs through his from behind: down he goes (the
+        // contact, then the whistle: the foul keeps the contact it was given)
+        match::MatchAccess::knock(m, vic, off, 0.10f, 0.9f);
+        match::MatchAccess::foul(m, off, vic, 0.5f);
+        if (match::fall::knockedDown(vb)) tourDown_ = vic, tourDownAt_ = now;
       }
     }
   } else if (c == "foul-penalty") {

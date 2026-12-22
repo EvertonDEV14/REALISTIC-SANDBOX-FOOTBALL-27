@@ -47,6 +47,11 @@ struct MatchAccess {
     o.kickReleased = true;  // resolved: tackleContacts leaves it alone
     foul(m, offender, victim, severity);
   }
+  // The contact of `by` on `victim` (Match::knock): the push it gives him,
+  // as a challenge in play would (a foul called right after keeps it).
+  static void knock(Match& m, int victim, int by, float height, float force, float closing = -1.0f) {
+    m.knock(victim, by, height, force, closing);
+  }
   static void setScore(Match& m, int home, int away) {
     m.teams[0].score = home;
     m.teams[1].score = away;

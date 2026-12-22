@@ -42,6 +42,15 @@ Skills skillsFrom(const Player& p) {
   return s;
 }
 
+void setPhysique(Body& b, const Player& p, const Skills& sk) {
+  b.height = p.heightCm > 0 ? static_cast<float>(p.heightCm) / 100.0f : 1.80f;
+  // build: 0.88 slim .. 1.14 strong (the 3D look)
+  float build = std::clamp(p.appearance().build, 0.85f, 1.18f);
+  float bmi = 22.6f + 9.0f * (build - 1.0f) + 1.6f * (sk.strength - 0.5f);
+  b.mass = std::clamp(bmi * b.height * b.height, 52.0f, 110.0f);
+  b.firm = std::clamp(0.55f * sk.strength + 0.45f * sk.balance, 0.0f, 1.0f);
+}
+
 float MatchPlayer::maxSpeed() const {
   // Tired players lose up to ~18% of their top speed.
   return topSpeed * (0.82f + 0.18f * clampf(energy, 0.0f, 1.0f));
@@ -118,6 +127,38 @@ Vector2 facingWay(Vector2 vel, Vector2 desired) {
   float w = 0.8f * (1.0f - fast * t * t * (3.0f - 2.0f * t));
   return Vector2{w * desired.x + (1.0f - w) * vel.x, w * desired.y + (1.0f - w) * vel.y};
 }
+
+namespace fall {
+
+bool knockedDown(const Body& b) { return b.act == Act::Fall && b.hitAge <= b.actTime + 0.05f; }
+
+float speedAt(float speed, float t) {
+  if (t < kAirTime) return kAirKeep * speed;
+  return std::max(0.0f, kLandKeep * speed - kSlide * (t - kAirTime));
+}
+
+float distance(float speed, float t) {
+  t = std::max(0.0f, t);
+  float d = kAirKeep * speed * std::min(t, kAirTime);
+  if (t > kAirTime) {
+    const float u = kLandKeep * speed;
+    const float tau = std::min(t - kAirTime, u / kSlide);
+    d += u * tau - 0.5f * kSlide * tau * tau;
+  }
+  return d;
+}
+
+float restTime(float speed) { return kAirTime + kLandKeep * std::max(0.0f, speed) / kSlide; }
+
+void start(Body& b, float duration) {
+  b.vel = Vector2{b.vel.x + b.hitPush.x, b.vel.y + b.hitPush.y};
+  b.fallVel = b.vel;
+  b.act = Act::Fall;
+  b.actTime = 0.0f;
+  b.actDur = std::max({duration, kDownAtLeast, restTime(std::hypot(b.vel.x, b.vel.y)) + kArrange});
+}
+
+}  // namespace fall
 
 namespace slide {
 

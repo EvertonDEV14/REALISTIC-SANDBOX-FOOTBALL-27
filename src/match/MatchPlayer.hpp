@@ -214,6 +214,25 @@ struct Body {
   // The length of his steps against his usual ones (< 1: shorter and
   // quicker; a penalty run-up taken in short steps). The gait follows it.
   float stepScale = 1.0f;
+  // The last contact that shook him or knocked him down (a tackle, a
+  // shoulder challenge, a foul, a collision): the change of velocity it gave
+  // him (world XZ, m/s: the way he was pushed and how hard), how high on his
+  // body it came (0 the feet .. 1 the shoulders) and how long ago (s; large
+  // when there was none). Knocked down (fall::knockedDown), the renderer
+  // makes him fall by the physics of it (render/Ragdoll); staying up, he
+  // gives way to it and finds his balance again.
+  Vector2 hitPush{0.0f, 0.0f};
+  float hitHeight = 0.5f;
+  float hitAge = 1.0e3f;
+  // Knocked down (fall::start): the velocity he went down with, the contact
+  // included (m/s). The fall goes on from it (fall::distance).
+  Vector2 fallVel{0.0f, 0.0f};
+  // His physique for the physics of contacts and falls, estimated from his
+  // height, build and strength (setPhysique): mass (kg) and how firmly he
+  // holds himself and keeps his balance (0..1). Internal values of the
+  // simulation, never shown as data about the player.
+  float mass = 75.0f;
+  float firm = 0.5f;
 };
 
 // Facing while moving, for players and officials. Walking, a body can face
@@ -249,6 +268,11 @@ struct Skills {
   float gkDiving, gkHandling, gkKicking, gkReflexes, gkPositioning;
 };
 Skills skillsFrom(const Player& p);
+// The body of a player from his data: his height (1.80 m when unknown) and,
+// for the physics of contacts, an estimated mass (from the height, his build
+// and his strength: a footballer's body mass index, about 21 to 25) and how
+// firmly he stands (strength and balance). Estimates for the simulation only.
+void setPhysique(Body& b, const Player& p, const Skills& sk);
 
 // Goalkeeper dive, shared by the physics (Match) and the keeper AI. The
 // keeper first pushes off the ground (his speed builds up), then flies with
@@ -277,6 +301,41 @@ Vector3 hands(const Body& b);
 // Speed a player loses per second while an action holds him where he is
 // (getting up, a throw-in and the other actions that lock the movement).
 inline constexpr float kLockedDrag = 9.0f;
+
+// A body knocked off its feet by a contact (a foul, a tackle that takes the
+// legs): it goes on with most of the momentum of the run and of the contact
+// while it goes down (the legs are left behind: kAirKeep), loses some more
+// landing (the hands, the knees and the chest take it: kLandKeep) and slides
+// out on the grass, which slows it evenly, as friction does (kSlide). The
+// renderer's physics of the fall (render/Ragdoll) is steered the same way,
+// so the body is drawn where the match has it; the numbers are those the
+// physics gives for falls of every kind (tests/test_ragdoll.cpp).
+namespace fall {
+inline constexpr float kAirTime = 0.40f;   // s going down
+inline constexpr float kAirKeep = 0.90f;   // of the speed he went down with, kept meanwhile
+inline constexpr float kLandKeep = 0.80f;  // of it, kept once he lands
+inline constexpr float kSlide = 4.7f;      // m/s^2: the grass slowing a body sliding on it
+inline constexpr float kGetUp = 0.9f;      // s getting up (from lying on the front or the back)
+// Down for at least this long once the body is still: it is arranged to get
+// up meanwhile (render/Ragdoll::kSettle) (s).
+inline constexpr float kArrange = 0.6f;
+// From the contact until he starts to get up, however slight it was: the
+// body has come down by then (a slow topple takes up to about a second) and
+// been arranged (s).
+inline constexpr float kDownAtLeast = 1.5f;
+// Knocked down by a contact: falling (Act::Fall) since the contact, not lying
+// down by himself (a keeper in dismay at a goal goes down without one).
+bool knockedDown(const Body& b);
+// How far (m) a body knocked down at `speed` (m/s) has gone `t` s into the
+// fall, how fast it goes then (m/s), and when it stops (s).
+float distance(float speed, float t);
+float speedAt(float speed, float t);
+float restTime(float speed);
+// Knocks him down for `duration` s (at least until the body has stopped and
+// been arranged to get up): the push of the contact (Body::hitPush, given by
+// Match::knock) goes into his velocity, which the fall starts with.
+void start(Body& b, float duration);
+}  // namespace fall
 
 // Slide tackle: the player goes down and slides on, his speed dying away
 // (the tackle reaches for the ball meanwhile), then gets up where the body

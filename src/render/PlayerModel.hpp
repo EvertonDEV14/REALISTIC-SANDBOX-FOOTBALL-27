@@ -7,6 +7,7 @@
 #include "raylib.h"
 #include "render/Gait.hpp"
 #include "render/Gfx.hpp"
+#include "render/Ragdoll.hpp"
 #include "render/Shaders.hpp"
 #include "teams/Kit.hpp"
 
@@ -18,6 +19,8 @@ enum Bone : int {
   kBoneCount
 };
 inline constexpr int kBoneSlots = 16;  // uniform array size (3 rows each)
+// Where a bone hangs from its parent in the rest skeleton (bind space).
+Vector3 restJoint(int bone);
 
 // Material slots (colors come from the kit and the appearance).
 // kSlotLeg: the legs between the shorts and the socks (bare: the skin;
@@ -134,6 +137,30 @@ struct AnimState {
   Vector2 slideRest{};
   float slideRun = 0.0f;  // how far it had to go when the slide began (m)
   bool upSlide = false;
+  // Knocked down by a contact (match::fall::knockedDown): the physics of the
+  // fall (render/Ragdoll), simulated in the frame the body had when it went
+  // down (facing `ragFacing`; where that was, the match tells each frame), and
+  // the bones it showed last (world): the get-up starts from them.
+  ragdoll::State rag;
+  float ragFacing = 0.0f;
+  Vector2 ragFrom{};  // where the fall began, as the last pose had it (world)
+  Vector2 ragVel{};   // the velocity it started with (Body::fallVel: another one is another fall)
+  std::array<Matrix, kBoneCount> ragWorld{};
+  bool ragShown = false;  // the last pose was the physics'
+  // Getting up from it: on his back (sitting up first) or his front, and
+  // where the body lay against the pose he gets up from (figure units at
+  // the pelvis, and the turn about it), which fade as he gets up.
+  bool upFromRag = false, upOnBack = false;
+  Vector3 upShift{};
+  float upYaw = 0.0f;
+  // People standing near this one (where they are and how they move, world
+  // XZ), set by the scene before each pose: a falling body does not go
+  // through them.
+  struct Near {
+    Vector2 at{}, vel{};
+  };
+  std::array<Near, ragdoll::kMaxObstacles> near{};
+  int nearCount = 0;
 };
 
 // The referee's card in the right hand (bind space, on the forearm bone):

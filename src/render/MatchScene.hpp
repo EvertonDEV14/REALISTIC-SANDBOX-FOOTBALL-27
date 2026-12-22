@@ -121,6 +121,10 @@ struct SceneFrame {
   float time = 0.0f;        // presentation clock (animation, flags, boards)
 };
 
+// The people on their feet around player `i` of a frame (AnimState::near):
+// one knocked down falls by physics, which does not go through them.
+void peopleNear(const SceneFrame& f, int i, AnimState& s);
+
 struct SceneStats {
   size_t triangles = 0;
   size_t shadowTriangles = 0;  // figures drawn into the shadow texture (all lights)

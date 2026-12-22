@@ -121,9 +121,10 @@ void Match::callFoul(int offender, int victim, float severity, bool, Vector2 whe
   const bool penalty = inPenaltyArea(where, -attackDir(offTeam));
   emit(EventType::Foul, offTeam, offender, severity, victim, penalty ? 1 : 0);
   MatchPlayer& v = players[victim];
-  v.body.act = Act::Fall;
-  v.body.actTime = 0.0f;
-  v.body.actDur = 0.9f + 0.6f * severity;
+  // the contact that brought him down (the challenge gave its own; if not,
+  // the offender at his hips) and the momentum it gives him
+  if (v.body.hitAge > 0.05f) knock(victim, offender, 0.35f, 0.4f + 0.8f * severity);
+  fall::start(v.body, 0.9f + 0.6f * severity);
   v.kickPending = false;
   // a keeper fouled with the ball in his hands keeps it
   if (owner == victim && !v.body.holdingBall) owner = -1;

@@ -220,6 +220,12 @@ void PreviewStage::drawFigure(float yawDeg, float time, float dt) {
   boots_.draw(lib_, bootFit_, pose_);
 }
 
+void PreviewStage::drawPose(const Pose& pose) {
+  if (!inPass_ || !figureOk_) return;
+  player_.draw(lib_, style_, pose);
+  boots_.draw(lib_, bootFit_, pose);
+}
+
 void drawStageTexture(const Texture2D& t, Rectangle dst, Color tint) {
   if (t.id == 0) return;
   float s = std::min(dst.width / t.width, dst.height / t.height);

@@ -260,10 +260,28 @@ void MatchScene::onEvent(const match::MatchEvent& e) {
   }
 }
 
+void peopleNear(const SceneFrame& f, int i, AnimState& s) {
+  s.nearCount = 0;
+  const auto k = static_cast<size_t>(i);
+  const match::Body& me = f.players[k];
+  if (!f.active[k] || me.act != match::Act::Fall) return;
+  auto consider = [&](const match::Body& o) {
+    bool down = o.act == match::Act::Fall || o.act == match::Act::Slide || o.act == match::Act::GkDive || o.act == match::Act::GetUp;
+    if (down || s.nearCount >= ragdoll::kMaxObstacles) return;
+    float d = std::hypot(o.pos.x - me.pos.x, o.pos.y - me.pos.y);
+    if (d > 1e-3f && d < 3.0f) s.near[static_cast<size_t>(s.nearCount++)] = {o.pos, o.vel};
+  };
+  for (int j = 0; j < kScenePlayers; ++j)
+    if (j != i && f.active[static_cast<size_t>(j)]) consider(f.players[static_cast<size_t>(j)]);
+  if (f.officialsVisible)
+    for (int j = 0; j < kSceneOfficials; ++j) consider(f.officials[static_cast<size_t>(j)]);
+}
+
 void MatchScene::update(const SceneFrame& f, const CrowdMood& mood, float dt) {
   if (!ready_) return;
   time_ = f.time;
   lastDt_ = dt;
+  for (int i = 0; i < kScenePlayers; ++i) peopleNear(f, i, anim_[static_cast<size_t>(i)]);
   for (int i = 0; i < kScenePlayers; ++i) {
     auto k = static_cast<size_t>(i);
     drawn_[k] = f.active[k];

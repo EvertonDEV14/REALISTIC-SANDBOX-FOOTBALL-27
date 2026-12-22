@@ -727,6 +727,21 @@ class ScreenshotTour : public AppDriver {
          0.6f},
         {"30a2-partida-penalti-paradinha", [](App& a) { matchScreenCommand(a.top(), "penalty-shoot"); }, 0.85f},
         {"30a3-partida-penalti-desfecho", [](App&) {}, 1.4f},
+        // physical contact (official Etapa 3, items 8.3, 8.4 and 12): the
+        // player's forward brought down from behind running with the ball
+        // (the foul given, no card: the main camera on the spot); he falls
+        // by the physics of the fall, lies on the grass and gets up from
+        // where the fall left him
+        {"30a4-partida-contato-queda", [](App& a) { matchScreenCommand(a.top(), "cine-off"); }, 0.0f,
+         [](App& a) {
+           // with the ball back in play (the restart after the penalty taken), the contact
+           matchScreenCommand(a.top(), "kick-off");
+           if (matchScreenQuery(a.top(), "phase-play")) matchScreenCommand(a.top(), "knock-down");
+           return matchScreenQuery(a.top(), "down-fall@0.3");
+         }},
+        {"30a5-partida-contato-no-chao", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "down-fall@1.5"); }},
+        {"30a6-partida-contato-levantando", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "down-getup@0.35"); }},
+        {"30a7-partida-contato-de-pe", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "down-getup@0.7"); }},
         // a corner presented (item 10.2; official Etapa 3, item 6.3): the
         // hand-held camera on the taker already by the flag, the ball picked
         // up there and put down in the arc, his steps back, the arm raised
