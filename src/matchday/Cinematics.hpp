@@ -138,6 +138,11 @@ enum class CineShot : uint8_t {
 const char* cineShotLabel(CineShot s);  // "Câmera atrás do gol"...
 const char* cineShotKey(CineShot s);    // "replay-behind"... (the screenshot tour's names)
 
+// The black bars of the cinematic shots: each covers this much of the
+// picture's height (MatchHud::drawCinematicBars), and what a shot is about is
+// framed between them.
+inline constexpr float kLetterboxBar = 0.085f;
+
 // What the screen does in this frame.
 struct CineView {
   SceneKind scene = SceneKind::None;
@@ -292,6 +297,8 @@ class CinematicDirector {
   // the camera of the shot
   void aim(Vector3 pos, Vector3 target, float fov, float rate, bool xray = false);
   void focusOn(Vector3 subject, float range, float strength);
+  // The part of the picture's height the black bars of this shot leave free.
+  float clearHeight() const { return 1.0f - 2.0f * kLetterboxBar * view_.letterbox; }
   int crowdSection(int team) const;
 
   CinematicPrefs prefs_;

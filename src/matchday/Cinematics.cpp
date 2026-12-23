@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "match/BallHold.hpp"
 #include "matchday/ClearShot.hpp"
 #include "raymath.h"
 
@@ -187,6 +188,10 @@ constexpr float kGoalLonger = 1.6f;      // a goal: the celebration this much lo
 constexpr float kConcededAt = 1.0f;      // ... the cut to the beaten side, this far into it (as they react)
 constexpr float kConcededShot = 1.7f;    // ... and for this long, then back to the scorer
 constexpr float kCrowdShot = 3.0f, kCrowdShotLong = 4.2f;  // the fans
+// The teammates round the scorer are shown once the first of them is this
+// close to him (m), or this long into the celebration at the latest (s).
+constexpr float kMatesNear = 3.2f, kMatesWait = 5.0f;
+constexpr float kMatesShot = 2.8f;       // ... and for this long
 constexpr float kBoxShot = 1.8f;         // a corner: the box waiting for it (the kick waits)
 constexpr float kGoalViewShot = 1.8f;    // a free kick at goal: the wall from the goal (the kick waits)
 // what makes a moment important (CinematicDirector::extendedFor)
@@ -239,16 +244,18 @@ float fovForHeight(float halfHeight, float distance, float lo, float hi) {
 // striker, the keeper...): aimed so that all of them are inside, centred,
 // with `margin` (a fraction) to spare, the vertical field of view (degrees)
 // between `lo` and `hi` (wider than `hi`: the middle of them in the middle).
+// `clear`: the part of the picture's height the black bars leave free
+// (CinematicDirector::clearHeight), which is where they must be.
 struct Framing {
   Vector3 target{};
   float fov = 30.0f;
   float need = 0.0f;  // the field of view all of them need (degrees)
 };
-Framing frameAllOf(Vector3 pos, const Vector3* pts, int n, float aspect, float margin, float lo, float hi);
+Framing frameAllOf(Vector3 pos, const Vector3* pts, int n, float aspect, float margin, float lo, float hi, float clear);
 // The same, the first point (the ball) always in: when they do not all fit
 // within `hi`, those farthest from it are left out first.
-Framing frameAll(Vector3 pos, const Vector3* pts, int n, float aspect, float margin, float lo, float hi) {
-  Framing f = frameAllOf(pos, pts, n, aspect, margin, lo, hi);
+Framing frameAll(Vector3 pos, const Vector3* pts, int n, float aspect, float margin, float lo, float hi, float clear = 1.0f) {
+  Framing f = frameAllOf(pos, pts, n, aspect, margin, lo, hi, clear);
   if (f.need <= hi || n <= 1) return f;
   Vector3 kept[8];
   int m = std::min(n, 8);
@@ -258,11 +265,11 @@ Framing frameAll(Vector3 pos, const Vector3* pts, int n, float aspect, float mar
     for (int i = 2; i < m; ++i)
       if (Vector3Distance(kept[i], kept[0]) > Vector3Distance(kept[far], kept[0])) far = i;
     kept[far] = kept[--m];
-    f = frameAllOf(pos, kept, m, aspect, margin, lo, hi);
+    f = frameAllOf(pos, kept, m, aspect, margin, lo, hi, clear);
   }
   return f;
 }
-Framing frameAllOf(Vector3 pos, const Vector3* pts, int n, float aspect, float margin, float lo, float hi) {
+Framing frameAllOf(Vector3 pos, const Vector3* pts, int n, float aspect, float margin, float lo, float hi, float clear) {
   Framing f;
   if (n <= 0) return f;
   Vector3 c{0.0f, 0.0f, 0.0f};
@@ -291,7 +298,7 @@ Framing frameAllOf(Vector3 pos, const Vector3* pts, int n, float aspect, float m
   // centred on them, wide enough for them
   Vector3 dir = Vector3Normalize(Vector3Add(fw, Vector3Add(Vector3Scale(rt, 0.5f * (x0 + x1)), Vector3Scale(up, 0.5f * (y0 + y1)))));
   f.target = Vector3Add(pos, Vector3Scale(dir, dist));
-  const float half = std::max(0.5f * (y1 - y0), 0.5f * (x1 - x0) / std::max(0.5f, aspect)) * (1.0f + margin);
+  const float half = std::max(0.5f * (y1 - y0) / std::max(0.5f, clear), 0.5f * (x1 - x0) / std::max(0.5f, aspect)) * (1.0f + margin);
   f.need = 2.0f * std::atan(half) * RAD2DEG;
   f.fov = match::clampf(f.need, lo, hi);
   return f;
@@ -920,7 +927,7 @@ void CinematicDirector::updateCard(Match& m, const render::SceneFrame& live) {
       Vector2 cp = insideBoards(add(add(P, mul(u, 2.2f)), mul(n, 0.75f)));
       const Vector3 pos = v3(cp, 1.75f);
       const Vector3 keys[3] = {v3(R, 2.55f), v3(R, 0.6f), v3(add(R, mul(n, -0.35f)), 1.6f)};
-      Framing f = frameAll(pos, keys, 3, aspect_, 0.12f, 18.0f, 40.0f);
+      Framing f = frameAll(pos, keys, 3, aspect_, 0.12f, 18.0f, 44.0f, clearHeight());
       aim(pos, f.target, f.fov, 6.0f);
       focusOn(v3(R, 1.7f), 0.8f, 1.0f);
       break;
@@ -962,7 +969,7 @@ void CinematicDirector::updateCard(Match& m, const render::SceneFrame& live) {
       if (beat_ == 0) {
         Vector2 cp = insideBoards(add(add(P, mul(to, 14.0f)), mul(sideOf(to), 3.0f)));
         float d = match::dist(cp, P);
-        aim(v3(cp, 1.3f), v3(P, 1.3f), fovForHeight(1.4f, d, 9.0f, 30.0f), 3.0f);
+        aim(v3(cp, 1.3f), v3(P, 1.15f), fovForHeight(1.3f / clearHeight(), d, 9.0f, 30.0f), 3.0f);
       } else {
         Vector2 cp = insideBoards(add(sub(P, mul(to, 8.0f)), mul(sideOf(to), 2.0f)));
         aim(v3(cp, 2.4f), v3(add(P, mul(to, 3.0f)), 1.0f), 34.0f, 2.5f);
@@ -1102,9 +1109,21 @@ void CinematicDirector::updateGoal(Match& m, const render::SceneFrame& live) {
     } else if (shot_ == CineShot::GoalConceded) {
       if (shotT_ >= kConcededShot || !beatenThere) want = CineShot::GoalScorer;  // back to him
     } else if ((shot_ == CineShot::GoalScorer || shot_ == CineShot::GoalRun) &&
-               ((c.arrived >= 0.0f && c.time - c.arrived > 1.8f) || (shot_ == CineShot::GoalScorer && shotT_ > 6.4f)))
-      want = c.mateCount > 0 ? CineShot::GoalTeammates : CineShot::GoalCrowd;
-    else if (shot_ == CineShot::GoalTeammates && shotT_ > 2.8f) want = CineShot::GoalCrowd;
+               ((c.arrived >= 0.0f && c.time - c.arrived > 1.8f) || (shot_ == CineShot::GoalScorer && shotT_ > 6.4f))) {
+      // (one far ahead of his side, on a counter-attack, has the screen to
+      // himself until the first of them is with him)
+      float nearest = 1e9f;
+      for (int k = 0; k < c.mateCount; ++k) {
+        const int j = c.mates[k];
+        if (j >= 0 && j < render::kScenePlayers)
+          nearest = std::min(nearest, match::dist(live.players[static_cast<size_t>(j)].pos, live.players[static_cast<size_t>(s)].pos));
+      }
+      const bool alone = nearest > kMatesNear && c.arrived >= 0.0f && c.time - c.arrived < kMatesWait;
+      if (c.mateCount <= 0) want = CineShot::GoalCrowd;
+      else if (!alone) want = CineShot::GoalTeammates;
+    } else if (shot_ == CineShot::GoalTeammates && shotT_ > kMatesShot) {
+      want = CineShot::GoalCrowd;
+    }
     if (want == CineShot::GoalCrowd && crowd < 0) {
       finishGoal(m);
       return;
@@ -1193,10 +1212,32 @@ void CinematicDirector::updateGoal(Match& m, const render::SceneFrame& live) {
       break;
     }
     case CineShot::GoalTeammates: {
-      // round the group, the crowd behind them
+      // round the group, the crowd behind them; turned as little as needed
+      // for nobody else (an opponent, the referee) to stand before the lens
+      constexpr float kRound = 6.5f, kTurn = 10.0f * DEG2RAD;
       if (shotT_ <= dt_ + 1e-4f) {
-        orbit0_ = match::angleOf(Vector2{-spot.x, -spot.y});
         orbitDir_ = spot.y >= 0.0f ? -1.0f : 1.0f;
+        std::array<Vector2, render::kScenePlayers + render::kSceneOfficials> others;
+        size_t n = 0;
+        for (int i = 0; i < render::kScenePlayers; ++i) {
+          bool with = i == s;
+          for (int k = 0; k < c.mateCount; ++k) with = with || c.mates[k] == i;
+          if (!with && live.active[static_cast<size_t>(i)]) others[n++] = live.players[static_cast<size_t>(i)].pos;
+        }
+        if (live.officialsVisible)
+          for (const Body& o : live.officials) others[n++] = o.pos;
+        int fewest = 1 << 20;
+        for (float off : {0.0f, 0.35f, -0.35f, 0.7f, -0.7f, 1.05f, -1.05f}) {
+          const float a = match::angleOf(Vector2{-spot.x, -spot.y}) + off;
+          int b = 0;
+          for (float t : {0.0f, 0.5f, 1.0f})
+            b += matchday::blockers(insideBoards(add(S, mul(match::fromAngle(a + orbitDir_ * kTurn * kMatesShot * t), kRound))), S,
+                                    std::span<const Vector2>(others.data(), n), 1.0f);
+          if (b < fewest) {
+            fewest = b;
+            orbit0_ = a;
+          }
+        }
       }
       Vector2 centre = S;
       int n = 1;
@@ -1209,8 +1250,8 @@ void CinematicDirector::updateGoal(Match& m, const render::SceneFrame& live) {
         ++n;
       }
       centre = mul(centre, 1.0f / static_cast<float>(n));
-      float a = orbit0_ + orbitDir_ * 10.0f * DEG2RAD * shotT_;
-      Vector2 cp = insideBoards(add(centre, mul(match::fromAngle(a), 6.5f)));
+      float a = orbit0_ + orbitDir_ * kTurn * shotT_;
+      Vector2 cp = insideBoards(add(centre, mul(match::fromAngle(a), kRound)));
       aim(v3(cp, 2.0f), v3(centre, 1.2f), 34.0f, 8.0f);
       focusOn(v3(centre, 1.2f), 1.6f, 0.8f);
       break;
@@ -1698,6 +1739,19 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
   const Vector2 T = tb.pos, B = r.spot;
   const Vector2 attack{static_cast<float>(m.attackDir(r.team)), 0.0f};
   CineShot want = shot_;
+  // from `cp`, between the black bars: all of him, from the grass to the top
+  // of his head; or him and the ball he picks up, carries or puts down
+  auto whole = [&](Vector3 cp, const Body& b, float margin, float lo, float hi) {
+    const Vector3 pts[2] = {v3(b.pos, 1.03f * b.height), v3(b.pos, 0.0f)};
+    return frameAll(cp, pts, 2, aspect_, margin, lo, hi, clearHeight());
+  };
+  auto withBall = [&](Vector3 cp, const Body& b, Vector3 ball, float lo, float hi) {
+    if (b.holdingBall) ball = match::hold::ballPoint(b, false);
+    // (being put down: room for it on the grass already)
+    const float low = b.act == match::Act::PlaceBall ? 0.0f : ball.y - 0.15f;
+    const Vector3 pts[2] = {Vector3{ball.x, low, ball.z}, v3(b.pos, 1.03f * b.height)};
+    return frameAll(cp, pts, 2, aspect_, 0.14f, lo, hi, clearHeight());
+  };
 
   switch (scene_) {
     case SceneKind::GoalKickPrep: {
@@ -1808,10 +1862,10 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
         aim(Vector3Add(cp, shake), fr.target, fr.fov, 4.0f);
         focusOn(v3(T, 1.3f), 1.6f, 0.8f);
       } else if (shot_ == CineShot::PrepPickUp) {
-        // closer, following him: the ball in his hands
-        const Vector2 cp = insideBoards(add(add(T, mul(in, 4.2f)), mul(along, 1.3f)));
-        const float d = match::dist(cp, T);
-        aim(Vector3Add(v3(cp, 1.2f), Vector3Scale(shake, 0.7f)), v3(T, 0.95f), fovForHeight(1.05f, d, 18.0f, 36.0f), 5.0f);
+        // closer, following him: the ball picked up, in his hands
+        const Vector3 cp = v3(insideBoards(add(add(T, mul(in, 4.2f)), mul(along, 1.3f))), 1.2f);
+        const Framing fr = withBall(cp, tb, m.ball.pos, 18.0f, 40.0f);
+        aim(Vector3Add(cp, Vector3Scale(shake, 0.7f)), fr.target, fr.fov, 5.0f);
         focusOn(v3(T, 1.0f), 0.9f, 0.9f);
       } else if (shot_ == CineShot::PrepPlacing) {
         Vector2 cp = insideBoards(add(add(B, mul(in, 2.6f)), mul(along, 0.8f)));
@@ -1942,16 +1996,24 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
         // ahead of him on his way to the ball, all of him in the picture
         // (already near it, after the protest or the replay, the camera is
         // near him too: wider, not his head cut off)
-        const Vector2 cp = insideBoards(aheadOf(T, ballAt, 6.0f));
-        const float d = match::dist(cp, T);
-        aim(v3(cp, 1.5f), v3(T, 1.0f), fovForHeight(1.25f, d, 28.0f, 50.0f), 4.0f);
+        // (picking it up already: the camera stays where it is, whichever way
+        // he turns with it)
+        Vector3 cp = cam_ != nullptr ? cam_->camera().position : Vector3{};
+        if (cut_ || !tb.holdingBall) {
+          const Vector2 to = unit(sub(ballAt, T), toGoal);
+          const float ahead = match::clampf(match::dist(T, ballAt) * 0.8f, 3.8f, 6.0f);
+          cp = v3(insideBoards(roomySide(add(T, mul(to, ahead)), to, 2.5f)), 1.5f);
+        }
+        const Framing fr = whole(cp, tb, 0.2f, 24.0f, 46.0f);
+        aim(cp, fr.target, fr.fov, 4.0f);
         focusOn(v3(T, 1.2f), 1.2f, 0.9f);
       } else if (shot_ == CineShot::PrepPickUp) {
-        // close, in front of him: the ball picked up, in his hands to the spot
+        // close, in front of him: the ball picked up off the grass, then in
+        // his hands to the spot (closer as it comes up to his chest)
         const Vector2 f = facingDir(tb);
-        const Vector2 cp = insideBoards(roomySide(add(T, mul(f, 2.6f)), f, 1.3f));
-        const float d = match::dist(cp, T);
-        aim(v3(cp, 1.15f), v3(T, 0.95f), fovForHeight(1.05f, d, 18.0f, 36.0f), 5.0f);
+        const Vector3 cp = v3(insideBoards(roomySide(add(T, mul(f, 3.4f)), f, 1.6f)), 1.2f);
+        const Framing fr = withBall(cp, tb, m.ball.pos, 18.0f, 44.0f);
+        aim(cp, fr.target, fr.fov, 8.0f);
         focusOn(v3(T, 1.0f), 0.9f, 0.9f);
       } else if (shot_ == CineShot::PrepPlacing) {
         // low, from the goal: the ball put down on the spot
@@ -1962,14 +2024,15 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
         // from the goal: him over the ball, squaring up, looking at it (the
         // ball at his feet and his head both in the picture)
         const Vector3 cp = v3(insideBoards(add(add(B, mul(toGoal, 4.2f)), mul(n, 0.7f))), 1.1f);
-        const Vector3 pts[2] = {v3(T, 1.85f), v3(B, 0.05f)};
-        const Framing fr = frameAll(cp, pts, 2, aspect_, 0.14f, 16.0f, 40.0f);
+        const Vector3 pts[2] = {v3(T, 1.85f), v3(B, 0.0f)};
+        const Framing fr = frameAll(cp, pts, 2, aspect_, 0.12f, 16.0f, 40.0f, clearHeight());
         aim(cp, fr.target, fr.fov, 5.0f);
         focusOn(v3(T, 1.0f), 1.2f, 0.9f);
       } else if (shot_ == CineShot::PrepStepBack) {
         // from the side: the steps back to his mark
-        const Vector2 cp = insideBoards(add(mid(B, r.mark), mul(n, 5.5f * markSide)));
-        aim(v3(cp, 1.4f), v3(T, 1.2f), 28.0f, 4.0f);
+        const Vector3 cp = v3(insideBoards(add(mid(B, r.mark), mul(n, 5.5f * markSide))), 1.4f);
+        const Framing fr = whole(cp, tb, 0.18f, 20.0f, 40.0f);
+        aim(cp, fr.target, fr.fov, 4.0f);
         focusOn(v3(T, 1.2f), 1.0f, 0.9f);
       } else if (shot_ == CineShot::PrepKeeper) {
         // just behind the ball, on the other side from his mark: the keeper on his line
@@ -1984,7 +2047,7 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
         const Vector2 K = keeper >= 0 ? live.players[static_cast<size_t>(keeper)].pos : goal;
         const Vector3 cp = v3(insideBoards(add(add(goal, mul(toGoal, 3.4f)), mul(n, -markSide * 1.7f))), 3.4f);
         const Vector3 pts[3] = {v3(T, 1.85f), v3(T, 0.0f), v3(K, 1.5f)};
-        const Framing fr = frameAll(cp, pts, 3, aspect_, 0.16f, 12.0f, 34.0f);
+        const Framing fr = frameAll(cp, pts, 3, aspect_, 0.12f, 12.0f, 36.0f, clearHeight());
         aim(cp, fr.target, fr.fov, 3.0f);
         focusOn(v3(T, 1.2f), 1.8f, 0.8f);
       }
@@ -2091,7 +2154,7 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
         const float wallHalf = 0.3f * static_cast<float>(std::max(1, r.wallCount));
         const Vector3 pts[6] = {v3(add(W, mul(n, wallHalf)), 1.9f), v3(sub(W, mul(n, wallHalf)), 1.9f), v3(W, 0.3f),
                                 v3(B, 0.0f), v3(T, 1.85f), v3(T, 0.0f)};
-        const Framing fr = frameAll(cp, pts, 6, aspect_, 0.12f, 12.0f, 34.0f);
+        const Framing fr = frameAll(cp, pts, 6, aspect_, 0.1f, 12.0f, 38.0f, clearHeight());
         aim(Vector3Add(cp, Vector3Scale(shake, 0.4f)), fr.target, fr.fov, 3.0f);
         focusOn(v3(W, 1.4f), 4.0f, 0.6f);
       } else {
@@ -2223,7 +2286,7 @@ void CinematicDirector::updateProtest(Match& m, const render::SceneFrame& live) 
     const Vector2 along = unit(sub(L, R), u);
     const Vector3 cp = v3(insideBoards(roomySide(add(R, mul(along, 2.0f)), along, 6.5f)), 1.6f);
     const Vector3 pts[2] = {v3(R, 1.6f), v3(L, 1.6f)};
-    const Framing fr = frameAll(cp, pts, 2, aspect_, 0.3f, 24.0f, 44.0f);
+    const Framing fr = frameAll(cp, pts, 2, aspect_, 0.3f, 24.0f, 44.0f, clearHeight());
     aim(Vector3Add(cp, Vector3Scale(shake, 0.6f)), fr.target, fr.fov, 4.0f);
     focusOn(v3(R, 1.4f), 2.5f, 0.6f);
   } else if (shot_ == CineShot::ProtestGroup) {
@@ -2233,7 +2296,7 @@ void CinematicDirector::updateProtest(Match& m, const render::SceneFrame& live) 
     const Vector2 back = sub(R, mul(u, 3.0f));
     const Vector2 a = insideBoards(add(back, mul(sd, 2.2f))), b = insideBoards(sub(back, mul(sd, 2.2f)));
     const Vector3 cp = v3(match::dist(a, R) + 0.3f >= match::dist(b, R) ? a : b, 1.8f);
-    const Framing fr = frameAll(cp, heads, nh, aspect_, 0.22f, 26.0f, 52.0f);
+    const Framing fr = frameAll(cp, heads, nh, aspect_, 0.22f, 26.0f, 52.0f, clearHeight());
     aim(Vector3Add(cp, shake), fr.target, fr.fov, 3.0f);
     focusOn(v3(L, 1.5f), 2.5f, 0.6f);
   } else if (shot_ == CineShot::ProtestReaction) {
@@ -2243,7 +2306,7 @@ void CinematicDirector::updateProtest(Match& m, const render::SceneFrame& live) 
     const Vector2 P = pb.pos, f = facingDir(pb);
     const Vector2 cp = insideBoards(add(P, mul(Vector2Rotate(f, orbit0_), 2.7f)));  // (the side chosen at the cut)
     const float d = match::dist(cp, P);
-    aim(Vector3Add(v3(cp, 1.55f), Vector3Scale(shake, 0.6f)), v3(P, 1.45f), fovForHeight(0.8f, d, 14.0f, 34.0f), 5.0f);
+    aim(Vector3Add(v3(cp, 1.55f), Vector3Scale(shake, 0.6f)), v3(P, 1.45f), fovForHeight(0.8f / clearHeight(), d, 14.0f, 38.0f), 5.0f);
     focusOn(v3(P, 1.5f), 0.8f, 1.0f);
   } else {
     // ahead of the referee as he walks away from them, the decision stands;
@@ -2251,7 +2314,7 @@ void CinematicDirector::updateProtest(Match& m, const render::SceneFrame& live) 
     const Vector2 dir = from_;
     const Vector3 cp = v3(insideBoards(add(add(R, mul(dir, 7.0f)), mul(sideOf(dir), 1.6f))), 1.6f);
     const Vector3 pts[2] = {v3(R, 1.6f), v3(L, 1.6f)};
-    const Framing fr = frameAll(cp, pts, 2, aspect_, 0.3f, 22.0f, 42.0f);
+    const Framing fr = frameAll(cp, pts, 2, aspect_, 0.3f, 22.0f, 42.0f, clearHeight());
     aim(Vector3Add(cp, shake), fr.target, fr.fov, 3.0f);
     focusOn(v3(R, 1.4f), 2.0f, 0.6f);
   }

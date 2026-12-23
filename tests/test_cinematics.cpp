@@ -33,6 +33,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <map>
 #include <vector>
 
 #include "TestFramework.hpp"
@@ -1397,6 +1398,165 @@ TEST_CASE("cinemáticas: pênalti contestado — o árbitro, o grupo, um deles d
     }
     CHECK(!any);
   }
+}
+
+namespace {
+
+// In the picture, and in the part of it the black bars leave in the clear.
+bool betweenBars(const Rig& r, Vector3 at) {
+  const float bar = matchday::kLetterboxBar * r.cine.view().letterbox;
+  const Vector3 p = render::screenPoint(r.cam.camera(), at, 16.0f / 9.0f);
+  return p.z > 0.1f && p.x > 0.0f && p.x < 1.0f && p.y > bar && p.y < 1.0f - bar;
+}
+
+// What a preparation shot is about, frame by frame: how many of its frames
+// have all of it in the clear.
+struct Framed {
+  int frames = 0, whole = 0;
+};
+
+// Runs the set piece given to the kick and measures each of its shots: the
+// taker as he is drawn (bent over the ball, upright: his real pose), his
+// hands, the ball; the keeper on his line.
+void framedShots(Rig& r, SceneKind scene, std::map<CineShot, Framed>& out) {
+  Match& m = r.m();
+  render::FigureStyle st;
+  render::AnimState anim;
+  render::Pose pose;
+  int taker = -1;
+  for (int k = 0; k < 60 * 45 && m.phase() == Phase::Restart; ++k) {
+    tick(r);
+    if (m.restart.taker < 0) continue;
+    if (taker != m.restart.taker) {
+      taker = m.restart.taker;
+      st = render::FigureStyle{};
+      st.heightScale = m.players[static_cast<size_t>(taker)].body.height / 1.8f;
+      anim = render::AnimState{};
+    }
+    const Body& b = r.frame.players[static_cast<size_t>(taker)];
+    render::PlayerModel::computePose(b, st, r.t, 1.0f / 60.0f, anim, pose);
+    if (r.cine.scene() != scene || r.cine.view().replay) continue;
+    const Vector3 crown = Vector3Transform(Vector3Transform(Vector3{0.0f, 1.76f, 0.0f}, pose.skin[render::kHead]), pose.model);
+    const Vector3 feet{b.pos.x, 0.04f, b.pos.y};
+    const Vector3 ball = pose.holdsBall ? pose.ball : m.ball.pos;
+    const Vector3 ballLow{ball.x, ball.y - kBallRadius, ball.z};
+    const int k1 = m.keeperOf(1 - m.restart.team);
+    const Vector2 K = k1 >= 0 ? r.frame.players[static_cast<size_t>(k1)].pos : Vector2{};
+    bool in = true;
+    switch (r.cine.view().shot) {
+      case CineShot::PrepTaker:
+      case CineShot::PrepStepBack: in = betweenBars(r, crown) && betweenBars(r, feet); break;
+      case CineShot::PrepPickUp:
+        in = betweenBars(r, crown) && betweenBars(r, ballLow) && betweenBars(r, pose.handL) && betweenBars(r, pose.handR);
+        break;
+      case CineShot::PrepPlacing: in = betweenBars(r, ballLow); break;
+      case CineShot::PrepAdjust: in = betweenBars(r, crown) && betweenBars(r, ballLow); break;
+      case CineShot::PrepKeeper: in = betweenBars(r, Vector3{K.x, 1.85f, K.y}) && betweenBars(r, Vector3{K.x, 0.04f, K.y}); break;
+      case CineShot::PrepTension: in = betweenBars(r, crown) && betweenBars(r, feet) && betweenBars(r, Vector3{K.x, 1.5f, K.y}); break;
+      default: continue;
+    }
+    Framed& f = out[r.cine.view().shot];
+    ++f.frames;
+    f.whole += in ? 1 : 0;
+  }
+}
+
+}  // namespace
+
+TEST_CASE("cinemáticas: pênalti e escanteio — o cobrador, as mãos e a bola inteiros em cada plano, entre as barras pretas") {
+  for (const bool corner : {false, true}) {
+    std::map<CineShot, Framed> shots;
+    for (uint32_t seed : {41u, 42u, 43u, 44u}) {
+      Rig r(seed);
+      runToPlay(r);
+      run(r, 3.0f);
+      if (r.m().phase() != Phase::Play) runToPlay(r);
+      if (corner) {
+        const float end = static_cast<float>(r.m().attackDir(0)), side = seed % 2 ? 1.0f : -1.0f;
+        MatchAccess::startRestart(r.m(), RestartKind::Corner, 0, Vector2{end * (kHalfLength - 0.35f), side * (kHalfWidth - 0.35f)});
+      } else {
+        penaltyFoulInBox(r);
+      }
+      framedShots(r, corner ? SceneKind::CornerPrep : SceneKind::PenaltyPrep, shots);
+    }
+    CHECK(shots[CineShot::PrepPickUp].frames > 60);
+    CHECK(shots[CineShot::PrepPlacing].frames > 60);
+    CHECK(shots[CineShot::PrepStepBack].frames > 30);
+    if (!corner) CHECK(shots[CineShot::PrepAdjust].frames > 60);
+    if (!corner) CHECK(shots[CineShot::PrepTension].frames > 60);
+    for (const auto& [shot, f] : shots) {
+      std::printf("  %s, %s: inteiro em %d de %d quadros\n", corner ? "escanteio" : "pênalti", matchday::cineShotLabel(shot), f.whole, f.frames);
+      CHECK_EQ(f.whole, f.frames);
+    }
+  }
+}
+
+TEST_CASE("cinemáticas: gol num contra-ataque — a cena dos companheiros espera por eles, ninguém cruza a lente") {
+  // the player's scorer alone at the box, his side far behind, celebrating
+  // at once: his teammates need a few seconds to get to him
+  int cases = 0;
+  for (uint32_t seed : {1u, 2u, 3u}) {
+    for (const float after : {1.5f, 2.5f, 4.0f}) {
+      Rig r(seed, prefsOf(CinematicLevel::Essential, ReplayLevel::Off), 45.0f, 0);
+      r.m().setControlledCelebration(true);
+      runToPlayHuman(r);
+      run(r, 2.0f);
+      Match& m = r.m();
+      REQUIRE(m.phase() == Phase::Play);
+      const float end = static_cast<float>(m.attackDir(0));
+      const int scorer = midfielder(m, 0);
+      int k = 0;
+      for (int i = m.first(0); i < m.first(0) + kPlayersPerTeam; ++i) {
+        if (m.players[static_cast<size_t>(i)].keeper) continue;
+        Body& b = m.players[static_cast<size_t>(i)].body;
+        b.vel = Vector2{0.0f, 0.0f};
+        if (i == scorer) {
+          b.pos = Vector2{end * 42.0f, static_cast<float>(static_cast<int>(seed) - 2) * 7.0f};
+        } else {
+          b.pos = Vector2{end * (12.0f - 3.0f * static_cast<float>(k / 3)), -16.0f + 8.0f * static_cast<float>(k % 5)};
+          ++k;
+        }
+      }
+      MatchAccess::scoreGoal(m, scorer);
+      deliver(r);
+      REQUIRE(m.ceremony().human);
+      int frames = 0, together = 0, atLens = 0;
+      float t = 0.0f;
+      bool asked = false;
+      for (int q = 0; q < 60 * 30; ++q, t += 1.0f / 60.0f) {
+        tick(r);
+        if (t > 1.0f && r.cine.scene() != SceneKind::Goal) break;
+        if (!asked && t >= after) {
+          r.session.human().celebrate();
+          asked = true;
+        }
+        if (r.cine.view().shot != CineShot::GoalTeammates) continue;
+        ++frames;
+        const Vector3 cam = r.cam.camera().position;
+        auto whole = [&](int i) {
+          const Vector2 p = r.frame.players[static_cast<size_t>(i)].pos;
+          return onScreen(r, Vector3{p.x, 1.75f, p.y}) && onScreen(r, Vector3{p.x, 0.9f, p.y});
+        };
+        int with = 0;
+        for (int j = 0; j < m.ceremony().mateCount; ++j) with += whole(m.ceremony().mates[j]) ? 1 : 0;
+        together += with > 0 && whole(scorer) ? 1 : 0;
+        for (int i = 0; i < render::kScenePlayers; ++i) {
+          const Vector2 p = r.frame.players[static_cast<size_t>(i)].pos;
+          if (r.frame.active[static_cast<size_t>(i)] && std::hypot(p.x - cam.x, p.y - cam.z) < 2.6f && onScreen(r, Vector3{p.x, 1.6f, p.y})) {
+            ++atLens;
+            break;
+          }
+        }
+      }
+      ++cases;
+      std::printf("  semente %u, comemorou %.1f s depois do gol: com ele, um companheiro inteiro em %d de %d quadros; alguém na lente em %d\n",
+                  seed, after, together, frames, atLens);
+      CHECK(frames > 60);
+      CHECK_EQ(together, frames);
+      CHECK_EQ(atLens, 0);
+    }
+  }
+  CHECK_EQ(cases, 9);
 }
 
 TEST_CASE("cinemáticas: escanteio e tiro de meta — a preparação segue o cobrador e devolve a câmera da partida suavemente") {

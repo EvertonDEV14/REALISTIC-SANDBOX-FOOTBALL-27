@@ -1069,7 +1069,7 @@ void MatchHud::drawCinematicBars(const CineView& v) {
   }
   // the black bars of the cinematic shots
   if (v.letterbox > 0.01f) {
-    const float h = area.height * 0.085f * std::clamp(v.letterbox, 0.0f, 1.0f);
+    const float h = area.height * kLetterboxBar * std::clamp(v.letterbox, 0.0f, 1.0f);
     draw::rect({area.x, area.y, area.width, h}, BLACK);
     draw::rect({area.x, area.y + area.height - h, area.width, h}, BLACK);
   }
