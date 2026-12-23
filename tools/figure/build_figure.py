@@ -43,10 +43,12 @@ KJ = {k: np.array(v, float) for k, v in dict(
 GROUPS = ['thumb', 'index', 'fingers']  # the middle, ring and little fingers bend together
 # The bones of the mesh: the game's 13, the hands, the joints that turn half
 # as much as the limb after them (they keep the volume of a bent shoulder,
-# elbow or knee) and two bones for each group of fingers.
+# elbow or knee), two bones for each group of fingers, and the lower edge of a
+# shirt: over the front of each thigh (lap) and over the seat, where it slides
+# on what is under it instead of being pulled along or cut through by it.
 BONES = (['pelvis', 'spine', 'head', 'upL', 'foreL', 'upR', 'foreR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR',
           'handL', 'handR', 'shHalfL', 'shHalfR', 'elHalfL', 'elHalfR', 'knHalfL', 'knHalfR'] +
-         [g + k + s for s in 'LR' for g in GROUPS for k in '12'])
+         [g + k + s for s in 'LR' for g in GROUPS for k in '12'] + ['lapL', 'lapR', 'seatL', 'seatR'])
 BI = {b: i for i, b in enumerate(BONES)}
 TOP = 1.785    # the top of the skull (the sole of the boot at 0)
 CROSS = 1.03   # the base human is 1.75 m tall: everything across the limbs grows by this much
@@ -579,6 +581,10 @@ class Kit:
         self.leg = limb('thigh', 'shin', 'foot', 'knHalf')
         self.parts = {}
         body = Part.of(fit.h.faces('body'))
+        # what a cloth close to the skin follows, and the skin at its edge
+        # with it: a little smoother than the skin elsewhere
+        self.W, own = W.copy(), np.array([next(iter(r)) for r in body.rows])
+        self.W[own] = smooth(W[own], neighbours(len(own), body.T), 4, 0.5)
         at = lambda p: p.at(O)
         arm, leg = lambda p: p.at(self.arm), lambda p: p.at(self.leg)
         along = lambda name: lambda p: fit.along(at(p), name, name)
@@ -933,6 +939,18 @@ class Piece:
         self.keep_edges = False
 
 
+def over_the_hips(W, P, arm):
+    """the lower edge of a shirt goes to the bones that slide over the thighs
+    and the seat; at the sides it stays with the body"""
+    low = 0.9 * (1 - sstep(0.96, 1.08, P[:, 1])) * (arm < 0.3)
+    front, back, left = low * sstep(0.02, 0.09, P[:, 2]), low * sstep(0.0, 0.06, -P[:, 2]), sstep(-0.05, 0.05, P[:, 0])
+    W = W * (1 - front - back)[:, None]
+    for bone, k in (('lap', front), ('seat', back)):
+        W[:, BI[bone + 'L']] += k * left
+        W[:, BI[bone + 'R']] += k * (1 - left)
+    return W
+
+
 def cloth_piece(kit, name, slot, V0):
     """a garment with the inside of its hems (nobody sees through it to the
     air inside) and, on a shirt, the rib of the collar"""
@@ -940,10 +958,10 @@ def cloth_piece(kit, name, slot, V0):
     B0, Q0 = kit.dress(name, V0), p.at(V0)
     n, N0 = len(B0), normals(Q0, p.T)
     kit.nb(p)
-    W = p.at(f.W)
-    W = smooth(W, p.nb, 4, 0.5)
+    W = p.at(kit.W) if name == 'socks' else smooth(p.at(f.W), p.nb, 4, 0.5)
     if name in ('shirt', 'top'):  # round the armholes cloth gives over a wider stretch than skin
         W += (smooth(W, p.nb, 10, 0.5) - W) * (1 - sstep(0.035, 0.075, np.abs(kit.seam(Q0))))[:, None]
+        W = over_the_hips(W, B0, p.at(kit.arm))
     arm, T, extra = p.at(kit.arm), [p.T], []  # extra: (loop, kind)
     first, source = n, [np.arange(n)]
     for l in p.loops:
@@ -983,7 +1001,9 @@ def cloth_piece(kit, name, slot, V0):
             else:
                 into, room = {'hem': (np.array([0, 1.0, 0]) * 0.030, 0.0055), 'cuff': (-along(f.dir['fore' if name == 'top' else 'up']) * (0.015 if name == 'top' else 0.024), 0.0012),
                               'shorts': (-along(f.dir['thigh']) * 0.028, 0.0015), 'trousers': (-along(f.dir['shin']) * 0.020, 0.0030),
-                              'socks': (along(f.dir['shin']) * 0.010, 0.0004)}[kind]
+                              'socks': (along(f.dir['shin']) * 0.006, -0.0025)}[kind]  # (tight on the leg)
+                if kind == 'socks':  # (down the leg as it narrows below the knee)
+                    into = into - N[l] * (into * N[l]).sum(1, keepdims=True)
                 out += [P[l], Q[l] + N[l] * room + into]
         return np.concatenate(out)
     source = np.concatenate(source)  # the point of the cloth each vertex belongs to
@@ -1264,6 +1284,15 @@ def skin(kit, name, part, slot):
     return Piece(name, p.T, p.at, p.at(kit.f.W), slot)
 
 
+def legs_piece(kit, O):
+    """the legs; under the socks they are a little thinner, so that the bent
+    knee does not come through them"""
+    p, f = kit.parts['legs'], kit.f
+    t = f.along(p.at(O), 'shin', 'shin')
+    W, k, under = p.at(f.W), sstep(-0.06, 0.03, t)[:, None], 0.007 * sstep(0.104, 0.126, t)[:, None]
+    return Piece('legs', p.T, lambda V: p.at(V) - normals(p.at(V), p.T) * under, W + (p.at(kit.W) - W) * k, LEG)
+
+
 def head_pieces(kit, face, O):
     """the head, the eyes, and the inside of the mouth with the teeth"""
     h, p = kit.f.h, kit.parts['head']
@@ -1322,8 +1351,9 @@ def assemble(human):
     O = fit(base)
     kit, face = Kit(fit, O), Face(human, O)
     pieces = {p.name: p for p in head_pieces(kit, face, O)}
-    for name, slot in (('arms', FOREARM), ('hands', SKIN), ('legs', LEG)):
+    for name, slot in (('arms', FOREARM), ('hands', SKIN)):
         pieces[name] = skin(kit, name, kit.parts[name], slot)
+    pieces['legs'] = legs_piece(kit, O)
     for name, slot in (('socks', SOCKS), ('shirt', SHIRT), ('shorts', SHORTS), ('top', SHIRT), ('trousers', SHORTS)):
         pieces[name] = cloth_piece(kit, name, slot, O)
     B, T, uv, stud = Boots(fit, kit.parts['feet'], O).both()
@@ -1389,6 +1419,7 @@ def assemble(human):
             p.color[:, 0] = smooth(a[:n, None], neighbours(n, p.T), 1)[:, 0]
             a = a[n:]
     pieces['mouth'].color[:, 0] = np.maximum(pieces['mouth'].color[:, 0], 0.10)
+    pieces['socks'].color[:, 0] = np.maximum(pieces['socks'].color[:, 0], 0.55)  # (only their edge has an inside)
     return fit, kit, face, O, pieces
 
 
@@ -1426,7 +1457,7 @@ def levels_of_detail(p, P, N):
     run = simplifier.lib.meshopt_simplifyWithAttributes  # (the package leaves its types out)
     run.argtypes = [u, u, n_, f, n_, n_, f, n_, f, n_, ctypes.POINTER(ctypes.c_ubyte), n_, ctypes.c_float, ctypes.c_uint, f]
     run.restype = n_
-    joint = np.stack([p.W[:, BI[a + 'L']] + p.W[:, BI[a + 'R']] for a in ('up', 'fore', 'hand', 'thigh', 'shin', 'foot', 'elHalf', 'knHalf', 'shHalf', 'fingers1', 'index1', 'thumb1')], 1)
+    joint = np.stack([p.W[:, BI[a + 'L']] + p.W[:, BI[a + 'R']] for a in ('up', 'fore', 'hand', 'thigh', 'shin', 'foot', 'elHalf', 'knHalf', 'shHalf', 'fingers1', 'index1', 'thumb1', 'lap', 'seat')], 1)
     A = np.concatenate([N * 0.35, p.uv * (0.6 if p.name in ('head', 'shirt', 'top') else 0.0), p.color[:, 1:4] * 0.15, joint * 0.25], 1).astype(np.float32)
     out, T = [], p.T
     for level, budget in enumerate(BUDGET[p.name]):
@@ -1477,6 +1508,8 @@ def bone_table(fit, O):
         put('shHalf', fit.P['up'], fit.R['up'])
         put('elHalf', fit.P['fore'], fit.R['fore'])
         put('knHalf', fit.P['shin'], fit.R['shin'])
+        for edge in ('lap', 'seat'):
+            put(edge, fit.P['thigh'], np.eye(3))
         put('thumb1', a, fit.R['fore'])
         put('thumb2', b, fit.R['fore'])
         for k in '12':
@@ -1500,6 +1533,7 @@ def planar(a, dtype):
 # The body on the grass
 # ---------------------------------------------------------------------------
 PARENT = dict(spine='pelvis', head='spine', up='spine', fore='up', hand='fore', thigh='pelvis', shin='thigh', foot='shin')
+LAP, SEAT = 0.11, 0.08  # from the hips to where a shirt folds over the thigh and over the seat (m)
 OUTFITS = [('arms', 'hands', 'legs', 'socks', 'boots', 'shirt', 'shorts'), ('hands', 'legs', 'socks', 'boots', 'top', 'shorts'),
            ('hands', 'boots', 'top', 'trousers')]  # (and the head)
 
@@ -1530,6 +1564,16 @@ def posed(table, local, curl):
             t = np.arccos(np.clip((np.trace(D) - 1) / 2, -1, 1))
             H = M[a][0] @ rotv((D[2, 1] - D[1, 2], D[0, 2] - D[2, 0], D[1, 0] - D[0, 1]), t / 2) if t > 1e-5 else M[a][0]
             M[h + s] = (H, M[b][0] @ pivot[h + s] + M[b][1] - H @ pivot[h + s])
+    # the lower edge of the shirt (hemMesh)
+    leg = {s: G['pelvis'].T @ G['thigh' + s] @ [0, -1.0, 0] for s in 'LR'}
+    ride = 0.045 * sstep(0, 0.8, min(np.arctan2(d[2], -d[1]) for d in leg.values()))
+    for s, d in leg.items():
+        th = np.arctan2(d[2], -d[1])
+        for b, a, reach, sign in (('lap', max(0.0, th), LAP, 1.0), ('seat', max(0.0, -th), SEAT, -1.0)):
+            r = np.sqrt(max(0.0, 1 - d[0] ** 2))
+            H = M['pelvis'][0] @ align(np.array([0, -1.0, 0]), np.array([d[0], -np.cos(a) * r, sign * np.sin(a) * r]))
+            slid = np.array([0, (ride if b == 'seat' else 0.0) - 2 * reach * np.tan(min(a, 1.0) / 2), -sign * 0.008 * sstep(0, 0.5, a)])
+            M[b + s] = (H, M['pelvis'][0] @ pivot[b + s] + M['pelvis'][1] + H @ (slid - pivot[b + s]))
     for n, P, R, A in table:
         if n[:-2] in GROUPS:
             up, t = M['hand' + n[-1] if n[-2] == '1' else n[:-2] + '1' + n[-1]]

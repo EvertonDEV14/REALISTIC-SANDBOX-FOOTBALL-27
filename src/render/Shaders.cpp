@@ -269,7 +269,7 @@ ATTR vec4 vertexColor;
 ATTR vec4 vertexTangent;
 uniform mat4 mvp;
 uniform mat4 matModel;
-uniform vec4 uBones[99];
+uniform vec4 uBones[111];
 uniform vec4 uSlotColors[16];
 VARY vec3 vPos;
 VARY vec3 vNrm;
@@ -345,7 +345,11 @@ float kitMask(vec2 uv) {
 // The picture of the head at a place of it: the whole head, and over it the
 // window of the face (finer), one going over into the other. a: 1 skin .. 0 hair.
 vec4 headAt(vec2 uv) {
-  vec4 whole = TEX(texture2, vec2(0.5 + clamp(uv.x, 0.004, 0.996) * 0.5, clamp(1.0 - uv.y, 0.01, 0.99)));
+  // (at the crown, where the map runs round in a point, and behind the head,
+  // where it ends, the smaller versions of the picture would bring in the
+  // skin of the face)
+  float full = -8.0 * smoothstep(0.80, 0.90, uv.y) - 4.0 * smoothstep(0.08, 0.02, min(uv.x, 1.0 - uv.x));
+  vec4 whole = TEX(texture2, vec2(0.5 + clamp(uv.x, 0.004, 0.996) * 0.5, clamp(1.0 - uv.y, 0.01, 0.99)), full);
   vec2 w = vec2((uv.x - 0.5) / 0.36 + 0.5, 1.0 - (uv.y - 0.12) / 0.66);
   vec4 face = TEX(texture2, vec2(clamp(w.x, 0.006, 0.994) * 0.5, w.y));
   return mix(whole, face, smoothstep(0.0, 0.06, min(min(w.x, 1.0 - w.x), min(w.y, 1.0 - w.y))));
@@ -471,6 +475,12 @@ void main() {
     base *= 1.0 - 0.62 * smoothstep(-0.05, 0.50, vUv.y);  // (the shade of the upper lid and its lashes)
   }
   vec3 n = normalize(vNrm);
+  if (!gl_FrontFacing) {
+    // the inside: of the shirt under its lower edge, of a sleeve, of the hair
+    n = -n;
+    base = (slot < 0.5 ? vColor : base) * 0.55;
+    open *= 0.45;
+  }
   vec3 v = normalize(uViewPos - vPos);
   float ndl = dot(n, -uSunDir);
   float lam = max(ndl, 0.0);
@@ -487,9 +497,11 @@ void main() {
     c += uSunColor * specTerm(n, vPos, 18.0) * 0.07 * lam * open * skin;
     if (hair > 0.0) {
       // the shine of hair runs across the strands, which hang down the head
-      vec3 along = normalize(vec3(0.0, -1.0, 0.0) + n * (n.y + 0.02));
-      float th = dot(along, normalize(v - uSunDir)) + (strand - 0.5) * 0.22 * near;
-      c += uSunColor * mix(base, vec3(1.0), 0.22) * pow(max(1.0 - th * th, 0.0), 26.0) * 0.30 * smoothstep(-0.1, 0.5, ndl) * open * hair;
+      // (and from the crown every way: none there)
+      vec3 along = vec3(0.0, -1.0, 0.0) + n * (n.y + 0.02);
+      float hang = length(along);
+      float th = dot(along / max(hang, 0.001), normalize(v - uSunDir)) + (strand - 0.5) * 0.22 * near;
+      c += uSunColor * mix(base, vec3(1.0), 0.22) * pow(max(1.0 - th * th, 0.0), 26.0) * 0.30 * smoothstep(0.10, 0.55, hang) * smoothstep(-0.1, 0.5, ndl) * open * hair;
     }
   } else {
     c = base * (amb + uSunColor * lam * sun);

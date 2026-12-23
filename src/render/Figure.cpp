@@ -17,7 +17,8 @@ namespace {
 const char* const kBoneNames[kMeshBones] = {
     "pelvis",  "spine",   "head",    "upL",     "foreL",   "upR",     "foreR",     "thighL",    "shinL",   "footL",   "thighR",
     "shinR",   "footR",   "handL",   "handR",   "shHalfL", "shHalfR", "elHalfL",   "elHalfR",   "knHalfL", "knHalfR", "thumb1L",
-    "thumb2L", "index1L", "index2L", "fingers1L", "fingers2L", "thumb1R", "thumb2R", "index1R", "index2R", "fingers1R", "fingers2R"};
+    "thumb2L", "index1L", "index2L", "fingers1L", "fingers2L", "thumb1R", "thumb2R", "index1R", "index2R", "fingers1R", "fingers2R",
+    "lapL",    "lapR",    "seatL",   "seatR"};
 const char* const kPartNames[kParts] = {"head", "eyes", "mouth", "arms", "hands", "legs", "socks", "shirt", "shorts", "top", "trousers", "boots"};
 const char* const kMorphNames[kMorphs] = {
     "european",     "african",       "asian",        "strong",       "slight",        "heavy",        "lean",         "older",
@@ -701,6 +702,7 @@ bool buildMold(const Physique& body, const Appearance& look, Outfit outfit, uint
     if (a.color[k][2] > 110) continue;  // (the sleeves)
     if (p.y > 0.98f && p.y < 1.10f) out.waist = std::max(out.waist, std::fabs(p.x));
     if (p.y > 1.24f && p.y < 1.30f && std::fabs(p.x) < 0.035f) out.chest = std::max(out.chest, p.z);
+    if (p.y < 0.98f && std::fabs(p.x) > 0.04f && std::fabs(p.x) < 0.13f) out.lap = std::max(out.lap, p.z), out.seat = std::max(out.seat, -p.z);
   }
   return true;
 }

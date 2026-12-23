@@ -268,7 +268,7 @@ void addLock(Geometry& g, const std::vector<Vector3>& path, const std::vector<fl
     const size_t k = static_cast<size_t>(r);
     const Vector3 along = Vector3Normalize(Vector3Subtract(path[std::min(k + 1, path.size() - 1)], path[k ? k - 1 : 0]));
     const Vector3 x{1.0f, 0.0f, 0.0f};
-    const Vector3 y = Vector3Normalize(Vector3CrossProduct(along, x));
+    const Vector3 y = Vector3Normalize(Vector3CrossProduct(x, along));  // (round it this way its outside is the front)
     for (int c = 0; c <= sides; ++c) {
       const float t = 2.0f * PI * static_cast<float>(c) / static_cast<float>(sides);
       Sheet::V& v = sheet.at(c, r);

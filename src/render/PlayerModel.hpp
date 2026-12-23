@@ -38,11 +38,14 @@ enum Slot : int { kSlotShirt, kSlotSleeve, kSlotShorts, kSlotSocks, kSlotSkin, k
 enum class FigureRole : uint8_t { Outfield, Keeper, Referee, Assistant, Dignitary, Staff };
 
 // Lengths of a person against the 1.80 m skeleton of the poses (1: the same),
-// and two measures of his clothes his own hands and a medal go by (m).
+// and the measures of his clothes that his hands, a medal and the lower edge
+// of his shirt go by (m).
 struct Lengths {
   float trunk = 1.0f, arms = 1.0f, shoulders = 1.0f, head = 1.0f;
   float waist = 0.155f;  // from the middle to his side, above the hips
   float chest = 0.150f;  // from the spine to the front of the shirt at the breastbone
+  float lap = 0.155f;    // from the hips to the front of the shirt over the thighs
+  float seat = 0.110f;   // and to the back of it
 };
 
 // The body of one person on the GPU, a mesh for each level of detail (see

@@ -20,16 +20,18 @@ namespace rsf::render::figure {
 
 // The bones that move the mesh: the game's own (render::Bone, in that order),
 // the hands, the joints that turn half as much as the limb after them (they
-// keep the volume of a bent shoulder, elbow or knee) and two for each group of
-// fingers (the middle, ring and little fingers bend together).
+// keep the volume of a bent shoulder, elbow or knee), two for each group of
+// fingers (the middle, ring and little fingers bend together) and the lower
+// edge of a shirt: in front of each thigh and behind it, over the seat.
 enum MeshBone : int {
   kHandL = 13, kHandR,
   kShoulderHalfL, kShoulderHalfR, kElbowHalfL, kElbowHalfR, kKneeHalfL, kKneeHalfR,
   kThumb1L, kThumb2L, kIndex1L, kIndex2L, kFingers1L, kFingers2L,
   kThumb1R, kThumb2R, kIndex1R, kIndex2R, kFingers1R, kFingers2R,
+  kLapL, kLapR, kSeatL, kSeatR,
   kMeshBones
 };
-static_assert(kMeshBones == 33);
+static_assert(kMeshBones == 37);  // (the player shader has room for as many)
 
 // Levels of detail: for close shots, for the usual match cameras, and for
 // people far away and the ground shadows.
@@ -196,6 +198,9 @@ struct Mold {
   // from the middle of the body to his side above the hips and to the front
   // of the shirt at the breastbone (m)
   float waist = 0.0f, chest = 0.0f;
+  // from the hips forward to the front of the shirt over the thighs, and back
+  // to the back of it over the seat (m)
+  float lap = 0.0f, seat = 0.0f;
   std::array<Vector3, 2> eye{};         // the middles of his eyeballs, left and right
   std::array<float, 2> eyeRadius{};
 };

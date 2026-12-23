@@ -1044,7 +1044,9 @@ const Ground& groundOf(figure::Outfit outfit) {
       for (size_t k = 0; k < t.at.size(); ++k) {
         float body = 0.0f;
         for (size_t c = 0; c < 4; ++c)
-          for (int b : {kPelvis, kSpine, kHead, kThighL, kThighR}) body += t.bone[k][c] == b ? t.weight[k][c] : 0.0f;
+          for (int b : {static_cast<int>(kPelvis), static_cast<int>(kSpine), static_cast<int>(kHead), static_cast<int>(kThighL), static_cast<int>(kThighR),
+                        static_cast<int>(figure::kLapL), static_cast<int>(figure::kLapR), static_cast<int>(figure::kSeatL), static_cast<int>(figure::kSeatR)})
+            body += t.bone[k][c] == b ? t.weight[k][c] : 0.0f;
         if (body > 0.75f) g[o].trunk.push_back(k);
         float knee = 0.0f;
         for (size_t c = 0; c < 4; ++c)
@@ -1408,10 +1410,41 @@ void armMesh(const std::array<Matrix, kBoneCount>& W, const Lengths& len, int si
   }
 }
 
+// The lower edge of the shirt: what of it hangs in front of a thigh lies on it
+// once the leg comes up, folded where the thigh meets the belly, and slides
+// along it (sewn to the leg or to the body it would be cut through by the
+// shorts); so does what hangs over the seat when the leg goes back. With both
+// hips bent it rides up at the back: he does not sit on it.
+void hemMesh(const std::array<Matrix, kBoneCount>& W, const Lengths& len, const figure::Asset& a, MeshBones& M) {
+  const Vector3 down{0.0f, -1.0f, 0.0f};
+  std::array<Vector3, 2> leg{};
+  std::array<float, 2> up{};
+  for (size_t i = 0; i < 2; ++i) {
+    leg[i] = dirIn(W[kPelvis], dirOut(W[i == 0 ? kThighL : kThighR], down));
+    up[i] = std::atan2(leg[i].z, -leg[i].y);
+  }
+  const float ride = 0.045f * smooth01(std::min(up[0], up[1]) / 0.8f);
+  for (size_t i = 0; i < 2; ++i) {
+    const Matrix hip = mul(W[kPelvis], T(boneOffset(i == 0 ? kThighL : kThighR, kPelvis, len)));
+    const float r = std::sqrt(std::max(0.0f, 1.0f - leg[i].x * leg[i].x));
+    for (bool front : {true, false}) {
+      const float turn = std::max(0.0f, front ? up[i] : -up[i]), sign = front ? 1.0f : -1.0f;
+      const Matrix along = QuaternionToMatrix(QuaternionFromVector3ToVector3(down, {leg[i].x, -std::cos(turn) * r, sign * std::sin(turn) * r}));
+      // (the cloth folds a little under its own surface, and lies closer to
+      // the leg than it hung)
+      const float fold = front ? len.lap - 0.045f : len.seat - 0.030f;
+      const Vector3 slid{0.0f, (front ? 0.0f : ride) - 2.0f * fold * std::tan(0.5f * std::min(turn, 1.0f)), -sign * 0.008f * smooth01(turn / 0.5f)};
+      const size_t bone = static_cast<size_t>(front ? figure::kLapL : figure::kSeatL) + i;
+      M[bone] = mul(mul(hip, along), T(Vector3Subtract(slid, a.bones[bone].pivot)));
+    }
+  }
+}
+
 void bodyMesh(const std::array<Matrix, kBoneCount>& W, const Lengths& len, const std::array<HandShape, 2>& hands, MeshBones& M) {
   const auto& in = intoBones();
   for (size_t b : {kPelvis, kSpine, kHead}) M[b] = mul(mul(W[b], boneScale(static_cast<int>(b), len)), in[b]);
   const figure::Asset* a = figure::asset();
+  if (a) hemMesh(W, len, *a, M);
   for (int side = 0; side < 2; ++side) {
     legMesh(W, side, M);
     armMesh(W, len, side, hands[static_cast<size_t>(side)], M);
@@ -3056,7 +3089,7 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, const Lengths& len,
     case Gesture::PhotoKneel: {
       // one on the raised knee, the other on the thigh he kneels on
       const bool leftDown = b.actDir.x < 0.0f;
-      const Vector3 knee{0.0f, -0.35f, 0.088f}, thigh{0.0f, -0.12f, 0.098f};
+      const Vector3 knee{0.0f, -0.35f, 0.088f}, thigh{0.0f, -0.21f, len.lap + 0.012f};
       h.on = {true, true};
       h.target[0] = at(kThighL, leftDown ? thigh : knee);
       h.target[1] = at(kThighR, leftDown ? knee : thigh);
@@ -3580,7 +3613,7 @@ void dressFigure(FigureStyle& s, const Appearance& look, int headSide, const std
     body->level[l] = uploadGeometry(g, l == 0);
     if (l > 0) g = figure::Geometry{};
   }
-  s.len.waist = body->mold.waist, s.len.chest = body->mold.chest;
+  s.len.waist = body->mold.waist, s.len.chest = body->mold.chest, s.len.lap = body->mold.lap, s.len.seat = body->mold.seat;
   Image head = figure::paintHead(look, s.body, s.seed, headSide, savesRoot);
   if (head.data) {
     s.headTexture = gfx::textureFromImage(head, true, false, false);
@@ -4258,7 +4291,10 @@ void PlayerModel::draw(const ShaderLib& lib, const FigureStyle& st, const Pose& 
   material_.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
   material_.maps[MATERIAL_MAP_SPECULAR].texture = digits_;
   material_.maps[MATERIAL_MAP_NORMAL].texture = st.headTexture.id ? st.headTexture : white_;
+  // (both sides: one can look into a sleeve and under the lower edge of a shirt)
+  rlDisableBackfaceCulling();
   drawParts(st, pose, pose.model, lod);
+  rlEnableBackfaceCulling();
 }
 
 void PlayerModel::drawParts(const FigureStyle& st, const Pose& pose, const Matrix& xf, int lod) {

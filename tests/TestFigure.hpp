@@ -29,7 +29,7 @@ struct Who {
 inline bool shape(rsf::render::FigureStyle& st, const rsf::Appearance& look, int levels = 1) {
   auto body = std::make_shared<rsf::render::FigureMesh>();
   if (!rsf::render::figure::buildMold(st.body, look, st.outfit, st.seed, body->mold, levels)) return false;
-  st.len.waist = body->mold.waist, st.len.chest = body->mold.chest;
+  st.len.waist = body->mold.waist, st.len.chest = body->mold.chest, st.len.lap = body->mold.lap, st.len.seat = body->mold.seat;
   st.mesh = std::move(body);
   return true;
 }
