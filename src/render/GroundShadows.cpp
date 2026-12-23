@@ -63,6 +63,14 @@ void GroundShadows::setLights(const std::vector<ShadowLight>& lights) {
   weights_ = {w[0], w[1], w[2], w[3]};
 }
 
+Vector4 GroundShadows::light(int i) const {
+  if (i < 0 || i >= static_cast<int>(lights_.size())) return {0.0f, 1.0f, 0.0f, 0.0f};
+  const ShadowLight& l = lights_[static_cast<size_t>(i)];
+  if (!l.directional) return {l.pos.x, l.pos.y, l.pos.z, 1.0f};
+  const Vector3 d = Vector3Normalize(l.pos);
+  return {-d.x, -d.y, -d.z, 0.0f};
+}
+
 void GroundShadows::render(const std::function<void(const Matrix& flatten)>& drawCasters) {
   if (!enabled()) return;
   BeginTextureMode(rt_);

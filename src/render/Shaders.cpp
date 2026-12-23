@@ -766,6 +766,66 @@ void main() {
 }
 )";
 
+// ---------------------------------------------------------------------------
+// Stage: the floors of the stage of a title ceremony, over the grass. Their
+// picture's alpha is the light that reaches them (0.5 = the open air's; less
+// in the corners, more under the stage's own lamps). The shadows come from
+// the ground shadow texture: what stands between a light and a point of the
+// floor has its shadow where the ray through that point meets the grass.
+// ---------------------------------------------------------------------------
+const char* kStageFs = R"(
+VARY vec3 vPos;
+VARY vec3 vNrm;
+VARY vec2 vUv;
+VARY vec4 vCol;
+VARY float vEmit;
+uniform sampler2D texture0;
+uniform sampler2D texture1;
+uniform vec4 colDiffuse;
+uniform mat4 uShadowVP;
+uniform vec4 uShadowWeights;
+uniform float uShadowOn;
+uniform float uLamps;
+uniform vec4 uLight0;
+uniform vec4 uLight1;
+uniform vec4 uLight2;
+uniform vec4 uLight3;
+LIGHT_FNS
+float shadeOf(vec4 light, vec4 channel) {
+  vec3 d = vPos * light.w - light.xyz;  // the way the light comes here
+  vec3 g = vPos + d * (vPos.y / max(-d.y, 0.0001));
+  vec4 sc = uShadowVP * vec4(g, 1.0);
+  vec2 uv = sc.xy / sc.w * 0.5 + 0.5;
+  if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) return 0.0;
+  return dot(TEX(texture1, uv), channel);
+}
+void main() {
+  vec4 t = TEX(texture0, vUv);
+  vec3 base = t.rgb * colDiffuse.rgb * vCol.rgb;
+  float got = t.a * 2.0;
+  vec3 n = normalize(vNrm);
+  vec3 c = lightDiffuse(base, n) * min(got, 1.0);
+  // polished: the lights in it, and the sky seen low across it
+  c += uSunColor * 0.16 * specTerm(n, vPos, 60.0);
+  float nv = clamp(dot(n, normalize(uViewPos - vPos)), 0.0, 1.0);
+  c += uSkyAmb * 0.22 * pow(1.0 - nv, 4.0);
+  if (uShadowOn > 0.5) {
+    float s = uShadowWeights.x * shadeOf(uLight0, vec4(1.0, 0.0, 0.0, 0.0));
+    if (uShadowWeights.y > 0.0) s += uShadowWeights.y * shadeOf(uLight1, vec4(0.0, 1.0, 0.0, 0.0));
+    if (uShadowWeights.z > 0.0) s += uShadowWeights.z * shadeOf(uLight2, vec4(0.0, 0.0, 1.0, 0.0));
+    if (uShadowWeights.w > 0.0) s += uShadowWeights.w * shadeOf(uLight3, vec4(0.0, 0.0, 0.0, 1.0));
+    c *= 1.0 - clamp(s, 0.0, 0.8);
+  }
+  c += base * max(got - 1.0, 0.0) * uLamps * vec3(1.0, 0.97, 0.92);
+  // a pale floor under strong lights keeps its joints, its lines and the
+  // colours of the paper on it: the brightest parts come close to white
+  // without ever reaching it
+  float m = max(c.r, max(c.g, c.b));
+  if (m > 0.66) c *= (0.66 + 0.27 * (1.0 - exp((0.66 - m) / 0.34))) / m;
+  FRAG = vec4(applyFog(c, vPos), 1.0);
+}
+)";
+
 // Flat color (ground shadow pass, blob shadows, helpers).
 const char* kFlatVs = R"(
 ATTR vec3 vertexPosition;
@@ -825,6 +885,7 @@ bool ShaderLib::init(std::string* warning) {
   load("sky", kSkyVs, kSkyFs, sky);
   load("flat", kFlatVs, kFlatFs, flat);
   load("metal", kMetalVs, kMetalFs, metal);
+  load("stage", kLitVs, kStageFs, stage);
 
   lightLocs(lit, litU.l);
   litU.alphaCut = gfx::uniform(lit, "uAlphaCut");
@@ -895,6 +956,15 @@ bool ShaderLib::init(std::string* warning) {
   metalU.envTint = gfx::uniform(metal, "uEnvTint");
   metalU.envSpin = gfx::uniform(metal, "uEnvSpin");
 
+  lightLocs(stage, stageU.l);
+  stageU.shadowVP = gfx::uniform(stage, "uShadowVP");
+  stageU.shadowWeights = gfx::uniform(stage, "uShadowWeights");
+  stageU.shadowOn = gfx::uniform(stage, "uShadowOn");
+  stageU.lamps = gfx::uniform(stage, "uLamps");
+  static const char* const kLights[4] = {"uLight0", "uLight1", "uLight2", "uLight3"};
+  for (int i = 0; i < 4; ++i) stageU.light[i] = gfx::uniform(stage, kLights[i]);
+  if (stage.id && stage.id != rlGetShaderIdDefault() && stage.locs) stage.locs[SHADER_LOC_MAP_SPECULAR] = gfx::uniform(stage, "texture1");
+
   skyU.zenith = gfx::uniform(sky, "uZenith");
   skyU.horizon = gfx::uniform(sky, "uHorizon");
   skyU.ground = gfx::uniform(sky, "uGround");
@@ -919,7 +989,7 @@ bool ShaderLib::init(std::string* warning) {
 }
 
 void ShaderLib::shutdown() {
-  for (Shader* s : {&lit, &pitch, &player, &crowd, &sky, &flat, &metal}) gfx::unloadShader(*s);
+  for (Shader* s : {&lit, &pitch, &player, &crowd, &sky, &flat, &metal, &stage}) gfx::unloadShader(*s);
   ready_ = false;
   degraded_ = false;
 }
@@ -930,6 +1000,7 @@ void ShaderLib::applyEnvironment(const Environment& e) {
   applyLight(player, playerU.l, e);
   applyLight(crowd, crowdU.l, e);
   applyLight(metal, metalU.l, e);
+  applyLight(stage, stageU.l, e);
   gfx::setFloat(pitch, pitchU.wet, e.wet);
   gfx::setFloat(crowd, crowdU.time, e.time);
   gfx::setFloat(sky, skyU.time, e.time);

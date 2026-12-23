@@ -231,7 +231,8 @@ TEST_CASE("cerimônia: o cenário da final recebe o palco, as autoridades e as c
   matchday::fillCeremony(sl, lastDay, *h, *a, 77);
   CHECK(sl.ceremony.on);
   CHECK_EQ(sl.ceremony.trophy, 2);
-  CHECK_EQ(sl.ceremony.title, std::string("Liga de Teste 2026"));
+  CHECK_EQ(sl.ceremony.title, std::string("Liga de Teste"));  // (its season goes to the plate of the arch)
+  CHECK_EQ(sl.ceremony.stage, std::string("2026"));
   CHECK(sl.ceremony.primary.g == 120);
   // the two authorities in suits, the coach and the assistant of each club
   for (int k = 0; k < 2; ++k)
@@ -251,14 +252,45 @@ TEST_CASE("cerimônia: o cenário da final recebe o palco, as autoridades e as c
   matchday::fillCeremony(sf, final, *h, *a, 5);
   CHECK(sf.ceremony.on);
   CHECK_EQ(sf.ceremony.title, std::string("Final"));
+  // what is written on the stage comes from the match: any competition, any of its finals
+  const struct {
+    const char *name, *label;
+    bool final;
+    const char *title, *stage;
+  } words[] = {
+      {"Copa Nacional (Brasil)", "Final", true, "Copa Nacional (Brasil)", "Final"},
+      {"Copa do Bairro 2030", "Final \xE2\x80\x94 jogo de volta", true, "Copa do Bairro 2030", "Final"},
+      {"Premier League 2026/27", "Rodada 38", false, "Premier League", "2026/27"},
+      {"Liga dos Amigos", "Rodada 10", false, "Liga dos Amigos", ""},
+      {"Copa Internacional de Clubes RSF27", "Rodada 6", false, "Copa Internacional de Clubes RSF27", ""},
+      {"", "", true, "Final", "Final"},
+      {"2026", "Rodada 3", false, "2026", ""},
+  };
+  for (const auto& w : words) {
+    MatchContext c;
+    c.competitionName = w.name;
+    c.stageLabel = w.label;
+    c.finalShow.on = w.final;
+    c.finalShow.titleAtStake = true;
+    const matchday::StageWords got = matchday::stageWords(c);
+    CHECK_EQ(got.title, std::string(w.title));
+    CHECK_EQ(got.stage, std::string(w.stage));
+  }
 }
 
-TEST_CASE("cerimônia: o chão do palco — a plataforma, a rampa dos degraus e a grama em volta") {
+TEST_CASE("cerimônia: o chão do palco — a plataforma, os níveis da frente e de trás, a rampa dos degraus e a grama em volta") {
   namespace pd = render::podium;
   CHECK(std::fabs(pd::floorAt(Vector2{0.0f, pd::kZ}) - pd::kHeight) < 1e-4f);
   CHECK(std::fabs(pd::floorAt(Vector2{pd::kHalfLength - 0.1f, pd::kBack + 0.1f}) - pd::kHeight) < 1e-4f);
+  // the step along its front, the riser at its back (as high as a step one can take), the grass beyond
+  CHECK(std::fabs(pd::floorAt(Vector2{1.0f, pd::kFront + 0.5f * pd::kApron}) - pd::kApronHeight) < 1e-4f);
+  CHECK(std::fabs(pd::floorAt(Vector2{-2.0f, pd::kBack + 0.5f * pd::kRiserDepth}) - (pd::kHeight + pd::kRiser)) < 1e-4f);
+  CHECK(pd::kApronHeight <= 0.25f);
+  CHECK(pd::kHeight - pd::kApronHeight <= 0.25f);
+  CHECK(pd::kRiser <= 0.25f);
   CHECK(pd::floorAt(Vector2{0.0f, 0.0f}) == 0.0f);
-  CHECK(pd::floorAt(Vector2{0.0f, pd::kFront + 0.5f}) == 0.0f);
+  CHECK(pd::floorAt(Vector2{0.0f, pd::kFront + pd::kApron + 0.1f}) == 0.0f);
+  CHECK(pd::floorAt(Vector2{0.0f, pd::kArchZ}) == 0.0f);
   CHECK(pd::floorAt(Vector2{20.0f, pd::kZ}) == 0.0f);
   // the steps: from the grass up to the platform, never higher, never lower
   float prev = -1.0f;
@@ -314,7 +346,7 @@ TEST_CASE("cerimônia: o confete sai dos canhões, cai devagar sem atravessar o 
       const Vector3 rest = r.flakeAt(i, 60.0f, &landed);
       CHECK(landed);
       CHECK(std::fabs(rest.y - (pd::floorAt(Vector2{rest.x, rest.z}) + 0.004f)) < 1e-3f);
-      (rest.y > 0.2f ? onPodium : onGrass) += 1;
+      (rest.y > 0.2f ? onPodium : onGrass) += 1;  // (the step along the front is part of it)
       minX = std::min(minX, rest.x), maxX = std::max(maxX, rest.x);
       minZ = std::min(minZ, rest.z), maxZ = std::max(maxZ, rest.z);
     }
@@ -361,7 +393,7 @@ TEST_CASE("cerimônia: os sinalizadores e a fumaça ardem na arquibancada da tor
     BeginTextureMode(rt);
     ClearBackground(Color{10, 12, 20, 255});
     gfx::begin3D(cam, render::kSceneNear, render::kSceneFar);
-    r.drawEffects(cam, f, 1.0f);
+    r.drawEffects(cam, f, 1.0f, 1.0f);
     gfx::end3D();
     EndTextureMode();
     Image img = LoadImageFromTexture(rt.texture);
@@ -747,7 +779,7 @@ TEST_CASE("final: na entrada, as duas torcidas jogam papel picado nas suas cores
     BeginTextureMode(rt);
     ClearBackground(Color{10, 12, 20, 255});
     gfx::begin3D(cam, render::kSceneNear, render::kSceneFar);
-    r.drawEffects(cam, f, 1.0f);
+    r.drawEffects(cam, f, 1.0f, 1.0f);
     gfx::end3D();
     EndTextureMode();
     Image img = LoadImageFromTexture(rt.texture);

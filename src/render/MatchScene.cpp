@@ -149,7 +149,15 @@ bool MatchScene::init(const SceneSetup& setup, std::string* warning) {
   w.clear();
   stadium_.init(setup.stadium, setup.boards, profile_.stadiumDetail, font_, &w);
   note(w);
-  ceremony_.init(setup.ceremony, font_, stadium_, setup.quality, gfx::hash32(static_cast<uint32_t>(setup.crowd.seed) + 0xCE7Eu));
+  if (setup.ceremony.on) {
+    // (the words of its stage are tall: painted with larger letters)
+    SceneFont large;
+    if (!large.load(setup.fontFile, 160)) note("Fonte do palco da cerimônia não encontrada; palco sem textos.");
+    ceremony_.init(setup.ceremony, large, stadium_, setup.quality, gfx::hash32(static_cast<uint32_t>(setup.crowd.seed) + 0xCE7Eu));
+    large.unload();
+  } else {
+    ceremony_.shutdown();
+  }
   CrowdSetup cs = setup.crowd;
   cs.density *= profile_.crowdDensity;
   cs.detailed = cs.detailed && profile_.crowdDetailed;
@@ -530,7 +538,8 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
   cv.height = viewH_;
   cv.ball = f.ball.pos;
   crowd_.draw(lib_, mood, visible, cv);
-  ceremony_.drawOpaque(lib_, f.ceremony, poses_.data(), drawn_.data(), kSceneCast);
+  const float stageLamps = atmo_.floodlightsOn() ? 1.0f : 0.3f;
+  ceremony_.drawOpaque(lib_, f.ceremony, poses_.data(), drawn_.data(), kSceneCast, shadows_.enabled() ? &shadows_ : nullptr, stageLamps);
   for (int i = 0; i < kSceneCast; ++i) {
     auto k = static_cast<size_t>(i);
     if (drawn_[k]) model_.draw(lib_, styles_[k], poses_[k], {0, 0, 0, 0}, lod_[k]);
@@ -547,7 +556,7 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
   drawDecals(f, cam);
   for (const auto& n : nets_) n.drawNet(lib_);
   stadium_.drawTransparent(lib_);
-  ceremony_.drawEffects(cam, f.ceremony, time_);
+  ceremony_.drawEffects(cam, f.ceremony, time_, stageLamps);
   stats_.ceremonyParticles = ceremony_.particlesDrawn();
   atmo_.drawRain(cam);
   if (atmo_.floodlightsOn() && profile_.glow) atmo_.drawGlows(cam, stadium_.lamps(), 7.0f);

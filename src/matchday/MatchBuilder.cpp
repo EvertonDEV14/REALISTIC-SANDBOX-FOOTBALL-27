@@ -84,6 +84,29 @@ Rgb trainingColor(const Club& c) {
 
 }  // namespace
 
+StageWords stageWords(const MatchContext& ctx) {
+  StageWords w;
+  w.title = ctx.competitionName;
+  if (ctx.finalShow.on) {
+    // "Final" of "Final — jogo de volta"
+    const std::string& l = ctx.stageLabel;
+    w.stage = l.substr(0, l.find(" \xE2\x80\x94 "));
+    if (w.stage.empty()) w.stage = "Final";
+  } else {
+    // a league won on one of its matchdays: the season its name ends with
+    // ("... 2026/27", "... 2026") goes to the plate
+    const size_t at = w.title.find_last_of(' ');
+    if (at != std::string::npos && at > 0) {
+      const std::string last = w.title.substr(at + 1);
+      const bool season = last.size() >= 4 && std::all_of(last.begin(), last.begin() + 4, [](char c) { return c >= '0' && c <= '9'; }) &&
+                          std::all_of(last.begin() + 4, last.end(), [](char c) { return c == '/' || c == '-' || (c >= '0' && c <= '9'); });
+      if (season) w.stage = last, w.title.resize(at);
+    }
+  }
+  if (w.title.empty()) w.title = w.stage.empty() ? std::string("Final") : w.stage;
+  return w;
+}
+
 void fillCeremony(render::SceneSetup& sc, const MatchContext& ctx, const Club& home, const Club& away, uint64_t seed) {
   const FinalShow& fs = ctx.finalShow;
   render::CeremonySetup& cs = sc.ceremony;
@@ -93,7 +116,9 @@ void fillCeremony(render::SceneSetup& sc, const MatchContext& ctx, const Club& h
   cs.trophy = std::clamp(fs.trophy, 0, 2);
   cs.primary = Color{fs.primary.r, fs.primary.g, fs.primary.b, 255};
   cs.secondary = Color{fs.secondary.r, fs.secondary.g, fs.secondary.b, 255};
-  cs.title = ctx.competitionName.empty() ? std::string("Final") : ctx.competitionName;
+  const StageWords words = stageWords(ctx);
+  cs.title = words.title;
+  cs.stage = words.stage;
   // the authorities who hand out the medals and the trophy
   const std::string tag = std::to_string(seed % 9973);
   const Rgb suits[2] = {Rgb{28, 32, 44}, Rgb{46, 46, 52}};

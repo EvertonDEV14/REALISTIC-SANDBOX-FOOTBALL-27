@@ -60,8 +60,16 @@ bool autoCapApplies(const Settings& s, const render::GpuInfo& gpu);
 MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settings& prefs, const AppPaths& paths);
 // 3D figure of a player wearing `kit` (goalkeepers get the keeper's gloves).
 render::SceneFigure figureFor(const Player& p, const Kit& kit, bool keeper);
+// What is written on the stage of the title ceremony besides CAMPEÕES: the
+// competition's name and, on the plate under it, what decided the title:
+// "Final" for a final or one of its legs, the season for a league won on
+// one of its matchdays (it leaves the name it ends: "Liga X 2026/27").
+struct StageWords {
+  std::string title, stage;
+};
+StageWords stageWords(const MatchContext& ctx);
 // The title ceremony of a match that may decide a title (a final, a
-// league's last matchday): the podium, the trophy and the competition's
+// league's last matchday): the stage, the trophy and the competition's
 // colours and name, its two authorities and each club's coach and assistant
 // (official Etapa 3, item 5). Nothing for any other match.
 void fillCeremony(render::SceneSetup& sc, const MatchContext& ctx, const Club& home, const Club& away, uint64_t seed);

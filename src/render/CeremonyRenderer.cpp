@@ -6,6 +6,7 @@
 #include "core/Utf8.hpp"
 #include "raymath.h"
 #include "render/Gfx.hpp"
+#include "render/MetalParts.hpp"
 #include "render/PlayerModel.hpp"
 #include "render/SceneText.hpp"
 #include "render/StadiumModel.hpp"
@@ -17,7 +18,12 @@ namespace podium {
 
 float floorAt(Vector2 p) {
   const float ax = std::fabs(p.x);
-  if (ax <= kHalfLength && p.y <= kFront && p.y >= kBack) return kHeight;
+  if (ax <= kHalfLength && p.y <= kFront && p.y >= kBack) {
+    // (up on to the riser over the length of a foot)
+    const float in = ax <= kRiserHalf ? std::clamp((kBack + kRiserDepth + 0.07f - p.y) / 0.14f, 0.0f, 1.0f) : 0.0f;
+    return kHeight + kRiser * in;
+  }
+  if (ax <= kHalfLength && p.y > kFront && p.y <= kFront + kApron) return kApronHeight;
   // the steps at both ends, at the front (where the procession goes up and
   // comes down): a slope under the feet from one tread to the next
   if (ax > kHalfLength && ax < kHalfLength + kSteps && p.y <= kFront && p.y >= kFront - kStepWidth)
@@ -33,8 +39,8 @@ using gfx::MeshBuilder;
 
 constexpr Vector3 kWind{0.35f, 0.0f, 0.12f};
 constexpr float kHeldUp = 1.05f;  // a flare or a smoke pot held up, over the spot (the chest of a fan standing)
-constexpr Color kGold{214, 176, 64, 255};
-constexpr Color kSilver{214, 218, 226, 255};
+constexpr Color kGoldPaper{214, 176, 64, 255};
+constexpr Color kSilverPaper{214, 218, 226, 255};
 
 float rnd(uint32_t& s) {
   s = gfx::hash32(s + 0x9E3779B9u);
@@ -156,8 +162,7 @@ void CeremonyRenderer::init(const CeremonySetup& setup, const SceneFont& font, c
   trophy_.set(setup.trophy, setup.primary, setup.secondary);
   palette_ = ceremonyPalette(setup.primary, setup.secondary);
   buildPedestal(setup, font);
-  buildPodium(setup);
-  buildBackdrop(setup, font);
+  podium_.init(setup, palette_, font, q >= Quality::High ? 4096 : 2048);
   buildMedal(setup);
   Image d = softDot(64);
   dotTex_ = gfx::textureFromImage(d, true, false, false);
@@ -184,9 +189,9 @@ void CeremonyRenderer::init(const CeremonySetup& setup, const SceneFont& font, c
 }
 
 void CeremonyRenderer::shutdown() {
-  for (Mesh* m : {&podium_, &backdrop_, &backdropFrame_, &medal_, &pedestal_, &pedestalLight_, &pedestalPrint_, &dais_, &daisLight_})
+  for (Mesh* m : {&medal_, &pedestal_, &pedestalLight_, &pedestalPrint_, &dais_, &daisLight_})
     gfx::unloadMesh(*m);
-  for (Texture2D* t : {&backdropTex_, &dotTex_, &smokeTex_, &starTex_, &printTex_, &contactTex_}) {
+  for (Texture2D* t : {&dotTex_, &smokeTex_, &starTex_, &printTex_, &contactTex_}) {
     if (t->id) UnloadTexture(*t);
     *t = Texture2D{};
   }
@@ -196,45 +201,14 @@ void CeremonyRenderer::shutdown() {
     material_ = Material{};
     materialOk_ = false;
   }
+  podium_.shutdown();
   trophy_.shutdown();
   flakes_.clear();
   bursts_.clear();
   spots_.clear();
   scraps_.clear();
-  podiumTris_ = pedestalTris_ = daisTris_ = 0;
+  pedestalTris_ = daisTris_ = 0;
   ready_ = false;
-}
-
-void CeremonyRenderer::buildPodium(const CeremonySetup& s) {
-  using namespace podium;
-  MeshBuilder mb;
-  const Color top{38, 40, 48, 255}, carpet = scaled(s.primary, 0.55f), skirt = s.primary, trim = s.secondary;
-  const float zc = kZ;
-  // the floor: a dark deck with a carpet in the competition's colour down
-  // its middle, a trim round the edge
-  mb.box(Vector3{0.0f, kHeight * 0.5f, zc}, Vector3{kHalfLength, kHeight * 0.5f, kHalfDepth}, top);
-  mb.box(Vector3{0.0f, kHeight + 0.006f, zc + 0.1f}, Vector3{kHalfLength - 0.25f, 0.006f, kHalfDepth - 0.45f}, carpet);
-  // the front and the ends: lit panels in the competition's colour (uv2.x:
-  // glowing a little), a strip of its second colour along the top
-  const float e = 0.012f;
-  mb.box(Vector3{0.0f, kHeight * 0.45f, kFront + e}, Vector3{kHalfLength, kHeight * 0.45f, e}, skirt, {0.35f, 0.0f});
-  mb.box(Vector3{0.0f, kHeight - 0.03f, kFront + e}, Vector3{kHalfLength, 0.03f, e * 1.2f}, trim, {0.5f, 0.0f});
-  for (int side = -1; side <= 1; side += 2) {
-    const float x = side * (kHalfLength + e);
-    mb.box(Vector3{x, kHeight * 0.45f, zc}, Vector3{e, kHeight * 0.45f, kHalfDepth}, skirt, {0.35f, 0.0f});
-    mb.box(Vector3{x, kHeight - 0.03f, zc}, Vector3{e * 1.2f, 0.03f, kHalfDepth}, trim, {0.5f, 0.0f});
-    // two treads up to the floor, at the front
-    const float zs = kFront - kStepWidth * 0.5f;
-    for (int k = 0; k < 2; ++k) {
-      const float h = kHeight * (k + 1) / 3.0f;
-      const float outer = kHalfLength + kSteps * (1.0f - k * 0.5f), inner = kHalfLength;
-      const float cx = side * 0.5f * (outer + inner), hx = 0.5f * (outer - inner);
-      mb.box(Vector3{cx, h * 0.5f, zs}, Vector3{hx, h * 0.5f, kStepWidth * 0.5f}, top);
-      mb.box(Vector3{cx, h - 0.012f, zs + kStepWidth * 0.5f}, Vector3{hx, 0.012f, 0.01f}, trim, {0.4f, 0.0f});
-    }
-  }
-  podiumTris_ = mb.triangleCount();
-  podium_ = mb.build(false);
 }
 
 // The pedestal of the trophy, the dais it stands on in the middle of the
@@ -259,86 +233,59 @@ void CeremonyRenderer::buildPedestal(const CeremonySetup& s, const SceneFont& fo
   UnloadImage(sh);
 }
 
-void CeremonyRenderer::buildBackdrop(const CeremonySetup& s, const SceneFont& font) {
-  using namespace podium;
-  // the picture on its front: the competition's colour with stripes of its
-  // second colour, its name across the middle, FINAL above it
-  const int W = 1024, H = static_cast<int>(1024 * kBackdropHeight / (2.0f * kBackdropHalfWidth));
-  Image img = GenImageColor(W, H, scaled(s.primary, 0.8f));
-  auto* px = static_cast<Color*>(img.data);
-  for (int y = 0; y < H; ++y)
-    for (int x = 0; x < W; ++x) {
-      Color& c = px[y * W + x];
-      const float stripe = std::fmod(static_cast<float>(x) + 0.6f * y, 140.0f);
-      if (stripe < 30.0f) c = mixc(c, s.secondary, 0.16f);
-      const float band = std::fabs(y - H * 0.55f) / (H * 0.2f);
-      if (band < 1.0f) c = mixc(c, scaled(s.primary, 1.15f), 0.65f * (1.0f - band * band));
-      if (y > H - 22) c = s.secondary;
-      if (y < 10) c = s.secondary;
-    }
-  if (font.ok()) {
-    font.drawFit(img, "FINAL", Rectangle{0.0f, H * 0.12f, static_cast<float>(W), H * 0.2f}, H * 0.16f, Color{255, 255, 255, 235}, 6.0f);
-    font.drawFit(img, utf8::upper(s.title), Rectangle{40.0f, H * 0.38f, W - 80.0f, H * 0.34f}, H * 0.3f, s.secondary, 2.0f);
-  }
-  backdropTex_ = gfx::textureFromImage(img, true, false, true);
-  UnloadImage(img);
-  const float hw = kBackdropHalfWidth, h = kBackdropHeight, z = kBackdropZ, d = 0.12f;
-  // the frame round it and its back
-  MeshBuilder fb;
-  fb.box(Vector3{0.0f, h * 0.5f, z - d}, Vector3{hw + 0.1f, h * 0.5f + 0.05f, d}, Color{30, 32, 40, 255});
-  backdropFrame_ = fb.build(false);
-  // the picture (glowing a little, as a lit panel)
-  MeshBuilder mb;
-  mb.quad(Vector3{-hw, 0.0f, z + 0.005f}, Vector3{hw, 0.0f, z + 0.005f}, Vector3{hw, h, z + 0.005f}, Vector3{-hw, h, z + 0.005f}, WHITE,
-          Vector2{0.0f, 1.0f}, Vector2{1.0f, 0.0f}, Vector2{0.2f, 0.0f});
-  backdrop_ = mb.build(false);
-}
-
 void CeremonyRenderer::buildMedal(const CeremonySetup& s) {
   // in its own frame: the disc in the XY plane facing +Z (out of the chest),
-  // the ribbon going up round the neck
+  // the ribbon lying on the shirt up to the sides of the neck and behind it
   MeshBuilder mb;
-  mb.cylinder(Vector3{0, 0, -0.003f}, Vector3{0, 0, 0.003f}, 0.034f, 0.034f, 20, kGold, true, {0.0f, 0.0f});
-  mb.cylinder(Vector3{0, 0, 0.003f}, Vector3{0, 0, 0.0045f}, 0.024f, 0.022f, 20, scaled(kGold, 1.1f), true, {0.0f, 0.0f});
-  for (int side = -1; side <= 1; side += 2) {
-    const float sx = static_cast<float>(side);
-    // two strips from the top of the disc up the chest to the sides of the neck
-    const Vector3 lo{sx * 0.012f, 0.03f, -0.002f}, hi{sx * 0.062f, 0.19f, -0.045f};
-    const Vector3 along = Vector3Normalize(Vector3Subtract(hi, lo));
-    const Vector3 across = Vector3Normalize(Vector3CrossProduct(Vector3{0, 0, 1}, along));
-    const Vector3 w = Vector3Scale(across, 0.012f);
-    mb.quad(Vector3Subtract(lo, w), Vector3Add(lo, w), Vector3Add(hi, w), Vector3Subtract(hi, w), s.primary);
-    const Vector3 w2 = Vector3Scale(across, 0.004f);
-    const Vector3 off{0, 0, 0.0008f};
-    mb.quad(Vector3Add(Vector3Subtract(lo, w2), off), Vector3Add(Vector3Add(lo, w2), off), Vector3Add(Vector3Add(hi, w2), off),
-            Vector3Add(Vector3Subtract(hi, w2), off), s.secondary);
+  const Vector2 gold = metal::uv2(metal::kPolished), satin = metal::uv2(metal::kSatin), cloth = metal::uv2(metal::kFabric);
+  mb.cylinder({0, 0, 0.001f}, {0, 0, 0.0055f}, 0.034f, 0.034f, 32, metal::kGold, true, gold);
+  metal::torus(mb, {0, 0, 0.0055f}, {0, 0, 1}, 0.0325f, 0.0018f, 32, 6, metal::kGold, metal::kPolished);
+  mb.cylinder({0, 0, 0.0055f}, {0, 0, 0.0066f}, 0.0215f, 0.0205f, 32, scaled(metal::kGold, 0.93f), true, satin);
+  mb.box(Vector3{0.0f, 0.036f, 0.0035f}, Vector3{0.010f, 0.004f, 0.0022f}, metal::kGold, gold);
+  struct Knot {
+    Vector3 at, out;  // for the ribbon on the figure's left; the way the cloth faces
+  };
+  // (the shirt's own surface from the chest up: render/PlayerModel, "Torso")
+  static const Knot kRibbon[] = {{{0.004f, 0.036f, 0.0045f}, {0, 0, 1}},           {{0.021f, 0.080f, 0.0015f}, {0, 0.15f, 1}},
+                                 {{0.036f, 0.125f, -0.0125f}, {0, 0.4f, 1}},        {{0.047f, 0.165f, -0.0290f}, {0.05f, 0.55f, 0.85f}},
+                                 {{0.056f, 0.198f, -0.0500f}, {0.1f, 0.6f, 0.8f}},  {{0.064f, 0.224f, -0.0700f}, {0.2f, 0.9f, 0.6f}},
+                                 {{0.074f, 0.236f, -0.0960f}, {0.35f, 1, 0.25f}},   {{0.073f, 0.237f, -0.1450f}, {0.4f, 1, -0.1f}},
+                                 {{0.048f, 0.236f, -0.1920f}, {0.2f, 1, -0.6f}},    {{0.000f, 0.234f, -0.2030f}, {0, 0.8f, -0.8f}}};
+  constexpr int kKnots = static_cast<int>(sizeof(kRibbon) / sizeof(kRibbon[0]));
+  auto band = [&](float side, float half, float lift, Color col) {
+    const uint16_t first = static_cast<uint16_t>(mb.vertexCount());
+    for (int i = 0; i < kKnots; ++i) {
+      auto mirror = [&](Vector3 v) { return Vector3{side * v.x, v.y, v.z}; };
+      const Vector3 at = mirror(kRibbon[i].at), out = Vector3Normalize(mirror(kRibbon[i].out));
+      const Vector3 along = Vector3Subtract(mirror(kRibbon[std::min(i + 1, kKnots - 1)].at), mirror(kRibbon[std::max(i - 1, 0)].at));
+      const Vector3 across = Vector3Scale(Vector3Normalize(Vector3CrossProduct(along, out)), half);
+      const Vector3 c = Vector3Add(at, Vector3Scale(out, lift));
+      mb.vertex(Vector3Subtract(c, across), out, {0, 0}, col, cloth);
+      mb.vertex(Vector3Add(c, across), out, {0, 0}, col, cloth);
+    }
+    for (int i = 0; i + 1 < kKnots; ++i) {
+      const uint16_t a = static_cast<uint16_t>(first + i * 2);
+      mb.quadIdx(a, static_cast<uint16_t>(a + 1), static_cast<uint16_t>(a + 3), static_cast<uint16_t>(a + 2));
+    }
+  };
+  for (float side : {-1.0f, 1.0f}) {
+    band(side, 0.0125f, 0.0f, s.primary);
+    band(side, 0.0042f, 0.0009f, s.secondary);
   }
   medal_ = mb.build(false);
 }
 
 void CeremonyRenderer::makeFlakes(int n, uint32_t seed) {
   using namespace podium;
-  // the cannons: at the corners of the podium and on top of the backdrop
-  struct Cannon {
-    Vector3 at, dir;
-  };
-  const float xs = kHalfLength + 0.4f;
-  const Cannon cannons[] = {
-      {{-xs, 0.0f, kFront + 0.5f}, Vector3Normalize({0.25f, 1.0f, 0.12f})},
-      {{xs, 0.0f, kFront + 0.5f}, Vector3Normalize({-0.25f, 1.0f, 0.12f})},
-      {{-xs, 0.0f, kBack - 0.3f}, Vector3Normalize({0.3f, 1.0f, 0.25f})},
-      {{xs, 0.0f, kBack - 0.3f}, Vector3Normalize({-0.3f, 1.0f, 0.25f})},
-      {{-4.6f, kBackdropHeight, kBackdropZ + 0.1f}, Vector3Normalize({0.1f, 1.0f, 0.45f})},
-      {{4.6f, kBackdropHeight, kBackdropZ + 0.1f}, Vector3Normalize({-0.1f, 1.0f, 0.45f})},
-  };
-  constexpr int kCannons = static_cast<int>(sizeof(cannons) / sizeof(cannons[0]));
+  const auto cannons = PodiumModel::cannons();
+  constexpr int kCannons = static_cast<int>(cannons.size());
   flakes_.clear();
   flakes_.reserve(static_cast<size_t>(n));
   uint32_t s = seed * 2654435761u + 7u;
   for (int i = 0; i < n; ++i) {
-    const Cannon& c = cannons[i % kCannons];
+    const PodiumModel::Mount& c = cannons[static_cast<size_t>(i % kCannons)];
     Flake f;
-    f.o = c.at;
+    f.o = Vector3Add(c.at, Vector3Scale(c.dir, 0.42f));  // out of its muzzle
     // a cone round the cannon's direction
     Vector3 p1, p2;
     basis(c.dir, p1, p2);
@@ -363,16 +310,20 @@ void CeremonyRenderer::makeFlakes(int n, uint32_t seed) {
     f.color = static_cast<uint8_t>(r < 0.1f ? 3 : r < 0.16f ? 4 : (r < 0.55f ? 0 : r < 0.85f ? 1 : 2));
     flakes_.push_back(f);
     // where and when it comes to rest: after its highest point, the first
-    // moment it is at the height of the floor under it (its sway included:
-    // steps of 0.1 s, less than it takes to come down past the podium's edge)
+    // moment it is at the height of the floor under it (its sway included);
+    // looked for closely from the height of the highest floor down, so that
+    // it never slips past the edge of a step
     Flake& g = flakes_.back();
     const float apex = g.tau * std::log(std::max(1.0001f, (g.v0.y + g.fall) / g.fall));
     auto below = [&](float t) {
       const Vector3 p = flakePath(g, t);
       return p.y <= floorAt(Vector2{p.x, p.z}) + 0.004f;
     };
+    constexpr float kTop = kHeight + kRiser + 0.01f;
     float lo = apex, hi = apex;
-    while (hi < 60.0f && !below(hi)) lo = hi, hi += 0.1f;
+    while (hi < 60.0f && flakePath(g, hi).y > kTop) lo = hi, hi += 0.1f;
+    hi = lo;
+    while (hi < 60.0f && !below(hi)) lo = hi, hi += 0.02f;
     if (hi < 60.0f) {
       for (int it = 0; it < 12; ++it) {
         float mid = 0.5f * (lo + hi);
@@ -597,7 +548,8 @@ void CeremonyRenderer::drawPedestal(const ShaderLib& lib, const CeremonyFrame& f
   rlEnableDepthMask();
 }
 
-void CeremonyRenderer::drawOpaque(const ShaderLib& lib, const CeremonyFrame& f, const Pose* poses, const bool* drawn, int count) const {
+void CeremonyRenderer::drawOpaque(const ShaderLib& lib, const CeremonyFrame& f, const Pose* poses, const bool* drawn, int count,
+                                  const GroundShadows* shadows, float lamps) const {
   if (!ready_ || !materialOk_) return;
   Material m = material_;
   m.shader = lib.lit;
@@ -605,13 +557,7 @@ void CeremonyRenderer::drawOpaque(const ShaderLib& lib, const CeremonyFrame& f, 
   m.maps[MATERIAL_MAP_DIFFUSE].texture = white;
   m.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
   gfx::setFloat(lib.lit, lib.litU.emitBoost, 1.15f);
-  if (f.podium) {
-    DrawMesh(podium_, m, MatrixIdentity());
-    DrawMesh(backdropFrame_, m, MatrixIdentity());
-    m.maps[MATERIAL_MAP_DIFFUSE].texture = backdropTex_;
-    DrawMesh(backdrop_, m, MatrixIdentity());
-    m.maps[MATERIAL_MAP_DIFFUSE].texture = white;
-  }
+  if (f.podium) podium_.draw(lib, shadows, lamps);
   // the lights on the trophy in its own shot: brighter reflections, going
   // slowly round it (back as they were for whatever is drawn next)
   const float shine = std::clamp(f.shine, 0.0f, 1.0f), lit = 1.0f + 0.35f * shine;
@@ -623,8 +569,10 @@ void CeremonyRenderer::drawOpaque(const ShaderLib& lib, const CeremonyFrame& f, 
   if (trophyPlace(f, poses, drawn, count, &at, &yaw)) trophy_.draw(lib, at, yaw);
   gfx::setVec3(lib.metal, lib.metalU.envTint, Vector3{1.0f, 1.0f, 1.0f});
   gfx::setFloat(lib.metal, lib.metalU.envSpin, 0.0f);
-  // the medals, the gold catching the light
-  gfx::setFloat(lib.lit, lib.litU.spec, 0.9f);
+  // the medals, the gold catching the light (the maps of the copies of a
+  // material are the same ones: the pedestal's print is still in them)
+  m.shader = lib.metal;
+  m.maps[MATERIAL_MAP_DIFFUSE].texture = white;
   for (int i = 0; i < count && i < kCeremonyCast; ++i) {
     if (!f.medal[static_cast<size_t>(i)] || !drawn[i]) continue;
     const Pose& p = poses[i];
@@ -637,13 +585,13 @@ void CeremonyRenderer::drawOpaque(const ShaderLib& lib, const CeremonyFrame& f, 
     Matrix xf{right.x, up.x, fwd.x, c.x, right.y, up.y, fwd.y, c.y, right.z, up.z, fwd.z, c.z, 0, 0, 0, 1};
     DrawMesh(medal_, m, xf);
   }
-  gfx::setFloat(lib.lit, lib.litU.spec, 0.0f);
   gfx::setFloat(lib.lit, lib.litU.emitBoost, 1.0f);
 }
 
 void CeremonyRenderer::drawShadows(const ShaderLib& lib, const CeremonyFrame& f, const Pose* poses, const bool* drawn, int count,
                                    const Matrix& flatten) const {
   if (!ready_ || !materialOk_) return;
+  if (f.podium) podium_.drawShadow(lib, flatten);
   if (f.plinth) {
     Material m = material_;
     m.shader = lib.flat;
@@ -658,7 +606,7 @@ void CeremonyRenderer::drawShadows(const ShaderLib& lib, const CeremonyFrame& f,
 size_t CeremonyRenderer::triangles(const CeremonyFrame& f) const {
   if (!ready_) return 0;
   size_t t = 0;
-  if (f.podium) t += podiumTris_ + 14;
+  if (f.podium) t += podium_.triangles();
   if (f.plinth) t += pedestalTris_;
   if (f.plinth && f.dais) t += daisTris_;
   if (f.plinth || f.holder >= 0) t += static_cast<size_t>(trophy_.triangles());
@@ -667,7 +615,7 @@ size_t CeremonyRenderer::triangles(const CeremonyFrame& f) const {
 
 void CeremonyRenderer::drawFlakes(const Camera3D& cam, const CeremonyFrame& f) const {
   if (f.confettiAge < 0.0f || flakes_.empty()) return;
-  const Color gold = kGold, silver = kSilver;
+  const Color gold = kGoldPaper, silver = kSilverPaper;
   int drawnHere = 0;
   rlSetTexture(rlGetTextureIdDefault());
   for (size_t start = 0; start < flakes_.size(); start += kChunk) {
@@ -942,9 +890,10 @@ void CeremonyRenderer::drawGlints(const Camera3D& cam, const CeremonyFrame& f) c
   particlesDrawn_ += n;
 }
 
-void CeremonyRenderer::drawEffects(const Camera3D& cam, const CeremonyFrame& f, float time) const {
+void CeremonyRenderer::drawEffects(const Camera3D& cam, const CeremonyFrame& f, float time, float lamps) const {
   particlesDrawn_ = 0;
   if (!ready_) return;
+  if (f.podium) podium_.drawBeams(cam, lamps);
   rlDisableBackfaceCulling();
   drawFlakes(cam, f);
   drawScraps(cam, f);

@@ -19,6 +19,7 @@ class SceneFont;
 // written on the first (the lightest of the accent and white that reads well).
 struct CeremonyPalette {
   Color base{40, 60, 160, 255}, accent{255, 255, 255, 255}, ink{255, 255, 255, 255};
+  Color ornament{255, 198, 88, 255};  // diamonds and lines: gold, or the ink on a colour gold is lost on
 };
 CeremonyPalette ceremonyPalette(Color primary, Color secondary);
 // How much lighter one colour is than the other (WCAG contrast ratio, 1..21).

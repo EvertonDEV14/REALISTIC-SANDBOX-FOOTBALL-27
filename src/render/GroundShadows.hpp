@@ -35,6 +35,9 @@ class GroundShadows {
   const Texture2D& texture() const { return rt_.texture; }
   const Matrix& viewProj() const { return viewProj_; }
   Vector4 weights() const { return weights_; }
+  // Where light `i` is (w = 1) or the direction towards it (w = 0): what a
+  // floor over the grass needs to find its shadows in the texture.
+  Vector4 light(int i) const;
   int lightCount() const { return static_cast<int>(lights_.size()); }
 
  private:

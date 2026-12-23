@@ -39,7 +39,7 @@ constexpr Vector2 kBehindPlinth{0.0f, pd::kPlinth.y - 0.72f};
 constexpr float kQueueX0 = -8.75f, kQueueGap = 0.92f;
 // the box walkers keep out of (the stage, its steps and the backdrop)
 constexpr float kBoxX = pd::kHalfLength + pd::kSteps + 1.2f;
-constexpr float kBoxZ0 = pd::kBackdropZ - 0.9f, kBoxZ1 = pd::kFront + 1.0f;
+constexpr float kBoxZ0 = pd::kStageBack - 0.4f, kBoxZ1 = pd::kFront + 1.0f;
 
 constexpr float kStepLen[kCeremonySteps] = {
     3.4f,   // Whistle

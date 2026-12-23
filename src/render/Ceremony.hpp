@@ -1,7 +1,7 @@
 #pragma once
 // What the 3D scene of a final shows for its presentation and its title
-// ceremony (official Etapa 3, item 5), besides the people: the podium with
-// its steps and its backdrop in the competition's colours, the trophy (on
+// ceremony (official Etapa 3, item 5), besides the people: the stage with
+// its steps and its arch in the competition's colours, the trophy (on
 // its pedestal or in the hands of whoever holds it), the medals round the
 // necks, the confetti in the champions' colours, the fireworks over the
 // roof, the flares and the coloured smoke in the supporters' stands, the
@@ -18,10 +18,11 @@
 
 namespace rsf::render {
 
-// The podium of the ceremony: on the pitch in front of the far stand (where
+// The stage of the ceremony: on the pitch in front of the far stand (where
 // the tunnel and the authorities' seats are), at the halfway line, facing the
 // main stand and its cameras (+Z), its floor 0.45 m over the grass, with
-// steps up at both ends and a backdrop behind it.
+// steps up at both ends, a step along its front, a low riser at its back for
+// the second row and an arch behind it.
 namespace podium {
 inline constexpr float kZ = -28.4f;         // the middle of its floor (world z)
 inline constexpr float kHalfLength = 6.0f;  // along the halfway line (x)
@@ -31,8 +32,17 @@ inline constexpr float kSteps = 1.2f;       // how far the steps at each end rea
 inline constexpr float kStepWidth = 2.2f;   // and how wide they are (from the front edge back)
 inline constexpr float kFront = kZ + kHalfDepth;
 inline constexpr float kBack = kZ - kHalfDepth;
-inline constexpr float kBackdropZ = kBack - 0.6f;
-inline constexpr float kBackdropHalfWidth = 7.6f, kBackdropHeight = 5.2f;
+inline constexpr float kApron = 0.55f, kApronHeight = 0.22f;  // the step along its front
+inline constexpr float kRiser = 0.2f, kRiserDepth = 0.72f, kRiserHalf = 4.8f;  // the riser: height, depth, half its length
+// The arch behind it: a band standing on two legs, its crown a half circle
+// round (0, kArchCentre) from kArchInner to kArchOuter; the stands are seen
+// through it.
+inline constexpr float kArchZ = kBack - 0.42f, kArchHalfDepth = 0.24f;
+inline constexpr float kArchOuter = 3.95f, kArchInner = 2.72f, kArchCentre = 1.05f;
+inline constexpr float kArchTop = kArchCentre + kArchOuter;
+// A lighting tower at each end, behind; nothing of the stage beyond kStageBack.
+inline constexpr float kTowerX = 6.6f, kTowerZ = kBack - 0.75f, kTowerHeight = 4.7f;
+inline constexpr float kStageBack = kBack - 1.1f;
 // The trophy's pedestal, in front of the middle of the floor: its height and
 // how far its foot reaches from its axis.
 inline constexpr Vector2 kPlinth{0.0f, kFront - 0.45f};
@@ -41,8 +51,8 @@ inline constexpr float kPlinthRadius = 0.4f;
 // The low round dais (two steps) the same pedestal stands on in the middle
 // of the pitch while the teams walk out for a final.
 inline constexpr float kDaisRadius = 1.15f, kDaisHeight = 0.14f;
-// Height of the floor under the feet at `p` (world x, z): the podium's
-// floor, rising over its steps; 0 on the grass.
+// Height of the floor under the feet at `p` (world x, z): the stage's floor
+// and its riser, rising over the steps; 0 on the grass.
 float floorAt(Vector2 p);
 }  // namespace podium
 
@@ -51,7 +61,8 @@ struct CeremonySetup {
   bool on = false;    // a final: its podium, its trophy, its effects
   int trophy = 0;     // TrophyModel
   Color primary{40, 60, 160, 255}, secondary{255, 255, 255, 255};  // the competition's colours
-  std::string title;  // the competition's name, on the backdrop
+  std::string title;  // the competition's name, on the arch, the stage and the pedestal
+  std::string stage;  // the match that decides it ("FINAL"), on the arch's plate (empty: none)
 };
 
 // Room for every figure of the scene (players, officials and the extras of
@@ -60,7 +71,7 @@ inline constexpr int kCeremonyCast = 32;
 
 // What of it is on show in a frame.
 struct CeremonyFrame {
-  bool podium = false;       // the podium and its backdrop
+  bool podium = false;       // the stage and its arch
   bool plinth = false;       // the pedestal (with the trophy on it, unless somebody holds it)
   Vector3 plinthAt{podium::kPlinth.x, podium::kHeight, podium::kPlinth.y};  // the foot of the pedestal
   bool dais = false;         // the round dais under it (on the grass: the walk-out of a final)
