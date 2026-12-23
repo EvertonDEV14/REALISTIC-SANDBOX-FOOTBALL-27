@@ -17,6 +17,12 @@ namespace rsf::render {
 // The advertising boards' line along the sides: |z| = kBoardLineZ (on the
 // far side a gate in front of the tunnel, whose canopy ends at the boards).
 inline constexpr float kBoardLineZ = 38.5f;
+// That canopy, a half ellipse on short walls: half its width, the height of
+// the walls and of the arch over them, and the line its mouth is at (it goes
+// back from there to the stand, at every stadium).
+namespace canopy {
+inline constexpr float kHalf = 2.0f, kWall = 0.2f, kRise = 2.6f, kMouthZ = -kBoardLineZ - 0.35f;
+}
 
 struct StadiumSpec {
   int size = 1;              // 0 small, 1 medium, 2 large

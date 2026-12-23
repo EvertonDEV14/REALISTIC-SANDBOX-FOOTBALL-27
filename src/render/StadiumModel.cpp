@@ -505,20 +505,21 @@ void StadiumModel::buildStands(int detail) {
   {  // tunnel mouth under the far stand and its canopy towards the pitch
     gfx::MeshBuilder& b = structure_.reserve(400);
     float zf = -Z0;
-    float zEnd = -kBoardZ - 0.35f;
+    float zEnd = canopy::kMouthZ;
     int arcs = 7;
     for (int i = 0; i < arcs; ++i) {  // dark opening filling the arch
       float a0 = PI * i / arcs, a1 = PI * (i + 1) / arcs;
-      float x0 = 1.97f * std::cos(a0), x1 = 1.97f * std::cos(a1);
-      float y0 = 0.2f + 2.57f * std::sin(a0), y1 = 0.2f + 2.57f * std::sin(a1);
+      float x0 = (canopy::kHalf - 0.03f) * std::cos(a0), x1 = (canopy::kHalf - 0.03f) * std::cos(a1);
+      float y0 = canopy::kWall + (canopy::kRise - 0.03f) * std::sin(a0), y1 = canopy::kWall + (canopy::kRise - 0.03f) * std::sin(a1);
       quadToward(b, {x0, 0.01f, zf + 0.03f}, {x1, 0.01f, zf + 0.03f}, {x1, y1, zf + 0.03f}, {x0, y0, zf + 0.03f}, {0, 0, 1},
                  Color{14, 15, 18, 255}, {0, 0}, {1, 1});
     }
     for (int i = 0; i < arcs; ++i) {
       float a0 = PI * i / arcs, a1 = PI * (i + 1) / arcs;
-      Vector3 p0{2.0f * std::cos(a0), 0.2f + 2.6f * std::sin(a0), zf}, p1{2.0f * std::cos(a1), 0.2f + 2.6f * std::sin(a1), zf};
+      Vector3 p0{canopy::kHalf * std::cos(a0), canopy::kWall + canopy::kRise * std::sin(a0), zf};
+      Vector3 p1{canopy::kHalf * std::cos(a1), canopy::kWall + canopy::kRise * std::sin(a1), zf};
       Vector3 q0{p0.x, p0.y, zEnd}, q1{p1.x, p1.y, zEnd};
-      Vector3 outN = Vector3Normalize({(p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f - 0.2f, 0.0f});
+      Vector3 outN = Vector3Normalize({(p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f - canopy::kWall, 0.0f});
       quadToward(b, p0, p1, q1, q0, outN, accentC, {0, 0}, {1, 1});
       quadToward(b, p0, p1, q1, q0, Vector3Negate(outN), Color{40, 42, 48, 255}, {0, 0}, {1, 1});
     }

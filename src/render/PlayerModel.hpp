@@ -166,7 +166,20 @@ struct AnimState {
   };
   std::array<Near, ragdoll::kMaxObstacles> near{};
   int nearCount = 0;
+  // Looking at a point of the world whatever the pose (a ceremony: see
+  // CeremonyFrame::gaze), set by the scene before each pose: how much of the
+  // turn of the head goes to it (0: as the pose has it), and where the head is
+  // turned to by now (rad, + to the left and + up), easing from one thing to
+  // the next.
+  Vector3 gazeAt{};
+  float gazeWeight = 0.0f;
+  float gazeOn = 0.0f, gazeTurn = 0.0f, gazeUp = 0.0f;
 };
+
+// The lips of whoever kisses a trophy (match::Gesture::Trophy, the head
+// bowed to it): how far in front of the body's axis and how high, in the
+// frame of the 1.80 m figure.
+inline constexpr Vector2 kKissLips{0.155f, 1.57f};
 
 // The referee's card in the right hand (bind space, on the forearm bone):
 // held by its edge between the thumb and the fingers, its face to the front

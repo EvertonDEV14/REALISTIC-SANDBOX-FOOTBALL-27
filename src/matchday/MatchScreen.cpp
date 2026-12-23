@@ -92,6 +92,7 @@ CeremonyCast castOf(const match::Match& m) {
     cast.captainRank[k] = p.info.captainRank;
     cast.rating[k] = p.info.overall();
     cast.keeper[k] = p.keeper;
+    cast.names[k] = p.info.shortName.empty() ? p.info.name : p.info.shortName;
   }
   return cast;
 }
@@ -714,6 +715,7 @@ void MatchScreen::drawWorld(App& app) {
   const CineView& cv = cine_.view();
   render::DofParams lens;
   if (stage_ == Stage::Intro) lens = intro_.dof();
+  else if (stage_ == Stage::Ceremony) lens = ceremony_.dof();
   else if (cv.camera) lens = cv.dof;
   const render::DofParams* dof = lens.on ? &lens : nullptr;
   scene_.render(cam_.camera(), frame_, session_->crowd().mood(), cam_.visibleSections(aspect, scene_.stadium().standVolumes()), scale,
@@ -812,7 +814,7 @@ void MatchScreen::startCeremony() {
   cast.secondary = Color{b.r, b.g, b.b, 255};
   cast.seed = static_cast<uint32_t>(bundle_.config.seed ^ (bundle_.config.seed >> 29));
   session_->fillFrame(frame_, time_);
-  ceremony_.setGrip(scene_.ceremony().trophyGrip().x);
+  cast.trophy = scene_.ceremony().trophyHandling();
   ceremony_.start(frame_, cast, scene_.stadium());
   stage_ = Stage::Ceremony;
   paused_ = false;

@@ -185,11 +185,13 @@ void CeremonyRenderer::init(const CeremonySetup& setup, const SceneFont& font, c
   makeSpots(stadium, kSpots[level], seed ^ 0xF1A2u);
   makeScraps(kScraps[level], stadium, seed ^ 0x9A9Eu);
   smokePuffs_ = kPuffs[level];
+  static const int kJetSparks[kQualityCount] = {18, 28, 42, 54, 66};
+  jetSparks_ = kJetSparks[level];
   ready_ = true;
 }
 
 void CeremonyRenderer::shutdown() {
-  for (Mesh* m : {&medal_, &pedestal_, &pedestalLight_, &pedestalPrint_, &dais_, &daisLight_})
+  for (Mesh* m : {&medal_, &pedestal_, &pedestalLight_, &pedestalPrint_, &dais_, &daisLight_, &gate_, &gateLight_})
     gfx::unloadMesh(*m);
   for (Texture2D* t : {&dotTex_, &smokeTex_, &starTex_, &printTex_, &contactTex_}) {
     if (t->id) UnloadTexture(*t);
@@ -207,12 +209,12 @@ void CeremonyRenderer::shutdown() {
   bursts_.clear();
   spots_.clear();
   scraps_.clear();
-  pedestalTris_ = daisTris_ = 0;
+  pedestalTris_ = daisTris_ = gateTris_ = 0;
   ready_ = false;
 }
 
 // The pedestal of the trophy, the dais it stands on in the middle of the
-// pitch and the contact shadows under them.
+// pitch and the contact shadows under them; the frame of the tunnel's mouth.
 void CeremonyRenderer::buildPedestal(const CeremonySetup& s, const SceneFont& font) {
   MeshBuilder solid, light, print;
   stage::buildPedestal(solid, light, print, palette_);
@@ -228,6 +230,11 @@ void CeremonyRenderer::buildPedestal(const CeremonySetup& s, const SceneFont& fo
   daisTris_ = dais.triangleCount() + daisLight.triangleCount();
   dais_ = dais.build(false);
   daisLight_ = daisLight.build(false);
+  MeshBuilder gate, gateLight;
+  stage::buildGate(gate, gateLight, palette_);
+  gateTris_ = gate.triangleCount() + gateLight.triangleCount();
+  gate_ = gate.build(false);
+  gateLight_ = gateLight.build(false);
   Image sh = stage::contactShadow(128, 0.72f);
   contactTex_ = gfx::textureFromImage(sh, true, false, false);
   UnloadImage(sh);
@@ -458,15 +465,6 @@ void CeremonyRenderer::makeScraps(int n, const StadiumModel& stadium, uint32_t s
 // Drawing
 // ---------------------------------------------------------------------------
 
-Vector3 CeremonyRenderer::trophyInHands(const Pose& holder, float lift) const {
-  // by the middle of the handles at the chest, by their feet overhead (as
-  // high as his arms put it)
-  const Vector3 mid = Vector3Scale(Vector3Add(holder.handL, holder.handR), 0.5f);
-  const float k = std::clamp(lift, 0.0f, 1.0f);
-  const float g = trophy_.ready() ? trophy_.grip().y + (trophy_.liftGrip().y - trophy_.grip().y) * k : 0.4f;
-  return Vector3{mid.x, mid.y - g, mid.z};
-}
-
 void CeremonyRenderer::prepare(const CeremonyFrame& f) {
   if (!ready_) return;
   switch (f.ribbons) {
@@ -476,25 +474,32 @@ void CeremonyRenderer::prepare(const CeremonyFrame& f) {
   }
 }
 
-bool CeremonyRenderer::trophyPlace(const CeremonyFrame& f, const Pose* poses, const bool* drawn, int count, Vector3* at, float* yawDeg) const {
-  // in the hands of its holder, or on the pedestal
+bool CeremonyRenderer::trophyPlace(const CeremonyFrame& f, const Pose* poses, const bool* drawn, int count, TrophyPlace* at) {
+  *at = TrophyPlace{};
   const Vector3 onPlinth{f.plinthAt.x, f.plinthAt.y + podium::kPlinthHeight, f.plinthAt.z};
-  if (f.holder >= 0 && f.holder < count && drawn[f.holder]) {
-    const Pose& p = poses[f.holder];
-    const Vector3 fwd{p.model.m8, p.model.m9, p.model.m10};
-    *yawDeg = std::atan2(fwd.x, fwd.z) * RAD2DEG;
-    *at = trophyInHands(p, f.lift);
-    if (f.grab < 1.0f && f.plinth) {
-      // lifted off the pedestal as the hands close on it
-      const float k = std::clamp(f.grab, 0.0f, 1.0f), e = k * k * (3.0f - 2.0f * k);
-      *at = Vector3Lerp(onPlinth, *at, e);
-      *yawDeg *= e;
-    }
-    return true;
+  const bool held = f.holder >= 0 && f.holder < count && drawn[f.holder] && (f.grab > 0.0f || !f.plinth);
+  if (!held) {
+    at->foot = onPlinth;
+    return f.plinth;
   }
-  if (!f.plinth) return false;
-  *at = onPlinth;
-  *yawDeg = 0.0f;
+  // between his hands, turned the way he is, leaning about the line between
+  // them
+  const Pose& p = poses[f.holder];
+  const float yaw = std::atan2(p.model.m8, p.model.m10);
+  const Vector3 fwd{std::sin(yaw), 0.0f, std::cos(yaw)};
+  const Vector3 mid = Vector3Scale(Vector3Add(p.handL, p.handR), 0.5f);
+  const float up = f.gripHeight * std::cos(f.tilt), back = f.gripHeight * std::sin(f.tilt);
+  at->foot = {mid.x + fwd.x * back, mid.y - up, mid.z + fwd.z * back};
+  at->yawDeg = yaw * RAD2DEG;
+  at->tilt = f.tilt;
+  if (f.grab < 1.0f && f.plinth) {
+    // off the pedestal (his hands have it where it stands: next to nothing
+    // to make up)
+    const float k = std::clamp(f.grab, 0.0f, 1.0f), e = k * k * (3.0f - 2.0f * k);
+    at->foot = Vector3Lerp(onPlinth, at->foot, e);
+    at->yawDeg *= e;
+    at->tilt *= e;
+  }
   return true;
 }
 
@@ -543,7 +548,7 @@ void CeremonyRenderer::drawPedestal(const ShaderLib& lib, const CeremonyFrame& f
   gfx::setFloat(lib.lit, lib.litU.spec, 0.0f);
   rlDisableDepthMask();
   contact(Vector3{foot.x, foot.y + 0.004f, foot.z}, podium::kPlinthRadius * 1.4f, 110);
-  if (f.holder < 0) contact(Vector3{foot.x, foot.y + podium::kPlinthHeight + 0.002f, foot.z}, 0.24f, 120);
+  if (f.holder < 0 || f.grab <= 0.0f) contact(Vector3{foot.x, foot.y + podium::kPlinthHeight + 0.002f, foot.z}, 0.24f, 120);
   rlDrawRenderBatchActive();
   rlEnableDepthMask();
 }
@@ -558,15 +563,20 @@ void CeremonyRenderer::drawOpaque(const ShaderLib& lib, const CeremonyFrame& f, 
   m.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
   gfx::setFloat(lib.lit, lib.litU.emitBoost, 1.15f);
   if (f.podium) podium_.draw(lib, shadows, lamps);
+  if (f.podium || f.plinth) {
+    DrawMesh(gateLight_, m, MatrixIdentity());
+    m.shader = lib.metal;
+    DrawMesh(gate_, m, MatrixIdentity());
+    m.shader = lib.lit;
+  }
   // the lights on the trophy in its own shot: brighter reflections, going
   // slowly round it (back as they were for whatever is drawn next)
   const float shine = std::clamp(f.shine, 0.0f, 1.0f), lit = 1.0f + 0.35f * shine;
   gfx::setVec3(lib.metal, lib.metalU.envTint, Vector3{lit, lit, lit});
   gfx::setFloat(lib.metal, lib.metalU.envSpin, f.shineTurn);
   if (f.plinth) drawPedestal(lib, f);
-  Vector3 at{};
-  float yaw = 0.0f;
-  if (trophyPlace(f, poses, drawn, count, &at, &yaw)) trophy_.draw(lib, at, yaw);
+  TrophyPlace at;
+  if (trophyPlace(f, poses, drawn, count, &at)) trophy_.draw(lib, at.foot, at.yawDeg, 1.0f, at.tilt);
   gfx::setVec3(lib.metal, lib.metalU.envTint, Vector3{1.0f, 1.0f, 1.0f});
   gfx::setFloat(lib.metal, lib.metalU.envSpin, 0.0f);
   // the medals, the gold catching the light (the maps of the copies of a
@@ -598,15 +608,15 @@ void CeremonyRenderer::drawShadows(const ShaderLib& lib, const CeremonyFrame& f,
     m.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
     DrawMesh(pedestal_, m, MatrixMultiply(MatrixTranslate(f.plinthAt.x, f.plinthAt.y, f.plinthAt.z), flatten));
   }
-  Vector3 at{};
-  float yaw = 0.0f;
-  if (trophyPlace(f, poses, drawn, count, &at, &yaw)) trophy_.drawShadow(lib, at, yaw, flatten);
+  TrophyPlace at;
+  if (trophyPlace(f, poses, drawn, count, &at)) trophy_.drawShadow(lib, at.foot, at.yawDeg, flatten, at.tilt);
 }
 
 size_t CeremonyRenderer::triangles(const CeremonyFrame& f) const {
   if (!ready_) return 0;
   size_t t = 0;
   if (f.podium) t += podium_.triangles();
+  if (f.podium || f.plinth) t += gateTris_;
   if (f.plinth) t += pedestalTris_;
   if (f.plinth && f.dais) t += daisTris_;
   if (f.plinth || f.holder >= 0) t += static_cast<size_t>(trophy_.triangles());
@@ -854,10 +864,142 @@ void CeremonyRenderer::drawSparks(const Camera3D& cam, const CeremonyFrame& f, f
   particlesDrawn_ += drawnHere;
 }
 
+// The jets behind the arch as the trophy goes up: a fan of columns of fire
+// and sparks, one in the competition's colour, the next one golden,
+// white-hot where they leave the nozzle, going off from the middle outwards;
+// and with each a column of smoke in the champions' colours, which hangs on
+// after the sparks are out.
+void CeremonyRenderer::drawJets(const Camera3D& cam, const CeremonyFrame& f) const {
+  constexpr float kBurn = 3.6f, kSmokeLife = 3.4f, kStagger = 0.06f;
+  const float age = f.jetsAge;
+  if (age < 0.0f || age > kBurn + kSmokeLife + 0.4f) return;
+  const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
+  const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, Vector3{0, 1, 0}));
+  const Vector3 up = Vector3CrossProduct(right, fwd);
+  auto vivid = [](Color c) {
+    const float top = static_cast<float>(std::max({c.r, c.g, c.b, static_cast<unsigned char>(1)}));
+    return mixc(scaled(c, 255.0f / top), WHITE, 0.22f);  // (light: a dark colour burns as bright as any)
+  };
+  const Color burn[2] = {vivid(setup_.primary), Color{255, 206, 112, 255}};
+  struct Jet {
+    Vector3 from{}, dir{};
+    float start = 0.0f;
+  };
+  std::array<Jet, podium::kJets> jets;
+  for (int j = 0; j < podium::kJets; ++j) {
+    const float u = 2.0f * static_cast<float>(j) / static_cast<float>(podium::kJets - 1) - 1.0f, lean = 0.52f * u;
+    jets[static_cast<size_t>(j)] = {{podium::kJetsHalf * u, 0.18f, podium::kJetZ},
+                                    Vector3Normalize({std::sin(lean), std::cos(lean), -0.06f}),
+                                    kStagger * std::fabs(static_cast<float>(j - podium::kJets / 2))};
+  }
+  // the smoke, the farther puffs first
+  std::vector<Puff> puffs;
+  constexpr float kEvery = 0.26f;
+  for (int j = 0; j < podium::kJets; ++j) {
+    const Jet& jet = jets[static_cast<size_t>(j)];
+    const Color tint = mixc(f.colors[static_cast<size_t>(j % 2)], Color{236, 238, 242, 255}, 0.35f);
+    const int newest = static_cast<int>(std::floor((age - jet.start) / kEvery));
+    for (int idx = std::max(0, newest - static_cast<int>(kSmokeLife / kEvery)); idx <= newest; ++idx) {
+      const float born = jet.start + static_cast<float>(idx) * kEvery, a = age - born;
+      if (born > kBurn || a < 0.0f || a > kSmokeLife) continue;
+      uint32_t s = gfx::hash32(static_cast<uint32_t>(j) * 7919u + static_cast<uint32_t>(idx) * 15485863u + 11u);
+      const float speed = range(s, 5.0f, 7.5f);
+      Vector3 p = Vector3Add(jet.from, Vector3Scale(jet.dir, speed * 0.75f * (1.0f - std::exp(-a / 0.75f))));
+      p = Vector3Add(p, Vector3{(rnd(s) - 0.5f) * (0.2f + 0.7f * a) + kWind.x * a, 0.45f * a, (rnd(s) - 0.5f) * (0.2f + 0.5f * a) - 0.25f * a});
+      const float life = 1.0f - a / kSmokeLife;
+      Color c = tint;
+      c.a = static_cast<unsigned char>(255.0f * std::clamp(0.44f * std::pow(life, 1.3f) * std::min(1.0f, a * 5.0f), 0.0f, 1.0f));
+      puffs.push_back({p, 0.32f + 0.85f * a, c, Vector3Distance(p, cam.position)});
+    }
+  }
+  std::sort(puffs.begin(), puffs.end(), [](const Puff& x, const Puff& y) { return x.dist > y.dist; });
+  rlDrawRenderBatchActive();
+  rlDisableDepthMask();
+  rlSetTexture(smokeTex_.id);
+  rlCheckRenderBatchLimit(static_cast<int>(puffs.size()) * 4 + 4);
+  rlBegin(RL_QUADS);
+  for (const Puff& p : puffs) quadFacing(p.at, p.half, right, up, p.col);
+  rlEnd();
+  rlSetTexture(0);
+  rlDrawRenderBatchActive();
+  // the sparks: each one a streak as long as it goes in a twentieth of a
+  // second, its place taken by another when it is out
+  rlSetBlendMode(RL_BLEND_ADDITIVE);
+  rlSetTexture(dotTex_.id);
+  int drawnHere = static_cast<int>(puffs.size());
+  auto streak = [&](Vector3 tail, Vector3 head, float half, Color col) {
+    const Vector3 along = Vector3Subtract(head, tail);
+    const float len = Vector3Length(along);
+    if (len < 1e-4f) return;
+    const Vector3 t = Vector3Scale(along, 1.0f / len);
+    Vector3 side = Vector3CrossProduct(Vector3Subtract(head, cam.position), t);  // (its face to the camera)
+    const float sl = Vector3Length(side);
+    if (sl < 1e-5f) return;
+    side = Vector3Scale(side, half / sl);
+    const Vector3 a = Vector3Subtract(tail, Vector3Scale(t, half)), b = Vector3Add(head, Vector3Scale(t, half));
+    rlColor4ub(col.r, col.g, col.b, col.a);
+    rlTexCoord2f(0.0f, 0.0f);
+    rlVertex3f(a.x - side.x, a.y - side.y, a.z - side.z);
+    rlTexCoord2f(0.0f, 1.0f);
+    rlVertex3f(a.x + side.x, a.y + side.y, a.z + side.z);
+    rlTexCoord2f(1.0f, 1.0f);
+    rlVertex3f(b.x + side.x, b.y + side.y, b.z + side.z);
+    rlTexCoord2f(1.0f, 0.0f);
+    rlVertex3f(b.x - side.x, b.y - side.y, b.z - side.z);
+  };
+  constexpr float kTau = 0.42f, kDrop = 4.2f;
+  for (int j = 0; j < podium::kJets; ++j) {
+    const Jet& jet = jets[static_cast<size_t>(j)];
+    const Color col = burn[j % 2];
+    Vector3 p1, p2;
+    basis(jet.dir, p1, p2);
+    rlCheckRenderBatchLimit((jetSparks_ + 2) * 4);
+    rlBegin(RL_QUADS);
+    // the fire: a glow at the nozzle and the column the sparks go up in
+    const float on = std::clamp((age - jet.start) / 0.12f, 0.0f, 1.0f) * std::clamp((kBurn + 0.25f - age) / 0.5f, 0.0f, 1.0f);
+    if (on > 0.0f && age >= jet.start) {
+      const float flick = 0.85f + 0.15f * std::sin(age * 47.0f + 1.9f * static_cast<float>(j));
+      auto lit = [&](Color c, float a) { return Color{c.r, c.g, c.b, static_cast<unsigned char>(a * on * flick)}; };
+      quadFacing(Vector3Add(jet.from, Vector3Scale(jet.dir, 0.7f)), 1.5f, right, up, lit(col, 110.0f));
+      auto along = [&](float t) { return Vector3Add(jet.from, Vector3Scale(jet.dir, t)); };
+      const float tall = (0.55f + 0.45f * on) * (0.94f + 0.06f * std::sin(age * 23.0f + 2.7f * static_cast<float>(j)));
+      streak(along(-0.8f), along(6.6f * tall), 0.62f, lit(col, 105.0f));
+      streak(along(-0.8f), along(5.0f * tall), 0.26f, lit(mixc(col, Color{255, 248, 230, 255}, 0.6f), 190.0f));
+    }
+    for (int k = 0; k < jetSparks_; ++k) {
+      uint32_t s = gfx::hash32(static_cast<uint32_t>(j) * 104729u + static_cast<uint32_t>(k) * 7919u + 3u);
+      const float life = range(s, 0.65f, 1.15f), lag = rnd(s) * life;
+      const float run = age - jet.start - lag;
+      if (run < 0.0f) continue;
+      const float turn = std::floor(run / life), a = run - turn * life;
+      if (age - a > kBurn) continue;  // the jet was out when it would have left
+      s = gfx::hash32(s + static_cast<uint32_t>(turn) * 2654435761u);
+      const float cone = 0.17f * std::sqrt(rnd(s)), th = range(s, 0.0f, 2.0f * PI), speed = range(s, 14.0f, 22.0f);
+      const Vector3 d = Vector3Normalize(Vector3Add(jet.dir, Vector3Add(Vector3Scale(p1, cone * std::cos(th)), Vector3Scale(p2, cone * std::sin(th)))));
+      auto at = [&](float t) {
+        const float reach = speed * kTau * (1.0f - std::exp(-t / kTau));
+        return Vector3{jet.from.x + d.x * reach, std::max(0.05f, jet.from.y + d.y * reach - kDrop * t * t), jet.from.z + d.z * reach};
+      };
+      const Vector3 head = at(a), tail = at(std::max(0.0f, a - 0.055f));
+      const float u = a / life;
+      Color c = mixc(Color{255, 250, 236, 255}, col, std::clamp(u * 2.0f, 0.0f, 0.85f));
+      c.a = static_cast<unsigned char>(255.0f * std::pow(1.0f - u, 0.8f));
+      streak(tail, head, std::max(0.035f, 0.0052f * Vector3Distance(head, cam.position)), c);
+      ++drawnHere;
+    }
+    rlEnd();
+  }
+  rlSetTexture(0);
+  rlSetBlendMode(RL_BLEND_ALPHA);
+  rlDrawRenderBatchActive();
+  rlEnableDepthMask();
+  particlesDrawn_ += drawnHere;
+}
+
 // The trophy in its own shot: a glint runs over the metal now and then,
 // where the lights catch its rim, its bowl and its handles.
 void CeremonyRenderer::drawGlints(const Camera3D& cam, const CeremonyFrame& f) const {
-  if (f.shine <= 0.02f || !f.plinth || f.holder >= 0) return;
+  if (f.shine <= 0.02f || !f.plinth || (f.holder >= 0 && f.grab > 0.0f)) return;
   const Vector3 foot{f.plinthAt.x, f.plinthAt.y + podium::kPlinthHeight, f.plinthAt.z};
   const float h = trophy_.height(), r = std::min(trophy_.radius(), 0.45f * h);
   // (share of its height, of its reach; what it shows most of the light on)
@@ -900,6 +1042,7 @@ void CeremonyRenderer::drawEffects(const Camera3D& cam, const CeremonyFrame& f, 
   rlDrawRenderBatchActive();
   rlEnableBackfaceCulling();
   drawSmoke(cam, f, time);
+  drawJets(cam, f);
   drawSparks(cam, f, time);
   drawGlints(cam, f);
 }

@@ -152,6 +152,7 @@ void CrowdMoodTracker::update(float dt, const match::Match& m) {
   if (dt <= 0.0f) return;
   tackleCooldown_ = std::max(0.0f, tackleCooldown_ - dt);
   whistleCooldown_ = std::max(0.0f, whistleCooldown_ - dt);
+  held_ = std::max(0.0f, held_ - 2.0f * dt);
   Vector2 b = m.ballGround();
   int pos = m.possessionTeam();
   for (int t = 0; t < 2; ++t) {
@@ -183,8 +184,8 @@ CrowdMood CrowdMoodTracker::mood() const {
   CrowdMood out;
   float ex0 = std::clamp(std::max(tension_[0], pulse_[0]), 0.0f, 1.0f);
   float ex1 = std::clamp(std::max(tension_[1], pulse_[1]), 0.0f, 1.0f);
-  out.excite = {ex0, ex1, 0.35f * (ex0 + ex1)};
-  out.cheer = {cheer_[0], cheer_[1], 0.3f * std::max(cheer_[0], cheer_[1])};
+  out.excite = {ex0, ex1, std::max(0.35f * (ex0 + ex1), 0.65f * held_)};
+  out.cheer = {cheer_[0], cheer_[1], 0.3f * std::max(cheer_[0], cheer_[1]) * (1.0f - held_)};
   out.dejected = {dejected_[0], dejected_[1], 0.0f};
   return out;
 }
@@ -200,6 +201,7 @@ void CrowdMoodTracker::hold(int side, float joy, float sadness, float excite) {
   cheer_[s] = std::clamp(joy, 0.0f, 1.0f);
   dejected_[s] = std::clamp(sadness, 0.0f, 1.0f);
   pulse_[s] = std::max(pulse_[s], std::clamp(excite, 0.0f, 1.0f));
+  held_ = 1.0f;
 }
 
 std::vector<CrowdReaction> CrowdMoodTracker::takeReactions() {

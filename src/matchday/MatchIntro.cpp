@@ -141,6 +141,7 @@ void MatchIntro::fillFrame(render::SceneFrame& f) const {
   render::CeremonyFrame& c = f.ceremony;
   c = render::CeremonyFrame{};
   if (!final_.on) return;
+  c.parade = true;
   c.bothEnds = true;
   c.fans = final_.fans;
   c.flaresAge = 3.0f + time_;  // (lit before the cameras came in)

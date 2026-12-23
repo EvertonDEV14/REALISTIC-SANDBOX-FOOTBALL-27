@@ -55,12 +55,19 @@ class CeremonyRenderer {
   int particlesDrawn() const { return particlesDrawn_; }  // in the last frame
   int confettiCount() const { return static_cast<int>(flakes_.size()); }
 
-  // The trophy: its height and its grip (TrophyModel), and where it stands
-  // in the hands of a figure (the foot of the trophy).
+  // The trophy: its height and how it is held (TrophyModel), and where it is
+  // in a frame.
   float trophyHeight() const { return trophy_.ready() ? trophy_.height() : 0.5f; }
-  Vector2 trophyGrip() const { return trophy_.grip(); }
+  TrophyHandling trophyHandling() const { return TrophyModel::handling(setup_.trophy); }
   const TrophyModel& trophy() const { return trophy_; }
-  Vector3 trophyInHands(const Pose& holder, float lift) const;
+  struct TrophyPlace {
+    Vector3 foot{};
+    float yawDeg = 0.0f, tilt = 0.0f;  // as TrophyModel::draw takes them
+  };
+  // Between the hands of `holder` as `f` has it, on the pedestal, or on the
+  // way from the one to the other; false: nowhere to be seen. The tests ask
+  // it too.
+  static bool trophyPlace(const CeremonyFrame& f, const Pose* poses, const bool* drawn, int count, TrophyPlace* at);
   // A confetti flake `age` seconds after the cannons fired: where it is and
   // whether it has come to rest on the grass or on the podium (the tests).
   Vector3 flakeAt(int i, float age, bool* landed = nullptr) const;
@@ -107,8 +114,6 @@ class CeremonyRenderer {
     uint8_t color = 0;
   };
 
-  // Where the trophy stands this frame (its foot) and how it is turned; false: nowhere.
-  bool trophyPlace(const CeremonyFrame& f, const Pose* poses, const bool* drawn, int count, Vector3* at, float* yawDeg) const;
   void drawPedestal(const ShaderLib& lib, const CeremonyFrame& f) const;
 
   void buildPedestal(const CeremonySetup& s, const SceneFont& font);
@@ -121,6 +126,7 @@ class CeremonyRenderer {
   void drawScraps(const Camera3D& cam, const CeremonyFrame& f) const;
   void drawSmoke(const Camera3D& cam, const CeremonyFrame& f, float time) const;
   void drawSparks(const Camera3D& cam, const CeremonyFrame& f, float time) const;
+  void drawJets(const Camera3D& cam, const CeremonyFrame& f) const;
   void drawGlints(const Camera3D& cam, const CeremonyFrame& f) const;
 
   bool ready_ = false;
@@ -132,16 +138,18 @@ class CeremonyRenderer {
   // the pedestal and the dais: enamel, stone and gold (metal shader), their
   // rings of light and what is printed on the pedestal (lit shader)
   Mesh pedestal_{}, pedestalLight_{}, pedestalPrint_{}, dais_{}, daisLight_{};
+  Mesh gate_{}, gateLight_{};  // the frame round the mouth of the tunnel
   Texture2D printTex_{}, contactTex_{};
   Texture2D dotTex_{}, smokeTex_{}, starTex_{};
   Material material_{};
   bool materialOk_ = false;
-  size_t pedestalTris_ = 0, daisTris_ = 0;
+  size_t pedestalTris_ = 0, daisTris_ = 0, gateTris_ = 0;
   std::vector<Flake> flakes_;
   std::vector<Burst> bursts_;
   std::vector<Spot> spots_;
   std::vector<Scrap> scraps_;
   int smokePuffs_ = 12;  // puffs alive per smoke pot
+  int jetSparks_ = 36;   // sparks alive per jet
   mutable int particlesDrawn_ = 0;
 };
 

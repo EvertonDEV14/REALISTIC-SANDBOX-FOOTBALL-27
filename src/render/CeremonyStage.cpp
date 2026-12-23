@@ -10,6 +10,7 @@
 #include "render/MetalParts.hpp"
 #include "render/PrintTools.hpp"
 #include "render/SceneText.hpp"
+#include "render/StadiumModel.hpp"
 #include "render/TrophyModel.hpp"
 
 namespace rsf::render {
@@ -220,6 +221,51 @@ void buildDais(MeshBuilder& solid, MeshBuilder& light, const CeremonyPalette& pa
   const Color glow = mixed(pal.accent, WHITE, 0.45f);
   light.cylinder({0, 0.006f, 0}, {0, 0.018f, 0}, r0 + 0.002f, r0 + 0.002f, kSeg, glow, false, {1.0f, 0.0f});
   light.cylinder({0, h0 + 0.006f, 0}, {0, h0 + 0.018f, 0}, r1 + 0.002f, r1 + 0.002f, kSeg, glow, false, {1.0f, 0.0f});
+}
+
+void buildGate(MeshBuilder& solid, MeshBuilder& light, const CeremonyPalette& pal) {
+  using namespace metal;
+  // along the mouth from its right foot (+x) over the top to the left one
+  struct Station {
+    Vector2 at, out;
+  };
+  constexpr int kArc = 36;
+  std::vector<Station> line{{{canopy::kHalf, 0.0f}, {1.0f, 0.0f}}};
+  for (int i = 0; i <= kArc; ++i) {
+    const float a = PI * i / kArc, c = std::cos(a), s = std::sin(a);
+    line.push_back({{canopy::kHalf * c, canopy::kWall + canopy::kRise * s}, Vector2Normalize({c / canopy::kHalf, s / canopy::kRise})});
+  }
+  line.push_back({{-canopy::kHalf, 0.0f}, {-1.0f, 0.0f}});
+  // a band along it between two points of its section: how far out from the
+  // canopy's edge and how far in front of it; facing `out` (outwards) and `front`
+  auto band = [&](MeshBuilder& mb, Vector2 p, Vector2 q, float out, float front, Color c, Vector2 uv2) {
+    auto point = [&](const Station& s, Vector2 d) { return Vector3{s.at.x + s.out.x * d.x, std::max(0.0f, s.at.y + s.out.y * d.x), canopy::kMouthZ + d.y}; };
+    for (size_t i = 0; i + 1 < line.size(); ++i) {
+      const Station &s = line[i], &e = line[i + 1];
+      const Vector3 v[4] = {point(s, p), point(s, q), point(e, q), point(e, p)};
+      auto normal = [&](const Station& at) { return Vector3Normalize(Vector3{at.out.x * out, at.out.y * out, front}); };
+      const Vector3 n[4] = {normal(s), normal(s), normal(e), normal(e)};
+      const bool flip = Vector3DotProduct(Vector3CrossProduct(Vector3Subtract(v[1], v[0]), Vector3Subtract(v[2], v[0])), n[0]) < 0.0f;
+      const uint16_t base = static_cast<uint16_t>(mb.vertexCount());
+      for (int k = 0; k < 4; ++k) mb.vertex(v[k], n[k], {0.0f, 0.0f}, c, uv2);
+      auto tri = [&](int a, int b, int d) { mb.triangle(static_cast<uint16_t>(base + a), static_cast<uint16_t>(base + (flip ? d : b)), static_cast<uint16_t>(base + (flip ? b : d))); };
+      tri(0, 1, 2);
+      tri(0, 2, 3);
+    }
+  };
+  const Color enamel = mixed(pal.base, BLACK, 0.12f);
+  constexpr float kOut = 0.26f, kFront = 0.14f, kEdge = 0.028f, kLip = 0.02f;
+  band(solid, {-0.05f, kFront}, {kOut, kFront}, 0.0f, 1.0f, enamel, uv2(kEnamel));
+  band(solid, {kOut, -0.06f}, {kOut, kFront}, 1.0f, 0.0f, enamel, uv2(kEnamel));
+  band(solid, {-0.05f, -0.06f}, {-0.05f, kFront}, -1.0f, 0.0f, enamel, uv2(kEnamel));
+  // the gold edges, raised a little
+  for (float d : {-0.05f, kOut - kEdge}) {
+    band(solid, {d, kFront + kLip}, {d + kEdge, kFront + kLip}, 0.0f, 1.0f, kGold, uv2(kPolished));
+    band(solid, {d, kFront}, {d, kFront + kLip}, -1.0f, 0.0f, kGold, uv2(kPolished));
+    band(solid, {d + kEdge, kFront}, {d + kEdge, kFront + kLip}, 1.0f, 0.0f, kGold, uv2(kPolished));
+  }
+  band(light, {0.5f * (kOut - 0.05f) - 0.012f, kFront + 0.004f}, {0.5f * (kOut - 0.05f) + 0.012f, kFront + 0.004f}, 0.0f, 1.0f,
+       mixed(pal.accent, WHITE, 0.45f), {1.0f, 0.0f});
 }
 
 Image contactShadow(int size, float core) {

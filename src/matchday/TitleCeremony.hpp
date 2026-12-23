@@ -3,13 +3,18 @@
 // title (official Etapa 3, item 5.3), in the 3D scene of the match: the
 // referee's whistle, the champions' joy and the beaten side's sorrow, the
 // champions' fans, the podium, the medals (the captain last), the captain
-// taking the trophy, a moment's suspense, the lift with confetti in the
-// champions' colours, the stadium from above with fireworks, the lap to the
-// fans and the team photo on the podium. Then the champion's screen.
+// at the trophy (he takes it off its pedestal, kisses it, shows it to both
+// sides and puts it down again), a moment's suspense with everybody crouched
+// round him, the lift with jets of sparks and confetti in the champions'
+// colours, the stadium from above with fireworks, the lap to the fans and
+// the team photo on the podium. Then the champion's screen.
 //
 // Like MatchIntro it drives its own bodies (taken from the match at the
 // whistle) and the camera; the scene draws them, the podium, the trophy and
-// the effects (render::CeremonyRenderer), the HUD its captions.
+// the effects (render::CeremonyRenderer), the HUD its captions. The steps
+// and the cameras are in TitleCeremony.cpp; the medals, the trophy in the
+// captain's hands and what everybody looks at in TrophyDelivery.cpp; the
+// places on the stage in CeremonyPlaces.hpp.
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -18,8 +23,10 @@
 
 #include "match/MatchPlayer.hpp"
 #include "render/Ceremony.hpp"
+#include "render/DepthOfField.hpp"
 #include "render/MatchCamera.hpp"
 #include "render/MatchScene.hpp"
+#include "render/TrophyModel.hpp"
 
 namespace rsf::render {
 class CrowdMoodTracker;
@@ -35,9 +42,9 @@ enum class CeremonyStep : uint8_t {
   Fans,         // 4 the champions' fans: flares, smoke, flags
   Preparation,  // 5 the podium; the authorities take their places; the beaten side walks off
   Medals,       // 6-7 the medals, one by one, from the authorities; the captain last
-  Trophy,       // 8 the captain walks to the trophy and takes it
-  Suspense,     // 9 a moment's wait
-  Lift,         // 10-11 the lift, everybody cheering; confetti in the champions' colours
+  Trophy,       // 8 the captain walks to the trophy, takes it, kisses it, shows it and puts it down
+  Suspense,     // 9 his hands on its base, everybody crouched round him: a moment's wait
+  Lift,         // 10-11 the lift, everybody cheering; the jets, confetti in the champions' colours
   Aerial,       // 12 the stadium from above, fireworks
   Lap,          // 13 to the fans, the captain lifting the trophy again
   Photo,        // 14 the team photo on the podium, players and staff
@@ -56,7 +63,9 @@ struct CeremonyCast {
   std::array<int, render::kScenePlayers> captainRank{};   // Player::captainRank (1 the captain)
   std::array<int, render::kScenePlayers> rating{};
   std::array<bool, render::kScenePlayers> keeper{};
+  std::array<std::string, render::kScenePlayers> names{};  // as the captions write them
   std::string homeName, awayName, competition;
+  render::TrophyHandling trophy;  // how the competition's trophy is held
   int homeGoals = 0, awayGoals = 0;
   std::string decidedBy;  // extra time and penalties simulated ("": none)
   // the champions' colours (the confetti, the smoke of their fans)
@@ -78,6 +87,13 @@ struct CeremonyCaption {
 
 class TitleCeremony {
  public:
+  // The captain at the trophy, seconds since his hands went to it: until
+  // they are on it, until he has kissed it, until he has shown it to both
+  // sides, until it stands on the pedestal again.
+  static constexpr float kReached = 0.6f, kKissed = 2.15f, kShown = 4.6f, kDelivered = 5.5f;
+  static constexpr float kSuspense = 3.0f;  // the length of that step
+  // The beat of the jumps after the lift: the first one, one every.
+  static constexpr float kBeat0 = 0.3f, kBeat = 1.2f;
   // The ceremony from the bodies of the match at the whistle (players and
   // officials, as the session filled them).
   void start(const render::SceneFrame& atWhistle, const CeremonyCast& cast, const render::StadiumModel& stadium);
@@ -85,9 +101,6 @@ class TitleCeremony {
   void next();  // on to the next step
   void skip();  // to the end
   void jumpTo(CeremonyStep s);  // (the tour)
-  // Half the width between the trophy's handles (render::TrophyModel::grip):
-  // where the captain's hands hold it.
-  void setGrip(float halfWidth) { gripX_ = std::clamp(halfWidth, 0.05f, 0.38f); }
   bool started() const { return started_; }
   bool done() const { return started_ && step_ == CeremonyStep::Done; }
   CeremonyStep step() const { return step_; }
@@ -99,10 +112,13 @@ class TitleCeremony {
   bool hasMedal(int i) const { return i >= 0 && i < render::kSceneCast && medal_[static_cast<size_t>(i)]; }
   int medalsGiven() const;
   int medalsDue() const { return static_cast<int>(procession_.size()); }
+  // the captain is at the trophy, his hands on it, and for how long (s)
   bool trophyHeld() const { return holder_ >= 0; }
-  // seconds since the captain took hold of it at the plinth (0: not yet)
   float trophyHeldFor() const { return holder_ >= 0 ? heldFor_ : 0.0f; }
-  float trophyLift() const { return lift_; }
+  // how high he has it: 0 on the pedestal or in front of him .. 1 overhead
+  float trophyLift() const;
+  // his lips on it (0..1)
+  float trophyKiss() const { return hold().bow; }
   // where a figure of the ceremony is (scene index) and whether it is on show
   bool visible(int i) const { return i >= 0 && i < render::kSceneCast && actors_[static_cast<size_t>(i)].on; }
   Vector2 position(int i) const { return bodies_[static_cast<size_t>(std::clamp(i, 0, render::kSceneCast - 1))].pos; }
@@ -110,6 +126,9 @@ class TitleCeremony {
 
   void fillFrame(render::SceneFrame& f) const;
   void driveCamera(render::MatchCamera& cam, float dt);
+  // The lens of the shot on screen: what is in focus in the shots of the
+  // medals and the trophy (off in the others).
+  render::DofParams dof() const;
   CeremonyCaption caption() const;
   float flash() const;  // the white of a camera flash over the screen (the photo), 0..1
 
@@ -126,6 +145,8 @@ class TitleCeremony {
     int follow = -1;       // in a procession: keeps behind this one
     Mood mood = Mood::Still;
     float moodWait = 0.0f;  // until the next gesture
+    match::Gesture due = match::Gesture::Count;  // the next gesture, whatever the mood (Count: by the mood)
+    float dueFor = 0.0f;                         // how long it lasts
     Vector2 lookAt{0.0f, 0.0f};
     bool inner = false;    // the inner ring of a huddle (hugs)
   };
@@ -133,6 +154,8 @@ class TitleCeremony {
   void enter(CeremonyStep s);
   void advanceStep();
   void move(int i, float dt);
+  Vector2 steerClear(int i, Vector2 want, float left) const;
+  void spreadOut();
   void animate(int i, float dt);
   void pickGesture(int i);
   void gesture(int i, match::Gesture g, float dur, Vector2 dir = {1.0f, 0.0f});
@@ -146,16 +169,31 @@ class TitleCeremony {
   void updateMedals(float dt);
   void compressMedals();
   void giveAllMedals();
-  void toWaiting(int k, bool snap);
-  void toLiftRows(bool snap);
+  void toRow(int k, bool snap);  // from the medal to his place behind the trophy
+  void closeRow(float farther);  // the front row round the captain (at once from farther than that)
+  void captainToTrophy(bool fromMedal);
+  void captainHolds(Vector2 where);
+  void onStageOnly(bool others);
   void toFans(bool snap);
   void toPhoto();
-  void setLift(float target, float rate) {
-    liftTarget_ = target;
-    liftRate_ = rate;
-  }
-  Vector2 waitingSlot(int k) const;
-  Vector2 liftSlot(int k) const;
+  void afterwards(int i, match::Gesture g, float dur, float wait);
+  int others() const { return static_cast<int>(procession_.size()) - (captain_ >= 0 ? 1 : 0); }
+  // The trophy and the captain's hands on it, by the step and its time, in
+  // his frame: x forward, y up from the floor under him, z to his left (m).
+  struct Hold {
+    Vector3 foot{};             // of the trophy
+    Vector2 grip{0.2f, 0.4f};   // half the width between his hands, their height on it
+    Vector3 hands{};            // the middle between them
+    float tilt = 0.0f;          // its top towards him (radians)
+    float bow = 0.0f;           // his lips on it (0..1)
+    float knees = 0.0f;         // how far they give under it (0..1)
+    float grab = 0.0f;          // 0 standing on the pedestal .. 1 held
+  };
+  Hold hold() const;
+  // What everybody looks at (CeremonyFrame::gaze).
+  void fillGaze(render::CeremonyFrame& c) const;
+  Vector3 faceOf(int i) const;
+  Vector3 trophyMiddle() const;
   float rnd();
 
   bool started_ = false;
@@ -166,6 +204,7 @@ class TitleCeremony {
   std::array<match::Body, render::kSceneCast> bodies_{};
   std::array<Actor, render::kSceneCast> actors_{};
   std::array<bool, render::kSceneCast> medal_{};
+  std::array<uint16_t, render::kSceneCast> placed_{};  // (CeremonyFrame::placed)
   match::BallState ball_{};
   bool ballShown_ = true;
   Vector3 tunnel_{0.0f, 0.0f, -44.0f};
@@ -191,19 +230,18 @@ class TitleCeremony {
   float captainDone_ = -1.0f;  // stepTime_ the captain got his medal
   // the trophy
   int holder_ = -1;
-  float grab_ = 0.0f;   // 0 on the plinth .. 1 in the hands
   float heldFor_ = 0.0f;
-  float lift_ = 0.0f, liftTarget_ = 0.0f, liftRate_ = 1.0f;
-  float liftPump_ = 0.0f;  // (the lap and the stadium shot: the trophy up and down)
+  float cheer_ = 0.0f;  // since he started to lift it: the beat of the cheering
   bool podium_ = false;
-  float confetti_ = -1.0f, fireworks_ = -1.0f, flares_ = -1.0f, paper_ = -1.0f;
+  float confetti_ = -1.0f, jets_ = -1.0f, fireworks_ = -1.0f, flares_ = -1.0f, paper_ = -1.0f;
   float flash_ = 0.0f;
   bool bothEnds_ = false;
   int shotId_ = -1;  // the camera shot on screen (a new one: a cut)
   float orbit_ = 0.0f;
+  float focus_ = 0.0f, blur_ = 0.0f, sharp_ = 1.0f, ramp_ = 8.0f;  // its lens (DofParams)
+  float joy_ = 0.85f;  // of the champions' fans, easing (CrowdMoodTracker::hold)
   // the crowd: one-shot reactions due
   bool roared_ = false;
-  float gripX_ = 0.2f;
 };
 
 }  // namespace rsf::matchday

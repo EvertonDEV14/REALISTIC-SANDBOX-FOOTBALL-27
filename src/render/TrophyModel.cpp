@@ -188,29 +188,16 @@ const char* trophyModelDescription(int model) {
   }
 }
 
-float TrophyModel::height() const {
-  switch (model_) {
-    case 1: return 0.70f;
-    case 2: return 0.645f;
-    default: return 0.49f;
-  }
-}
+float TrophyModel::height() const { return handling(model_).height; }
 
-Vector2 TrophyModel::grip() const {
-  // (the middle of each handle's curve; the stem under the globe's cradle)
-  switch (model_) {
-    case 1: return {0.177f, 0.47f};
-    case 2: return {0.075f, 0.21f};
-    default: return {0.267f, 0.405f};
-  }
-}
-
-Vector2 TrophyModel::liftGrip() const {
-  // (four fifths along each handle's curve, towards its foot on the body)
-  switch (model_) {
-    case 1: return {0.157f, 0.37f};
-    case 2: return {0.075f, 0.21f};
-    default: return {0.218f, 0.346f};
+TrophyHandling TrophyModel::handling(int model) {
+  // (the handles by the middle of their curve; the base with the palms, 2.9
+  // cm from the middle of a hand, against its sides; the classic cup kissed
+  // on its rim, the vase on its belly, the globe on its rings)
+  switch (model) {
+    case 1: return {0.70f, {0.177f, 0.47f}, {0.151f, 0.04f}, {0.112f, 0.37f}, 0.03f};
+    case 2: return {0.645f, {0.062f, 0.21f}, {0.172f, 0.03f}, {0.125f, 0.48f}, 0.0f};
+    default: return {0.49f, {0.267f, 0.405f}, {0.189f, 0.05f}, {0.184f, 0.478f}, 0.2f};
   }
 }
 
@@ -275,36 +262,38 @@ void TrophyModel::shutdown() {
   triangles_ = bodyTriangles_ = 0;
 }
 
-void TrophyModel::draw(const ShaderLib& lib, Vector3 pos, float yawDeg, float scale) const {
+void TrophyModel::draw(const ShaderLib& lib, Vector3 pos, float yawDeg, float scale, float tilt) const {
   if (!ready() || !material_ok_) return;
   Material m = material_;
   m.shader = lib.metal;
   m.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
-  const Matrix xf = place(pos, yawDeg, scale);
+  const Matrix xf = place(pos, yawDeg, scale, tilt);
   rlDisableBackfaceCulling();
   DrawMesh(mesh_, m, xf);
   if (ribbonMesh_.vaoId) DrawMesh(ribbonMesh_, m, xf);
   rlEnableBackfaceCulling();
 }
 
-void TrophyModel::drawShadow(const ShaderLib& lib, Vector3 pos, float yawDeg, const Matrix& flatten) const {
+void TrophyModel::drawShadow(const ShaderLib& lib, Vector3 pos, float yawDeg, const Matrix& flatten, float tilt) const {
   if (!ready() || !material_ok_) return;
   Material m = material_;
   m.shader = lib.flat;
   m.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
-  const Matrix xf = MatrixMultiply(place(pos, yawDeg, 1.0f), flatten);
+  const Matrix xf = MatrixMultiply(place(pos, yawDeg, 1.0f, tilt), flatten);
   DrawMesh(mesh_, m, xf);
   if (ribbonMesh_.vaoId) DrawMesh(ribbonMesh_, m, xf);
 }
 
-Matrix TrophyModel::place(Vector3 pos, float yawDeg, float scale) {
-  return MatrixMultiply(MatrixMultiply(MatrixScale(scale, scale, scale), MatrixRotateY(yawDeg * DEG2RAD)),
+Matrix TrophyModel::place(Vector3 pos, float yawDeg, float scale, float tilt) {
+  return MatrixMultiply(MatrixMultiply(MatrixScale(scale, scale, scale), MatrixMultiply(MatrixRotateX(-tilt), MatrixRotateY(yawDeg * DEG2RAD))),
                         MatrixTranslate(pos.x, pos.y, pos.z));
 }
 
-Image TrophyModel::silhouette(int model, int size) {
-  // the model's own triangles seen from the front, drawn twice as large and
-  // reduced: soft edges
+Image TrophyModel::silhouette(int model, int size, bool fromTheSide) {
+  // the model's own triangles seen from the front (its handles at the sides)
+  // or from one side (without them), drawn twice as large and reduced: soft
+  // edges
+  const size_t across = fromTheSide ? 2 : 0;
   model = std::clamp(model, 0, kTrophyModels - 1);
   size = std::clamp(size, 16, 1024);
   const int n = size * 2;
@@ -317,11 +306,11 @@ Image TrophyModel::silhouette(int model, int size) {
   float top = 0.0f, wide = 0.0f;
   for (size_t i = 0; i + 2 < pos.size(); i += 3) {
     top = std::max(top, pos[i + 1]);
-    wide = std::max(wide, std::fabs(pos[i]));
+    wide = std::max(wide, std::fabs(pos[i + across]));
   }
   const float k = 0.96f * static_cast<float>(n) / std::max(top, 2.0f * wide);
   auto at = [&](uint16_t v) {
-    return Vector2{0.5f * n + pos[v * 3u] * k, 0.5f * n + (0.5f * top - pos[v * 3u + 1]) * k};
+    return Vector2{0.5f * n + pos[v * 3u + across] * k, 0.5f * n + (0.5f * top - pos[v * 3u + 1]) * k};
   };
   for (size_t t = 0; t + 2 < idx.size(); t += 3) {
     const Vector2 a = at(idx[t]), b = at(idx[t + 1]), c = at(idx[t + 2]);

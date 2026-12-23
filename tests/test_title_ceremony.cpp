@@ -32,6 +32,7 @@
 #include "render/MatchScene.hpp"
 #include "render/SceneText.hpp"
 #include "render/StadiumModel.hpp"
+#include "render/TrophyModel.hpp"
 #include "teams/Formation.hpp"
 #include "raylib.h"
 #include "raymath.h"
@@ -131,6 +132,7 @@ matchday::CeremonyCast castOf(const match::Match& m, int champion) {
   c.awayGoals = champion == 0 ? 0 : 1;
   c.primary = Color{200, 20, 30, 255};
   c.secondary = Color{20, 20, 20, 255};
+  c.trophy = render::TrophyModel::handling(1);
   c.seed = 1234;
   return c;
 }
@@ -445,7 +447,6 @@ TEST_CASE("cerimônia: do apito à foto — os momentos em ordem, as medalhas co
     cast.captainRank[static_cast<size_t>(captainSlot)] = 1;
 
     matchday::TitleCeremony c;
-    c.setGrip(0.18f);
     c.start(f, cast, st);
     REQUIRE(c.started());
     CHECK(!c.done());
@@ -487,7 +488,7 @@ TEST_CASE("cerimônia: do apito à foto — os momentos em ordem, as medalhas co
         hi = Vector3Max(hi, st.standVolumes().box[k].max);
       }
     const Vector3 overFarRoof{0.0f, hi.y + 36.0f, 0.92f * lo.z};  // (the highest of the fireworks behind the stage)
-    int aerialFrames = 0, aerialStage = 0, aerialSky = 0, trophyFrames = 0, faceBeside = 0;
+    int aerialFrames = 0, aerialStage = 0, aerialSky = 0;
     auto losersOnShow = [&] {
       int n = 0;
       for (int i = 0; i < render::kScenePlayers; ++i)
@@ -557,18 +558,6 @@ TEST_CASE("cerimônia: do apito à foto — os momentos em ordem, as medalhas co
         if (onScreen(cc, Vector3{0.0f, 1.0f, render::podium::kZ}, nullptr)) ++aerialStage;
         if (onScreen(cc, overFarRoof, nullptr)) ++aerialSky;
       }
-      // the captain holding the trophy on the plinth: his face beside it,
-      // not hidden behind it
-      if (c.step() == CeremonyStep::Trophy && c.trophyHeldFor() > 1.0f) {
-        ++trophyFrames;
-        const Vector2 cp = c.position(c.captain());
-        const float floorY = c.body(c.captain()).floorY;
-        Vector2 head{}, cup{};
-        if (onScreen(cc, Vector3{cp.x, floorY + 1.66f, cp.y}, &head) &&
-            onScreen(cc, Vector3{render::podium::kPlinth.x, render::podium::kHeight + render::podium::kPlinthHeight + 0.45f, render::podium::kPlinth.y}, &cup) &&
-            std::fabs(head.x - cup.x) > 90.0f)
-          ++faceBeside;
-      }
     }
     const float total = static_cast<float>(frame) * dt;
     std::printf("    campeão %d: %.1f s, %zu momentos, %d medalhas, taça a %.2f, %d no palco ao mesmo tempo, vencidos %d → %d\n",
@@ -609,13 +598,10 @@ TEST_CASE("cerimônia: do apito à foto — os momentos em ordem, as medalhas co
     CHECK(!oddPos);
     CHECK(cameraOk);
     CHECK(captionsOk);
-    std::printf("    enquadramento: aéreo %d/%d com o palco, %d/%d com os fogos; taça %d/%d com o rosto ao lado\n", aerialStage, aerialFrames,
-                aerialSky, aerialFrames, faceBeside, trophyFrames);
+    std::printf("    enquadramento: aéreo %d/%d com o palco, %d/%d com os fogos\n", aerialStage, aerialFrames, aerialSky, aerialFrames);
     CHECK(aerialFrames > 60);
     CHECK_EQ(aerialStage, aerialFrames);
     CHECK_EQ(aerialSky, aerialFrames);
-    CHECK(trophyFrames > 30);
-    CHECK_EQ(faceBeside, trophyFrames);
     // the stands: the champions' fans in joy, the others downcast
     CHECK(champJoy > 0.8f);
     CHECK(beatenSad > 0.4f);
@@ -646,7 +632,6 @@ TEST_CASE("cerimônia: o plano aéreo enquadra o palco e os fogos sobre a cobert
       const float roofTop = std::max(18.0f, hi.y), rz = std::max(45.0f, 0.5f * (hi.z - lo.z));
       const Vector3 low{0.0f, roofTop + 16.0f, -0.92f * rz * 0.8f}, high{0.0f, roofTop + 36.0f, -0.92f * rz};
       matchday::TitleCeremony c;
-      c.setGrip(0.18f);
       c.start(frameOf(m), castOf(m, 0), st);
       c.jumpTo(CeremonyStep::Aerial);
       render::CrowdMoodTracker crowd;

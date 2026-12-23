@@ -36,11 +36,13 @@ enum class Gesture : uint8_t {
   // Celebrate
   KneeSlide,   // sliding on the knees, leaning back, arms out
   Point,       // an arm pointing (at a teammate, at the crowd)
-  Jump,        // a jump with a fist up
+  Jump,        // a jump with a fist up (actSpeed > 0: one every so many
+               // seconds, the arm kept up: the right one, the left one with
+               // actDir.x < 0, both with actDir.y > 0.5)
   ArmsOpen,    // arms wide open
   Hug,         // arms round the teammates (group celebration)
-  ArmsUp,      // both arms up
-  Applaud,     // clapping
+  ArmsUp,      // both arms up (actSpeed 0..1: straight up, people close by)
+  Applaud,     // clapping (actSpeed 0 at the chest .. 1 over the head)
   // React
   HandsOnHips,
   HandsOnHead,
@@ -58,11 +60,15 @@ enum class Gesture : uint8_t {
   Shush,       // a finger on the lips (to the home crowd, away from home)
   SkyPoint,    // both hands pointing to the sky, head back
   // The title ceremony (official Etapa 3, item 5)
-  Trophy,      // the trophy in both hands, at the chest (Body::actSpeed 0) or lifted overhead (1)
+  // The trophy in both hands, wherever the ceremony has it: Body::holdFrom is
+  // the middle between the hands (body frame, 1.80 m figure), actDir.x half
+  // the width between them (m), actDir.y the head bowed to kiss it (0..1),
+  // actSpeed how far the knees give under it (0..1).
+  Trophy,
   Medal,       // the head bowed for the medal put round the neck
   Present,     // an authority's hands up in front, putting a medal round a neck
   Anticipate,  // crouched, hands on the knees, bouncing: the moment before the lift
-  PhotoKneel,  // on the knees in the front row of the team photo, hands on the thighs
+  PhotoKneel,  // on one knee in the front row of the team photo, a hand on the other (actDir.x < 0: on the left one)
   // A penalty contested (official Etapa 3, item 6.2)
   Plead,       // both hands together in front of the chest, pumped at the referee: "please"
   WaveOff,     // one hand up in front waving side to side, the head shaking: "no, never" (the referee: "away")

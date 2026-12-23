@@ -63,6 +63,7 @@ class CrowdMoodTracker {
   float pulse_[2]{0.0f, 0.0f};
   float cheer_[2]{0.0f, 0.0f};
   float dejected_[2]{0.0f, 0.0f};
+  float held_ = 0.0f;  // 1 while a ceremony holds the moods: the neutral stands on their feet, clapping
   float tackleCooldown_ = 0.0f;
   float whistleCooldown_ = 0.0f;
   int passTeam_ = -1;  // team of the current spell of passes

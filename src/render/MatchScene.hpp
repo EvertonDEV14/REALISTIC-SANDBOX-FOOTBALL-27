@@ -227,6 +227,7 @@ class MatchScene {
   std::vector<std::pair<std::string, Texture2D>> kitTextures_;  // by absolute path
   std::array<FigureStyle, kSceneCast> styles_{};
   std::array<AnimState, kSceneCast> anim_{};
+  std::array<uint16_t, kSceneCast> placed_{};  // (CeremonyFrame::placed, the last seen)
   std::array<Pose, kSceneCast> poses_{};
   std::array<bool, kSceneCast> drawn_{};
   std::array<int, kSceneCast> lod_{};

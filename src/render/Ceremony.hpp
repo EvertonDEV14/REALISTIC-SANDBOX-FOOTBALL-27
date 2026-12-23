@@ -3,9 +3,10 @@
 // ceremony (official Etapa 3, item 5), besides the people: the stage with
 // its steps and its arch in the competition's colours, the trophy (on
 // its pedestal or in the hands of whoever holds it), the medals round the
-// necks, the confetti in the champions' colours, the fireworks over the
-// roof, the flares and the coloured smoke in the supporters' stands, the
-// paper thrown from them and the photographers' flashes.
+// necks, the confetti in the champions' colours, the jets of sparks and
+// smoke behind the arch, the fireworks over the roof, the flares and the
+// coloured smoke in the supporters' stands, the paper thrown from them and
+// the photographers' flashes. And, of the people, what they look at.
 //
 // The particles are worked out from the time since they started, not
 // carried from frame to frame: the same moment always looks the same, and a
@@ -43,6 +44,10 @@ inline constexpr float kArchTop = kArchCentre + kArchOuter;
 // A lighting tower at each end, behind; nothing of the stage beyond kStageBack.
 inline constexpr float kTowerX = 6.6f, kTowerZ = kBack - 0.75f, kTowerHeight = 4.7f;
 inline constexpr float kStageBack = kBack - 1.1f;
+// The jets of sparks and smoke that go up with the trophy: nozzles on the
+// grass behind the arch, fanned out from its middle.
+inline constexpr int kJets = 9;
+inline constexpr float kJetsHalf = 5.4f, kJetZ = kStageBack - 0.5f;
 // The trophy's pedestal, in front of the middle of the floor: its height and
 // how far its foot reaches from its axis.
 inline constexpr Vector2 kPlinth{0.0f, kFront - 0.45f};
@@ -83,11 +88,17 @@ struct CeremonyFrame {
   // The trophy in its own shot: the spotlights on it (0..1) and how far
   // their reflections have gone round it (radians).
   float shine = 0.0f, shineTurn = 0.0f;
-  int holder = -1;           // the figure holding the trophy (-1: nobody)
-  float grab = 1.0f;         // the holder taking it from the plinth: 0 still on it .. 1 in his hands
-  float lift = 0.0f;         // in his hands: 0 at the chest .. 1 raised overhead
+  // The figure with its hands on the trophy (-1: nobody): `grab` 0 the trophy
+  // still stands on the pedestal .. 1 it is held, between the two hands, which
+  // are `gripHeight` over its foot (TrophyHandling); its top leans `tilt`
+  // towards him (radians).
+  int holder = -1;
+  float grab = 1.0f;
+  float gripHeight = 0.4f;
+  float tilt = 0.0f;
   std::array<bool, kCeremonyCast> medal{};  // figures with a medal round the neck
   float confettiAge = -1.0f;   // since the confetti cannons by the podium fired (< 0: not yet)
+  float jetsAge = -1.0f;       // since the jets of sparks and smoke behind the arch went up
   float fireworksAge = -1.0f;  // since the first rocket went up
   float flaresAge = -1.0f;     // since the flares and the smoke were lit in the stands
   float paperAge = -1.0f;      // since the paper started coming down from the stands
@@ -98,6 +109,20 @@ struct CeremonyFrame {
   // each side's fans' own colours (home A, home B, away A, away B): the smoke
   // and the paper when both ends are lit (bothEnds: the walk-out of a final)
   std::array<Color, 4> fans{Color{200, 30, 40, 255}, Color{255, 255, 255, 255}, Color{40, 60, 160, 255}, Color{255, 255, 255, 255}};
+  // A presentation, not a match: the keepers stand like everybody else
+  // (FigureStyle::readyStance off).
+  bool parade = false;
+  // What each figure looks at, whatever its pose: a point of the world and
+  // how much of the turn of the head goes to it, 0 (the head as the pose has
+  // it) .. 1.
+  struct Gaze {
+    Vector3 at{};
+    float weight = 0.0f;
+  };
+  std::array<Gaze, kCeremonyCast> gaze{};
+  // How many times each figure has been put somewhere else at once (a cut):
+  // it starts afresh there, no step and no gesture carried over from before.
+  std::array<uint16_t, kCeremonyCast> placed{};
 };
 
 }  // namespace rsf::render

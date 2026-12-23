@@ -290,6 +290,18 @@ void MatchScene::update(const SceneFrame& f, const CrowdMood& mood, float dt) {
   time_ = f.time;
   lastDt_ = dt;
   for (int i = 0; i < kScenePlayers; ++i) peopleNear(f, i, anim_[static_cast<size_t>(i)]);
+  // a presentation: nobody stands ready for a shot, and everybody looks where
+  // it has them look
+  for (int i = 0; i < kSceneCast; ++i) {
+    auto k = static_cast<size_t>(i);
+    styles_[k].readyStance = !f.ceremony.parade;
+    if (placed_[k] != f.ceremony.placed[k]) {
+      placed_[k] = f.ceremony.placed[k];
+      anim_[k] = AnimState{};
+    }
+    anim_[k].gazeAt = f.ceremony.gaze[k].at;
+    anim_[k].gazeWeight = f.ceremony.gaze[k].weight;
+  }
   for (int i = 0; i < kScenePlayers; ++i) {
     auto k = static_cast<size_t>(i);
     drawn_[k] = f.active[k];

@@ -2,8 +2,8 @@
 // The things a final is staged with, built in code in the competition's own
 // colours and with its own name (nothing written here belongs to one
 // competition): the pedestal of the trophy, the round dais it stands on in
-// the middle of the pitch, the emblem of the competition (its trophy's
-// outline). Geometry and pictures only: render/CeremonyRenderer uploads and
+// the middle of the pitch, the frame round the mouth of the tunnel the teams
+// come out of, the emblem of the competition (its trophy's outline). Geometry and pictures only: render/CeremonyRenderer uploads and
 // draws them.
 #include <string>
 
@@ -41,6 +41,11 @@ void buildPedestal(gfx::MeshBuilder& solid, gfx::MeshBuilder& light, gfx::MeshBu
 Image pedestalPrint(const std::string& name, int trophy, const CeremonyPalette& pal, const SceneFont& font);
 // The dais of two round steps under it (podium::kDaisHeight high).
 void buildDais(gfx::MeshBuilder& solid, gfx::MeshBuilder& light, const CeremonyPalette& pal);
+
+// The frame round the mouth of the tunnel (StadiumModel, canopy), in its
+// place in the stadium: enamel in the competition's colour between two gold
+// edges, a line of light along it.
+void buildGate(gfx::MeshBuilder& solid, gfx::MeshBuilder& light, const CeremonyPalette& pal);
 
 // A round contact shadow (size x size, white: tinted when drawn), dark
 // inside `core` (0..1 of its radius) and fading out to its edge. To unload.

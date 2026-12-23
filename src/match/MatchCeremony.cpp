@@ -145,6 +145,7 @@ void Match::gesture(int i, Gesture g, float dur, Vector2 dir) {
   b.actTime = 0.0f;
   b.actDur = dur;
   b.actDir = len(dir) > 0.01f ? norm(dir) : Vector2{1.0f, 0.0f};
+  b.actSpeed = 0.0f;  // (a keeper's last dive left its speed here)
   players[i].kickPending = false;
 }
 

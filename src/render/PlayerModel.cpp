@@ -2311,6 +2311,8 @@ float getUpFromFall(const AnimState& s, float t, Angles& a) {
   return keys(t, {{0.0f, 1.0f}, {kUpLow, 1.0f}, {1.0f, 0.0f}});
 }
 
+void trophyPose(const Body& b, const FigureStyle& st, Angles& a);  // (with the hands, below)
+
 // Gestures of the ceremonies of a stoppage (match::Gesture): celebrations,
 // reactions to a card, to a goal conceded, to a chance missed. Gestures of
 // the arms leave the legs to the gait (they are made walking or running too);
@@ -2334,9 +2336,18 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
     case Gesture::ArmsUp: {  // both fists up, pumping
       a.ik = ik0;
       float pump = 0.5f + 0.5f * std::sin(sec * 2.0f * PI * 1.6f);
-      a.shL = a.shR = {2.75f, 0.0f, 0.42f};
+      // (actSpeed 0..1: people close on both sides, the arms straight up)
+      const float close = std::clamp(b.actSpeed, 0.0f, 1.0f);
+      a.shL = a.shR = {2.75f, 0.0f, 0.42f - 0.32f * close};
       a.elL = 0.2f + 0.55f * pump;
       a.elR = 0.2f + 0.55f * (1.0f - pump);
+      if (close > 0.0f && in > 1e-3f) {
+        // (and on the way there the hands past his own shoulders, the elbows
+        // bent: not over whoever stands in front)
+        const float fold = close * 1.9f * std::sin(PI * in) / in;
+        a.elL += fold;
+        a.elR += fold;
+      }
       a.spine.x = std::min(a.spine.x, 0.0f) - 0.12f;
       a.head.x = -0.32f;
       return in;
@@ -2447,9 +2458,15 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
       return keys(t, {{0.0f, 0.0f}, {0.18f, 1.0f}, {0.85f, 1.0f}, {1.0f, 0.0f}});
     }
     case Gesture::Jump: {
-      // a crouch, up off both feet with a fist to the sky, down again
-      float up = t < 0.25f || t > 0.75f ? 0.0f : 0.42f * std::sin(PI * (t - 0.25f) / 0.5f);
-      float dip = t < 0.25f ? std::sin(PI * t / 0.25f) : t > 0.75f ? std::sin(PI * (t - 0.75f) / 0.25f) : 0.0f;
+      // a crouch, up off both feet with a fist to the sky, down again. In a
+      // row (a chant): actSpeed > 0, one every so many seconds, the arms kept
+      // up all along (the right one, the left one with actDir.x < 0, both
+      // with actDir.y > 0.5)
+      const bool chant = b.actSpeed > 0.0f;
+      const float u = chant ? std::fmod(sec, b.actSpeed) / b.actSpeed : t;
+      float up = u < 0.25f || u > 0.75f ? 0.0f : 0.42f * std::sin(PI * (u - 0.25f) / 0.5f);
+      float dip = u < 0.25f ? std::sin(PI * u / 0.25f) : u > 0.75f ? std::sin(PI * (u - 0.75f) / 0.25f) : 0.0f;
+      if (chant) dip = u < 0.25f || u > 0.75f ? std::sin(PI * (u < 0.25f ? u + 0.25f : u - 0.75f) / 0.5f) : 0.0f;
       float air = std::clamp(up / 0.15f, 0.0f, 1.0f);
       a.offset.y += up - 0.12f * dip;
       a.clamp = 0.0f;
@@ -2467,7 +2484,21 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
       a.elL = 0.9f;
       a.spine.x = -0.1f * air;
       a.head.x = -0.3f;
+      if (chant) {
+        // (the other fist at the chest: there are people either side)
+        a.shR = {2.9f, 0.0f, 0.12f};
+        a.shL = {0.75f + 0.3f * air, 0.0f, 0.1f};
+        a.elL = 1.75f;
+        if (b.actDir.y > 0.5f) {
+          a.shL = {2.75f, 0.0f, 0.12f};
+          a.elL = 0.3f;
+        } else if (b.actDir.x < 0.0f) {
+          std::swap(a.shL, a.shR);
+          std::swap(a.elL, a.elR);
+        }
+      }
       if (a.ik > 0.0f) mixSolvedLegs(b, st.heightScale, a);
+      if (chant) return std::min(smooth01(sec / 0.12f), smooth01((b.actDur - sec) / 0.12f));
       return keys(t, {{0.0f, 0.0f}, {0.08f, 1.0f}, {0.92f, 1.0f}, {1.0f, 0.0f}});
     }
     case Gesture::KneeSlide:  // on the knees, chest out, head back, arms wide
@@ -2562,18 +2593,10 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
       a.spine.x -= 0.1f * up;
       return in;
     }
-    case Gesture::Trophy: {
-      // the trophy by its handles: held in front of the chest (actSpeed 0) or
-      // raised overhead (1), the head going back to look up at it (the hands:
-      // gestureHands); in at once, held as long as the ceremony needs
+    case Gesture::Trophy:  // as long as the ceremony needs, the hands going to it first
       a.ik = ik0;
-      const float lift = smooth01(std::clamp(b.actSpeed, 0.0f, 1.0f));
-      a.shL = a.shR = {0.95f + 2.0f * lift, 0.0f, 0.32f - 0.12f * lift};
-      a.elL = a.elR = 1.55f - 1.3f * lift;
-      a.spine.x = a.spine.x * (1.0f - lift) - 0.14f * lift;
-      a.head.x = 0.14f * (1.0f - lift) - 0.42f * lift;
-      return std::clamp(sec / 0.45f, 0.0f, 1.0f);
-    }
+      trophyPose(b, st, a);
+      return smooth01(sec / 0.45f);
     case Gesture::Medal:  // the head bowed for the medal, the arms at the sides
       a.ik = ik0;
       a.spine.x += 0.12f;
@@ -2607,13 +2630,21 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
       mixSolvedLegs(b, st.heightScale, a);
       return std::clamp(sec / 0.4f, 0.0f, 1.0f);
     }
-    case Gesture::PhotoKneel:  // the front row of the photo: on the knees, upright, hands on the thighs
+    case Gesture::PhotoKneel: {
+      // the front row of the photo: down on one knee (the right one; the left
+      // one with actDir.x < 0), upright, the other foot flat in front, a hand
+      // on the raised knee and the other on the thigh (gestureHands)
+      const bool leftDown = b.actDir.x < 0.0f;
       kneelPose(a, 0.0f);
-      a.spine = {0.02f, 0.0f, 0.0f};
-      a.head = {-0.06f, 0.0f, 0.0f};
-      a.shL = a.shR = {0.35f, 0.0f, 0.25f};
-      a.elL = a.elR = 0.6f;
+      (leftDown ? a.hipR : a.hipL) = {1.63f, 0.0f, 0.17f};
+      (leftDown ? a.knR : a.knL) = 1.63f;
+      (leftDown ? a.anR : a.anL) = 0.0f;
+      a.spine = {0.05f, leftDown ? 0.05f : -0.05f, 0.0f};
+      a.head = {-0.05f, 0.0f, 0.0f};
+      a.shL = a.shR = {0.45f, 0.0f, 0.22f};
+      a.elL = a.elR = 0.7f;
       return std::clamp(sec / 0.5f, 0.0f, 1.0f);
+    }
     case Gesture::Sit: {
       // on the grass, leaning back, knees up and the feet flat in front, the
       // hands behind on the grass
@@ -3070,7 +3101,64 @@ struct GestureHands {
   std::array<Vector3, 2> pole{};     // chest frame
 };
 
-GestureHands gestureHands(const Body& b, const Skeleton& sk, float build) {
+Vector3 figurePoint(Vector3 local) { return {local.z, local.y, local.x}; }
+
+// How far overhead the hands with the trophy are: 0 in front of him .. 1.
+float overhead(float handsY) { return smooth01((handsY - 1.42f) / 0.45f); }
+
+// The trophy between the hands of whoever holds it (match::Gesture::Trophy).
+// Where the hands are goes by the ceremony (Body::holdFrom the middle between
+// them, actDir.x half the width between them), and the body goes with them:
+// the knees give under it (actSpeed), the trunk leans as far forward as the
+// arms need, the head bows until the lips are on it (actDir.y: kKissLips);
+// with it overhead he stands tall, the chest out. The legs stay with the gait.
+void trophyPose(const Body& b, const FigureStyle& st, Angles& a) {
+  const float hs = std::max(0.3f, st.heightScale), half = std::clamp(b.actDir.x, 0.03f, 0.4f) / hs;
+  const Vector3 mid = figurePoint(b.holdFrom);
+  const float bow = std::clamp(b.actDir.y, 0.0f, 1.0f), give = std::clamp(b.actSpeed, 0.0f, 1.0f);
+  const float over = overhead(mid.y) * (1.0f - bow);  // (kissing a tall one his hands are high as well)
+  a.shL = a.shR = {0.95f + 2.0f * over, 0.0f, 0.32f - 0.12f * over};
+  a.elL = a.elR = 1.55f - 1.3f * over;
+  a.spine.x += (0.06f - a.spine.x) * bow;
+  a.spine.x += (-0.10f - a.spine.x) * over;
+  a.head.x = 0.1f + 0.14f * bow - 0.25f * over;
+  a.offset.y -= 0.17f * give;
+  a.offset.z -= 0.05f * give;
+  a.pelvis.x += 0.14f * give;
+  // over it as far as both hands need to reach it with the elbows a little
+  // bent (less and less of it on the way overhead, where the arms are straight)
+  const float reach = (0.93f + 0.1f * over) * kArmMax;
+  auto leanOver = [](Angles& x, float lean) {
+    x.pelvis.x += 0.45f * lean;
+    x.spine.x += 0.55f * lean;
+    x.offset.z -= 0.16f * std::sin(lean);  // (the hips go back as the chest goes forward)
+    x.offset.y -= 0.03f * lean;
+  };
+  auto beyond = [&](float lean) {
+    Angles x = a;
+    leanOver(x, lean);
+    Skeleton sk;
+    forward(x, st.build, sk);
+    float worst = -1.0f;
+    for (bool left : {true, false}) {
+      Vector3 shoulder = origin(sk.W[left ? kUpperArmL : kUpperArmR]);
+      shoulder.y += sk.lift;
+      worst = std::max(worst, Vector3Distance(Vector3{mid.x + (left ? half : -half), mid.y, mid.z}, shoulder) - reach);
+    }
+    return worst;
+  };
+  if (over < 1.0f && beyond(0.0f) > 0.0f) {
+    float lo = 0.0f, hi = 1.0f;
+    for (int i = 0; i < 10; ++i) {
+      const float lean = 0.5f * (lo + hi);
+      (beyond(lean) > 0.0f ? lo : hi) = lean;
+    }
+    leanOver(a, hi);
+  }
+  if (a.ik > 0.0f) mixSolvedLegs(b, hs, a);
+}
+
+GestureHands gestureHands(const Body& b, const Skeleton& sk, float build, float hs) {
   using match::Gesture;
   GestureHands h;
   if (b.act != Act::Celebrate && b.act != Act::React) return h;
@@ -3091,8 +3179,11 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, float build) {
     case Gesture::KneelHead: both({0.055f, 0.29f, -0.02f}, kHead, {1.0f, 0.3f, 0.5f}); break;
     case Gesture::LookUp: both({0.045f, 0.17f, -0.12f}, kHead, {1.0f, 0.4f, 0.2f}); break;
     case Gesture::Applaud: {
-      float open = 0.5f + 0.5f * std::cos(b.actTime * 2.0f * PI * 2.6f);
-      both({0.025f + 0.09f * open, 0.27f, 0.34f}, kSpine, {0.8f, -0.6f, -0.2f});
+      // palm to palm in front of the breastbone, the forearms coming up to it
+      // from the elbows at his sides; actSpeed 0..1: higher, up to over the head
+      const float open = 0.5f + 0.5f * std::cos(b.actTime * 2.0f * PI * 2.6f), high = std::clamp(b.actSpeed, 0.0f, 1.0f);
+      both(lerp3(Vector3{0.02f + 0.1f * open, 0.26f, 0.36f}, Vector3{0.02f + 0.13f * open, 0.86f, 0.12f}, high), kSpine,
+           lerp3(Vector3{0.3f, -1.0f, -0.1f}, Vector3{1.0f, 0.0f, 0.35f}, high));
       break;
     }
     case Gesture::Hug: both({0.2f, 0.3f, 0.43f}, kSpine, {1.0f, 0.1f, -0.1f}); break;
@@ -3149,17 +3240,18 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, float build) {
       }
       break;
     case Gesture::Trophy: {
-      // the handles of the trophy, either side of it (actDir.x: half the
-      // width between them): in front of the chest, or overhead with the
-      // elbows out (the trophy goes up in front of the face)
-      const float lift = smooth01(std::clamp(b.actSpeed, 0.0f, 1.0f));
-      const float grip = b.actDir.x > 0.04f && b.actDir.x < 0.4f ? b.actDir.x : 0.14f;
+      // on the trophy, either side of it: the elbows down in front of the
+      // chest (the palms facing each other), forward and out overhead
+      const Vector3 mid = figurePoint(b.holdFrom);
+      const float half = std::clamp(b.actDir.x, 0.03f, 0.4f) / std::max(0.3f, hs), over = overhead(mid.y);
+      // (well below the shoulders, by the base of a trophy standing on
+      // something: the elbows out at the sides, over it, not down into it)
+      const float out = smooth01((1.31f - mid.y) / 0.2f);
       for (size_t i = 0; i < 2; ++i) {
         const float sx = i == 0 ? 1.0f : -1.0f;
         h.on[i] = true;
-        // (overhead: as high as the arms go, the trophy just in front of the head)
-        h.target[i] = at(kSpine, lerp3(Vector3{sx * grip, 0.16f, 0.38f}, Vector3{sx * grip, 1.0f, 0.11f}, lift));
-        h.pole[i] = lerp3(Vector3{sx * 1.0f, -0.6f, -0.2f}, Vector3{sx * 1.0f, 0.1f, 0.0f}, lift);
+        h.target[i] = {mid.x + sx * half, mid.y - sk.lift, mid.z};
+        h.pole[i] = lerp3(lerp3(Vector3{sx * 0.6f, -1.0f, -0.25f}, Vector3{sx, 0.15f, -0.1f}, out), Vector3{sx * 0.7f, 0.0f, 0.8f}, over);
       }
       break;
     }
@@ -3170,13 +3262,17 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, float build) {
       h.pole[0] = {1.0f, 0.0f, -0.4f};
       h.pole[1] = {-1.0f, 0.0f, -0.4f};
       break;
-    case Gesture::PhotoKneel:  // on the thighs
+    case Gesture::PhotoKneel: {
+      // one on the raised knee, the other on the thigh he kneels on
+      const bool leftDown = b.actDir.x < 0.0f;
+      const Vector3 knee{0.0f, -0.35f, 0.088f}, thigh{0.0f, -0.12f, 0.098f};
       h.on = {true, true};
-      h.target[0] = at(kThighL, Vector3{0.0f, -0.24f, 0.09f});
-      h.target[1] = at(kThighR, Vector3{0.0f, -0.24f, 0.09f});
+      h.target[0] = at(kThighL, leftDown ? thigh : knee);
+      h.target[1] = at(kThighR, leftDown ? knee : thigh);
       h.pole[0] = {1.0f, -0.3f, -0.5f};
       h.pole[1] = {-1.0f, -0.3f, -0.5f};
       break;
+    }
     case Gesture::Point: {
       // (actDir in the world; the figure's left is +x, its front +z)
       float lat = b.actDir.x * std::sin(b.facing) - b.actDir.y * std::cos(b.facing);
@@ -3221,8 +3317,6 @@ struct HandsPlan {
   Vector3 palm{0.0f, 1.0f, 0.0f};  // one hand: from the hand to the ball
   float reach = 1.0f;              // 0..1 hands going down to a ball that waits low
 };
-
-Vector3 figurePoint(Vector3 local) { return {local.z, local.y, local.x}; }
 
 HandsPlan handsPlan(const Body& b, const FigureStyle& st, const AnimState& s) {
   HandsPlan h;
@@ -3779,6 +3873,33 @@ int nextFigureLod(int current, float heightPx, float lightBelowPx) {
 
 namespace {
 int variantIndex(float style, int count) { return std::clamp(static_cast<int>(std::lround(style)), 0, count - 1); }
+// Looking at a point of the world (AnimState::gazeAt) instead of where the
+// pose has the head: the shoulders take a little of a wide turn, the head the
+// rest, as far as the neck goes, easing from one thing to the next.
+void lookAtPoint(const Body& b, float hs, float dt, bool first, AnimState& s, Angles& a) {
+  const float want = std::clamp(s.gazeWeight, 0.0f, 1.0f), k = first ? 1.0f : approach(6.0f, dt);
+  if (want > 0.0f) {
+    // from the eyes, as the trunk has them
+    const Matrix chest = mul(mul(pelvisMatrix(a), T(boneOffset(kSpine, kPelvis, 1.0f))), R(a.spine.x, a.spine.y, a.spine.z));
+    const Vector3 eyes = Vector3Transform(Vector3{0.0f, kHeadC.y - kJ[kSpine].y, 0.09f}, chest);
+    const Vector3 to = Vector3Subtract(toFigure(b, hs, {s.gazeAt.x, s.gazeAt.y - b.floorY, s.gazeAt.z}), eyes);
+    const float turn = std::clamp(std::atan2(to.x, to.z), -1.3f, 1.3f);
+    const float up = std::clamp(std::atan2(to.y, std::max(0.08f, std::hypot(to.x, to.z))), -0.75f, 0.85f);
+    const float go = s.gazeOn > 0.0f ? k : 1.0f;  // (looking up at something: the turn starts there)
+    s.gazeTurn += (turn - s.gazeTurn) * go;
+    s.gazeUp += (up - s.gazeUp) * go;
+  }
+  s.gazeOn += (want - s.gazeOn) * k;
+  if (s.gazeOn < 0.005f) {
+    s.gazeOn = 0.0f;
+    return;
+  }
+  a.spine.y += std::clamp(0.28f * s.gazeTurn, -0.32f, 0.32f) * s.gazeOn;
+  const float chestTurn = a.body.y + a.pelvis.y + a.spine.y, chestLean = a.body.x + a.pelvis.x + a.spine.x;
+  a.head.y += (std::clamp(s.gazeTurn - chestTurn, -1.1f, 1.1f) - a.head.y) * s.gazeOn;
+  a.head.x += (std::clamp(-s.gazeUp - chestLean, -0.62f, 0.55f) - a.head.x) * s.gazeOn;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -3989,6 +4110,8 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
     a.head.y -= head;
   }
   std::memcpy(s.last.data(), &a, sizeof(Angles));
+  // (after the pose is kept: the next one fades from the pose, not the look)
+  if (s.gazeWeight > 0.0f || s.gazeOn > 0.0f) lookAtPoint(b, hs, dt, first, s, a);
 
   Skeleton sk;
   // Knocked down by a contact: the bones go by the physics of the fall
@@ -4052,7 +4175,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
     Vector3 tl{}, tr{};
     if (plan.active) handTargets(plan, sk, hs, tl, tr);
     GestureHands gh;
-    if (!plan.active && w > 0.0f) gh = gestureHands(b, sk, bw);
+    if (!plan.active && w > 0.0f) gh = gestureHands(b, sk, bw, hs);
     for (int i = 0; i < 2; ++i) {
       bool left = i == 0;
       bool gesture = !plan.active && gh.on[static_cast<size_t>(i)];

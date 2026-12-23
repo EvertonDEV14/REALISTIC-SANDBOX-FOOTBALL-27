@@ -5,7 +5,9 @@
 
 #include "core/Strings.hpp"
 #include "core/Utf8.hpp"
+#include "match/BallHold.hpp"
 #include "match/MatchTypes.hpp"
+#include "matchday/CeremonyPlaces.hpp"
 #include "render/CrowdMood.hpp"
 #include "render/StadiumModel.hpp"
 
@@ -13,33 +15,15 @@ namespace rsf::matchday {
 
 using namespace rsf::match;
 namespace pd = render::podium;
+namespace at = places;
 
 namespace {
 
 constexpr float kWalk = 1.35f, kJog = 2.7f, kRun = 4.3f;
-constexpr float kFront = PI * 0.5f;   // facing +z: the main stand, the cameras
-constexpr float kBack = -PI * 0.5f;   // facing -z
 constexpr float kNoFace = 7.0f;       // (Actor::face above it: none)
 constexpr int kExtras = render::kSceneFigures;  // the first extra's scene index
 constexpr int kAuthority1 = kExtras + render::kExtraAuthority, kAuthority2 = kAuthority1 + 1;
 constexpr int kReferee = render::kScenePlayers;
-
-// The stage (render/Ceremony.hpp): the procession walks along it from the
-// steps on the left, stops at the first authority for the medal, goes on
-// to the right and waits at the back; the trophy is on its plinth at the
-// front in the middle.
-constexpr float kLineZ = -28.15f;
-constexpr Vector2 kMedalSpot{-2.6f, kLineZ};
-constexpr Vector2 kAuthoritySpot1{-2.6f, -29.05f};
-constexpr Vector2 kAuthoritySpot2{-1.45f, -29.05f};
-constexpr Vector2 kAside1{-4.6f, -29.35f}, kAside2{-5.35f, -28.65f};
-constexpr Vector2 kStepsFoot{-7.95f, kLineZ};   // on the grass, at the foot of the steps
-constexpr Vector2 kStepsTop{-5.6f, kLineZ};     // up on the stage
-constexpr Vector2 kBehindPlinth{0.0f, pd::kPlinth.y - 0.72f};
-constexpr float kQueueX0 = -8.75f, kQueueGap = 0.92f;
-// the box walkers keep out of (the stage, its steps and the backdrop)
-constexpr float kBoxX = pd::kHalfLength + pd::kSteps + 1.2f;
-constexpr float kBoxZ0 = pd::kStageBack - 0.4f, kBoxZ1 = pd::kFront + 1.0f;
 
 constexpr float kStepLen[kCeremonySteps] = {
     3.4f,   // Whistle
@@ -47,14 +31,20 @@ constexpr float kStepLen[kCeremonySteps] = {
     5.0f,   // Sorrow
     5.0f,   // Fans
     6.0f,   // Preparation
-    30.0f,  // Medals (ends with the captain's medal; at most this)
-    5.4f,   // Trophy
-    2.6f,   // Suspense
-    6.6f,   // Lift
+    34.0f,  // Medals (ends with the captain's medal; at most this)
+    14.0f,  // Trophy (ends with the trophy back on the pedestal; at most this)
+    TitleCeremony::kSuspense,
+    8.4f,   // Lift
     7.0f,   // Aerial
     9.0f,   // Lap
     6.8f,   // Photo
 };
+
+// Each authority turned to the one getting his medal.
+float authorityFace(int e) {
+  const Vector2 from = e == 0 ? at::kAuthority1 : at::kAuthority2;
+  return angleOf({at::kMedalSpot.x - from.x, at::kMedalSpot.y - from.y});
+}
 
 uint32_t mix32(uint32_t x) {
   x ^= x >> 16;
@@ -75,12 +65,12 @@ float smooth(float x) {
   return x * x * (3.0f - 2.0f * x);
 }
 
-bool inBox(Vector2 p) { return std::fabs(p.x) < kBoxX && p.y > kBoxZ0 && p.y < kBoxZ1; }
+bool inBox(Vector2 p) { return std::fabs(p.x) < at::kBoxX && p.y > at::kBoxZ0 && p.y < at::kBoxZ1; }
 
 // Whether the segment a-b crosses the box (slabs).
 bool crossesBox(Vector2 a, Vector2 b) {
   float t0 = 0.0f, t1 = 1.0f;
-  const float lo[2] = {-kBoxX, kBoxZ0}, hi[2] = {kBoxX, kBoxZ1};
+  const float lo[2] = {-at::kBoxX, at::kBoxZ0}, hi[2] = {at::kBoxX, at::kBoxZ1};
   const float p[2] = {a.x, a.y}, d[2] = {b.x - a.x, b.y - a.y};
   for (int k = 0; k < 2; ++k) {
     if (std::fabs(d[k]) < 1e-6f) {
@@ -99,12 +89,12 @@ bool crossesBox(Vector2 a, Vector2 b) {
 // Out of the box, the nearest way.
 Vector2 outOfBox(Vector2 p) {
   if (!inBox(p)) return p;
-  const float dl = p.x + kBoxX, dr = kBoxX - p.x, db = p.y - kBoxZ0, df = kBoxZ1 - p.y;
+  const float dl = p.x + at::kBoxX, dr = at::kBoxX - p.x, db = p.y - at::kBoxZ0, df = at::kBoxZ1 - p.y;
   const float m = std::min(std::min(dl, dr), std::min(db, df));
-  if (m == dl) return {-kBoxX - 0.2f, p.y};
-  if (m == dr) return {kBoxX + 0.2f, p.y};
-  if (m == db) return {p.x, kBoxZ0 - 0.2f};
-  return {p.x, kBoxZ1 + 0.2f};
+  if (m == dl) return {-at::kBoxX - 0.2f, p.y};
+  if (m == dr) return {at::kBoxX + 0.2f, p.y};
+  if (m == db) return {p.x, at::kBoxZ0 - 0.2f};
+  return {p.x, at::kBoxZ1 + 0.2f};
 }
 
 }  // namespace
@@ -170,6 +160,29 @@ void TitleCeremony::place(int i, Vector2 at, float facing) {
   a.pathLen = a.pathAt = 0;
   a.face = facing;
   a.wait = 0.0f;
+  ++placed_[static_cast<size_t>(i)];
+}
+
+// Everybody on the grass at least a step from each other (after a cut).
+void TitleCeremony::spreadOut() {
+  constexpr float kGap = 0.95f;
+  for (int pass = 0; pass < 12; ++pass) {
+    bool moved = false;
+    for (int i = 0; i < render::kSceneCast; ++i)
+      for (int j = i + 1; j < render::kSceneCast; ++j) {
+        if (!actors_[static_cast<size_t>(i)].on || !actors_[static_cast<size_t>(j)].on) continue;
+        Vector2 &p = bodies_[static_cast<size_t>(i)].pos, &q = bodies_[static_cast<size_t>(j)].pos;
+        Vector2 d = sub(q, p);
+        float dl = len(d);
+        if (dl >= kGap) continue;
+        if (dl < 1e-3f) d = fromAngle(2.4f * static_cast<float>(i + j)), dl = 1.0f, d = mul(d, 1e-3f);
+        const Vector2 half = mul(d, 0.5f * (kGap + 0.02f - len(d)) / std::max(1e-3f, len(d)));
+        p = outOfBox(sub(p, half));
+        q = outOfBox(add(q, half));
+        moved = true;
+      }
+    if (!moved) break;
+  }
 }
 
 void TitleCeremony::walkTo(int i, Vector2 goal, float speed, float face, float wait, bool around) {
@@ -190,8 +203,8 @@ void TitleCeremony::appendTo(int i, Vector2 goal, bool around) {
   };
   if (around && podium_ && crossesBox(from, goal)) {
     // by a corner of the box (or two), the shorter way
-    const Vector2 corners[4] = {{-kBoxX - 0.3f, kBoxZ1 + 0.3f}, {kBoxX + 0.3f, kBoxZ1 + 0.3f}, {-kBoxX - 0.3f, kBoxZ0 - 0.3f},
-                                {kBoxX + 0.3f, kBoxZ0 - 0.3f}};
+    const float bx = at::kBoxX + 0.3f, z0 = at::kBoxZ0 - 0.3f, z1 = at::kBoxZ1 + 0.3f;
+    const Vector2 corners[4] = {{-bx, z1}, {bx, z1}, {-bx, z0}, {bx, z0}};
     float best = 1e9f;
     int c1 = -1, c2 = -1;
     for (int p = 0; p < 4; ++p) {
@@ -236,8 +249,57 @@ void TitleCeremony::gesture(int i, Gesture g, float dur, Vector2 dir) {
   b.actTime = 0.0f;
   b.actDur = dur;
   b.actDir = len(dir) > 1e-3f ? dir : Vector2{1.0f, 0.0f};
-  b.actSpeed = g == Gesture::Trophy ? lift_ : 0.0f;
+  b.actSpeed = 0.0f;
+  if (g == Gesture::Jump && actors_[static_cast<size_t>(i)].mood == Mood::Cheer) {
+    // jumping to the beat, one after the other, an arm up or both
+    b.actSpeed = kBeat;
+    b.actDir = {rnd() < 0.5f ? -1.0f : 1.0f, rnd() < 0.45f ? 1.0f : 0.0f};
+  }
+  if (g == Gesture::Applaud) {
+    // clapping at the chest, each at a height of his own; to the fans, many
+    // over their heads
+    const bool fans = actors_[static_cast<size_t>(i)].mood == Mood::Fans;
+    b.actSpeed = fans && rnd() < 0.6f ? 0.85f + 0.15f * rnd() : 0.3f * rnd();
+  }
+  if (g == Gesture::ArmsUp && b.floorY > 0.0f) b.actSpeed = 1.0f;  // (shoulder to shoulder on the stage: straight up)
   b.holdingBall = b.hasBall = false;
+}
+
+// `g` for `dur` seconds, `wait` seconds from now; until then he stands.
+void TitleCeremony::afterwards(int i, Gesture g, float dur, float wait) {
+  Actor& a = actors_[static_cast<size_t>(i)];
+  bodies_[static_cast<size_t>(i)].act = Act::None;
+  a.due = g;
+  a.dueFor = dur;
+  a.moodWait = wait;
+}
+
+// Walking on the grass, out of each other's way: behind whoever goes the
+// same way, round whoever stands there or comes. (`left`: how far it still
+// is to where he goes. The ways over the stage cross nobody.)
+Vector2 TitleCeremony::steerClear(int i, Vector2 want, float left) const {
+  const float sp = len(want);
+  if (sp < 0.05f) return want;
+  const Vector2 p = bodies_[static_cast<size_t>(i)].pos, dir = mul(want, 1.0f / sp), side{-dir.y, dir.x};
+  const float range = 1.0f + 0.45f * sp, room = std::min(1.0f, left);
+  float slow = 1.0f, aside = 0.0f;
+  for (int j = 0; j < render::kSceneCast; ++j) {
+    if (j == i || !actors_[static_cast<size_t>(j)].on) continue;
+    const Body& o = bodies_[static_cast<size_t>(j)];
+    const Vector2 d = sub(o.pos, p);
+    const float dl = len(d), ahead = dot2(d, dir), lat = dot2(d, side), his = len(o.vel);
+    if (dl > range || dl < 1e-3f || ahead < 0.0f) continue;
+    const float along = dot2(o.vel, dir);
+    if (along > 0.4f * his && his > 0.3f) {
+      // (the one behind waits; side by side, the one further down the list)
+      const bool meAhead = dot2(mul(d, -1.0f), o.vel) > 0.0f;
+      if ((!meAhead || j < i) && std::fabs(lat) < 0.6f) slow = std::min(slow, std::clamp((dl - 0.62f) / 0.35f, 0.0f, 1.0f));
+    } else if (std::fabs(lat) < 0.7f) {
+      aside += (lat > 0.0f ? -1.0f : 1.0f) * (0.7f - std::fabs(lat)) * std::clamp((range - dl) / 0.6f, 0.0f, 1.0f);
+    }
+  }
+  const Vector2 turned = add(dir, mul(side, 1.6f * room * std::clamp(aside, -0.7f, 0.7f)));
+  return mul(norm(turned), sp * slow);
 }
 
 void TitleCeremony::move(int i, float dt) {
@@ -246,6 +308,7 @@ void TitleCeremony::move(int i, float dt) {
   if (!a.on) return;
   Vector2 want{0.0f, 0.0f};
   bool last = false;
+  float still = a.pathAt < a.pathLen ? 1e9f : 0.0f;  // (how far it still is to where he stops)
   if (a.wait > 0.0f) {
     a.wait -= dt;
   } else if (a.pathAt < a.pathLen) {
@@ -253,21 +316,27 @@ void TitleCeremony::move(int i, float dt) {
     const Vector2 d = sub(goal, b.pos);
     const float L = len(d);
     last = a.pathAt == a.pathLen - 1;
-    if (L < (last ? 0.05f : 0.45f)) {
+    // (on the stage the corners of the way are taken as they are drawn)
+    if (L < (last ? 0.05f : b.floorY > 0.3f ? 0.12f : 0.45f)) {
       ++a.pathAt;
-      if (a.pathAt >= a.pathLen && a.vanish) {
+      if (last) still = 0.0f;
+      if (last && a.vanish) {
         a.on = false;
         return;
       }
     } else {
-      float sp = last ? std::min(a.speed, std::max(0.3f, L * 1.5f)) : a.speed;
+      // (coming to a stop over his last two steps)
+      float sp = last ? std::min(a.speed, 0.08f + std::sqrt(2.0f * 1.1f * L)) : a.speed;
+      if (last) still = L;
       want = mul(d, sp / L);
       // a procession: no closer than the gap to the one ahead
       if (a.follow >= 0 && actors_[static_cast<size_t>(a.follow)].on) {
         const Vector2 ahead = sub(bodies_[static_cast<size_t>(a.follow)].pos, b.pos);
         const float dl = len(ahead);
-        if (dl < kQueueGap * 1.05f && dot2(ahead, want) > 0.0f)
-          want = mul(want, std::clamp((dl - kQueueGap * 0.82f) / (kQueueGap * 0.23f), 0.0f, 1.0f));
+        if (dl < at::kQueueGap * 1.05f && dot2(ahead, want) > 0.0f)
+          want = mul(want, std::clamp((dl - at::kQueueGap * 0.82f) / (at::kQueueGap * 0.23f), 0.0f, 1.0f));
+      } else if (b.floorY <= 0.0f) {
+        want = steerClear(i, want, last ? L : 9.0f);
       }
     }
   }
@@ -278,8 +347,15 @@ void TitleCeremony::move(int i, float dt) {
   b.pos = add(b.pos, mul(b.vel, dt));
   const float sp = len(b.vel);
   float target = b.facing;
-  if (sp > 0.25f) target = angleOf(b.vel);
-  else if (a.face < kNoFace && a.pathAt >= a.pathLen) target = a.face;
+  if (sp > 0.25f) {
+    target = angleOf(b.vel);
+    // the last steps already turning to what he is there for (not half round:
+    // that he does once he stands)
+    const float off = a.face < kNoFace ? wrapAngle(a.face - target) : 9.0f;
+    if (std::fabs(off) < 1.9f) target += off * smooth(1.25f - still / 0.72f);
+  } else if (a.face < kNoFace && a.pathAt >= a.pathLen) {
+    target = a.face;
+  }
   const float rate = sp > 0.25f ? 6.0f : 3.2f;
   const float turn = std::clamp(wrapAngle(target - b.facing), -rate * dt, rate * dt);
   b.facing = wrapAngle(b.facing + turn);
@@ -295,17 +371,22 @@ void TitleCeremony::animate(int i, float dt) {
   if (!a.on) return;
   if (b.act != Act::None) {
     b.actTime += dt;
-    if (b.act == Act::Celebrate && gestureOf(b.actParam) == Gesture::Trophy) b.actSpeed = lift_;
     if (b.actTime >= b.actDur) {
       b.act = Act::None;
       b.actTime = 0.0f;
-      a.moodWait = 0.15f + 0.5f * rnd();
+      a.moodWait = a.mood == Mood::Cheer ? 0.0f : 0.15f + 0.5f * rnd();
     }
     return;
   }
-  if (a.mood == Mood::Still) return;
+  if (a.mood == Mood::Still && a.due == Gesture::Count) return;
   a.moodWait -= dt;
-  if (a.moodWait <= 0.0f) pickGesture(i);
+  if (a.moodWait > 0.0f) return;
+  if (a.due != Gesture::Count) {
+    gesture(i, a.due, a.dueFor);
+    a.due = Gesture::Count;
+  } else {
+    pickGesture(i);
+  }
 }
 
 // What a figure does next in its mood (standing, or walking for the ones
@@ -338,11 +419,20 @@ void TitleCeremony::pickGesture(int i) {
       if (r < 0.82f || moving) gesture(i, Gesture::Applaud, 2.6f + 1.6f * rnd());
       else gesture(i, Gesture::ArmsUp, 2.0f + rnd());
       break;
-    case Mood::Cheer:
-      if (!moving && r < 0.45f) gesture(i, Gesture::Jump, 1.0f + 0.2f * rnd());
-      else if (r < 0.8f) gesture(i, Gesture::ArmsUp, 1.8f + rnd());
-      else gesture(i, Gesture::Applaud, 2.2f + rnd());
+    case Mood::Cheer: {
+      // all on the beat of the lift: jumping for two or three of them, or the
+      // arms up or clapping for two
+      float left = kBeat - std::fmod(cheer_ - kBeat0 + 4.0f * kBeat, kBeat);
+      const bool onBeat = left > kBeat - 0.12f;
+      if (!onBeat && left < 0.45f) {
+        a.moodWait = left;
+      } else if (onBeat && !moving && r < 0.6f) {
+        gesture(i, Gesture::Jump, r < 0.25f ? 3.0f * kBeat : 2.0f * kBeat);
+      } else {
+        gesture(i, r < 0.88f ? Gesture::ArmsUp : Gesture::Applaud, left + kBeat);
+      }
       break;
+    }
     case Mood::Fans:
       if (r < 0.45f) gesture(i, Gesture::Applaud, 2.6f + 1.4f * rnd());
       else if (r < 0.7f) gesture(i, Gesture::ArmsUp, 2.0f + rnd());
@@ -350,57 +440,6 @@ void TitleCeremony::pickGesture(int i) {
       else gesture(i, Gesture::BadgeKiss, 2.8f);
       break;
     case Mood::Still: break;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// The stage's places
-// ---------------------------------------------------------------------------
-
-// After the medal: at the back of the stage on the right, two rows.
-Vector2 TitleCeremony::waitingSlot(int k) const {
-  const int row = k % 2, col = k / 2;
-  return Vector2{(row == 0 ? 1.0f : 1.42f) + 0.85f * static_cast<float>(col), row == 0 ? -28.95f : -29.62f};
-}
-
-// For the lift: two rows behind the captain, from the middle out.
-Vector2 TitleCeremony::liftSlot(int k) const {
-  if (k < 8) {
-    const int side = k % 2 == 0 ? -1 : 1, col = k / 2;
-    return Vector2{side * (0.78f + 0.76f * static_cast<float>(col)), -28.78f};
-  }
-  const int j = k - 8, side = j % 2 == 0 ? -1 : 1, col = j / 2;
-  return Vector2{side * (0.4f + 0.8f * static_cast<float>(col)), -29.55f};
-}
-
-void TitleCeremony::toWaiting(int k, bool snap) {
-  if (k < 0 || k >= static_cast<int>(procession_.size())) return;
-  const int i = procession_[static_cast<size_t>(k)];
-  if (i == captain_) return;
-  Actor& a = actors_[static_cast<size_t>(i)];
-  const Vector2 slot = waitingSlot(k);
-  a.follow = -1;
-  a.mood = Mood::Clap;
-  a.lookAt = kMedalSpot;
-  if (snap) {
-    place(i, slot, kFront);
-    return;
-  }
-  walkTo(i, Vector2{-1.2f, kLineZ}, kWalk, kFront, 0.0f, false);
-  appendTo(i, Vector2{0.75f, kLineZ - 0.1f}, false);
-  appendTo(i, slot, false);
-}
-
-void TitleCeremony::toLiftRows(bool snap) {
-  int k = 0;
-  for (int i : procession_) {
-    if (i == captain_) continue;
-    const Vector2 s = liftSlot(k++);
-    Actor& a = actors_[static_cast<size_t>(i)];
-    a.follow = -1;
-    a.mood = Mood::Still;
-    if (snap || len(sub(bodies_[static_cast<size_t>(i)].pos, s)) > 6.0f) place(i, s, kFront);
-    else walkTo(i, s, kWalk, kFront, 0.2f * rnd(), false);
   }
 }
 
@@ -416,130 +455,20 @@ void TitleCeremony::toFans(bool snap) {
     if (i == captain_) {
       at = sub(F, mul(u, 2.6f));
     } else {
+      // (in three loose rows, each looking between the two in front of him)
       const int row = k % 3, col = k / 3;
-      const float lat = (col % 2 == 0 ? -1.0f : 1.0f) * (1.0f + 1.05f * static_cast<float>((col + 1) / 2)) + 0.3f * (rnd() - 0.5f);
-      at = add(sub(F, mul(u, 3.4f + 1.0f * static_cast<float>(row) + 0.5f * rnd())), mul(p, lat));
+      const float lat = (col % 2 == 0 ? -1.0f : 1.0f) * (1.0f + 1.2f * static_cast<float>(col / 2)) + (row == 1 ? 0.6f : 0.0f) + 0.15f * (rnd() - 0.5f);
+      at = add(sub(F, mul(u, 3.4f + 1.2f * static_cast<float>(row) + 0.15f * rnd())), mul(p, lat));
       ++k;
     }
     if (snap) place(i, at, faceFans);
     // a slow walk on to the fans, stopping short of the boards
-    walkTo(i, add(at, mul(u, 1.4f + 0.4f * rnd())), 0.55f + 0.2f * rnd(), faceFans, 0.3f * rnd());
+    walkTo(i, add(at, mul(u, 1.5f + 0.15f * rnd())), 0.55f + 0.2f * rnd(), faceFans, 0.3f * rnd());
     a.follow = -1;
     a.lookAt = Vector2{fans_[static_cast<size_t>(side)].x, fans_[static_cast<size_t>(side)].z};
     a.mood = i == captain_ ? Mood::Still : Mood::Fans;
     a.moodWait = 0.4f + rnd();
     bodies_[static_cast<size_t>(i)].act = i == captain_ ? bodies_[static_cast<size_t>(i)].act : Act::None;
-  }
-}
-
-void TitleCeremony::toPhoto() {
-  // the back row standing (the captain in the middle with the trophy, the
-  // staff at its ends), the front row on its knees
-  std::vector<int> players, staff;
-  for (int i : procession_) {
-    if (i == captain_) continue;
-    (i >= kExtras ? staff : players).push_back(i);
-  }
-  const int front = std::min(static_cast<int>(players.size()) / 2, 6);
-  std::vector<int> back(players.begin() + front, players.end());
-  // the back row: half the players either side of the captain, the staff outside
-  std::vector<int> row;
-  for (size_t k = 0; k < back.size(); ++k) row.insert(k % 2 == 0 ? row.begin() : row.end(), back[k]);
-  row.insert(row.begin() + static_cast<long>(row.size() / 2), captain_);
-  if (!staff.empty()) row.insert(row.begin(), staff[0]);
-  if (staff.size() > 1) row.push_back(staff[1]);
-  const float span = 0.8f;
-  for (size_t k = 0; k < row.size(); ++k) {
-    const int i = row[k];
-    const float x = (static_cast<float>(k) - 0.5f * static_cast<float>(row.size() - 1)) * span;
-    place(i, Vector2{x, -29.22f}, kFront);
-    actors_[static_cast<size_t>(i)].mood = Mood::Still;
-    if (i != captain_) bodies_[static_cast<size_t>(i)].act = Act::None;
-  }
-  for (int k = 0; k < front; ++k) {
-    const int i = players[static_cast<size_t>(k)];
-    const float x = (static_cast<float>(k) - 0.5f * static_cast<float>(front - 1)) * 0.92f;
-    place(i, Vector2{x, -28.12f}, kFront);
-    actors_[static_cast<size_t>(i)].mood = Mood::Still;
-    gesture(i, Gesture::PhotoKneel, 1e4f);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// The medals
-// ---------------------------------------------------------------------------
-
-void TitleCeremony::giveAllMedals() {
-  for (int i : procession_) {
-    medal_[static_cast<size_t>(i)] = true;
-    medalPhase_[static_cast<size_t>(i)] = 2;
-  }
-  atSpot_ = -1;
-}
-
-// The cut in the middle of the medals: all but the last three have theirs
-// and wait at the back (the broadcast shows the first ones and the last).
-void TitleCeremony::compressMedals() {
-  compressed_ = true;
-  const int n = static_cast<int>(procession_.size());
-  const int keep = std::min(3, n);
-  for (int k = 0; k < n - keep; ++k) {
-    const int i = procession_[static_cast<size_t>(k)];
-    medal_[static_cast<size_t>(i)] = true;
-    medalPhase_[static_cast<size_t>(i)] = 2;
-    toWaiting(k, true);
-    bodies_[static_cast<size_t>(i)].act = Act::None;
-  }
-  if (atSpot_ >= 0 && medalPhase_[static_cast<size_t>(atSpot_)] == 2) atSpot_ = -1;
-  // the last ones on the stage, one behind the other, on their way to the authority
-  for (int j = 0; j < keep; ++j) {
-    const int k = n - keep + j;
-    const int i = procession_[static_cast<size_t>(k)];
-    if (medalPhase_[static_cast<size_t>(i)] != 0) continue;
-    const Vector2 at{kMedalSpot.x - 1.0f - kQueueGap * static_cast<float>(j), kLineZ};
-    place(i, at, 0.0f);
-    walkTo(i, kMedalSpot, kWalk, kBack, 0.0f, false);
-    actors_[static_cast<size_t>(i)].follow = k > 0 ? procession_[static_cast<size_t>(k - 1)] : -1;
-  }
-  if (atSpot_ >= 0) {
-    place(atSpot_, kMedalSpot, kBack);
-  }
-}
-
-void TitleCeremony::updateMedals(float dt) {
-  const int n = static_cast<int>(procession_.size());
-  // the one at the authority: the medal round his neck, then on
-  if (atSpot_ < 0) {
-    for (int k = 0; k < n; ++k) {
-      const int i = procession_[static_cast<size_t>(k)];
-      if (medalPhase_[static_cast<size_t>(i)] != 0 || !arrived(i)) continue;
-      if (len(sub(bodies_[static_cast<size_t>(i)].pos, kMedalSpot)) > 0.25f) continue;
-      if (std::fabs(wrapAngle(bodies_[static_cast<size_t>(i)].facing - kBack)) > 0.35f) continue;  // still turning to him
-      atSpot_ = i;
-      medalPhase_[static_cast<size_t>(i)] = 1;
-      medalTime_[static_cast<size_t>(i)] = 0.0f;
-      gesture(i, Gesture::Medal, 1.15f);
-      gesture(kAuthority1, Gesture::Present, 1.15f);
-      break;
-    }
-  }
-  if (atSpot_ >= 0) {
-    float& t = medalTime_[static_cast<size_t>(atSpot_)];
-    t += dt;
-    if (t >= 0.55f) medal_[static_cast<size_t>(atSpot_)] = true;
-    if (t >= 1.2f) {
-      medalPhase_[static_cast<size_t>(atSpot_)] = 2;
-      const int k = queueAt_[static_cast<size_t>(atSpot_)];
-      if (atSpot_ == captain_) {
-        captainDone_ = stepTime_;
-        walkTo(captain_, Vector2{-1.0f, kLineZ}, kWalk, kNoFace + 1.0f, 0.2f, false);
-        appendTo(captain_, kBehindPlinth, false);
-        actors_[static_cast<size_t>(captain_)].face = kFront;
-      } else {
-        toWaiting(k, false);
-      }
-      atSpot_ = -1;
-    }
   }
 }
 
@@ -703,7 +632,7 @@ void TitleCeremony::enter(CeremonyStep s) {
       for (int e = 0; e < 2; ++e) {
         const int i = staffW + e;
         actors_[static_cast<size_t>(i)].on = true;
-        place(i, Vector2{(champ == 0 ? -5.0f : 5.0f) + 1.2f * e, -36.4f}, kFront);
+        place(i, Vector2{(champ == 0 ? -5.0f : 5.0f) + 1.2f * e, -36.4f}, at::kFront);
         const float ang = spin + 2.2f + 0.7f * e;
         walkTo(i, add(huddle_, Vector2{std::cos(ang) * 2.3f, std::sin(ang) * 2.3f}), kJog * 1.15f, kNoFace + 1.0f, 0.3f * e);
         actors_[static_cast<size_t>(i)].mood = Mood::Joy;
@@ -712,7 +641,7 @@ void TitleCeremony::enter(CeremonyStep s) {
       for (int e = 0; e < 2; ++e) {
         const int i = staffL + e;
         actors_[static_cast<size_t>(i)].on = true;
-        place(i, Vector2{(champ == 0 ? 5.0f : -5.0f) + 1.1f * e, -36.2f}, kFront);
+        place(i, Vector2{(champ == 0 ? 5.0f : -5.0f) + 1.1f * e, -36.2f}, at::kFront);
         actors_[static_cast<size_t>(i)].mood = Mood::Sorrow;
         actors_[static_cast<size_t>(i)].moodWait = 0.5f * rnd();
       }
@@ -720,7 +649,7 @@ void TitleCeremony::enter(CeremonyStep s) {
       for (int k = 0; k < render::kSceneOfficials; ++k) {
         const int i = kReferee + k;
         if (!actors_[static_cast<size_t>(i)].on) continue;
-        walkTo(i, Vector2{-1.0f + 1.0f * k, -4.0f}, kWalk, kFront, 0.5f + 0.5f * k);
+        walkTo(i, Vector2{-1.0f + 1.0f * k, -4.0f}, kWalk, at::kFront, 0.5f + 0.5f * k);
       }
       break;
     }
@@ -760,63 +689,69 @@ void TitleCeremony::enter(CeremonyStep s) {
         Body& b = bodies_[static_cast<size_t>(i)];
         if (actors_[static_cast<size_t>(i)].on && inBox(b.pos)) place(i, outOfBox(b.pos), b.facing);
       }
-      // the beaten side, the officials and their staff walk off
+      spreadOut();
+      // the beaten side and its staff walk off; the referees to the end of
+      // the stage, to applaud the champions
       for (int i = 0; i < render::kSceneCast; ++i) {
         if (!actors_[static_cast<size_t>(i)].on) continue;
-        if (loser(i) || (i >= kReferee && i < kExtras)) {
+        if (loser(i)) {
           walkOff(i, 0.6f * rnd());
-          actors_[static_cast<size_t>(i)].mood = loser(i) ? Mood::Sorrow : Mood::Still;
+          actors_[static_cast<size_t>(i)].mood = Mood::Sorrow;
+        } else if (i >= kReferee && i < kExtras) {
+          walkTo(i, at::officialSpot(i - kReferee), kWalk * 1.1f, at::kOfficialFace, 0.2f * static_cast<float>(i - kReferee));
+          actors_[static_cast<size_t>(i)].mood = Mood::Still;
         }
       }
       // the champions line up for the medals at the foot of the steps
       for (size_t k = 0; k < procession_.size(); ++k) {
         const int i = procession_[k];
         Actor& a = actors_[static_cast<size_t>(i)];
+        const Vector2 slot{at::kQueueX0 - at::kQueueGap * static_cast<float>(k), at::kLineZ};
         if (!a.on) {
           a.on = true;
-          place(i, Vector2{kQueueX0 - 3.0f - kQueueGap * static_cast<float>(k), kLineZ + 3.0f}, 0.0f);
+          place(i, Vector2{slot.x - 3.0f, slot.y + 3.0f}, 0.0f);
         }
-        walkTo(i, Vector2{kQueueX0 - kQueueGap * static_cast<float>(k), kLineZ}, kWalk * 1.1f, 0.0f, 0.15f * static_cast<float>(k));
+        walkTo(i, slot, kWalk * 1.1f, 0.0f, 0.15f * static_cast<float>(k));
         a.mood = Mood::Clap;
         a.moodWait = 1.0f + rnd();
-        a.lookAt = kMedalSpot;
+        a.lookAt = at::kMedalSpot;
       }
-      // the authorities walk on to the stage
+      // the authorities along the stage to their places, past the trophy
       for (int e = 0; e < 2; ++e) {
         const int i = kAuthority1 + e;
+        const Vector2 spot = e == 0 ? at::kAuthority1 : at::kAuthority2;
         actors_[static_cast<size_t>(i)].on = true;
-        place(i, Vector2{-9.2f - 0.9f * e, -31.4f - 0.4f * e}, kFront);
-        walkTo(i, Vector2{-kBoxX - 0.3f, kLineZ - 0.3f}, kWalk, kNoFace + 1.0f, 0.6f * e, false);
-        appendTo(i, kStepsFoot, false);
-        appendTo(i, kStepsTop, false);
-        appendTo(i, e == 0 ? kAuthoritySpot1 : kAuthoritySpot2, false);
-        actors_[static_cast<size_t>(i)].face = kFront;
         actors_[static_cast<size_t>(i)].mood = Mood::Still;
+        place(i, Vector2{4.0f + 1.0f * e, at::kLaneZ}, PI);
+        walkTo(i, Vector2{spot.x + 0.6f, at::kLaneZ}, kWalk, authorityFace(e), 0.0f, false);
+        appendTo(i, spot, false);
       }
       break;
     }
     case CeremonyStep::Medals: {
       podium_ = true;
       ballShown_ = false;
-      // (after a cut) the authorities in their places, the queue formed
+      // (after a cut) the authorities in their places, the queue formed, the
+      // referees at the end of the stage, the beaten side gone
       for (int e = 0; e < 2; ++e) {
         const int i = kAuthority1 + e;
         actors_[static_cast<size_t>(i)].on = true;
-        place(i, e == 0 ? kAuthoritySpot1 : kAuthoritySpot2, kFront);
-        actors_[static_cast<size_t>(i)].mood = Mood::Still;
+        place(i, e == 0 ? at::kAuthority1 : at::kAuthority2, authorityFace(e));
+        actors_[static_cast<size_t>(i)].mood = e == 0 ? Mood::Still : Mood::Clap;
+        actors_[static_cast<size_t>(i)].moodWait = 1.5f;
       }
       for (size_t k = 0; k < procession_.size(); ++k) {
         const int i = procession_[k];
         Actor& a = actors_[static_cast<size_t>(i)];
-        const Vector2 slot{kQueueX0 - kQueueGap * static_cast<float>(k), kLineZ};
+        const Vector2 slot{at::kQueueX0 - at::kQueueGap * static_cast<float>(k), at::kLineZ};
         if (!a.on || len(sub(bodies_[static_cast<size_t>(i)].pos, slot)) > 1.2f) {
           a.on = true;
           place(i, slot, 0.0f);
         }
-        // up the steps and along the stage to the authority, one behind the other
-        walkTo(i, kStepsFoot, kWalk, kBack, 0.0f, false);
-        appendTo(i, kStepsTop, false);
-        appendTo(i, kMedalSpot, false);
+        // up the steps to the authority, one behind the other
+        walkTo(i, at::kStepsFoot, kWalk, at::kMedalFace, 0.0f, false);
+        appendTo(i, at::kStepsTop, false);
+        appendTo(i, at::kMedalSpot, false);
         a.follow = k == 0 ? -1 : procession_[k - 1];
         a.mood = Mood::Clap;
         a.moodWait = 0.5f + 2.0f * rnd();
@@ -827,96 +762,73 @@ void TitleCeremony::enter(CeremonyStep s) {
       atSpot_ = -1;
       compressed_ = false;
       captainDone_ = -1.0f;
-      // the beaten side is gone
-      for (int i = 0; i < kExtras + render::kSceneExtras; ++i)
-        if (actors_[static_cast<size_t>(i)].on && (loser(i) || (i >= kReferee && i < kExtras)) && actors_[static_cast<size_t>(i)].vanish &&
-            bodies_[static_cast<size_t>(i)].pos.y < pd::kBack)
-          actors_[static_cast<size_t>(i)].on = false;
+      onStageOnly(true);
       break;
     }
     case CeremonyStep::Trophy: {
       podium_ = true;
       ballShown_ = false;
-      for (int i = 0; i < kExtras; ++i)
-        if (loser(i) || (i >= kReferee && i < kExtras)) actors_[static_cast<size_t>(i)].on = false;
-      for (int e = 0; e < 2; ++e) actors_[static_cast<size_t>(staffL + e)].on = false;
+      onStageOnly(true);
       giveAllMedals();
-      // the captain on his way to the trophy (from the authority)
       for (int i : procession_) {
         actors_[static_cast<size_t>(i)].on = true;
         actors_[static_cast<size_t>(i)].follow = -1;
       }
+      // the captain on his way to the trophy (he left the authority a moment
+      // ago; the medals skipped, from the lane), the others in their places
+      const bool skipped = captainDone_ < 0.0f;
       if (captain_ >= 0) {
-        const Body& c = bodies_[static_cast<size_t>(captain_)];
-        if (len(sub(c.pos, kBehindPlinth)) > 3.0f || c.floorY < pd::kHeight * 0.9f) place(captain_, Vector2{-1.7f, kLineZ}, 0.0f);
-        walkTo(captain_, kBehindPlinth, kWalk * 0.9f, kFront, 0.0f, false);
-        actors_[static_cast<size_t>(captain_)].mood = Mood::Still;
+        Actor& c = actors_[static_cast<size_t>(captain_)];
+        const Body& b = bodies_[static_cast<size_t>(captain_)];
+        if (skipped || c.pathAt >= c.pathLen || b.floorY < pd::kHeight * 0.9f) captainToTrophy(false);
+        c.mood = Mood::Still;
+        c.due = Gesture::Count;
         bodies_[static_cast<size_t>(captain_)].act = Act::None;
       }
-      // the others to the rows behind him, the authorities aside
-      for (size_t k = 0; k < procession_.size(); ++k) {
-        const int i = procession_[k];
-        if (i == captain_) continue;
-        const Body& b = bodies_[static_cast<size_t>(i)];
-        if (b.floorY < pd::kHeight * 0.9f) place(i, waitingSlot(static_cast<int>(k)), kFront);
+      for (int k = 0; k < others(); ++k) {
+        const int i = procession_[static_cast<size_t>(k)];
+        const at::Spot spot = at::rowSpot(k, others(), false);
+        if (skipped || len(sub(bodies_[static_cast<size_t>(i)].pos, spot.at)) > 1.6f) toRow(k, true);
+        actors_[static_cast<size_t>(i)].mood = Mood::Clap;
+        actors_[static_cast<size_t>(i)].moodWait = 0.3f + rnd();
       }
-      toLiftRows(false);
-      for (int i : procession_)
-        if (i != captain_) {
-          actors_[static_cast<size_t>(i)].mood = Mood::Clap;
-          actors_[static_cast<size_t>(i)].moodWait = 0.3f + rnd();
-        }
       for (int e = 0; e < 2; ++e) {
         const int i = kAuthority1 + e;
-        actors_[static_cast<size_t>(i)].on = true;
-        walkTo(i, e == 0 ? kAside1 : kAside2, kWalk, kFront, 0.3f + 0.4f * e, false);
+        actors_[static_cast<size_t>(i)].face = e == 0 ? 0.9f : 0.75f;  // (to the trophy, half to the front)
         actors_[static_cast<size_t>(i)].mood = Mood::Clap;
-        actors_[static_cast<size_t>(i)].moodWait = 1.2f;
+        actors_[static_cast<size_t>(i)].moodWait = 0.8f + 0.6f * static_cast<float>(e);
       }
       holder_ = -1;
-      grab_ = 0.0f;
       heldFor_ = 0.0f;
-      setLift(0.0f, 2.0f);
-      lift_ = 0.0f;
       break;
     }
     case CeremonyStep::Suspense: {
       podium_ = true;
       giveAllMedals();
-      if (captain_ >= 0) {
-        if (len(sub(bodies_[static_cast<size_t>(captain_)].pos, kBehindPlinth)) > 0.15f) place(captain_, kBehindPlinth, kFront);
-        actors_[static_cast<size_t>(captain_)].pathLen = actors_[static_cast<size_t>(captain_)].pathAt = 0;
-        if (holder_ < 0) {
-          holder_ = captain_;
-          grab_ = 1.0f;
-        }
-        gesture(captain_, Gesture::Trophy, 1e4f, Vector2{gripX_, 0.0f});
-        bodies_[static_cast<size_t>(captain_)].actTime = 1.0f;
-      }
-      toLiftRows(true);
+      if (captain_ >= 0) captainHolds(at::atTrophy(bodies_[static_cast<size_t>(captain_)].height));
+      closeRow(0.35f);
+      // everybody down on his knees' height, one after the other
       for (int i : procession_)
         if (i != captain_) {
-          gesture(i, Gesture::Anticipate, 1e4f);
-          bodies_[static_cast<size_t>(i)].actTime = 0.05f * rnd();
+          actors_[static_cast<size_t>(i)].mood = Mood::Still;
+          afterwards(i, Gesture::Anticipate, 1e4f, 0.45f * rnd());
         }
-      for (int e = 0; e < 2; ++e) {
-        const int i = kAuthority1 + e;
-        place(i, e == 0 ? kAside1 : kAside2, kFront);
-        actors_[static_cast<size_t>(i)].mood = Mood::Still;
-        bodies_[static_cast<size_t>(i)].act = Act::None;
-      }
-      setLift(0.0f, 2.0f);
-      lift_ = 0.0f;
       break;
     }
     case CeremonyStep::Lift:
-      setLift(1.0f, 1.0f / 0.75f);
+      cheer_ = 0.0f;
       roared_ = false;
+      // up with the trophy, all of them, and on the beat from then on
+      for (int i : procession_)
+        if (i != captain_) {
+          actors_[static_cast<size_t>(i)].mood = Mood::Cheer;
+          afterwards(i, Gesture::Jump, rnd() < 0.5f ? 2.0f * kBeat : 3.0f * kBeat, kBeat0 - 0.1f + 0.14f * rnd());
+        }
       break;
     case CeremonyStep::Aerial:
       fireworks_ = 0.0f;
       if (confetti_ < 0.0f) confetti_ = 2.0f;
-      setLift(1.0f, 2.0f);
+      if (jets_ < 0.0f) jets_ = 8.0f;  // (out by now)
       for (int i : procession_)
         if (i != captain_) {
           actors_[static_cast<size_t>(i)].mood = Mood::Cheer;
@@ -927,20 +839,13 @@ void TitleCeremony::enter(CeremonyStep s) {
       // (after a cut) at the champions' end, in front of their fans
       podium_ = true;
       giveAllMedals();
-      if (holder_ < 0 && captain_ >= 0) holder_ = captain_, grab_ = 1.0f;
       for (int i : procession_) actors_[static_cast<size_t>(i)].on = true;
-      for (int e = 0; e < 2; ++e) actors_[static_cast<size_t>(kAuthority1 + e)].on = false;
+      onStageOnly(false);
       // (the podium is left behind: nobody stands on it now)
-      const bool oldPodium = podium_;
       podium_ = false;
       toFans(true);
-      podium_ = oldPodium;
-      if (captain_ >= 0) {
-        gesture(captain_, Gesture::Trophy, 1e4f, Vector2{gripX_, 0.0f});
-        bodies_[static_cast<size_t>(captain_)].actTime = 1.0f;
-      }
-      lift_ = 0.35f;
-      setLift(0.35f, 1.5f);
+      if (captain_ >= 0) captainHolds(bodies_[static_cast<size_t>(captain_)].pos);
+      podium_ = true;
       flares_ = 0.0f;
       paper_ = 0.0f;
       bothEnds_ = false;
@@ -949,27 +854,48 @@ void TitleCeremony::enter(CeremonyStep s) {
     case CeremonyStep::Photo: {
       podium_ = true;
       giveAllMedals();
-      if (holder_ < 0 && captain_ >= 0) holder_ = captain_, grab_ = 1.0f;
       if (confetti_ < 8.0f) confetti_ = 30.0f;  // (fallen: a carpet on the stage)
       for (int i : procession_) actors_[static_cast<size_t>(i)].on = true;
-      for (int e = 0; e < 2; ++e) {
-        const int i = kAuthority1 + e;
-        actors_[static_cast<size_t>(i)].on = true;
-        place(i, e == 0 ? Vector2{-5.3f, -29.4f} : Vector2{-5.3f, -28.5f}, 0.0f);
-        actors_[static_cast<size_t>(i)].mood = Mood::Clap;
-      }
+      onStageOnly(false);
       toPhoto();
-      if (captain_ >= 0) {
-        gesture(captain_, Gesture::Trophy, 1e4f, Vector2{gripX_, 0.0f});
-        bodies_[static_cast<size_t>(captain_)].actTime = 1.0f;
-      }
-      lift_ = 0.3f;
-      setLift(0.3f, 1.5f);
+      captainHolds(at::kPhotoCaptain);
       flash_ = 0.0f;
       break;
     }
     case CeremonyStep::Done: break;
   }
+}
+
+// The stage without the beaten side; `others`: the authorities and the
+// referees still at their places by it.
+void TitleCeremony::onStageOnly(bool others) {
+  for (int i = 0; i < render::kSceneCast; ++i) {
+    Actor& a = actors_[static_cast<size_t>(i)];
+    const bool official = i >= kReferee && i < kExtras, authority = i == kAuthority1 || i == kAuthority2;
+    if (loser(i)) a.on = false;
+    if ((official || authority) && !others) a.on = false;
+    if (official && a.on) {
+      const Vector2 spot = at::officialSpot(i - kReferee);
+      if (len(sub(bodies_[static_cast<size_t>(i)].pos, spot)) > 1.2f) place(i, spot, at::kOfficialFace);
+      a.vanish = false;
+      if (a.mood != Mood::Clap) a.mood = Mood::Clap, a.moodWait = 0.5f + rnd();
+    }
+  }
+}
+
+// The captain at `where` with his hands on the trophy (hold), at once.
+void TitleCeremony::captainHolds(Vector2 where) {
+  if (captain_ < 0) return;
+  Body& b = bodies_[static_cast<size_t>(captain_)];
+  Actor& a = actors_[static_cast<size_t>(captain_)];
+  if (len(sub(b.pos, where)) > 0.15f) place(captain_, where, at::kFront);
+  if (step_ != CeremonyStep::Lap) a.pathLen = a.pathAt = 0, a.face = at::kFront;
+  a.mood = Mood::Still;
+  a.due = Gesture::Count;
+  if (holder_ == captain_ && b.act == Act::Celebrate && gestureOf(b.actParam) == Gesture::Trophy) return;
+  holder_ = captain_;
+  gesture(captain_, Gesture::Trophy, 1e4f);
+  b.actTime = 1.0f;
 }
 
 void TitleCeremony::next() {
@@ -1038,62 +964,63 @@ void TitleCeremony::update(float dt, render::CrowdMoodTracker& crowd) {
         }
       }
       break;
-    case CeremonyStep::Trophy:
-      if (captain_ >= 0 && holder_ < 0 && arrived(captain_) &&
-          len(sub(bodies_[static_cast<size_t>(captain_)].pos, kBehindPlinth)) < 0.2f) {
+    case CeremonyStep::Trophy: {
+      if (captain_ < 0) break;
+      const Body& b = bodies_[static_cast<size_t>(captain_)];
+      if (holder_ < 0) {
+        // at the trophy, about to face it: his hands go to it
+        if (!arrived(captain_) || std::fabs(wrapAngle(b.facing - at::kFront)) > 0.9f) break;
         holder_ = captain_;
-        grab_ = 0.0f;
-        gesture(captain_, Gesture::Trophy, 1e4f, Vector2{gripX_, 0.0f});
-        crowd.shout(render::CrowdShout::Cheer, champ, 0.7f);
+        heldFor_ = 0.0f;
+        gesture(captain_, Gesture::Trophy, 1e4f);
+        crowd.shout(render::CrowdShout::Cheer, champ, 0.6f);
+        break;
       }
-      if (holder_ >= 0) grab_ = std::min(1.0f, grab_ + dt / 0.5f);
+      const float s = heldFor_, was = s - dt;
+      if (s > 0.35f && was <= 0.35f) closeRow(1e9f);
+      if (s > 1.35f && was <= 1.35f) crowd.shout(render::CrowdShout::Cheer, champ, 0.8f);  // (the kiss)
+      // to one side with it, to the other, to the front again
+      actors_[static_cast<size_t>(captain_)].face =
+          at::kFront + 0.42f * std::sin(2.0f * PI * smooth((s - kKissed - 0.35f) / (kShown - kKissed - 0.35f)));
+      if (s > kDelivered) {
+        advanceStep();
+        return;
+      }
       break;
+    }
     case CeremonyStep::Lift:
-      if (t > 0.3f && t - dt <= 0.3f)
-        for (int i : procession_)
-          if (i != captain_) {
-            bodies_[static_cast<size_t>(i)].act = Act::None;
-            actors_[static_cast<size_t>(i)].mood = Mood::Cheer;
-            actors_[static_cast<size_t>(i)].moodWait = 0.15f * rnd();
-          }
+      if (t > 0.35f && jets_ < 0.0f) jets_ = 0.0f;
       if (t > 0.42f && confetti_ < 0.0f) confetti_ = 0.0f;
       if (!roared_ && t > 0.42f) {
         roared_ = true;
         crowd.shout(render::CrowdShout::GoalRoar, champ, 1.0f);
       }
       break;
-    case CeremonyStep::Aerial:
-    case CeremonyStep::Lap: {
-      // the trophy up and down to the fans
-      liftPump_ += dt;
-      const float period = step_ == CeremonyStep::Lap ? 2.9f : 2.4f;
-      const float ph = std::fmod(liftPump_, period) / period;
-      setLift(ph < 0.55f ? 1.0f : (step_ == CeremonyStep::Lap ? 0.3f : 0.62f), 1.0f / 0.6f);
-      if (step_ == CeremonyStep::Lap && t > 0.6f && t - dt <= 0.6f) crowd.shout(render::CrowdShout::Cheer, champ, 0.9f);
+    case CeremonyStep::Lap:
+      if (t > 0.6f && t - dt <= 0.6f) crowd.shout(render::CrowdShout::Cheer, champ, 0.9f);
       break;
-    }
     case CeremonyStep::Photo: {
-      if (t > 2.3f && t - dt <= 2.3f) {
-        setLift(1.0f, 1.0f / 0.7f);
+      // a moment for the picture, then the arms up
+      if (t > 1.3f && t - dt <= 1.3f) {
         for (int i : procession_)
-          if (i != captain_ && bodies_[static_cast<size_t>(i)].act == Act::None) gesture(i, Gesture::ArmsUp, 3.4f);
+          if (i != captain_ && bodies_[static_cast<size_t>(i)].act == Act::None) afterwards(i, Gesture::ArmsUp, 6.0f, 0.35f * rnd());
       }
       // the flashes of the photographers
-      const bool clicking = t > 2.7f && t < 4.6f;
-      const uint32_t h = mix32(static_cast<uint32_t>(t * 12.0f) * 2654435761u + 17u);
-      flash_ = clicking && (h & 7u) < 3u ? 1.0f : std::max(0.0f, flash_ - dt * 9.0f);
+      // (never more than two a second: they light the whole picture)
+      flash_ = std::max(0.0f, flash_ - dt * 7.0f);
+      for (float at : {1.95f, 2.55f, 3.05f, 3.8f, 4.35f, 5.1f})
+        if (t > at && t - dt <= at) flash_ = 1.0f;
       break;
     }
     default: break;
   }
   if (confetti_ >= 0.0f) confetti_ += dt;
+  if (jets_ >= 0.0f) jets_ += dt;
   if (fireworks_ >= 0.0f) fireworks_ += dt;
   if (holder_ >= 0) heldFor_ += dt;
   if (flares_ >= 0.0f) flares_ += dt;
   if (paper_ >= 0.0f) paper_ += dt;
-  // the trophy's lift
-  const float dl = liftTarget_ - lift_;
-  lift_ += std::clamp(dl, -liftRate_ * dt, liftRate_ * dt);
+  if (step_ >= CeremonyStep::Lift) cheer_ += dt;
   // everybody moves and gestures
   for (int i = 0; i < render::kSceneCast; ++i) {
     move(i, dt);
@@ -1102,7 +1029,9 @@ void TitleCeremony::update(float dt, render::CrowdMoodTracker& crowd) {
   // the crowd: the champions' fans on their feet, the others quiet
   const bool lifted = step_ >= CeremonyStep::Lift;
   const bool tense = step_ == CeremonyStep::Suspense;
-  crowd.hold(champ, tense ? 0.45f : (lifted ? 1.0f : 0.85f), 0.0f, tense ? 0.9f : (lifted ? 0.8f : 0.4f));
+  // (the moment before the lift: the arms down, clapping, fists shaken)
+  joy_ += ((tense ? 0.06f : (lifted ? 1.0f : 0.85f)) - joy_) * (1.0f - std::exp(-(lifted ? 9.0f : 5.0f) * dt));
+  crowd.hold(champ, joy_, 0.0f, tense ? 0.95f : (lifted ? 0.8f : 0.4f));
   crowd.hold(beaten, 0.0f, step_ <= CeremonyStep::Preparation ? 0.85f : 0.45f, 0.0f);
   if (stepTime_ >= stepLength()) advanceStep();
 }
@@ -1139,11 +1068,26 @@ void TitleCeremony::fillFrame(render::SceneFrame& f) const {
   c.podium = podium_;
   // (the plinth is taken away once the trophy has been lifted: not in the photo)
   c.plinth = podium_ && step_ < CeremonyStep::Lap;
+  c.ribbons = render::CeremonyFrame::Ribbons::Champions;
   c.holder = holder_;
-  c.grab = grab_;
-  c.lift = holder_ >= 0 ? bodies_[static_cast<size_t>(holder_)].actSpeed : 0.0f;
+  if (holder_ >= 0) {
+    const Hold h = hold();
+    c.grab = h.grab;
+    c.gripHeight = h.grip.y;
+    c.tilt = h.tilt;
+    // his hands on it: the middle between them, in the frame of the pose
+    Body& b = f.players[static_cast<size_t>(holder_)];
+    b.holdFrom = Vector3Scale(h.hands, 1.0f / hold::bodyScale(b.height));
+    b.actDir = {h.grip.x, h.bow};
+    b.actSpeed = h.knees;
+  }
+  c.parade = true;
+  c.gaze = {};
+  fillGaze(c);
+  for (int i = 0; i < render::kSceneCast; ++i) c.placed[static_cast<size_t>(i)] = placed_[static_cast<size_t>(i)];
   for (int i = 0; i < render::kSceneCast; ++i) c.medal[static_cast<size_t>(i)] = medal_[static_cast<size_t>(i)];
   c.confettiAge = confetti_;
+  c.jetsAge = jets_;
   c.fireworksAge = fireworks_;
   c.flaresAge = flares_;
   c.paperAge = paper_;
@@ -1159,6 +1103,10 @@ void TitleCeremony::driveCamera(render::MatchCamera& cam, float dt) {
   int shot = static_cast<int>(step_) * 10;
   Vector3 pos{0, 10, 20}, target{0, 0, 0};
   float fov = 40.0f, rate = 3.0f;
+  // the lens: what is in focus, half the depth that stays sharp round it,
+  // how fast it blurs beyond and how much (0: everything sharp)
+  Vector3 focus{0, 0, 0};
+  float sharp = 1.0f, ramp = 8.0f, blur = 0.0f;
   auto bodyAt = [&](int i, float y) {
     const Body& b = bodies_[static_cast<size_t>(std::clamp(i, 0, render::kSceneCast - 1))];
     return Vector3{b.pos.x, b.floorY + y, b.pos.y};
@@ -1211,64 +1159,102 @@ void TitleCeremony::driveCamera(render::MatchCamera& cam, float dt) {
       break;
     }
     case CeremonyStep::Preparation: {
-      // the stage from high on the right, coming down
+      // the stage and its arch from high on the right, coming down to it
       const float k = smooth(t / 6.0f);
-      pos = {12.0f - 3.0f * k, 9.5f - 4.5f * k, -13.0f - 1.5f * k};
-      target = {-3.0f, 1.2f, -28.4f};
-      fov = 44.0f;
+      pos = {10.5f - 6.5f * k, 8.2f - 4.8f * k, -12.5f - 2.5f * k};
+      target = {-0.6f + 0.6f * k, 1.6f + 0.5f * k, -28.6f};
+      fov = 44.0f - 4.0f * k;
       rate = 2.0f;
       break;
     }
     case CeremonyStep::Medals: {
-      if (!compressed_ && t < 4.5f) {
-        shot += 1;  // the stage from the front on the left
+      const Vector3 spot{0.5f * (at::kMedalSpot.x + at::kAuthority1.x), pd::kHeight + 1.45f, at::kMedalSpot.y};
+      if (!compressed_ && t < 4.0f) {
+        shot += 1;  // the stage from the front on the left, the champions coming up
         pos = {-9.5f + 1.2f * smooth(t / 4.5f), 3.0f, -19.0f};
-        target = {-3.6f, 1.25f, -28.3f};
+        target = {-4.2f, 1.45f, -28.3f};
         fov = 40.0f;
       } else if (!compressed_) {
-        shot += 2;  // beside the authority, the medal put round the neck
-        pos = {-0.35f, 1.72f, -26.55f};
-        target = {-2.75f, 1.55f, -28.55f};
-        fov = 34.0f;
+        shot += 2;  // the medal put round the neck, both from the side
+        pos = {-4.9f + 0.25f * smooth((t - 4.0f) / 5.0f), 1.8f, -24.7f};
+        target = {spot.x, spot.y - 0.1f, spot.z};
+        fov = 30.0f;
+        focus = spot, sharp = 0.9f, ramp = 5.0f, blur = 0.75f;
       } else {
-        shot += 3;  // from the front on the right: the last ones and the captain
-        pos = {2.2f, 1.85f, -23.2f};
-        target = {-2.4f, 1.5f, -28.4f};
-        fov = 33.0f;
+        shot += 3;  // the last ones and the captain, past the trophy that waits for him
+        pos = {1.3f, 1.85f, -25.6f};
+        target = {spot.x + 0.2f, 1.6f, spot.z};
+        fov = 34.0f;
+        focus = captain_ >= 0 && hasMedal(captain_) ? faceOf(captain_) : spot, sharp = 1.1f, ramp = 4.0f, blur = 0.8f;
       }
       rate = 2.0f;
       break;
     }
     case CeremonyStep::Trophy: {
-      // three-quarters from the side of the plinth, at his height: the
-      // captain's face and hands beside the trophy, not behind it
-      const float s = smooth(t / 5.0f);
-      pos = {2.7f - 0.25f * s, 2.05f, -24.0f - 0.6f * s};
-      target = {0.0f, 1.85f, -27.6f};
-      fov = 30.0f;
+      const float h = cast_.trophy.height, top = pd::kHeight + pd::kPlinthHeight;
+      const Vector3 captain = faceOf(captain_);
+      if (holder_ < 0 || heldFor_ < 0.5f) {
+        // the trophy on its pedestal, as much of the picture whatever its
+        // size, the captain coming up behind it; then the lens goes to him
+        shot += 1;
+        const float d = 2.45f, k = smooth(t / 3.6f), a = 0.12f + 0.42f * k;
+        const Vector3 cup{0.0f, top + 0.5f * h, pd::kPlinth.y};
+        pos = {d * std::sin(a), top + 0.5f, pd::kPlinth.y + d * std::cos(a)};
+        target = {0.17f * k, cup.y, cup.z};
+        fov = 2.0f * std::atan(0.5f * h / 0.52f / d) * RAD2DEG;
+        const float to = holder_ >= 0 ? 1.0f : smooth((1.2f - std::fabs(captain.x)) / 0.9f);
+        focus = Vector3Lerp(cup, captain, to), sharp = 0.3f, ramp = 3.2f, blur = 0.9f;
+      } else {
+        // beside them, at the height of his face: the kiss, the trophy
+        // shown to both sides
+        shot += 2;
+        const float a = 1.03f - 0.08f * smooth((heldFor_ - 0.5f) / 5.0f);
+        pos = {2.85f * std::sin(a), 1.98f, -27.65f + 2.85f * std::cos(a)};
+        target = {0.02f, 1.84f, -27.65f};
+        fov = 29.0f;
+        focus = captain, sharp = 0.6f, ramp = 4.0f, blur = 0.8f;
+      }
       rate = 2.0f;
       break;
     }
     case CeremonyStep::Suspense: {
-      pos = {0.75f, 1.32f, -24.6f + 0.4f * smooth(t / 2.6f)};
-      target = {0.0f, 1.8f, -28.0f};
-      fov = 30.0f;
-      rate = 1.5f;
-      break;
+      if (t < kSuspense - 0.7f) {
+        // his hands on the base, everybody crouched round him
+        const float k = smooth(t / kSuspense);
+        pos = {3.3f - 0.6f * k, 1.45f, -24.6f + 0.2f * k};
+        target = {0.0f, 1.55f, -27.9f};
+        fov = 33.0f;
+        rate = 1.5f;
+        focus = captain_ >= 0 ? faceOf(captain_) : target, sharp = 1.6f, ramp = 6.0f, blur = 0.6f;
+        break;
+      }
+      [[fallthrough]];  // from in front already, as he goes up with it
     }
     case CeremonyStep::Lift: {
-      if (t < 2.5f) {
-        shot = static_cast<int>(CeremonyStep::Suspense) * 10;  // the same shot, pulling back as the trophy goes up
-        pos = {0.6f, 1.5f, -23.2f};
-        target = {0.0f, 2.45f, -28.1f};
+      const float up = step_ == CeremonyStep::Lift ? t : t - kSuspense;
+      shot = static_cast<int>(CeremonyStep::Lift) * 10;
+      if (up < 2.7f) {
+        // straight in front, at the height of their eyes: the trophy goes up
+        // inside the arch, the jets behind it
+        // (from the side he stands on: until then his face beside it)
+        pos = {-0.5f, 2.5f, -22.1f - 0.3f * smooth(up / 2.7f)};
+        target = {0.0f, 2.6f, -28.2f};
+        fov = 36.0f;
+        rate = 1.5f;
+      } else if (up < 5.5f) {
+        // close, from the side: the captain and the trophy
+        shot += 1;
+        pos = {2.0f - 0.3f * smooth((up - 2.7f) / 2.8f), 1.35f, -24.3f};
+        target = {0.0f, 2.5f, -27.9f};
         fov = 34.0f;
-        rate = 1.6f;
+        focus = captain_ >= 0 ? faceOf(captain_) : target, sharp = 1.1f, ramp = 9.0f, blur = 0.55f;
       } else {
-        shot += 1;  // wide, the confetti coming down
-        const float k = smooth((t - 2.5f) / 4.0f);
-        pos = {-7.5f + 2.5f * k, 4.6f - 0.6f * k, -16.8f};
-        target = {0.0f, 2.6f, -28.4f};
-        fov = 44.0f;
+        // wide, from a crane: all of them, the confetti coming down
+        shot += 2;
+        const float k = smooth((up - 5.5f) / 3.0f);
+        pos = {-6.0f + 3.4f * k, 3.9f - 0.6f * k, -18.6f + 0.8f * k};
+        target = {0.0f, 2.3f, -28.6f};
+        fov = 40.0f;
         rate = 2.0f;
       }
       break;
@@ -1306,9 +1292,11 @@ void TitleCeremony::driveCamera(render::MatchCamera& cam, float dt) {
       break;
     }
     case CeremonyStep::Photo: {
-      pos = {0.0f, 1.95f, -19.4f + 0.3f * smooth(t / 6.8f)};
-      target = {0.0f, 1.65f, -28.7f};
-      fov = 40.0f;
+      // the photographers': the team under the whole arch, a slow push in
+      const float k = smooth(t / 5.0f);
+      pos = {0.0f, 2.0f, -19.2f - 2.0f * k};
+      target = {0.0f, 2.35f - 0.1f * k, -28.9f};
+      fov = 36.0f;
       rate = 1.2f;
       break;
     }
@@ -1317,6 +1305,19 @@ void TitleCeremony::driveCamera(render::MatchCamera& cam, float dt) {
   const bool cut = shot != shotId_;
   shotId_ = shot;
   cam.shot(pos, target, fov, cut ? 0.0f : rate, dt);
+  const float far = Vector3Distance(cam.camera().position, focus);
+  focus_ = cut || blur_ <= 0.0f ? far : focus_ + (far - focus_) * (1.0f - std::exp(-5.0f * dt));
+  blur_ = blur, sharp_ = sharp, ramp_ = ramp;
+}
+
+render::DofParams TitleCeremony::dof() const {
+  render::DofParams d;
+  d.on = started_ && step_ != CeremonyStep::Done && blur_ > 0.01f;
+  d.focus = focus_;
+  d.range = sharp_;
+  d.ramp = ramp_;
+  d.strength = blur_;
+  return d;
 }
 
 CeremonyCaption TitleCeremony::caption() const {
@@ -1352,14 +1353,26 @@ CeremonyCaption TitleCeremony::caption() const {
       c.on = true;
       c.title = "ENTREGA DAS MEDALHAS";
       c.subtitle = champion;
-      c.fade = fadeFor(0.5f, 4.2f);
+      c.fade = fadeFor(0.4f, 3.9f);
       break;
+    case CeremonyStep::Trophy: {
+      // who takes it, as he does
+      if (captain_ < 0 || captain_ >= render::kScenePlayers || holder_ < 0) break;
+      const size_t k = static_cast<size_t>(captain_);
+      const float s = heldFor_;
+      c.on = true;
+      c.title = "ENTREGA DO TROFÉU";
+      c.subtitle = cast_.names[k].empty() ? champion : cast_.names[k];
+      c.note = cast_.names[k].empty() ? "" : (cast_.captainRank[k] > 0 ? "Capitão  ·  " + champion : champion);
+      c.fade = std::min(std::clamp((s - 0.6f) / 0.4f, 0.0f, 1.0f), std::clamp((4.6f - s) / 0.4f, 0.0f, 1.0f));
+      break;
+    }
     default: break;
   }
   if (c.fade <= 0.0f) c.on = false;
   return c;
 }
 
-float TitleCeremony::flash() const { return started_ && step_ == CeremonyStep::Photo ? flash_ * 0.55f : 0.0f; }
+float TitleCeremony::flash() const { return started_ && step_ == CeremonyStep::Photo ? flash_ * 0.4f : 0.0f; }
 
 }  // namespace rsf::matchday
