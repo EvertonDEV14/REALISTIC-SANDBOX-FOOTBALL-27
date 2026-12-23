@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(RealisticSandboxFootball27
-  VERSION 0.2.0
-  DESCRIPTION "REALISTIC SANDBOX FOOTBALL 27 - simulador de futebol 2D sandbox"
+  VERSION 0.3.0
+  DESCRIPTION "REALISTIC SANDBOX FOOTBALL 27 - simulador de futebol sandbox"
   LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)

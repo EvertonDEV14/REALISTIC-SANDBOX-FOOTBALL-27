@@ -344,6 +344,30 @@ void tourCommand(App& app, std::string_view name, int value) {
     log::error("Tour: comando \"%.*s\" ignorado pela tela atual", static_cast<int>(name.size()), name.data());
 }
 
+// The shots of a sequence of scenes in the order they are shown (queries of
+// the match screen, "cine:<shot>@<seconds>"). The picture of the `k`-th is
+// taken once it has been on screen for its time, or as soon as a later one
+// is: a shot this match had no reason to show (a card instead of a protest)
+// does not use up the wait of all the steps after it.
+bool inTurn(App& a, const std::vector<std::string>& seq, size_t k) {
+  for (size_t j = k; j < seq.size(); ++j)
+    if (matchScreenQuery(a.top(), j == k ? seq[j] : seq[j].substr(0, seq[j].find('@')))) return true;
+  return false;
+}
+const std::vector<std::string> kCardShots = {"cine:card-shown@0.3", "cine:card-reaction@1.0", "cine:card-walk@0.5", "cine-logo",
+                                             "cine-replay-seg1@0.8"};
+const std::vector<std::string> kFreeKickShots = {"cine:foul-down@1.1", "cine:prep-taker@0.8", "cine:prep-placing@1.0",
+                                                 "cine:prep-wall@1.2", "cine:prep-goalview@1.0"};
+const std::vector<std::string> kPenaltyShots = {
+    "cine:protest-award@0.8", "cine:protest-group@1.0", "cine:protest-reaction@0.8", "cine:protest-walk@0.9",
+    "cine-replay-seg1@1.2",   "cine:prep-taker@0.7",    "cine:prep-pickup@0.8",      "cine:prep-placing@0.8",
+    "cine:prep-adjust@0.7",   "cine:prep-stepback@0.6", "cine:prep-keeper@0.8",      "cine:prep-tension@1.2",
+    "penalty-ring"};
+const std::vector<std::string> kCornerShots = {"cine:prep-taker@0.9",    "cine:prep-pickup@0.7", "cine:prep-placing@0.9",
+                                               "cine:prep-stepback@0.7", "cine:prep-signal@0.7", "cine:prep-box@1.0"};
+const std::vector<std::string> kGoalShots = {"cine:goal-run@0.9", "cine:goal-mates@1.2", "cine:goal-crowd@1.6", "cine-logo",
+                                             "cine-replay-seg1@3.2"};
+
 class ScreenshotTour : public AppDriver {
  public:
   explicit ScreenshotTour(std::filesystem::path dir) : dir_(std::move(dir)) {
@@ -608,11 +632,11 @@ class ScreenshotTour : public AppDriver {
            matchScreenCommand(a.top(), "cine-full");
            matchScreenCommand(a.top(), "foul-card");
          },
-         0.3f, [](App& a) { return matchScreenQuery(a.top(), "cine:card-shown@0.3"); }},
-        {"29i2-cena-cartao-reacao", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:card-reaction@1.0"); }},
-        {"29i3-cena-cartao-afastando", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:card-walk@0.5"); }},
-        {"29i4-cena-replay-falta-transicao", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-logo"); }},
-        {"29i5-cena-replay-falta", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-replay-seg1@0.8"); }},
+         0.3f, [](App& a) { return inTurn(a, kCardShots, 0); }},
+        {"29i2-cena-cartao-reacao", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kCardShots, 1); }},
+        {"29i3-cena-cartao-afastando", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kCardShots, 2); }},
+        {"29i4-cena-replay-falta-transicao", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kCardShots, 3); }},
+        {"29i5-cena-replay-falta", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kCardShots, 4); }},
         {"29i6-cena-cartao-fim", [](App&) {}, 0.3f,
          [](App& a) { return matchScreenQuery(a.top(), "cine-idle") && matchScreenQuery(a.top(), "phase-play"); }},
         // a red card (more dramatic): the card, then the long lens from ahead
@@ -667,14 +691,13 @@ class ScreenshotTour : public AppDriver {
            // with the ball back in play (a restart of the player's taken), the foul
            matchScreenCommand(a.top(), "kick-off");
            if (matchScreenQuery(a.top(), "phase-play")) matchScreenCommand(a.top(), "foul-fk");
-           return matchScreenQuery(a.top(), "cine:foul-down@1.1");
+           return inTurn(a, kFreeKickShots, 0);
          }},
         // (each shot of the preparation stays at least 1 s, the ball put down 1.4 s)
-        {"29k2-cena-falta-cobrador", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-taker@0.8"); }},
-        {"29k3-cena-falta-bola", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-placing@1.0"); }},
-        {"29k4-cena-falta-barreira", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-wall@1.2"); }},
-        {"29k4b-cena-falta-barreira-do-gol", [](App&) {}, 0.0f,
-         [](App& a) { return matchScreenQuery(a.top(), "cine:prep-goalview@1.0"); }},
+        {"29k2-cena-falta-cobrador", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kFreeKickShots, 1); }},
+        {"29k3-cena-falta-bola", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kFreeKickShots, 2); }},
+        {"29k4-cena-falta-barreira", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kFreeKickShots, 3); }},
+        {"29k4b-cena-falta-barreira-do-gol", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kFreeKickShots, 4); }},
         {"29k5-cena-falta-mira", [](App&) {}, 1.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-idle"); }},
         // the player's penalty (Etapa 3, item 3.3): the walk to the mark of
         // the taker's own style, the circle pulsing round the ball and the
@@ -700,26 +723,20 @@ class ScreenshotTour : public AppDriver {
            // with the ball back in play (the player's free kick taken), the foul
            matchScreenCommand(a.top(), "kick-off");
            if (matchScreenQuery(a.top(), "phase-play")) matchScreenCommand(a.top(), "foul-penalty");
-           return matchScreenQuery(a.top(), "cine:protest-award@0.8");
+           return inTurn(a, kPenaltyShots, 0);
          }},
-        {"30-partida-penalti-cena-reclamacao-grupo", [](App&) {}, 0.0f,
-         [](App& a) { return matchScreenQuery(a.top(), "cine:protest-group@1.0"); }},
-        {"30-partida-penalti-cena-reclamacao-close", [](App&) {}, 0.0f,
-         [](App& a) { return matchScreenQuery(a.top(), "cine:protest-reaction@0.8"); }},
-        {"30-partida-penalti-cena-reclamacao-arbitro", [](App&) {}, 0.0f,
-         [](App& a) { return matchScreenQuery(a.top(), "cine:protest-walk@0.9"); }},
-        {"30-partida-penalti-cena-replay", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-replay-seg1@1.2"); }},
-        // (a taker already by the ball has no walk to it: straight to picking
-        // it up, a shot the wait must not go past)
-        {"30-partida-penalti-cena-cobrador", [](App&) {}, 0.0f,
-         [](App& a) { return matchScreenQuery(a.top(), "cine:prep-taker@0.7") || matchScreenQuery(a.top(), "cine:prep-pickup"); }},
-        {"30-partida-penalti-cena-bola-nas-maos", [](App&) {}, 0.0f,
-         [](App& a) { return matchScreenQuery(a.top(), "cine:prep-pickup@0.8"); }},
-        {"30-partida-penalti-cena-bola", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-placing@0.8"); }},
-        {"30-partida-penalti-cena-ajuste", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-adjust@0.7"); }},
-        {"30-partida-penalti-cena-recuo", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-stepback@0.6"); }},
-        {"30-partida-penalti-cena-goleiro", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-keeper@0.8"); }},
-        {"30-partida-penalti-cena-tensao", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-tension@1.2"); }},
+        {"30-partida-penalti-cena-reclamacao-grupo", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 1); }},
+        {"30-partida-penalti-cena-reclamacao-close", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 2); }},
+        {"30-partida-penalti-cena-reclamacao-arbitro", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 3); }},
+        {"30-partida-penalti-cena-replay", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 4); }},
+        // (a taker already by the ball has no walk to it: straight to picking it up)
+        {"30-partida-penalti-cena-cobrador", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 5); }},
+        {"30-partida-penalti-cena-bola-nas-maos", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 6); }},
+        {"30-partida-penalti-cena-bola", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 7); }},
+        {"30-partida-penalti-cena-ajuste", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 8); }},
+        {"30-partida-penalti-cena-recuo", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 9); }},
+        {"30-partida-penalti-cena-goleiro", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 10); }},
+        {"30-partida-penalti-cena-tensao", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 11); }},
         {"30-partida-penalti", [](App&) {}, 0.5f, [](App& a) { return matchScreenQuery(a.top(), "penalty-ring"); }},
         {"30a-partida-penalti-mira",
          [](App& a) {
@@ -758,14 +775,12 @@ class ScreenshotTour : public AppDriver {
            matchScreenCommand(a.top(), "cine-present-next");
            matchScreenCommand(a.top(), "corner");
          },
-         0.5f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-taker@0.9"); }},
-        {"30b-partida-escanteio-cena-bola-nas-maos", [](App&) {}, 0.0f,
-         [](App& a) { return matchScreenQuery(a.top(), "cine:prep-pickup@0.7"); }},
-        {"30b-partida-escanteio-cena-bola", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-placing@0.9"); }},
-        {"30b-partida-escanteio-cena-recuo", [](App&) {}, 0.0f,
-         [](App& a) { return matchScreenQuery(a.top(), "cine:prep-stepback@0.7"); }},
-        {"30b-partida-escanteio-cena-braco", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-signal@0.7"); }},
-        {"30b-partida-escanteio-cena-area", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-box@1.0"); }},
+         0.5f, [](App& a) { return inTurn(a, kCornerShots, 0); }},
+        {"30b-partida-escanteio-cena-bola-nas-maos", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kCornerShots, 1); }},
+        {"30b-partida-escanteio-cena-bola", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kCornerShots, 2); }},
+        {"30b-partida-escanteio-cena-recuo", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kCornerShots, 3); }},
+        {"30b-partida-escanteio-cena-braco", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kCornerShots, 4); }},
+        {"30b-partida-escanteio-cena-area", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kCornerShots, 5); }},
         {"30b-partida-escanteio", [](App&) {}, 3.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-idle"); }},
         // corner cameras (Etapa 2.5, item 10): the taker, the ball and the box
         // on screen on either side of the pitch
@@ -793,18 +808,18 @@ class ScreenshotTour : public AppDriver {
            // real strike into the far corner: its replay has a shot to show
            matchScreenCommand(a.top(), "kick-off");
            if (matchScreenQuery(a.top(), "phase-play")) matchScreenCommand(a.top(), "goal-strike");
-           return matchScreenQuery(a.top(), "cine:goal-run@0.9");
+           return inTurn(a, kGoalShots, 0);
          }},
         {"30d-partida-gol-painel", [](App&) {}, 2.4f},
         {"30d1-partida-gol-comemoracao", [](App& a) { matchScreenCommand(a.top(), "celebrate"); }, 1.3f},
-        {"30d2-cena-gol-companheiros", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:goal-mates@1.2"); }},
-        {"30d3-cena-gol-torcida", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:goal-crowd@1.6"); }},
-        {"30d4-cena-gol-transicao", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-logo"); }},
+        {"30d2-cena-gol-companheiros", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kGoalShots, 1); }},
+        {"30d3-cena-gol-torcida", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kGoalShots, 2); }},
+        {"30d4-cena-gol-transicao", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kGoalShots, 3); }},
         // (the close-up plays the strike from 0.9 s before it at 0.35x: 2.6 s
         // in, the tour's striker has just been put at his spot; at 3.2 s,
         // a fifth of a second after the strike, the shot is going in past
         // the keeper's dive)
-        {"30d5-cena-replay-gol", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-replay-seg1@3.2"); }},
+        {"30d5-cena-replay-gol", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kGoalShots, 4); }},
         {"30d6-cena-replay-gol-fim", [](App&) {}, 0.4f,
          [](App& a) { return matchScreenQuery(a.top(), "cine-idle") && matchScreenQuery(a.top(), "phase-play"); }},
         // the other side scores, in its extended scene (item 6.5): the
@@ -833,8 +848,13 @@ class ScreenshotTour : public AppDriver {
          }},
         // the chance of the match missed (item 13.1): low and close, the
         // black bars and the darkened edges; skipped, the goal kick
-        {"30e-cena-chance-decisiva", [](App& a) { matchScreenCommand(a.top(), "miss-decisive"); }, 0.0f,
-         [](App& a) { return matchScreenQuery(a.top(), "cine:miss-decisive@1.8"); }},
+        {"30e-cena-chance-decisiva", [](App&) {}, 0.0f,
+         [](App& a) {
+           matchScreenCommand(a.top(), "kick-off");
+           if (matchScreenQuery(a.top(), "phase-play") && matchScreenQuery(a.top(), "cine-idle"))
+             matchScreenCommand(a.top(), "miss-decisive");
+           return matchScreenQuery(a.top(), "cine:miss-decisive@1.8");
+         }},
         {"30e2-cena-chance-decisiva-pulada", [](App& a) { matchScreenCommand(a.top(), "cine-skip"); }, 0.6f},
         {"31-partida-pausa",
          [](App& a) {

@@ -179,7 +179,10 @@ TEST_CASE("torneio: cada modelo é jogado até o campeão") {
       const bool spread = std::fabs(mean - 45.5) < band;
       if (!spread) std::printf("    %s: %d gols, minuto médio %.1f (45,5 +- %.1f)\n", p.key.c_str(), goals, mean, band);
       CHECK(spread);
-      CHECK(early * 10 < goals);  // about 2 in 90 when spread evenly
+      // and in the first two minutes about 2 in 90 of them, with the same care
+      // (a tenth of the goals, as it was, failed by chance in 3 of 1000 cups)
+      const double first = goals * 2.0 / 90.0;
+      CHECK(early <= first + 5.0 * std::sqrt(first) + 1.0);
     }
     // the scorers come from the clubs' squads
     for (const auto& [pid, goals] : comp::topScorers(t.comp, 5)) {

@@ -10,7 +10,8 @@ COMO JOGAR
    executável não tem assinatura digital), clique em "Mais informações" e depois
    em "Executar assim mesmo".
 4. Para jogar: menu principal > Partida Rápida > liga > clubes > uniformes >
-   escalação > pré-jogo > Iniciar partida.
+   escalação > pré-jogo > Iniciar partida. Modo Carreira, Modo Torneio e
+   Cenários também ficam no menu principal.
 
 REQUISITOS
 - Windows 10 ou 11, 64 bits.
@@ -84,49 +85,58 @@ DESEMPENHO
 - Se a partida ficar lenta, baixe a qualidade ou a escala de renderização.
 
 ONDE FICAM OS SEUS DADOS
-Configurações, carreiras, clubes editados e arquivos importados ficam na pasta
-"saves", ao lado do executável. Se essa pasta não puder ser gravada, o jogo usa
-%APPDATA%\RealisticSandboxFootball27. Para levar seu progresso para outro PC, copie a pasta "saves".
+Configurações, carreiras, torneios, cenários, clubes editados e arquivos
+importados ficam na pasta "saves", ao lado do executável. Se essa pasta não
+puder ser gravada, o jogo usa %APPDATA%\RealisticSandboxFootball27.
+Para levar seu progresso para outro PC, copie a pasta "saves".
 
-ETAPA ATUAL (Etapa 3 — expansão de gameplay, cenas cinematográficas e
-sistemas táticos; em andamento)
-Disponível: Partida Rápida com a partida jogável em 3D (bola com física,
-controles, IA, regras, árbitro, cartões, estádio, torcida, apresentação, HUD,
-intervalo e resumo), Personalização (clubes, elencos, jogadores, rostos,
-cabelo, estádios, bolas, chuteiras, placas de publicidade, sons e arquivos
-importados, usados automaticamente nas partidas) e Configurações de vídeo,
-gráficos, áudio, controles, partida, câmera e HUD.
-Novidades desde a Etapa 2.5:
+ETAPA ATUAL (Etapa 3 - carreira, torneios, cenários, cenas e finais; em
+andamento)
+Modos de jogo:
+- Partida Rápida: a partida em 3D com bola física, controles, IA, regras,
+  árbitro, cartões, estádio, torcida, apresentação, intervalo e resumo.
+- Modo Carreira (técnico de clube): calendário com liga e copas, partidas em
+  3D ou simuladas, elenco, mercado, treinos, coletivas, patrocínios
+  fictícios, notícias e temporadas seguidas.
+- Modo Torneio: as competições do jogo ou um torneio criado por você.
+- Cenários: ligas com acesso e rebaixamento, clubes e competições próprias
+  para jogar na carreira.
+- Personalização: clubes, elencos, jogadores, rostos, cabelo, estádios,
+  bolas, chuteiras, placas de publicidade, sons e arquivos importados.
+
+Finais de campeonato:
+- Entrada: a taça no centro do campo, os árbitros à frente, os dois times em
+  filas e uma cena de 5 segundos do troféu.
+- Premiação: palco com CAMPEÕES, o nome do campeonato e FINAL; medalhas,
+  entrega da taça ao capitão, levantamento com confete nas cores do campeão,
+  fogos, volta até a torcida e foto do time.
+- Espaço ou clique: próximo momento da cerimônia. Enter ou Esc: vai direto à
+  tela do campeão. Na entrada, qualquer uma delas pula a apresentação.
+- Para ver uma: Modo Torneio > crie um torneio curto, chegue à final e
+  escolha jogar ou assistir à partida.
+
+Outras novidades desde a Etapa 2.5:
 - Falta: o cobrador busca e ajeita a bola; mira no gol, ponto de contato na
   bola (efeito), pé preferido e linha da trajetória.
 - Pênalti: seis estilos (cada jogador tem o seu, escolhido no editor de
-  jogadores), círculo de precisão, mira que pode ser escondida e goleiro que
-  pode cair antes.
+  jogadores), círculo de precisão, mira que pode ser escondida, goleiro que
+  pode cair antes e a reclamação dos defensores com o árbitro.
+- Escanteio: o cobrador pega a bola, coloca no arco e levanta o braço.
 - Tática na pausa e no intervalo: formação livre, funções por posição e
   substituições, com o cartão de substituição no estilo de transmissão.
-- Cenas cinematográficas: cartões (o expulso sai andando), comemoração do gol
-  e torcida, chances perdidas e preparação de faltas, escanteios, laterais,
-  tiros de meta e pênaltis.
+- Cenas: cartões (o expulso sai andando), comemoração do gol controlada por
+  você, torcida, chances perdidas e preparação das bolas paradas.
 - Replays do gol e da falta que valeu cartão, com a transição do logo da
   competição (marca própria RSF 27 nos amistosos) e câmera lenta.
+- Quedas físicas nas faltas: o corpo cai conforme o contato e se levanta.
+- Jogadores com peso: arrancada, freada e curva dependem do físico.
 - Relógio das paradas a 1 segundo de jogo por segundo real (veja acima).
 - Placas de publicidade personalizáveis e faixas da torcida com imagem.
-- Correções: movimentação sem bola, bola que não desliza nem acelera sozinha,
-  bola que não congela no ar no fim do tempo, tiro de meta com o goleiro
-  buscando a bola, bola nas mãos do goleiro sem saltos, minifaces dos
-  goleiros e arquibancadas nos planos distantes.
-Ainda em andamento na Etapa 3: a confusão entre jogadores nas cenas de cartão
-(empurrão e o árbitro separando) e o cobrador do escanteio buscando e
-ajeitando a bola (hoje a bola já está no arco quando ele chega). Detalhes de
-tudo no README.md, incluído no pacote.
-A Etapa 2.5 refinou gramado, passes, bola nas mãos do goleiro e no lateral,
-animações (sem pés deslizando), modelos dos jogadores e da torcida, goleiros,
-reinícios, câmeras de escanteio e pênalti, apresentação dos gols, rede do
-gol, áudio da torcida e o fim dos acréscimos (relatório completo:
-docs/RELATORIO-ETAPA2.5.md no repositório).
-O Modo Carreira tem a base (criar, continuar, elenco, calendário,
-classificação, mensagens e finanças estimadas), mas ainda não avança o
-calendário nem joga as partidas da temporada: para jogar, use a Partida Rápida.
+
+O que ainda falta e as limitações conhecidas estão em
+docs/RELATORIO-ETAPA3.md, no repositório. As principais: a partida 3D não tem
+prorrogação nem disputa de pênaltis (são simuladas quando o mata-mata empata)
+e as copas são formatos do RSF27, não competições oficiais.
 Rostos por IA só funcionam com um provedor configurado por você (o jogo não
 inclui modelo de IA); veja o arquivo IA-FACIAL.md.
 

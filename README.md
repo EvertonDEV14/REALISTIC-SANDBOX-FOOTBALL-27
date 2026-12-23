@@ -13,9 +13,11 @@ de 1.700 jogadores reais. Todas as avaliações são estimativas próprias do jo
 > o que é editado vale automaticamente nas partidas. A Etapa 3 trouxe a falta
 > com mira e efeito, o pênalti com estilos por jogador, a tática na pausa
 > (formação livre, funções e substituições), as cenas cinematográficas, os
-> replays do gol e da falta e o relógio a 1 segundo de jogo por segundo real
-> nas paradas mostradas por inteiro; ainda faltam a confusão entre jogadores
-> nas cenas de cartão e o cobrador do escanteio buscando a bola. A Etapa 2.5
+> replays do gol e da falta, o relógio a 1 segundo de jogo por segundo real
+> nas paradas mostradas por inteiro, as quedas físicas (*ragdoll*) nas faltas
+> e as **finais de campeonato**: a entrada dos dois times com a taça no centro
+> do campo e a premiação num palco com o nome da competição. O que ainda falta
+> está em [`docs/RELATORIO-ETAPA3.md`](docs/RELATORIO-ETAPA3.md). A Etapa 2.5
 > refinou gramado, passes, bola nas mãos, animações, modelos dos
 > jogadores e da torcida, goleiros, reinícios, câmeras, HUD, rede do gol,
 > áudio da torcida e o fim dos acréscimos — veja
@@ -255,6 +257,55 @@ de qualidade.
 O controle (gamepad) navega pelos menus, mas não é necessário: a partida é
 jogada com teclado e mouse.
 
+## Finais de campeonato
+
+A final de uma copa ou de um torneio (na Carreira, no Modo Torneio ou num
+cenário) tem apresentação própria. Nada disso aparece em amistosos ou nas
+outras partidas, que continuam com a entrada de sempre.
+
+**Entrada em campo.** O troféu da competição espera no centro do gramado,
+sobre um pedestal com o nome dela. Os árbitros saem do túnel à frente e
+esperam junto à taça; os dois times vêm em duas filas, cada um do seu lado,
+com o capitão à frente, passam pela taça sem encostar nela e se alinham dos
+dois lados. No caminho, a **cena da taça** dura 5 segundos: a câmera dá a
+volta no troféu, em foco, com os dois times entrando ao fundo, e volta à
+transmissão sem corte brusco. As duas torcidas recebem os times com
+sinalizadores, fumaça e papel picado nas cores dos clubes.
+
+**Premiação.** Se a partida decide o título, o apito final abre a cerimônia, em
+12 momentos: o apito, a alegria dos campeões, a tristeza dos vencidos, a festa
+da torcida, o palco, as medalhas uma a uma (o capitão por último), o capitão
+com a taça (ele a tira do pedestal, beija, mostra aos dois lados e devolve), a
+espera com o elenco agachado em volta dele, o **levantamento** com jatos de
+faíscas e confete nas cores do campeão, o estádio visto de cima com fogos, a
+volta até a torcida e a foto do time. Depois vem a tela do campeão.
+
+O palco tem degraus, um arco iluminado, torres de luz e, sempre a partir dos
+dados da competição, nunca de um texto fixo:
+
+| No palco | De onde vem |
+| --- | --- |
+| **CAMPEÕES**, no alto do arco | sempre |
+| nome do campeonato, na faixa do arco | a competição da partida, também as criadas por você |
+| **FINAL** (ou a temporada, numa liga) | a fase da partida |
+| cores do palco, da faixa e do pedestal | as cores da competição |
+| troféu | um dos três modelos 3D, o escolhido para a competição |
+| confete, fumaça e bandeiras | o uniforme do clube campeão |
+
+Quem levanta a taça é o capitão em campo; sem ele, o vice-capitão e, na falta
+dos dois, o melhor jogador do time. Uma liga também tem a cerimônia quando a
+partida da última rodada decide o título; aí a entrada em campo é a comum,
+porque não é uma final.
+
+| Tecla | Na entrada | Na cerimônia |
+| --- | --- | --- |
+| Espaço ou clique | pula a apresentação | passa ao momento seguinte |
+| Enter ou Esc | pula a apresentação | vai direto à tela do campeão |
+
+A duração da entrada segue **Configurações → Partida → Apresentação da
+partida**; com as **Cenas estendidas** ligadas (padrão), numa final ela é
+sempre a completa.
+
 ## Personalização
 
 Em **Personalização** (menu principal):
@@ -404,9 +455,11 @@ src/
   quickmatch/     Partida Rápida (liga, clubes, uniformes, escalação, pré-jogo)
   match/ ai/      motor da partida (bola, jogadores, regras, árbitro) e IA
   controls/       comandos da partida e mapeamento editável
-  matchday/       tela da partida, HUD, apresentação, câmera, resumo
+  matchday/       tela da partida, HUD, apresentação, entrada das finais,
+                  cerimônia do título, cenas, câmera, resumo
   render/         cena 3D: shaders, gramado, gols e rede, estádio, torcida,
-                  jogadores, bola, sombras, céu e chuva, níveis de qualidade
+                  jogadores, bola, troféus, palco da premiação, ragdoll,
+                  sombras, céu e chuva, níveis de qualidade
   career/         Modo Carreira (dados, calendário, saves, menu, criação, hub)
   competitions/   motor das competições (liga, mata-mata, grupos + mata-mata)
   tournament/     Modo Torneio (modelos do jogo, criador, hub, saves)
@@ -427,8 +480,8 @@ config/           configurações padrão
 saves/            dados do jogador (criada pelo jogo, fora do Git)
 tests/            testes unitários (rsf_tests)
 tools/            pipeline de dados (Python) e empacotamento
-docs/             plano e relatório da Etapa 2, relatório da Etapa 2.5, IA facial,
-                  leia-me do pacote Windows
+docs/             plano e relatório da Etapa 2, relatórios das Etapas 2.5 e 3,
+                  IA facial, leia-me do pacote Windows
 ```
 
 ## Dados e avaliações

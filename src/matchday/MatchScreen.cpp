@@ -1404,6 +1404,19 @@ bool MatchScreen::commandImpl(std::string_view c) {
                            std::fabs(vp.body.pos.x) < 52.5f - 1.5f;
         const bool caught = match::dist(op.body.pos, vp.body.pos) < 1.5f;
         if (inBox && now - run.since > 2.2f && (caught || now - run.since > 3.2f)) {
+          // (the two who stayed back may have come out to meet him: one of
+          // them goal side of him again, or it is the last man's foul and a
+          // card, shown instead of the protest)
+          int behind = 0, back = -1;
+          for (int k = 0; k < match::kPlayersPerTeam; ++k) {
+            const int i = m.first(1 - team) + k;
+            const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
+            if (!p.active || p.keeper || i == run.offender) continue;
+            if (p.body.pos.x * end > vp.body.pos.x * end) ++behind;
+            if (back < 0 || p.body.pos.x * end > m.players[static_cast<size_t>(back)].body.pos.x * end) back = i;
+          }
+          if (behind == 0 && back >= 0)
+            m.players[static_cast<size_t>(back)].body.pos = Vector2{end * (52.5f - 3.0f), vp.body.pos.y > 0.0f ? -7.0f : 7.0f};
           match::MatchAccess::tackleFoul(m, run.offender, run.victim, 0.3f);
           run = TourRun{};
         }

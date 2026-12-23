@@ -531,6 +531,56 @@ TEST_CASE("comemoração controlada: o jogador leva o autor do gol aonde quer, d
   CHECK(m.phase() == Phase::Kickoff);
 }
 
+// A goal scored from inside the box with the teammates behind the play: far
+// from the corner flag, near enough to the scorer. The player's scorer
+// celebrates where he is, so they are the ones near him; the computer's runs
+// to the flag, and the nearest ones go after him however far they are.
+TEST_CASE("comemoração do gol: os companheiros vêm até o autor, esteja ele onde estiver — ninguém comemora sozinho") {
+  for (const bool human : {true, false}) {
+    Match m = humanMatch(84, human);
+    REQUIRE(m.phase() == Phase::Play);
+    const int scorer = furthestForward(m, 0);
+    REQUIRE(scorer >= 0);
+    const float end = static_cast<float>(m.attackDir(0));
+    m.players[scorer].body.pos = Vector2{end * 38.0f, -5.0f};
+    m.players[scorer].body.vel = Vector2{end * 3.0f, 0.0f};
+    // the others 24 m and more behind him, on the other half of the pitch
+    // (the flag he would run to is at y = +31)
+    int placed = 0;
+    for (int k = 0; k < kPlayersPerTeam; ++k) {
+      MatchPlayer& p = m.players[m.first(0) + k];
+      if (m.first(0) + k == scorer || p.keeper) continue;
+      p.body.pos = Vector2{end * (14.0f - 3.0f * static_cast<float>(placed)), -8.0f - 2.0f * static_cast<float>(placed % 5)};
+      p.body.vel = Vector2{0.0f, 0.0f};
+      ++placed;
+    }
+    MatchAccess::scoreGoal(m, scorer);
+    REQUIRE(m.ceremony().kind == CeremonyKind::Goal);
+    CHECK_EQ(m.ceremony().human, human);
+    const int mates = m.ceremony().mateCount;
+    float nearestAtEnd = 1e9f;
+    int close = 0;
+    for (float t = 0.0f; t < 20.0f && m.phase() == Phase::GoalPause; t += kDt) {
+      PlayerCommand c;
+      c.celebrate = human && m.ceremony().time > 3.0f;  // where he scored, the key a moment later
+      m.setHumanCommand(c);
+      m.step();
+      if (m.ceremony().kind != CeremonyKind::Goal) break;
+      int now = 0;
+      for (int q = 0; q < m.ceremony().mateCount; ++q) {
+        const float d = d2(m.players[m.ceremony().mates[q]].body.pos, m.players[scorer].body.pos);
+        nearestAtEnd = std::min(nearestAtEnd, d);
+        now += d < 3.2f;
+      }
+      close = std::max(close, now);
+    }
+    std::printf("    %s: %d companheiros chamados, %d em volta dele; o mais perto chegou a %.1f m\n",
+                human ? "gol do jogador (comemora onde está)" : "gol do computador (corre à bandeirinha)", mates, close, nearestAtEnd);
+    CHECK(mates >= 2);
+    CHECK(close >= 2);
+  }
+}
+
 TEST_CASE("comemoração controlada: sem o botão ela começa sozinha; sem a cena (computador) o autor comemora sozinho") {
   {
     Match m = humanMatch(82, true);

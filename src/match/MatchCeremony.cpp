@@ -426,21 +426,24 @@ void Match::startGoalCeremony(int scoring, int scorer, int assist, int end) {
     c.style = chooseCelebration(who, scoring, c.assist, true);
   }
   // up to five teammates join him (the one who set it up first), in the
-  // order they come round him so that nobody runs across another
+  // order they come round him so that nobody runs across another: the ones
+  // near where he celebrates (the player's scorer, where he is: he has no
+  // corner to run to), and the three nearest however far they are
+  const Vector2 meet = c.human ? s.body.pos : c.spot;
   std::vector<int> cand;
   if (c.assist >= 0) cand.push_back(c.assist);
   std::vector<std::pair<float, int>> near;
   for (int k = 0; k < kPlayersPerTeam; ++k) {
     int j = first(scoring) + k;
     if (j == who || j == c.assist || !players[j].active || players[j].keeper) continue;
-    near.emplace_back(dist(players[j].body.pos, c.spot), j);
+    near.emplace_back(dist(players[j].body.pos, meet), j);
   }
   std::sort(near.begin(), near.end());
   for (const auto& [d, j] : near)
-    if (cand.size() < 5 && d < 45.0f) cand.push_back(j);
+    if (cand.size() < 3 || (cand.size() < 5 && d < 45.0f)) cand.push_back(j);
   std::sort(cand.begin(), cand.end(), [&](int a, int b) {
-    Vector2 da{players[a].body.pos.x - c.spot.x, players[a].body.pos.y - c.spot.y};
-    Vector2 db{players[b].body.pos.x - c.spot.x, players[b].body.pos.y - c.spot.y};
+    Vector2 da{players[a].body.pos.x - meet.x, players[a].body.pos.y - meet.y};
+    Vector2 db{players[b].body.pos.x - meet.x, players[b].body.pos.y - meet.y};
     return angleOf(da) < angleOf(db);
   });
   for (size_t k = 0; k < cand.size(); ++k) c.mates[k] = cand[k];

@@ -12,7 +12,7 @@ namespace rsf {
 inline constexpr const char* kGameName = "REALISTIC SANDBOX FOOTBALL 27";
 inline constexpr const char* kGameShortName = "RSF27";
 inline constexpr const char* kGameVersion = RSF_VERSION;
-inline constexpr const char* kStageLabel = "Etapa 2 — Partidas";
+inline constexpr const char* kStageLabel = "Etapa 3 — Carreira, torneios e finais";
 
 inline constexpr int kDataSchemaVersion = 1;      // data/*.json and user overrides
 inline constexpr int kSettingsSchemaVersion = 2;  // saves/settings.json (2: Etapa 2 match options)
