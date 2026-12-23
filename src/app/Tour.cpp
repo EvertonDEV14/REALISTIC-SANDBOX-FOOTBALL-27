@@ -709,7 +709,10 @@ class ScreenshotTour : public AppDriver {
         {"30-partida-penalti-cena-reclamacao-arbitro", [](App&) {}, 0.0f,
          [](App& a) { return matchScreenQuery(a.top(), "cine:protest-walk@0.9"); }},
         {"30-partida-penalti-cena-replay", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine-replay-seg1@1.2"); }},
-        {"30-partida-penalti-cena-cobrador", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-taker@0.7"); }},
+        // (a taker already by the ball has no walk to it: straight to picking
+        // it up, a shot the wait must not go past)
+        {"30-partida-penalti-cena-cobrador", [](App&) {}, 0.0f,
+         [](App& a) { return matchScreenQuery(a.top(), "cine:prep-taker@0.7") || matchScreenQuery(a.top(), "cine:prep-pickup"); }},
         {"30-partida-penalti-cena-bola-nas-maos", [](App&) {}, 0.0f,
          [](App& a) { return matchScreenQuery(a.top(), "cine:prep-pickup@0.8"); }},
         {"30-partida-penalti-cena-bola", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:prep-placing@0.8"); }},

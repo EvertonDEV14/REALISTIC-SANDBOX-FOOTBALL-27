@@ -18,6 +18,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -177,6 +179,18 @@ class TitleCeremony {
   void toFans(bool snap);
   void toPhoto();
   void afterwards(int i, match::Gesture g, float dur, float wait);
+  // The first moments happen wherever the match ended: the side to film
+  // them from is chosen at the cut, with nobody in front of the lens.
+  std::vector<Vector2> bystanders(const std::function<bool(int)>& counts) const;
+  struct Side {
+    float angle = 0.0f;  // round the subject (radians, 0 = +x)
+    float drift = 0.0f;  // which way the lens drifts from there (-1, 1)
+    int blocked = 0;     // how many still stand in the way
+  };
+  Side openSide(Vector2 now, Vector2 subject, float facing, const std::vector<Vector2>& people, std::initializer_list<float> angles,
+                float near, float far, float drift) const;
+  void filmSorrow();
+  void filmJoy();
   int others() const { return static_cast<int>(procession_.size()) - (captain_ >= 0 ? 1 : 0); }
   // The trophy and the captain's hands on it, by the step and its time, in
   // his frame: x forward, y up from the floor under him, z to his left (m).
@@ -219,6 +233,7 @@ class TitleCeremony {
   Vector2 bowlHalf_{80.0f, 60.0f};
   Vector2 huddle_{0.0f, 0.0f};  // where the champions celebrate
   Vector2 whistleAt_{0.0f, 0.0f};
+  Side side_;  // the shot of the whistle, or of the sorrow
   int captain_ = -1;
   int focusLoser_ = -1;  // the one of the beaten side the camera shows
   std::vector<int> procession_;  // the medals: staff, players, the captain last

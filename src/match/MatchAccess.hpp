@@ -65,8 +65,9 @@ struct MatchAccess {
   // `i` strikes the ball at his feet towards `target` (a point on the goal
   // line), the shot ordered the way a player orders one: the swing, then the
   // ball off his foot and the shot recorded (its kick event, its flight).
-  static void shoot(Match& m, int i, Vector2 target, float power, float aimHeight) {
+  static void shoot(Match& m, int i, Vector2 target, float power, float aimHeight, bool exact = false) {
     PlayerCommand c;
+    c.order.exact = exact;
     c.kick = true;
     c.order.type = KickType::Shot;
     c.order.target = target;
@@ -77,9 +78,9 @@ struct MatchAccess {
   // A strike set up to score, in play: `striker` with the ball at his feet
   // `out` metres from the goal line to the left of the goal, the keeper
   // caught at his near post, the defenders near him moved away; he shoots
-  // into the far corner (the ball flies and goes in as any shot would, with
-  // its kick and its goal events). False when it cannot be set (not in play,
-  // or his shot already on its way).
+  // into the far corner, without his error (the ball flies and goes in as any
+  // shot would, with its kick and its goal events). False when it cannot be
+  // set (not in play, or his shot already on its way).
   static bool strikeToScore(Match& m, int striker, float out = 15.0f) {
     MatchPlayer& sp = m.players[static_cast<size_t>(striker)];
     if (m.phase() != Phase::Play || m.shotInFlight || sp.kickPending || !sp.active) return false;
@@ -109,7 +110,7 @@ struct MatchAccess {
     m.ball.pos = Vector3{at.x + f.x * 0.45f, kBallRadius, at.y + f.y * 0.45f};
     m.offsideArmed = false;
     m.giveBall(striker, true);
-    shoot(m, striker, target, 0.85f, 0.3f);
+    shoot(m, striker, target, 0.85f, 0.3f, true);
     return true;
   }
   // Goal scored by `scorer` (match index): the ball is put in the net as if

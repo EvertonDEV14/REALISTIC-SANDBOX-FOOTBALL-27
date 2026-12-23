@@ -19,7 +19,7 @@ struct KickInput {
   const Skills* sk = nullptr;
   bool keeper = false;
   bool rightFooted = true;  // his preferred foot (a shaped kick is struck with it)
-  bool exact = false;  // without the execution error (the aim preview of a free kick)
+  bool exact = false;  // without the execution error (the aim preview of a free kick, a staged strike)
 };
 
 // The point of the ball a shaped kick strikes (KickOrder::contact, or the

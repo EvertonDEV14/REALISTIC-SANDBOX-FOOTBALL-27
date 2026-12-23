@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "matchday/ClearShot.hpp"
 #include "raymath.h"
 
 namespace rsf::matchday {
@@ -191,8 +192,6 @@ constexpr float kGoalViewShot = 1.8f;    // a free kick at goal: the wall from t
 // what makes a moment important (CinematicDirector::extendedFor)
 constexpr float kLateMinute = 75.0f;     // the last quarter of an hour
 constexpr float kLateGoalMinute = 70.0f; // a goal that levels it or puts a side ahead
-// the cameras stay inside the advertising boards
-constexpr float kInsideX = kHalfLength + 3.7f, kInsideZ = kHalfWidth + 3.7f;
 
 Vector3 v3(Vector2 g, float h) { return Vector3{g.x, h, g.y}; }
 Vector2 g2(Vector3 p) { return Vector2{p.x, p.z}; }
@@ -210,7 +209,6 @@ Vector2 sideOf(Vector2 d) {
   if (n.y < 0.0f || (std::fabs(n.y) < 1e-3f && n.x < 0.0f)) n = Vector2{-n.x, -n.y};
   return n;
 }
-Vector2 insideBoards(Vector2 p) { return Vector2{match::clampf(p.x, -kInsideX, kInsideX), match::clampf(p.y, -kInsideZ, kInsideZ)}; }
 bool onPitch(Vector2 p) { return std::fabs(p.x) < kHalfLength + 0.4f && std::fabs(p.y) < kHalfWidth + 0.4f; }
 // The camera at `want` metres from `centre`, square to `along`, on the side
 // with more room inside the boards (the main camera's side when equal).
@@ -319,13 +317,6 @@ Vector3 handheld(float t, float amount) {
 }
 
 bool prepStage(PrepStage s) { return match::preparingStage(s); }
-// how far p is from the segment a-b (someone in the way of a camera)
-float segmentDistance(Vector2 p, Vector2 a, Vector2 b) {
-  Vector2 ab = sub(b, a);
-  float l2 = Vector2DotProduct(ab, ab);
-  float t = l2 > 1e-6f ? match::clampf(Vector2DotProduct(sub(p, a), ab) / l2, 0.0f, 1.0f) : 0.0f;
-  return match::dist(p, add(a, mul(ab, t)));
-}
 Vector2 facingDir(const Body& b) { return Vector2{std::cos(b.facing), std::sin(b.facing)}; }
 
 // How many people stand in the way of a camera at `cam` looking at
@@ -333,20 +324,13 @@ Vector2 facingDir(const Body& b) { return Vector2{std::cos(b.facing), std::sin(b
 // him. `skip` (a player) and the referee when `skipRef` are not counted,
 // nor anybody standing where the subject is.
 int blockers(Vector2 cam, Vector2 subject, const render::SceneFrame& live, int skip, bool skipRef, float width = 0.6f) {
-  const float len = match::dist(cam, subject);
-  const Vector2 d = unit(sub(subject, cam), Vector2{1.0f, 0.0f});
-  int n = 0;
-  auto check = [&](Vector2 q) {
-    if (match::dist(q, subject) < 0.45f) return;
-    const float t = Vector2DotProduct(sub(q, cam), d);
-    if (t < -0.4f || t > len - 0.45f) return;
-    if (segmentDistance(q, cam, subject) < width) ++n;
-  };
+  std::array<Vector2, render::kScenePlayers + render::kSceneOfficials> people;
+  size_t n = 0;
   for (int i = 0; i < render::kScenePlayers; ++i)
-    if (live.active[static_cast<size_t>(i)] && i != skip) check(live.players[static_cast<size_t>(i)].pos);
+    if (live.active[static_cast<size_t>(i)] && i != skip) people[n++] = live.players[static_cast<size_t>(i)].pos;
   if (live.officialsVisible)
-    for (int i = skipRef ? 1 : 0; i < render::kSceneOfficials; ++i) check(live.officials[static_cast<size_t>(i)].pos);
-  return n;
+    for (int i = skipRef ? 1 : 0; i < render::kSceneOfficials; ++i) people[n++] = live.officials[static_cast<size_t>(i)].pos;
+  return matchday::blockers(cam, subject, std::span<const Vector2>(people.data(), n), width);
 }
 
 }  // namespace

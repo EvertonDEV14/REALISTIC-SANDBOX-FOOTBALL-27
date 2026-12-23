@@ -901,6 +901,7 @@ void Match::executeKick(int i, const KickOrder& order) {
   in.playerFacing = b.facing;
   in.attackDir = attackDir(t);
   in.pressure = wasRestart ? 0.0f : pressure;
+  in.exact = o.exact;
   in.sk = &p.sk;
   in.keeper = p.keeper;
   in.rightFooted = p.info.rightFooted();

@@ -145,6 +145,9 @@ struct KickOrder {
   // largest, red; < 0 not timed) and the way it is taken.
   float timing = -1.0f;
   PenaltyStyle penStyle = PenaltyStyle::Normal;
+  // Staged (MatchAccess: the tests, the screenshot tour): struck as it was
+  // meant, without the kicker's error. No controller sets it.
+  bool exact = false;
 };
 
 // What a controller (human or AI) wants a player to do during one step.
