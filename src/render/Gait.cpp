@@ -50,6 +50,13 @@ constexpr float kOverSpot = 0.94f;
 constexpr float kClearance = 0.025f;
 // sideways: at most this far per stride for each foot (a shuffle)
 constexpr float kShuffle = 0.4f;
+// The feet against the acceleration of the body: the force of the legs goes
+// from the foot through the body, so the foot is off it by height * a / g.
+// This share of it (the rest is in the trunk), and never more than this far
+// (the legs reach no further).
+constexpr float kPushShare = 0.62f, kPushMax = 0.32f;
+constexpr float kLandReach = 0.46f;  // furthest a foot is put down from under its hip
+constexpr float kGravity = 9.81f;
 
 // Pitch of a planted foot through its time on the ground (u 0..1): walking it
 // lands on the heel, rolls flat and peels off the front of the foot; running
@@ -219,12 +226,33 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
   // other (with the same reach for both they would cross as soon as the body
   // went more than a few centimetres sideways per stride).
   const float sideways = shuffle * std::fabs(vdir.x * left.x + vdir.y * left.y) * vf / rate;  // per stride, figure metres
+  // the feet push the way he does not go (Options::accel)
+  Vector2 push = scl(opt.accel, -kPushShare * kHipY / kGravity);
+  if (float l = std::hypot(push.x, push.y); l > kPushMax) push = scl(push, kPushMax / l);
+  // (braking, he will not go past where he comes to a stop)
+  const float slowing = v > 0.05f ? -(opt.accel.x * vdir.x + opt.accel.y * vdir.y) : 0.0f;
+  auto bodyIn = [&](float t) {
+    if (t <= 0.0f) return add(b.pos, scl(b.vel, t));
+    const float tb = slowing > 0.5f ? std::min(t, v / slowing) : t;
+    return add(b.pos, add(scl(b.vel, tb), scl(opt.accel, 0.5f * tb * tb)));
+  };
   auto landing = [&](int i, float tRem) {
-    Vector2 then = add(b.pos, scl(b.vel, tRem));
-    float fA = (vdir.x * fwd.x + vdir.y * fwd.y) * ahead;
-    float lat = side(i) * (halfW + 0.25f * sideways) + (vdir.x * left.x + vdir.y * left.y) * ahead;
+    Vector2 then = bodyIn(tRem);
+    // (a step as long as the speed he will have by then asks for; braking to
+    // a stop the feet come in under him)
+    const float vThen = std::max(0.0f, v - slowing * std::max(0.0f, tRem));
+    const float reach = ahead * (v > 0.3f ? std::min(1.25f, vThen / v) : 1.0f);
+    const float against = slowing > 0.5f ? std::min(1.0f, vThen / 2.5f) : 1.0f;
+    float fA = (vdir.x * fwd.x + vdir.y * fwd.y) * reach + against * (push.x * fwd.x + push.y * fwd.y);
+    float lat = side(i) * (halfW + 0.25f * sideways) + (vdir.x * left.x + vdir.y * left.y) * reach +
+                against * (push.x * left.x + push.y * left.y);
     const float minSep = 0.35f * halfW;
     if (side(i) * lat < minSep) lat = side(i) * minSep;
+    const float fromHip = std::hypot(fA, lat - side(i) * kHipX);
+    if (fromHip > kLandReach) {
+      fA *= kLandReach / fromHip;
+      lat = side(i) * kHipX + (lat - side(i) * kHipX) * kLandReach / fromHip;
+    }
     return add(then, add(scl(fwd, fA * hs), scl(left, lat * hs)));
   };
   auto hipOf = [&](int i, float t) { return add(add(b.pos, scl(b.vel, t)), scl(left, side(i) * kHipX * hs)); };
@@ -238,10 +266,10 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
     bool wrapped = std::floor(s.phase + off) > std::floor(prevPhase + off);
     float psi = psiOf(i);
     if (!f.planted && wrapped) {
-      // on the spot it came down onto (or, if it never got there, where it
+      // on the spot it was coming down onto (or, if none was chosen, where it
       // would have landed: between the frames, psi / rate seconds ago)
       f.planted = true;
-      f.at = f.landFixed ? f.landAt : landing(i, -psi / rate);
+      f.at = f.landSet ? f.landAt : landing(i, -psi / rate);
       f.yaw = neutralYaw(i);
       continue;
     }
@@ -256,7 +284,7 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
 
       if (psi >= d || over) {
         f.planted = false;
-        f.landFixed = false;
+        f.landFixed = f.landSet = false;
         f.liftPhase = std::min(psi, 0.97f);
         f.liftAnkle = f.ankleNow;
         f.liftYaw = f.yaw;
@@ -297,7 +325,14 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
       float landPitch = stancePitch(0.0f, run, back, along);
       // the spot it lands on follows the body until the foot is about to
       // come down, then stays
-      if (!f.landFixed) f.landAt = landing(i, tRem);
+      if (!f.landFixed) {
+        // (a change of pace or of heading moves it; the foot on its way there
+        // goes over to the new spot, it does not jump to it)
+        const Vector2 spot = landing(i, tRem);
+        const float k = f.landSet ? approach(22.0f, dt) : 1.0f;
+        f.landAt = add(f.landAt, scl({spot.x - f.landAt.x, spot.y - f.landAt.y}, k));
+        f.landSet = true;
+      }
       if (sigma >= 0.88f) f.landFixed = true;
       Vector3 land = rollAnkle(f.landAt, landYaw, landPitch, hs);
       // Across the ground a cubic from where it left to where it lands: it
@@ -336,6 +371,8 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
   // Pelvis height. Walking: as high as the planted legs reach with the knee
   // almost straight (up over the foot, down between two steps). Running:
   // lowest halfway through each contact, highest in the flight.
+  // (a leg that cannot reach does not fold the body: the foot stays short)
+  bound = std::max(bound, standY - 0.22f);
   float walkY = std::min(standY, bound);
   float runBase = -0.035f - 0.004f * vf - opt.crouch;
   float runY = runBase;
@@ -343,14 +380,12 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
   for (int i = 0; i < 2; ++i)
     if (s.feet[static_cast<size_t>(i)].planted) down = i;
   if (down >= 0) {
-    runY -= 0.03f * std::sin(kPi * out.stance[static_cast<size_t>(down)]);
+    runY -= opt.sink * std::sin(kPi * out.stance[static_cast<size_t>(down)]);
   } else if (d < 0.5f) {
     float next = std::max(psiOf(0), psiOf(1));
     float flight = std::clamp(1.0f - (1.0f - next) / (0.5f - d), 0.0f, 1.0f);
     runY += (0.015f + 0.003f * vf) * std::sin(kPi * flight);
   }
-  // (a leg that cannot reach does not fold the body: the foot stays short)
-  bound = std::max(bound, standY - 0.22f);
   float y = std::min(lerpf(walkY, runY, run), bound);
   s.pelvis = y < s.pelvis ? y : s.pelvis + (y - s.pelvis) * approach(14.0f, dt);
 

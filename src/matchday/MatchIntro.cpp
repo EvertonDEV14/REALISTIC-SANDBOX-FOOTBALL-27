@@ -108,7 +108,6 @@ void MatchIntro::place(float dt) {
       b.facing = facingCamera();
     }
     b.act = Act::None;
-    b.lean = 0.0f;
     b.turn = 0.0f;
   };
   for (size_t i = 0; i < players_.size(); ++i) setBody(players_[i], i);

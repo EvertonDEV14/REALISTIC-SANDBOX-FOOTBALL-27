@@ -454,9 +454,24 @@ TEST_CASE("cinemáticas: cartão amarelo — árbitro e jogador, o cartão, a re
   Vector2 freezePos{0.0f, 0.0f};
   Vector3 freezeBall{0.0f, 0.0f, 0.0f};
   float wipeMax = 0.0f;
+  // the time of the picture (CineView::pace: the legs of the players go by
+  // it) against how far the replay went on from one frame to the next
+  float lastT = -1.0f, paceError = 0.0f;
+  CineShot lastShot = CineShot::None;
+  int heldStill = 0, slowFrames = 0;
   for (int k = 0; k < 60 * 30 && r.cine.scene() == SceneKind::FoulReplay; ++k) {
     const CineView& v = r.cine.view();
     wipeMax = std::max(wipeMax, v.wipe);
+    if (v.replay) {
+      const float t = r.cine.replayTime();
+      if (lastT >= 0.0f && v.shot == lastShot) paceError = std::max(paceError, std::fabs(t - lastT - v.pace / 60.0f));
+      if (v.pace == 0.0f) ++heldStill;
+      else if (v.pace < 0.9f) ++slowFrames;
+      lastT = t;
+      lastShot = v.shot;
+    } else {
+      CHECK_EQ(v.pace, 1.0f);
+    }
     if (v.freeze) {
       if (!frozen) {
         frozen = true;
@@ -488,6 +503,11 @@ TEST_CASE("cinemáticas: cartão amarelo — árbitro e jogador, o cartão, a re
   CHECK(framesFromClip);     // the frame drawn is the replay's
   CHECK(foulShown);
   CHECK(slowShown);
+  std::printf("    tempo da imagem no replay: %d quadros em câmera lenta, %d parados nas transições, erro %.4f s\n", slowFrames,
+              heldStill, paceError);
+  CHECK(slowFrames > 30);
+  CHECK(heldStill > 5);
+  CHECK(paceError < 0.002f);  // the picture moves at the pace it says
   CHECK(wipeMax > 0.99f);
   CHECK(replay.inOrder({CineShot::ReplayBroadcast, CineShot::ReplayReverse, CineShot::ReplayCloseUp}));
   CHECK(!r.cine.active());

@@ -80,8 +80,13 @@ struct AnimState {
   match::Act lastAct = match::Act::None;
   float lastGesture = -1.0f;  // the match::Gesture of the last Celebrate / React pose
   float idlePhase = 0.0f;
-  float lean = 0.0f;
-  float bank = 0.0f;
+  // How he speeds up, brakes and turns (world XZ, m/s^2), smoothed, from the
+  // velocities he was drawn with: the body leans on it and the feet push
+  // against it, whoever moves him (the match, a ceremony, a replay).
+  Vector2 accel{};
+  Vector2 lastVel{};
+  bool velKnown = false;
+  float turning = 0.0f;  // how fast he turns on the spot or on the run (rad/s, smoothed, no sign)
   // Walking and running: feet planted in the world while on the ground (the
   // legs are solved to them), see render/Gait.hpp; the plan of this frame.
   gait::State gait;

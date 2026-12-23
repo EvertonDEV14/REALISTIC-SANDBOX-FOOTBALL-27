@@ -56,7 +56,56 @@ float MatchPlayer::maxSpeed() const {
   return topSpeed * (0.82f + 0.18f * clampf(energy, 0.0f, 1.0f));
 }
 
-float MatchPlayer::accel() const { return 4.6f + 3.4f * sk.acceleration; }
+namespace {
+// What tired legs still give (acceleration, braking, turning).
+float freshLegs(float energy) { return 0.86f + 0.14f * clampf(energy, 0.0f, 1.0f); }
+// The body his legs have to stop and turn: a heavier one carries on further
+// (75 kg: 1; the legs of a heavy player are stronger too, so by much less
+// than the mass itself).
+float inertia(float mass) { return std::pow(75.0f / std::max(40.0f, mass), 0.35f); }
+}  // namespace
+
+float MatchPlayer::accel() const { return (4.6f + 3.4f * sk.acceleration) * freshLegs(energy); }
+
+float MatchPlayer::braking(float grip) const {
+  return (5.6f + 2.8f * sk.agility) * inertia(body.mass) * freshLegs(energy) * grip;
+}
+
+motion::Limits MatchPlayer::limits(float speed, float grip) const {
+  motion::Limits l;
+  // the drive falls with the square of the speed, a fifth of it left at the top
+  const float u = std::min(1.0f, speed / std::max(1.0f, maxSpeed()));
+  l.drive = 1.2f * accel() * (1.0f - 0.8f * u * u);
+  l.brake = braking(grip);
+  // quick feet when slow; at speed each step holds him for an instant only
+  l.turn = (4.4f + 2.6f * sk.agility) * (1.25f - 0.45f * clampf(speed / 8.0f, 0.0f, 1.0f)) * inertia(body.mass) *
+           freshLegs(energy) * grip;
+  return l;
+}
+
+float MatchPlayer::stopDistance(float speed, float grip) const {
+  return 0.5f * speed * speed / std::max(1.0f, braking(grip));
+}
+
+float MatchPlayer::arriveSpeed(float distance, float share) const {
+  return std::sqrt(2.0f * share * braking() * std::max(0.0f, distance));
+}
+
+namespace motion {
+
+Vector2 change(Vector2 vel, Vector2 want, const Limits& l, float dt) {
+  Vector2 dv{want.x - vel.x, want.y - vel.y};
+  const float need = len(dv);
+  if (need < 1e-5f) return dv;
+  // along the way he goes (standing, any way he wants to go) and across it
+  const float v = len(vel);
+  const Vector2 way = v > 0.3f ? Vector2{vel.x / v, vel.y / v} : Vector2{dv.x / need, dv.y / need};
+  const float along = dot(dv, way), across = std::sqrt(std::max(0.0f, need * need - along * along));
+  const float t = std::hypot(along / std::max(0.5f, along >= 0.0f ? l.drive : l.brake), across / std::max(0.5f, l.turn));
+  return t <= dt ? dv : Vector2{dv.x * dt / t, dv.y * dt / t};
+}
+
+}  // namespace motion
 
 namespace dive {
 

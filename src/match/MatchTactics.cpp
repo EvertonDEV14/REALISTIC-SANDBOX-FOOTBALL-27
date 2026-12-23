@@ -361,7 +361,6 @@ void Match::updateLeaving() {
       b.turn = 0.0f;
     }
     b.stride += sp * kDt / (1.05f + 0.10f * sp);
-    b.lean *= 0.9f;
     b.lookTurn *= 0.9f;
   }
 }

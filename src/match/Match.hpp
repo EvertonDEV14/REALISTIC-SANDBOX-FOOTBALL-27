@@ -505,6 +505,8 @@ class Match {
   void updateClock();
   void applyCommand(int i, const PlayerCommand& c);
   void movePlayer(int i, const PlayerCommand& c);
+  // What the studs hold on this pitch (motion::Limits): less when it is wet.
+  float grip() const { return cfg_.wetPitch ? motion::kWetGrip : 1.0f; }
   void updateActions(int i);
   void updateBall();
   void stepBallPhysics();  // gravity, bounces, posts, net, boards (with their events)

@@ -156,6 +156,11 @@ struct CineView {
   float vignette = 0.0f;     // 0..1 the darkened edges of the dramatic ones
   float wipe = 0.0f;         // 0..1 the logo transition covering the screen
   float replaySpeed = 1.0f;  // 1 normal, < 1 slow motion
+  // How fast time passes in the picture, against the time on the wall: 1 as
+  // it is, the speed of the replay while one plays, 0 while it is held still
+  // (the transitions). Everything drawn moves at it, the legs of the players
+  // like the players themselves.
+  float pace = 1.0f;
   float replayProgress = 0.0f;
   render::DofParams dof;
   bool skippable = false;

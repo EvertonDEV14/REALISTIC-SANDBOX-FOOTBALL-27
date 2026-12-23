@@ -15,8 +15,10 @@ struct PenaltyRun {
   float back = 2.7f;         // the mark: metres behind the spot along the kick
   float side = 0.9f;         //   and out to the side of the kicking foot
   float pace = 0.72f;        // the run-up's pace (PlayerCommand::move length)
-  // The check before the ball: that far from it (m; < 0 none) he slows to
-  // `holdPace` for `holdTime` s, then goes on to the ball at `afterPace`.
+  // The check before the ball: that far from it (m; < 0 none) he begins to
+  // slow, down to `holdPace` if there is time for it (his legs brake him as
+  // in any run: MatchPlayer::braking), and `holdTime` s after that goes on to
+  // the ball at `afterPace`.
   float holdAt = -1.0f;
   float holdTime = 0.0f;
   float holdPace = 0.0f;

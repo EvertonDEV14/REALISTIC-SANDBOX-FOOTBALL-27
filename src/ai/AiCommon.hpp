@@ -4,8 +4,11 @@
 
 namespace rsf::match::ai {
 
-// Steers a player to `target`. `urgency` 0 (walk) .. 1 (sprint when far).
-inline void moveTo(PlayerCommand& c, const MatchPlayer& p, Vector2 target, float urgency, float arriveRadius = 0.6f) {
+// Steers a player to `target`. `urgency` 0 (walk) .. 1 (sprint when far). He
+// eases off in time to stop there; `through`: he goes on as fast as he can
+// until the last metres (a loose ball to be first to).
+inline void moveTo(PlayerCommand& c, const MatchPlayer& p, Vector2 target, float urgency, float arriveRadius = 0.6f,
+                   bool through = false) {
   Vector2 d{target.x - p.body.pos.x, target.y - p.body.pos.y};
   float l = len(d);
   if (l < arriveRadius * 0.5f) {
@@ -14,12 +17,14 @@ inline void moveTo(PlayerCommand& c, const MatchPlayer& p, Vector2 target, float
   }
   Vector2 dir{d.x / l, d.y / l};
   // slow down when arriving (jog speed is 64% of the top speed)
-  float jog = 0.64f * p.maxSpeed();
-  float want = std::min(1.0f, l / 3.0f);
-  bool sprint = urgency > 0.55f && l > 4.5f - 3.0f * (urgency - 0.55f);
-  if (!sprint && l < 6.0f) want = std::min(want, std::max(0.25f, std::sqrt(2.0f * 4.0f * l) / std::max(1.0f, jog)));
+  const float top = std::max(1.0f, p.maxSpeed()), jog = 0.64f * top;
+  const bool run = urgency > 0.55f && l > 4.5f - 3.0f * (urgency - 0.55f);
+  float v = run ? top : jog * std::min(1.0f, l / 3.0f);
+  if (run && !through) v = std::min(v, std::max(jog, p.arriveSpeed(l)));
+  if (!run && l < 6.0f) v = std::min(v, std::max(0.25f * jog, std::sqrt(2.0f * 4.0f * l)));
+  c.sprint = v > jog;
+  const float want = v / (c.sprint ? top : jog);
   c.move = Vector2{dir.x * want, dir.y * want};
-  c.sprint = sprint;
 }
 
 // Turns the body to face `point` (aiming a kick, squaring up to a shot).

@@ -642,7 +642,9 @@ void MatchScreen::updatePlay(App& app, float dt) {
     frame_.showAim = frame_.freeKickAim = frame_.penaltyRing = frame_.penaltyAim = false;
     frame_.aimPathCount = 0;
   }
-  scene_.update(frame_, session_->crowd().mood(), paused_ ? 0.0f : dt);
+  // the people on it move by the time of the picture: slowed down in a
+  // replay, still while the match is held (a dialog, a transition)
+  scene_.update(frame_, session_->crowd().mood(), paused_ || dialog ? 0.0f : dt * cine_.view().pace);
   measurePerformance(app, GetFrameTime(), live);  // real frame time, not the capped dt
 }
 

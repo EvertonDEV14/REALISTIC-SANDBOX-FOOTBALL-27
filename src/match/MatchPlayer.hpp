@@ -168,8 +168,7 @@ struct Body {
   Vector2 vel{0.0f, 0.0f};
   float facing = 0.0f;   // yaw in the XZ plane (atan2(z, x))
   float stride = 0.0f;   // accumulated stride cycles (legs follow the distance covered)
-  float lean = 0.0f;     // forward lean from acceleration (-1..1)
-  float turn = 0.0f;     // angular velocity (rad/s), for banking
+  float turn = 0.0f;     // angular velocity (rad/s)
   // How far the head and shoulders are turned from the facing to look at
   // something (rad, + as the facing angle grows): a body running one way
   // while watching the ball on its side.
@@ -298,6 +297,27 @@ float cover(float speed, float t, float handReach);
 Vector3 hands(const Body& b);
 }  // namespace dive
 
+// How a player speeds up, brakes and turns on his feet (m/s^2 of his body).
+// He drives off hardest from a standstill and less and less as he nears his
+// top speed (the speed curve of a sprint: 10 m take him as long as with an
+// even MatchPlayer::accel(), but the first steps are the quick ones and the
+// last metres per second come slowly). Braking and turning take what the
+// studs hold and what his legs can stand: an agile player does both better,
+// a heavy body carries on further, faster it turns wider, and tired legs give
+// less of everything.
+namespace motion {
+inline constexpr float kWetGrip = 0.88f;  // the studs on a wet pitch, against a dry one
+struct Limits {
+  float drive = 0.0f;  // speeding up the way he goes
+  float brake = 0.0f;  // slowing down
+  float turn = 0.0f;   // across the way he goes
+};
+// The change of velocity of one step of `dt` s from `vel` towards `want`:
+// what he uses to slow down he does not have to turn (and the other way
+// round), so a sharp turn at speed is a brake, a cut and a new start.
+Vector2 change(Vector2 vel, Vector2 want, const Limits& l, float dt);
+}  // namespace motion
+
 // Speed a player loses per second while an action holds him where he is
 // (getting up, a throw-in and the other actions that lock the movement).
 inline constexpr float kLockedDrag = 9.0f;
@@ -386,7 +406,14 @@ struct MatchPlayer {
   int aiMark = -1;
 
   float maxSpeed() const;      // with energy
-  float accel() const;
+  float accel() const;         // speeding up from a standstill, evened out over a run of some 10 m (m/s^2)
+  float braking(float grip = 1.0f) const;  // slowing down (m/s^2)
+  motion::Limits limits(float speed, float grip = 1.0f) const;
+  // Metres he still needs to stop from `speed` (m/s), and the fastest he may
+  // go `distance` m before a point where he is to stand (m/s), braking with
+  // `share` of what he can.
+  float stopDistance(float speed, float grip = 1.0f) const;
+  float arriveSpeed(float distance, float share = 0.8f) const;
 };
 
 }  // namespace rsf::match

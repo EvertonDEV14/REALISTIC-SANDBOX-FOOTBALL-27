@@ -36,8 +36,6 @@ void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool sh
   float dl = len(dv);
   if (dl > acc) dv = Vector2{dv.x / dl * acc, dv.y / dl * acc};
   b.vel = Vector2{b.vel.x + dv.x, b.vel.y + dv.y};
-  b.lean = clampf(b.lean + (clampf(len(dv) / acc * 0.5f, 0.0f, 1.0f) * (dot(dv, b.vel) >= 0.0f ? 1.0f : -1.0f) - b.lean) * 6.0f * dt,
-                  -1.0f, 1.0f);
   b.pos = Vector2{b.pos.x + b.vel.x * dt, b.pos.y + b.vel.y * dt};
   float sp = len(b.vel);
   b.stride += sp * dt / (1.05f + 0.10f * sp);

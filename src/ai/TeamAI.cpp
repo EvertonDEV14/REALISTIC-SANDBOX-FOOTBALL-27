@@ -420,7 +420,7 @@ void teamCommands(Match& m, int team) {
       MatchPlayer& p = m.players[i];
       float t;
       Vector2 ip = m.interceptPoint(i, &t);
-      moveTo(m.commands[i], p, ip, 1.0f, 0.15f);
+      moveTo(m.commands[i], p, ip, 1.0f, 0.15f, true);
       look(m.commands[i], m.ballGround());
       done[i] = true;
     }

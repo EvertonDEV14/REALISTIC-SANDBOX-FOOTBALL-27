@@ -1049,6 +1049,23 @@ void mixSolvedLegs(const Body& b, float hs, Angles& a) {
   a.clamp *= 1.0f - k;
 }
 
+// How the body speeds up, brakes and turns (AnimState::accel), from one pose
+// to the next. A jump of the velocity is not the work of his legs: a contact
+// (he gives way to it: stagger), or a body put somewhere else.
+void feelAccel(const Body& b, float dt, AnimState& s) {
+  if (dt > 1e-4f) {
+    Vector2 now{(b.vel.x - s.lastVel.x) / dt, (b.vel.y - s.lastVel.y) / dt};
+    const float size = std::hypot(now.x, now.y);
+    if (!s.velKnown || size > 40.0f || b.hitAge < dt + 1.5f * match::kDt) now = s.velKnown ? s.accel : Vector2{0.0f, 0.0f};
+    else if (size > 11.0f) now = {now.x * 11.0f / size, now.y * 11.0f / size};
+    const float k = approach(9.0f, dt);
+    s.accel = {s.accel.x + (now.x - s.accel.x) * k, s.accel.y + (now.y - s.accel.y) * k};
+  }
+  s.turning += (std::min(12.0f, std::fabs(b.turn)) - s.turning) * approach(14.0f, dt);
+  s.lastVel = b.vel;
+  s.velKnown = true;
+}
+
 // Walking, running, turning and standing. The feet come from the gait
 // (planted in the world while on the ground); the legs are solved to them
 // and the trunk and arms move with the stride.
@@ -1062,9 +1079,21 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   float keeper = 0.0f;
   if (st.role == FigureRole::Keeper && st.readyStance && !b.holdingBall)
     keeper = 0.85f * (1.0f - std::clamp(speed * std::fabs(cf) / 2.5f, 0.0f, 1.0f)) * (1.0f - std::clamp((speed - 3.0f) / 1.5f, 0.0f, 1.0f));
+  // The lean of the whole body against the way it speeds up, brakes or
+  // turns (+ ahead, + to his left), as the force of the legs asks for: upright
+  // he would fall over backwards driving off, forwards braking, outwards in a
+  // turn.
+  const float aAhead = s.accel.x * fwd.x + s.accel.y * fwd.y, aLeft = s.accel.x * fwd.y - s.accel.y * fwd.x;
+  const float leanAhead = std::atan(aAhead / 9.81f), leanLeft = std::atan(aLeft / 9.81f);
+  const float drive = std::max(0.0f, leanAhead), brake = std::max(0.0f, -leanAhead);
   gait::Options opt;
+  opt.accel = s.accel;
   opt.width = 0.07f * keeper;
-  opt.crouch = 0.13f * keeper + (b.hasBall ? 0.02f : 0.0f);
+  // (a hard brake or cut is made with the hips low, and so is a quick turn:
+  // the knees bent, the legs free to go round)
+  opt.crouch = 0.13f * keeper + (b.hasBall ? 0.02f : 0.0f) + 0.07f * brake + 0.05f * std::fabs(leanLeft) +
+               0.035f * std::clamp((s.turning - 1.5f) / 5.0f, 0.0f, 1.0f);
+  opt.sink = 0.03f * std::clamp(0.4f + 0.6f * b.mass / 75.0f, 0.8f, 1.25f);
   opt.stepScale = (b.hasBall ? 0.88f : 1.0f) * std::clamp(b.stepScale, 0.4f, 1.0f);
   gait::Plan g = gait::update(s.gait, b, hs, dt, opt);
   s.plan = g;
@@ -1090,17 +1119,18 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   a.offset.x = 0.022f * carry * (1.0f - run);
   a.pelvis.y = -0.14f * swing * (1.0f - 0.4f * run);
   a.pelvis.z = -0.035f * carry * (1.0f - run);
-  // Trunk: leaning with speed and acceleration, the shoulders turning against
-  // the hips, the head looking ahead.
-  float lean = 0.03f + 0.024f * speed * std::max(cf, 0.0f) + 0.18f * b.lean;
-  s.lean += (lean - s.lean) * approach(10.0f, dt);
-  a.spine.x = s.lean;
+  // Trunk: a little forward with the speed, the whole body into the lean
+  // (driving off the chest goes ahead too; braking he sits back, the trunk
+  // curled over the hips), the shoulders turning against the hips, the head
+  // held up, looking ahead and level.
+  a.body.x = 0.55f * drive - 0.34f * brake;
+  a.spine.x = 0.03f + 0.016f * speed * std::max(cf, 0.0f) + 0.22f * drive + 0.16f * brake;
   a.spine.y = 0.26f * swing * (0.6f + 0.4f * run);
-  a.head.x = -0.45f * s.lean;
+  a.body.z = 0.66f * leanLeft;
+  a.spine.z = 0.22f * a.body.z;  // (+ to his right: the chest a little less into the turn)
+  a.head.x = -0.45f * a.spine.x - 0.7f * a.body.x;
   a.head.y = -0.6f * (a.spine.y + a.pelvis.y);
-  float bank = std::clamp(-b.turn * speed * 0.018f, -0.3f, 0.3f);
-  s.bank += (bank - s.bank) * approach(8.0f, dt);
-  a.body.z = s.bank;
+  a.head.z = 0.5f * a.body.z;
   // Arms swing against the legs, bent more and swung harder when running,
   // held a little away from the body for balance.
   float armAmp = std::min(1.0f, 0.3f + 0.42f * run + 0.05f * speed) * moving;
@@ -1109,6 +1139,12 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   a.shL.z = a.shR.z = 0.10f + 0.05f * run + 0.06f * std::clamp(speed / 8.0f, 0.0f, 1.0f);
   a.elL = 0.22f + 1.15f * run + 0.35f * run * std::max(0.0f, -swing);
   a.elR = 0.22f + 1.15f * run + 0.35f * run * std::max(0.0f, swing);
+  // braking and cutting the arms go out for the balance, the one outside the
+  // turn the most
+  const float poise = std::clamp((std::hypot(aAhead < 0.0f ? aAhead : 0.0f, aLeft) - 1.5f) / 6.0f, 0.0f, 1.0f);
+  const float outer = std::clamp(aLeft / 6.0f, -1.0f, 1.0f);  // + the right arm
+  a.shL.z += poise * (0.24f + 0.24f * std::max(0.0f, -outer));
+  a.shR.z += poise * (0.24f + 0.24f * std::max(0.0f, outer));
   // Standing: breathing and the weight going from one foot to the other.
   float idle = 1.0f - moving;
   if (idle > 0.0f) {
@@ -3807,6 +3843,8 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   // have begun: the player runs on until it does.
   Act shown = b.act;
   if ((b.act == Act::Kick || b.act == Act::Header) && swingPhase(b) <= 0.0f) shown = Act::None;
+  // (whatever he is doing: he goes on from it into his run)
+  feelAccel(b, dt, s);
   bool first = !s.init;
   if (first) {
     s.init = true;

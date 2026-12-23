@@ -72,8 +72,9 @@ void goTo(PlayerCommand& c, const MatchPlayer& p, Vector2 target, float pace, bo
   float L = len(d);
   if (L > 0.25f) {
     float m = std::min(pace, std::max(0.15f, L * 0.45f));
-    c.move = Vector2{d.x / L * m, d.y / L * m};
     c.sprint = sprint && L > 4.0f;
+    if (c.sprint) m = std::min(m, std::max(0.64f, p.arriveSpeed(L - 1.0f) / std::max(1.0f, p.maxSpeed())));
+    c.move = Vector2{d.x / L * m, d.y / L * m};
   }
   c.hasFace = true;
   c.face = L > 1.2f ? target : face;

@@ -15,7 +15,6 @@ Body lerpBody(const Body& a, const Body& b, float t) {
   o.vel = {lerpf(a.vel.x, b.vel.x, t), lerpf(a.vel.y, b.vel.y, t)};
   o.facing = wrapAngle(a.facing + wrapAngle(b.facing - a.facing) * t);
   if (std::fabs(b.stride - a.stride) < 2.0f) o.stride = lerpf(a.stride, b.stride, t);
-  o.lean = lerpf(a.lean, b.lean, t);
   o.turn = lerpf(a.turn, b.turn, t);
   if (a.act == b.act) o.actTime = lerpf(a.actTime, b.actTime, t);
   if (a.act == b.act && a.actEta >= 0.0f && b.actEta >= 0.0f) o.actEta = lerpf(a.actEta, b.actEta, t);

@@ -14,7 +14,7 @@ PenaltyRun stutterRun() {
   // then on to the ball: a little less true, and the keeper had a long look
   PenaltyRun r;
   r.back = 3.4f, r.side = 1.05f, r.pace = 0.6f;
-  r.holdAt = 1.75f, r.holdTime = kPenaltyStutter, r.holdPace = 0.04f, r.afterPace = 0.5f;
+  r.holdAt = 1.95f, r.holdTime = kPenaltyStutter, r.holdPace = 0.04f, r.afterPace = 0.5f;
   r.reAim = true;
   r.keeperEarly = 1.0f;
   r.sigma = 1.2f;
@@ -36,7 +36,7 @@ PenaltyRun pauseRun() {
   // the strike: the keeper's timing broken, now and then he twitches early
   PenaltyRun r;
   r.back = 2.9f, r.side = 0.95f, r.pace = 0.7f;
-  r.holdAt = 1.5f, r.holdTime = 0.26f, r.holdPace = 0.16f, r.afterPace = 0.62f;
+  r.holdAt = 1.65f, r.holdTime = 0.34f, r.holdPace = 0.16f, r.afterPace = 0.62f;
   r.keeperEarly = 0.35f;
   r.sigma = 1.07f;
   r.keeperRead = 0.8f;

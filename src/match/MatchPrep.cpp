@@ -459,7 +459,7 @@ bool Match::skipRestartPrep() {
       k.pos = Vector2{end * (kHalfLength - 0.25f), 0.0f};
       k.vel = Vector2{0.0f, 0.0f};
       k.facing = angleOf(Vector2{r.spot.x - k.pos.x, r.spot.y - k.pos.y});
-      k.lookTurn = k.lean = k.turn = 0.0f;
+      k.lookTurn = k.turn = 0.0f;
       k.act = Act::None;
       k.actTime = 0.0f;
     }
@@ -483,7 +483,7 @@ bool Match::skipRestartPrep() {
     q.pos = tgt[i];
     q.vel = Vector2{0.0f, 0.0f};
     if (dist(q.pos, r.spot) > 0.5f) q.facing = angleOf(Vector2{r.spot.x - q.pos.x, r.spot.y - q.pos.y});
-    q.lookTurn = q.lean = q.turn = 0.0f;
+    q.lookTurn = q.turn = 0.0f;
     // on his feet: a fall or a get-up after the foul is over by the cut
     q.act = Act::None;
     q.actTime = 0.0f;

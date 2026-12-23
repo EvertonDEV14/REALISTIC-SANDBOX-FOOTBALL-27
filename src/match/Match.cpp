@@ -635,20 +635,8 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
     bool carrying = phase_ == Phase::Restart && restart.taker == i && restart.stage == PrepStage::Carry;
     if (b.holdingBall && !p.keeper && !carrying) speedCap = 0.0f;
     desired = Vector2{mv.x * speedCap, mv.y * speedCap};
-    Vector2 dv{desired.x - b.vel.x, desired.y - b.vel.y};
-    float acc = p.accel();
-    float cur = len(b.vel);
-    // braking is quicker than accelerating; sharp turns at speed cost more
-    if (dot(desired, b.vel) < 0.0f || len(desired) < cur) acc *= 1.7f;
-    if (cur > 4.0f && len(desired) > 0.5f) {
-      float ang = std::fabs(wrapAngle(angleOf(desired) - angleOf(b.vel)));
-      if (ang > 0.9f) acc *= 0.55f + 0.35f * p.sk.agility;
-    }
-    float dvl = len(dv);
-    float maxDv = acc * kDt;
-    if (dvl > maxDv) dv = Vector2{dv.x * maxDv / dvl, dv.y * maxDv / dvl};
+    const Vector2 dv = motion::change(b.vel, desired, p.limits(len(b.vel), grip()), kDt);
     b.vel = Vector2{b.vel.x + dv.x, b.vel.y + dv.y};
-    b.lean = clampf(b.lean + (clampf(dvl / std::max(0.01f, maxDv) * 0.5f, 0.0f, 1.0f) * (dot(dv, b.vel) >= 0 ? 1.0f : -1.0f) - b.lean) * 6.0f * kDt, -1.0f, 1.0f);
   }
 
   // ---- facing ----

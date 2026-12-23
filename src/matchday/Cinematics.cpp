@@ -1438,6 +1438,7 @@ void CinematicDirector::updateReplay(Match& m) {
       view_.freeze = true;
       view_.replay = true;
       view_.camera = true;
+      view_.pace = 0.0f;
       if (!segments_.empty()) {
         cut_ = true;
         setShot(segments_[0].shot);
@@ -1461,6 +1462,7 @@ void CinematicDirector::updateReplay(Match& m) {
       }
       // the clip moves on first, so the camera frames the moment this frame
       // shows (a new angle starts with its own camera, not one frame of the last)
+      const float before = playT_;
       playT_ += dt_ * segments_[seg_].speed;
       bool last = false;
       if (playT_ >= segments_[seg_].to) {
@@ -1476,6 +1478,8 @@ void CinematicDirector::updateReplay(Match& m) {
       }
       const Segment& s = segments_[seg_];
       view_.replaySpeed = s.speed;
+      // (its last frame stops at the end of the segment, short of a full step)
+      view_.pace = last && dt_ > 1e-5f ? std::max(0.0f, (playT_ - before) / dt_) : s.speed;
       if (shot_ != s.shot) setShot(s.shot);
       replayCamera(s);
       if (last) {
@@ -1488,6 +1492,7 @@ void CinematicDirector::updateReplay(Match& m) {
       // the transition back over the last moment of the replay
       view_.freeze = true;
       view_.replay = true;
+      view_.pace = 0.0f;
       view_.wipe = match::clampf(stageT_ / kWipeIn, 0.0f, 1.0f);
       if (!segments_.empty()) replayCamera(segments_[std::min(seg_, segments_.size() - 1)]);
       if (stageT_ >= kWipeIn) {

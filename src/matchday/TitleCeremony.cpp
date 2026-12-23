@@ -165,7 +165,7 @@ void TitleCeremony::place(int i, Vector2 at, float facing) {
   b.pos = at;
   b.vel = {0.0f, 0.0f};
   b.facing = facing;
-  b.turn = b.lean = b.lookTurn = 0.0f;
+  b.turn = b.lookTurn = 0.0f;
   b.floorY = podium_ ? pd::floorAt(at) : 0.0f;
   a.pathLen = a.pathAt = 0;
   a.face = facing;
@@ -285,7 +285,6 @@ void TitleCeremony::move(int i, float dt) {
   b.facing = wrapAngle(b.facing + turn);
   b.turn = dt > 0.0f ? turn / dt : 0.0f;
   b.stride += sp * dt / (1.05f + 0.10f * sp);
-  b.lean *= 0.9f;
   b.lookTurn *= 0.9f;
   b.floorY = podium_ ? pd::floorAt(b.pos) : 0.0f;
 }

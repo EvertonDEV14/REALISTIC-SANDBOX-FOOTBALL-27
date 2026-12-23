@@ -40,6 +40,7 @@ struct Foot {
   float pitchNow = 0.0f;
   // the landing spot, fixed once the foot is over it and only comes down
   bool landFixed = false;
+  bool landSet = false;  // `landAt` chosen since it lifted
   Vector2 landAt{0.0f, 0.0f};
 };
 
@@ -58,6 +59,14 @@ struct Options {
   float width = 0.0f;       // feet further apart (figure metres), e.g. the keeper's ready stance
   float crouch = 0.0f;      // pelvis lower (figure metres)
   float stepScale = 1.0f;   // shorter steps (dribbling)
+  // How the body speeds up, brakes or turns (world XZ, m/s^2). The feet push
+  // the other way: they come down behind him when he drives off, ahead of
+  // him when he brakes, outside when he turns, in line with the lean of the
+  // body; and they land where he will be, going faster or slower by then.
+  Vector2 accel{0.0f, 0.0f};
+  // How far the pelvis sinks over the foot that takes the weight (figure
+  // metres): more for a heavy body.
+  float sink = 0.03f;
 };
 
 // The legs this frame.

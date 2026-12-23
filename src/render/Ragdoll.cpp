@@ -38,6 +38,13 @@ constexpr float kLetGo = 0.35f;               // s they take to let go then
 constexpr float kSteerK = 9.0f;
 constexpr float kSteerD = 6.0f;
 constexpr float kSteerMax = 3.0f;
+// Further than kLeash from where the match has him (m) — somebody running on
+// over him held him back —, the body is carried after it, the faster the
+// further (1/s), up to kLeashSpeed (m/s) on top of its own movement: the
+// figure is never far from its player.
+constexpr float kLeash = 0.45f;
+constexpr float kLeashPull = 14.0f;
+constexpr float kLeashSpeed = 5.0f;
 
 // ---------------------------------------------------------------------------
 // Vectors and quaternions: right-handed, the Hamilton product, a quaternion q
@@ -787,10 +794,26 @@ Vector3 steer(const State& s, float h) {
   return scl(a, fade);
 }
 
+// The body carried along when it has been left behind (kLeash): every part
+// by the same, so that nothing of the fall itself changes.
+void leash(State& s, float h) {
+  const Start& st = s.start;
+  if (st.waySpeed <= 0.0f) return;
+  const float hs = std::max(0.5f, st.heightScale);
+  const Vector3 target = add(s.com0, scl(st.wayDir, match::fall::distance(st.waySpeed, s.t) / hs));
+  const Vector3 c = centreOfMass(s);
+  const Vector3 gap{target.x - c.x, 0.0f, target.z - c.z};
+  const float far = len(gap), over = far - kLeash / hs;
+  if (over <= 0.0f) return;
+  const Vector3 by = scl(gap, std::min(kLeashPull * over, kLeashSpeed / hs) * h / far);
+  for (auto& p : s.now) p.x = add(p.x, by);
+}
+
 // One step on, of those that take the fall to `to` (s).
 void step(State& s, float to) {
   const float h = kStep;
   const float g = kGravity / std::max(0.5f, s.start.heightScale);
+  leash(s, h);
   const std::array<Part, kParts> prev = s.now;
   if (s.t < kHitTime) hit(s, h);
   const Vector3 pull = steer(s, h);
