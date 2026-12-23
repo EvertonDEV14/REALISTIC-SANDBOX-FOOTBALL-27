@@ -98,6 +98,7 @@ TEST_CASE("cerimônia: vermelho — o expulso fica visível até ver o cartão e
     const int i = midfielder(m, 1);
     REQUIRE(i >= 0);
     const Vector2 at = m.players[i].body.pos;
+    const float running = len(m.players[i].body.vel);  // (as the whistle goes)
     MatchAccess::book(m, i, 2, 0, at);
     // out of the game at once, but still there (drawn: leaving), not moved
     CHECK(!m.players[i].active);
@@ -139,7 +140,7 @@ TEST_CASE("cerimônia: vermelho — o expulso fica visível até ver o cartão e
     CHECK(refGap < 4.5f);              // shown to his face
     CHECK(standMove < 1.5f);           // he stays while it is shown
     CHECK(!readyEarly);                // the restart waits for the ceremony
-    CHECK(maxStep < 0.1f);             // never a jump
+    CHECK(maxStep < std::max(running, kSentOffSpeed) * kDt + 0.01f);  // never a jump: at most the run he was on
     CHECK(walkSpeed < kSentOffSpeed + 0.2f);
     CHECK(!m.players[i].leaving);      // off in the end
     CHECK(std::fabs(last.x) > kHalfLength - 0.5f || std::fabs(last.y) > kHalfWidth - 0.5f);  // over a line

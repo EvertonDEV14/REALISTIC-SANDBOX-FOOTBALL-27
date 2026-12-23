@@ -390,7 +390,7 @@ void Match::bringOn(int i, int bench) {
   p.info = in;
   p.sk = skillsFrom(p.info);
   p.topSpeed = 6.7f + 2.5f * p.sk.pace;
-  p.energy = cfg_.teams[static_cast<size_t>(p.team & 1)].freshness(in.id);
+  p.setFresh(cfg_.teams[static_cast<size_t>(p.team & 1)].freshness(in.id));
   p.yellows = 0;
   p.recover = p.touchCooldown = p.kickBuffer = 0.0f;
   p.kickPending = p.kickReleased = false;
@@ -457,8 +457,8 @@ void Match::cpuSubstitutions() {
       bool pending = false;
       for (const PendingSub& s : pendingSubs_) pending = pending || s.out == i;
       if (pending) continue;
-      float n = (minute - p.onSince) / 90.0f * (1.25f - p.sk.stamina) + 1.5f * (1.0f - p.energy) +
-                0.15f * static_cast<float>(p.yellows);
+      // (what the match has taken from his legs, not the breath of the moment)
+      float n = 1.0f - p.reserve + 0.1f * static_cast<float>(p.yellows);
       if (n >= kCpuSubNeed) tired.emplace_back(n, i);
     }
     std::sort(tired.begin(), tired.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -483,7 +483,7 @@ void Match::cpuSubstitutions() {
         }
       }
       if (best < 0) break;
-      if (bestR < ratingInSlot(players[out].info, pos) - 8 && need < kCpuSubNeed + 0.2f) continue;
+      if (bestR < ratingInSlot(players[out].info, pos) - 8 && need < kCpuSubNeed + kCpuSubSpent) continue;
       if (requestSubstitution(t, out, best) != SubCheck::Ok) break;
       ++made;
     }

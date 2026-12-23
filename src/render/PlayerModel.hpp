@@ -87,6 +87,13 @@ struct AnimState {
   Vector2 lastVel{};
   bool velKnown = false;
   float turning = 0.0f;  // how fast he turns on the spot or on the run (rad/s, smoothed, no sign)
+  // Shaken by a contact and still on his feet (Body::hitPush, Body::stumble):
+  // how far the trunk swings over the legs (world XZ, rad: the way the chest
+  // goes) and how fast; it swings back as he finds his balance.
+  Vector2 sway{};
+  Vector2 swayVel{};
+  float contactAge = 1.0e3f;  // Body::hitAge of the last pose (a new contact starts it again)
+  float breath = 0.0f;   // how far his breathing has run ahead of a rested man's (rad)
   // Walking and running: feet planted in the world while on the ground (the
   // legs are solved to them), see render/Gait.hpp; the plan of this frame.
   gait::State gait;

@@ -74,6 +74,8 @@ enum class Gesture : uint8_t {
   WaveOff,     // one hand up in front waving side to side, the head shaking: "no, never" (the referee: "away")
   // The corner (official Etapa 3, item 6.3)
   RaiseArm,    // one arm straight up, the hand open: the signal before the corner is taken (the arm on Body::actDir's side)
+  // Short of breath at a stoppage (official Etapa 3, item 8.2)
+  Winded,      // bent over, the hands on the knees, breathing hard
   Count
 };
 inline float gestureParam(Gesture g) { return static_cast<float>(g); }
@@ -235,6 +237,15 @@ struct Body {
   // Knocked down (fall::start): the velocity he went down with, the contact
   // included (m/s). The fall goes on from it (fall::distance).
   Vector2 fallVel{0.0f, 0.0f};
+  // Shaken by that contact and still on his feet (stagger::start): how much
+  // of his balance it took when it came (0..1). He finds it again over the
+  // next steps (stagger::now).
+  float stumble = 0.0f;
+  // Shoulder to shoulder with an opponent running beside him: how far he
+  // leans on him (rad, + to his left; Match::shoulderDuels).
+  float jostle = 0.0f;
+  // Out of breath: 0 fresh .. 1 spent (MatchPlayer::breathe).
+  float tired = 0.0f;
   // His physique for the physics of contacts and falls, estimated from his
   // height, build and strength (setPhysique): mass (kg) and how firmly he
   // holds himself and keeps his balance (0..1). Internal values of the
@@ -362,9 +373,37 @@ float speedAt(float speed, float t);
 float restTime(float speed);
 // Knocks him down for `duration` s (at least until the body has stopped and
 // been arranged to get up): the push of the contact (Body::hitPush, given by
-// Match::knock) goes into his velocity, which the fall starts with.
-void start(Body& b, float duration);
+// Match::knock) goes into his velocity, which the fall starts with (`moved`:
+// it is in it already, the momentum of two bodies meeting).
+void start(Body& b, float duration, bool moved = false);
 }  // namespace fall
+
+// A contact he takes on his feet (a tackle on the shins, a shoulder, two
+// runners meeting): it knocks him off his stride, his legs give less for a
+// moment and he finds his balance again over the next steps. Whether he stays
+// up or goes down comes from how hard it was on him against the footing he
+// has (his balance and strength, the breath he has left): no chance in it.
+namespace stagger {
+// Until the hardest contact he can take on his feet is over (s); a lighter
+// one is over sooner.
+inline constexpr float kTime = 1.0f;
+// A foul takes him down more easily than the same contact in a fair duel (he
+// is not braced for it): the share of his footing he has against it.
+inline constexpr float kFoulFooting = 0.8f;
+// How hard the last contact is on his feet (m/s): the push itself
+// (Body::hitPush; at the shoulders, braced for it, a good deal less) and, the
+// lower it came (Body::hitHeight), a share of the run he was on: with his
+// legs held the rest of him goes on over them.
+float load(const Body& b);
+// The hardest one he stays up from (m/s).
+float footing(const Skills& sk, float energy);
+// He stays up: `share` of his balance (0..1) gone. `moved`: his velocity has
+// the push in it already (two bodies meeting exchange their momentum);
+// otherwise it goes into it here, and legs held lose him some of his run.
+void start(Body& b, float share, bool moved);
+// What is still missing of his balance (0..1), from the time since the contact.
+float now(const Body& b);
+}  // namespace stagger
 
 // Slide tackle: the player goes down and slides on, his speed dying away
 // (the tackle reaches for the ball meanwhile), then gets up where the body
@@ -389,7 +428,16 @@ struct MatchPlayer {
   Skills sk{};
   // state
   Body body;
-  float energy = 1.0f;     // stamina 0..1
+  // What he has left (fresh = 1): `reserve` is what the match has taken from
+  // his legs, for good; `energy` the breath he has now, never more than that:
+  // a sprint takes it quickly, a jog or a rest gives it back.
+  float energy = 1.0f;
+  float reserve = 1.0f;
+  float still = 0.0f;      // s he has been standing
+  // getting his breath back at a stoppage (Match::catchBreath): the hands on
+  // the hips from kRestTired (Body::tired) on, on the knees from kBentTired
+  bool resting = false;
+  static constexpr float kRestTired = 0.08f, kBentTired = 0.42f;
   bool active = true;      // on the pitch (false after a red card, or while walking off)
   // Walking off the pitch (substituted): drawn, but out of the game. He
   // leaves at `exitTo`; then `subBench` (the bench player replacing him)
@@ -404,6 +452,7 @@ struct MatchPlayer {
   float touchCooldown = 0.0f;  // cannot control the ball right after kicking
   float recover = 0.0f;        // stumble / recovery time (cannot act)
   float topSpeed = 7.5f;       // m/s at full energy
+  float bend = 0.0f;           // how far his run is bent round somebody (rad; traffic::steer)
   // pending orders
   bool kickPending = false;
   KickOrder pendingKick;
@@ -414,7 +463,16 @@ struct MatchPlayer {
   float aiThink = 0.0f;
   int aiMark = -1;
 
+  void setFresh(float level);  // starts the match, or comes on, with this much
+  // One step of running (or resting) at `speed` m/s; `share`: how much of the
+  // usual ten minutes of play a second of this match stands for.
+  void breathe(float speed, float dt, float share);
+  void halfTime();             // a rest in the dressing room
+  // How much more breath he has now than the usual (which his ratings are
+  // for): above 0 he is a little quicker than they say, below it slower.
+  float freshness() const;
   float maxSpeed() const;      // with energy
+  static constexpr float kJog = 0.64f;  // how much of it a run that is not a sprint has
   float accel() const;         // speeding up from a standstill, evened out over a run of some 10 m (m/s^2)
   float braking(float grip = 1.0f) const;  // slowing down (m/s^2)
   motion::Limits limits(float speed, float grip = 1.0f) const;

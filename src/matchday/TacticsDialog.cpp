@@ -12,6 +12,7 @@
 #include "graphics/Renderers.hpp"
 #include "graphics/Text.hpp"
 #include "graphics/Theme.hpp"
+#include "matchday/MatchHud.hpp"
 #include "players/RatingModel.hpp"
 #include "ui/FormationBoard.hpp"
 #include "ui/GameViews.hpp"
@@ -405,11 +406,15 @@ void TacticsDialog::drawPlayerCard(Rectangle r, int i, int slot) {
   drawTextBox(head, {x, r.y + 14, r.width - (x - r.x) - 150, 40}, ::rsf::ts(Face::Display, 32, theme::text), HAlign::Left, VAlign::Middle, 20);
   drawTextBox(longPos(pos) + (p.yellows > 0 ? "  ·  amarelado" : ""), {x, r.y + 58, r.width - (x - r.x) - 150, 30},
               ::rsf::ts(Face::BodySemi, 22, p.yellows > 0 ? Color{250, 210, 40, 255} : theme::textSoft), HAlign::Left);
-  // breath (it slows him down when low)
+  // breath (it slows him down when low), and how far a rest still brings it back
   Rectangle bar{x, r.y + 104, 300, 14};
-  drawTextBox("FÔLEGO", {x, r.y + 84, 200, 18}, ::rsf::ts(Face::Heading, 16, theme::textMuted), HAlign::Left);
-  float e = std::clamp(p.energy, 0.0f, 1.0f);
-  widgets::progressBar(bar, e, e > 0.6f ? theme::success : e > 0.35f ? theme::warning : theme::danger, Color{255, 255, 255, 30});
+  const float e = std::clamp(p.energy, 0.0f, 1.0f), back = std::clamp(p.reserve, e, 1.0f);
+  auto pct = [](float v) { return static_cast<int>(std::lround(100.0f * v)); };
+  drawTextBox("FÔLEGO", {x, r.y + 84, 90, 18}, ::rsf::ts(Face::Heading, 16, theme::textMuted), HAlign::Left);
+  drawTextBox(str::fmt("%d%%  ·  RECUPERA ATÉ %d%%", pct(e), pct(back)), {x + 90, r.y + 84, bar.width - 90, 18},
+              ::rsf::ts(Face::Heading, 16, theme::textMuted), HAlign::Right);
+  widgets::progressBar(bar, e, breathColor(e), Color{255, 255, 255, 30});
+  drawBreathMark(bar, p, 1.0f);
   int rating = ratingInSlot(p.info, pos);
   widgets::ratingBox({r.x + r.width - 160, r.y + 18, 140, 112}, rating, "NA POSIÇÃO", rating >= p.info.overall());
   // swap places with another player

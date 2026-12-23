@@ -73,6 +73,13 @@ float stancePitch(float u, float run) {
 float stancePitch(float u, float run, float back, float along) {
   return lerpf(stancePitch(u, run), stancePitch(1.0f - u, run), back) * along;
 }
+// How the feet roll when he goes State::way facing `fwd`, by a share `k` of
+// the change from how they do now.
+void rollTowards(State& s, Vector2 fwd, float k) {
+  const float onward = s.way.x * fwd.x + s.way.y * fwd.y;
+  s.back += (smooth01((-onward - 0.2f) / 0.4f) - s.back) * k;
+  s.along += (smooth01((std::fabs(onward) - 0.2f) / 0.6f) - s.along) * k;
+}
 
 }  // namespace
 
@@ -145,7 +152,9 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
     const Foot& f = s.feet[static_cast<size_t>(i)];
     return f.planted && dist(f.at, neutral(i)) < 0.04f * hs && std::fabs(wrap(f.yaw - neutralYaw(i))) < 0.3f;
   };
+  bool started = false;
   if (wantMove && !s.stepping) {
+    started = true;
     // the first step: with the foot on the side the body goes or turns to
     // (moving straight on, the right one), which lifts straight away
     float lat = b.vel.x * left.x + b.vel.y * left.y;
@@ -199,7 +208,10 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
   // crawl).
   float rate = std::max(0.85f, vf / (2.0f * stepLength(vf) * opt.stepScale));
   if (turning) rate = std::max(rate, 0.6f + 0.12f * std::fabs(b.turn));
-  const Vector2 vdir = v > 0.05f ? Vector2{b.vel.x / v, b.vel.y / v} : fwd;
+  // (coming to a stop he finishes his step the way he was going)
+  if (v > 0.05f) s.way = Vector2{b.vel.x / v, b.vel.y / v};
+  else if (started) s.way = fwd;
+  const Vector2 vdir = s.way;
   // How much of a side-step this is: 1 going straight sideways (a shuffle,
   // the feet must not pass each other), 0 going on at an angle to the facing
   // (running while turned a little towards the ball: the legs swing along
@@ -213,8 +225,9 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
   const float d = duty(vf);
   const float stanceLen = 2.0f * step * d;                        // body travel while a foot is down
   const float ahead = lerpf(0.5f, 0.36f, run) * stanceLen;  // a foot lands this far ahead of the body
-  const float back = smooth01((-(vdir.x * fwd.x + vdir.y * fwd.y) - 0.2f) / 0.4f);
-  const float along = smooth01((std::fabs(vdir.x * fwd.x + vdir.y * fwd.y) - 0.2f) / 0.6f);
+  // (a change of way goes over to it: a foot on the ground does not flip)
+  rollTowards(s, fwd, started ? 1.0f : approach(16.0f, dt));
+  const float back = s.back, along = s.along;
 
   const float prevPhase = s.phase;
   s.phase += rate * dt;
@@ -441,6 +454,9 @@ void resume(State& s, const match::Body& b, float scale, int planted, Vector2 at
   s.phase = std::floor(s.phase) + (planted == 0 ? psiP : psiP + 0.5f);
   s.init = true;
   s.stepping = true;
+  const Vector2 fwd{std::cos(b.facing), std::sin(b.facing)};
+  s.way = v > 0.05f ? Vector2{b.vel.x / v, b.vel.y / v} : fwd;
+  rollTowards(s, fwd, 1.0f);
   Foot& p = s.feet[static_cast<size_t>(planted)];
   p = Foot{};
   p.planted = true;

@@ -87,7 +87,7 @@ TEST_CASE("estilos de pênalti: cada um tem a sua corrida — de onde sai, o rit
   const match::PenaltyRun& steps = penaltyRun(PenaltyStyle::ShortSteps);
   // the traditional one: the surest strike, no check, the usual steps
   CHECK(normal.sigma == 1.0f);
-  CHECK(normal.holdAt < 0.0f);
+  CHECK(normal.holdTo < 0.0f);
   CHECK(normal.stepScale == 1.0f);
   for (int k = 0; k < kPenaltyStyleCount; ++k) {
     const match::PenaltyRun& r = penaltyRun(static_cast<PenaltyStyle>(k));
@@ -98,9 +98,9 @@ TEST_CASE("estilos de pênalti: cada um tem a sua corrida — de onde sai, o rit
     CHECK(r.pace > 0.3f && r.pace <= 1.0f);
     CHECK(r.keeperRead > 0.0f);
     CHECK(r.stepScale > 0.4f && r.stepScale <= 1.0f);
-    if (r.holdAt > 0.0f) {
+    if (r.holdTo > 0.0f) {
       // a check: shorter than a stride and a half out, then on to the ball
-      CHECK(r.holdAt < 2.0f);
+      CHECK(r.holdTo < 2.0f);
       CHECK(r.holdTime > 0.1f);
       CHECK(r.holdPace < r.pace);
       CHECK(r.afterPace > r.holdPace);
@@ -113,8 +113,8 @@ TEST_CASE("estilos de pênalti: cada um tem a sua corrida — de onde sai, o rit
   CHECK(longRun.power > 1.0f);
   // the stutter all but stops and the aim can still change; the pause is a
   // shorter check, the aim fixed, and the keeper bites less on it
-  CHECK(stutter.holdAt > 0.0f && stutter.reAim);
-  CHECK(pause.holdAt > 0.0f && !pause.reAim);
+  CHECK(stutter.holdTo > 0.0f && stutter.reAim);
+  CHECK(pause.holdTo > 0.0f && !pause.reAim);
   CHECK(pause.holdTime < stutter.holdTime);
   CHECK(pause.holdPace > stutter.holdPace);
   CHECK(pause.keeperEarly < stutter.keeperEarly);

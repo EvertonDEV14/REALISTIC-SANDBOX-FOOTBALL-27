@@ -88,6 +88,16 @@ GoalCardInfo goalCardInfo(const Match& m, size_t goal) {
   return c;
 }
 
+Color breathColor(float energy) { return energy > 0.72f ? theme::success : energy > 0.5f ? theme::warning : theme::danger; }
+
+void drawBreathMark(Rectangle bar, const MatchPlayer& p, float alpha, bool fromRight) {
+  const float back = std::clamp(p.reserve, 0.0f, 1.0f);
+  if (back > 0.985f) return;  // (all of it still there)
+  const float x = fromRight ? bar.x + bar.width * (1.0f - back) : bar.x + bar.width * back;
+  const float w = std::max(2.0f, 0.24f * bar.height), over = 0.25f * bar.height;
+  draw::rounded({x - 0.5f * w, bar.y - over, w, bar.height + 2.0f * over}, 0.5f * w, alphaOf(Color{255, 255, 255, 190}, alpha));
+}
+
 ContactText freeKickContactText(Vector2 c, bool rightFooted) {
   ContactText t;
   bool top = c.y > 0.3f, bottom = c.y < -0.3f, right = c.x > 0.3f, left = c.x < -0.3f;
@@ -400,9 +410,9 @@ void MatchHud::drawPlayerPanel(const Match& m, int i, bool right, float power, c
   Rectangle bar{right ? tx : tx + 60 * s, panel.y + 52 * s, tw - 64 * s, 9 * s};
   draw::rounded(bar, 4 * s, alphaOf(Color{255, 255, 255, 28}, a));
   float e = std::clamp(mp.energy, 0.0f, 1.0f);
-  Color ec = e > 0.6f ? theme::success : e > 0.35f ? theme::warning : theme::danger;
   Rectangle fill{right ? bar.x + bar.width * (1.0f - e) : bar.x, bar.y, bar.width * e, bar.height};
-  draw::rounded(fill, 4 * s, alphaOf(ec, a));
+  draw::rounded(fill, 4 * s, alphaOf(breathColor(e), a));
+  drawBreathMark(bar, mp, a, right);
   // kick power bar (above the panel)
   if (power > 0.0f) {
     Rectangle pb{panel.x, panel.y - 30 * s, panel.width, 22 * s};
@@ -851,7 +861,7 @@ void MatchHud::draw(const Match& m, const controls::HumanController& hc, const c
     // the check of the run-up (the stutter, the pause): a side held as the
     // taker stops sends the keeper early
     const match::PenaltyRun& run = match::penaltyRun(m.restart.runOrder.penStyle);
-    bool stutter = m.restart.stage == match::PrepStage::RunUp && run.holdAt > 0.0f && run.keeperEarly > 0.0f &&
+    bool stutter = m.restart.stage == match::PrepStage::RunUp && run.holdTo > 0.0f && run.keeperEarly > 0.0f &&
                    m.restart.stutter >= 0.0f;
     if (!shooting && stutter)
       hint = std::string(match::penaltyStyleLabel(m.restart.runOrder.penStyle)) +

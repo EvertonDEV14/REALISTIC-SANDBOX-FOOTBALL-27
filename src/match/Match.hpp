@@ -200,6 +200,7 @@ struct Official {
   Vector2 target{0.0f, 0.0f};
   float flagUp = 0.0f;   // assistant flag raised (seconds left)
   float topSpeed = 7.0f;
+  float bend = 0.0f;     // how far his way is bent round somebody (rad; traffic::bend)
 };
 
 // Team-wide AI memory.
@@ -505,10 +506,13 @@ class Match {
   void updateClock();
   void applyCommand(int i, const PlayerCommand& c);
   void movePlayer(int i, const PlayerCommand& c);
+  Vector2 wantedVel(int i, const PlayerCommand& c) const;
+  float turnRate(int i, float speed) const;
   // What the studs hold on this pitch (motion::Limits): less when it is wet.
   float grip() const { return cfg_.wetPitch ? motion::kWetGrip : 1.0f; }
   void updateActions(int i);
   void updateBall();
+  void dribble(int i, const Body& b, BallState& s) const;
   void stepBallPhysics();  // gravity, bounces, posts, net, boards (with their events)
   void ballInteractions();
   bool tryKickContact(int i);
@@ -517,6 +521,8 @@ class Match {
   void collectOrDeflect();
   void bodyBlocks();
   void tackleContacts(int i);
+  void shoulderDuels();
+  void catchBreath();
   void playerCollisions();
   void giveBall(int i, bool cleanControl);
   void touch(int i, TouchKind how);
@@ -557,13 +563,20 @@ class Match {
   // MatchRules.cpp
   void checkGoalAndOut();
   void onGoal(int scoringEnd);
-  void callFoul(int offender, int victim, float severity, bool inBox, Vector2 where);
+  // (`down`: he goes down however slight the contact was: the staged ones)
+  void callFoul(int offender, int victim, float severity, bool down, Vector2 where);
   // The contact of `by` on `victim`, `height` up the victim's body (0 the
   // feet .. 1 the shoulders): the change of velocity it gives him (Body::
   // hitPush), from the way and the speed they met at (`closing`, m/s; < 0:
   // from their velocities now), their masses and how firmly he stands;
   // `force` (m/s) is what the challenge itself carries (a reckless one more).
   void knock(int victim, int by, float height, float force, float closing = -1.0f);
+  // What the contact he has just been given (knock) does to a player on his
+  // feet: hard enough against his footing he goes down (true), otherwise he
+  // is knocked off his stride and stays up (stagger). `ease`: how much
+  // harder (> 1) or easier than from any contact he goes down; `moved`: his
+  // velocity has the push in it already; `duration`: of the fall, at least.
+  bool takeContact(int i, float ease = 1.0f, bool moved = false, float duration = 0.9f);
   void giveCard(int player, int kind);
   void checkOffsideOnTouch(int i);
   void armOffside(int passer);

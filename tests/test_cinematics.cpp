@@ -236,10 +236,11 @@ bool onScreen(const Rig& r, Vector3 at) {
 // brought down there by the team-1 player nearest it, two of whose
 // teammates stand between them and the goal (he is not the last man).
 // Severity 0.5: no card. Team 0's free kick (a penalty inside the box).
+// `down` false: he goes down only if the contact is too much for him.
 struct FoulGiven {
   int offender = -1, victim = -1;
 };
-FoulGiven foulAt(Match& m, float out, float side, float severity = 0.5f) {
+FoulGiven foulAt(Match& m, float out, float side, float severity = 0.5f, bool down = true) {
   const float end = static_cast<float>(m.attackDir(0));
   const Vector2 at{end * (kHalfLength - out), side};
   auto nearest = [&](int team, int skip) {
@@ -273,7 +274,7 @@ FoulGiven foulAt(Match& m, float out, float side, float severity = 0.5f) {
     p.body.vel = Vector2{0.0f, 0.0f};
     ++placed;
   }
-  MatchAccess::foul(m, f.offender, f.victim, severity);
+  MatchAccess::foul(m, f.offender, f.victim, severity, down);
   return f;
 }
 
@@ -1737,6 +1738,50 @@ TEST_CASE("cinemáticas: falta perigosa — o derrubado e o árbitro, o cobrador
   // then it is taken
   for (int k = 0; k < 60 * 25 && m.phase() == Phase::Restart; ++k) tick(r);
   CHECK(m.phase() != Phase::Restart);
+}
+
+TEST_CASE("cinemáticas: a falta em quem ficou de pé — ele aparece inteiro entre as barras, e o árbitro chegando") {
+  for (const float away : {8.0f, 25.0f}) {  // the referee near, and far off
+    Rig r(71);
+    runToPlay(r);
+    run(r, 3.0f);
+    Match& m = r.m();
+    REQUIRE(m.phase() == Phase::Play);
+    const float end = static_cast<float>(m.attackDir(0));
+    m.officials[0].body.pos = Vector2{end * (kHalfLength - 21.0f - 0.8f * away), 3.0f + 0.6f * away};
+    m.officials[0].body.vel = Vector2{0.0f, 0.0f};
+    const FoulGiven f = foulAt(m, 21.0f, 3.0f, 0.4f, false);  // not a hard one: he takes it on his feet
+    REQUIRE(f.victim >= 0);
+    const Body& victim = m.players[static_cast<size_t>(f.victim)].body;
+    CHECK(victim.act != Act::Fall);
+    CHECK(match::stagger::now(victim) > 0.0f);  // knocked off his stride
+    deliver(r);
+    REQUIRE(m.phase() == Phase::Restart);
+    tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::FreeKickPrep);
+    REQUIRE(r.cine.view().shot == CineShot::FoulDown);
+    int frames = 0, whole = 0, near = 0, seen = 0, fell = 0;
+    for (int k = 0; k < 60 * 6 && r.cine.scene() == SceneKind::FreeKickPrep && r.cine.view().shot == CineShot::FoulDown; ++k) {
+      const Body& v = r.frame.players[static_cast<size_t>(f.victim)];
+      fell += v.act == Act::Fall;
+      if (r.cine.shotTime() > 0.4f) {
+        ++frames;
+        whole += betweenBars(r, Vector3{v.pos.x, v.height, v.pos.y}) && betweenBars(r, Vector3{v.pos.x, 0.04f, v.pos.y});
+        const Vector2 ref = r.frame.officials[0].pos;
+        if (dist(ref, v.pos) < 12.0f) {
+          ++near;
+          seen += onScreen(r, Vector3{ref.x, 1.7f, ref.y});
+        }
+      }
+      tick(r);
+    }
+    std::printf("  árbitro a %.0f m: ele inteiro em %d de %d quadros; o árbitro por perto na tela em %d de %d\n", away, whole, frames, seen, near);
+    CHECK_EQ(fell, 0);
+    REQUIRE(frames > 60);
+    CHECK_EQ(whole, frames);
+    CHECK_EQ(seen, near);
+    if (away < 12.0f) CHECK(near > 30);
+  }
 }
 
 TEST_CASE("cinemáticas: falta perigosa do time do jogador — os mesmos planos, nenhum deles relâmpago; a câmera da falta entra e a cobrança fica com ele") {

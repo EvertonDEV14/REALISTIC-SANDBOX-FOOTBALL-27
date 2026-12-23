@@ -423,9 +423,10 @@ void Match::updatePrep() {
       // stride held for an instant): how long he has been in it
       if (r.kind == RestartKind::Penalty) {
         const PenaltyRun& run = penaltyRun(r.runOrder.penStyle);
-        if (run.holdAt > 0.0f) {
+        if (run.holdTo > 0.0f) {
+          const float slow = run.holdPace * MatchPlayer::kJog * p.maxSpeed();
           if (r.stutter >= 0.0f) r.stutter += kDt;
-          else if (dist(b.pos, ballGround()) < run.holdAt) r.stutter = 0.0f;
+          else if (dist(b.pos, ballGround()) < run.holdTo + checkLength(run, len(b.vel), slow, p.braking())) r.stutter = 0.0f;
         }
       }
       break;

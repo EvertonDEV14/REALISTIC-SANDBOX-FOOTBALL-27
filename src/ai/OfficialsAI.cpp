@@ -1,12 +1,17 @@
 // Referee (diagonal system, keeps a clear view of play without getting in
 // the way) and the two assistants (following the second-to-last defender).
 #include <algorithm>
+#include <array>
+#include <cmath>
 
 #include "ai/AiCommon.hpp"
+#include "match/Traffic.hpp"
 
 namespace rsf::match {
 
 namespace {
+
+constexpr float kStepAside = 4.0f;  // m/s
 
 // `shuffle`: an assistant on the touchline, who side-steps along it square
 // to the play for longer than the referee does. `toPlayer`: the player the
@@ -30,13 +35,34 @@ void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool sh
   float want = l < 0.4f ? 0.0f : std::min(o.topSpeed, l * (straight ? 1.8f : 1.2f));
   if (l > 15.0f) want = o.topSpeed;
   else if (l < 6.0f && !straight) want = std::min(want, 4.0f);
-  Vector2 dv = l > 0.01f ? Vector2{d.x / l * want - b.vel.x, d.y / l * want - b.vel.y} : Vector2{-b.vel.x, -b.vel.y};
   Vector2 desired = l > 0.01f ? Vector2{d.x / l * want, d.y / l * want} : Vector2{0.0f, 0.0f};
+  if (!straight && !standGround) {
+    // round whoever is on his way there (as the players do: traffic::steer)
+    std::array<traffic::Walker, 32> others;
+    size_t n = 0;
+    for (const MatchPlayer& p : m.players)
+      if ((p.active || p.leaving) && n < others.size()) others[n++] = traffic::Walker{p.body.pos, p.body.vel};
+    o.bend = traffic::ease(o.bend, traffic::bend(b.pos, desired, std::span<const traffic::Walker>(others.data(), n), o.bend), dt);
+    const float c = std::cos(o.bend), sn = std::sin(o.bend);
+    desired = Vector2{desired.x * c - desired.y * sn, desired.x * sn + desired.y * c};
+  } else {
+    o.bend = 0.0f;
+  }
+  Vector2 dv{desired.x - b.vel.x, desired.y - b.vel.y};
   float acc = (straight ? 6.5f : 5.0f) * dt;
   float dl = len(dv);
   if (dl > acc) dv = Vector2{dv.x / dl * acc, dv.y / dl * acc};
   b.vel = Vector2{b.vel.x + dv.x, b.vel.y + dv.y};
   b.pos = Vector2{b.pos.x + b.vel.x * dt, b.pos.y + b.vel.y * dt};
+  // ... and somebody who comes at him all the same: he steps out of the way
+  for (const MatchPlayer& p : m.players) {
+    if (!p.active || standGround || straight) continue;
+    const Vector2 away{b.pos.x - p.body.pos.x, b.pos.y - p.body.pos.y};
+    const float gap = len(away);
+    if (gap >= 2.0f * kPlayerRadius || gap < 1e-4f) continue;
+    const float step = std::min(2.0f * kPlayerRadius - gap, kStepAside * dt);
+    b.pos = Vector2{b.pos.x + away.x / gap * step, b.pos.y + away.y / gap * step};
+  }
   float sp = len(b.vel);
   b.stride += sp * dt / (1.05f + 0.10f * sp);
   // Watching the ball: square to it while walking or side-stepping, turned

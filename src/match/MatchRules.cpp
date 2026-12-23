@@ -111,7 +111,7 @@ void Match::onGoal(int end) {
   startGoalCeremony(scoring, g.ownGoal ? -1 : g.scorer, g.assist, end);
 }
 
-void Match::callFoul(int offender, int victim, float severity, bool, Vector2 where) {
+void Match::callFoul(int offender, int victim, float severity, bool down, Vector2 where) {
   if (phase_ != Phase::Play) return;
   int offTeam = teamOf(offender);
   int vicTeam = other(offTeam);
@@ -121,10 +121,14 @@ void Match::callFoul(int offender, int victim, float severity, bool, Vector2 whe
   const bool penalty = inPenaltyArea(where, -attackDir(offTeam));
   emit(EventType::Foul, offTeam, offender, severity, victim, penalty ? 1 : 0);
   MatchPlayer& v = players[victim];
-  // the contact that brought him down (the challenge gave its own; if not,
-  // the offender at his hips) and the momentum it gives him
-  if (v.body.hitAge > 0.05f) knock(victim, offender, 0.35f, 0.4f + 0.8f * severity);
-  fall::start(v.body, 0.9f + 0.6f * severity);
+  // the contact he was fouled with: the challenge gave its own, and by it he
+  // went down or stumbled on (takeContact); if not, the offender at his hips
+  const float length = 0.9f + 0.6f * severity;
+  if (v.body.hitAge > 0.05f) {
+    knock(victim, offender, 0.35f, 0.4f + 0.8f * severity);
+    if (!down) takeContact(victim, stagger::kFoulFooting, false, length);
+  }
+  if (down && v.body.act != Act::Fall) fall::start(v.body, length);
   v.kickPending = false;
   // a keeper fouled with the ball in his hands keeps it
   if (owner == victim && !v.body.holdingBall) owner = -1;
@@ -597,7 +601,7 @@ void Match::continueAfterBreak() {
   playOnUntil_ = 0.0f;
   extendedPenalty_ = false;
   for (auto& t : teams) t.attackDir = -t.attackDir;
-  for (auto& p : players) p.energy = std::min(1.0f, p.energy + 0.18f);
+  for (auto& p : players) p.halfTime();
   clockRunning_ = false;
   setupKickoff(other(firstHalfKickoff_), true);
 }

@@ -145,6 +145,7 @@ struct RunUp {
   float runTime = 0.0f;        // from the start of the run-up to the strike
   float slowest = 99.0f;       // the taker's lowest speed 1.2-2.2 m from the ball
   float slowestNear = 99.0f;   //   and in the last 2.2 m (up to the strike)
+  float slowestAt = 99.0f;     //   how far from the ball that was
   float takerFromSpot = 99.0f; // at the strike
   float stutter = -1.0f;       // how long the stop had lasted at the strike
   bool atMarkWhenReady = false;
@@ -190,7 +191,7 @@ RunUp runPenalty(PenaltyScreen& s, PenaltyStyle style, float targetZ, const std:
       const MatchPlayer& tk = m.players[static_cast<size_t>(rs.taker)];
       float d = dist(tk.body.pos, m.ballGround());
       if (d > 1.2f && d < 2.2f) r.slowest = std::min(r.slowest, len(tk.body.vel));
-      if (d < 2.2f) r.slowestNear = std::min(r.slowestNear, len(tk.body.vel));
+      if (d < 2.2f && len(tk.body.vel) < r.slowestNear) r.slowestNear = len(tk.body.vel), r.slowestAt = d;
       r.minStepScale = std::min(r.minStepScale, tk.body.stepScale);
       r.maxStepScale = std::max(r.maxStepScale, tk.body.stepScale);
       r.stutter = rs.stutter;
@@ -264,6 +265,32 @@ TEST_CASE("pênalti: corrida de cada estilo — da marca, a rápida mais curta, 
   CHECK(stutter.slowest < 0.8f);
   CHECK(stutter.stutter >= kPenaltyStutter);
   CHECK(normal.slowest > 2.0f);
+}
+
+// The check begins where the taker's own pace and legs ask for it: a quick
+// one does not run on into the ball, a slow one does not stop short of it.
+TEST_CASE("pênalti: a paradinha e a pausa deixam o cobrador à mesma distância da bola, seja ele rápido ou lento") {
+  for (const PenaltyStyle style : {PenaltyStyle::Stutter, PenaltyStyle::Pause}) {
+    const PenaltyRun& run = penaltyRun(style);
+    for (const float topSpeed : {7.0f, 8.2f, 9.6f}) {
+      PenaltyScreen s(61, -1);
+      float left = -1.0f;  // how far from the ball the check left him
+      const RunUp r = runPenalty(s, style, 2.5f, [&](Match& m) {
+        const RestartState& rs = m.restart;
+        if (m.phase() != Phase::Restart || rs.taker < 0) return;
+        MatchPlayer& tk = m.players[static_cast<size_t>(rs.taker)];
+        tk.topSpeed = topSpeed;
+        if (rs.stutter >= 0.0f && rs.stutter < run.holdTime) left = dist(tk.body.pos, m.ballGround());
+      });
+      REQUIRE(r.struck);
+      std::printf("    %s, velocidade máxima %.1f m/s: menor velocidade %.2f m/s a %.2f m; a parada o deixa a %.2f m da bola\n",
+                  penaltyStyleLabel(style), topSpeed, r.slowestNear, r.slowestAt, left);
+      CHECK(std::fabs(left - run.holdTo) < 0.09f);
+      if (style == PenaltyStyle::Stutter) CHECK(r.slowestNear < 0.4f);
+      else CHECK(r.slowestNear > 0.5f);  // (he slows, he does not stop)
+      CHECK(r.takerFromSpot < 1.0f);
+    }
+  }
 }
 
 TEST_CASE("pênalti: na paradinha o goleiro da CPU às vezes cai antes, e o cobrador frio bate no outro canto") {

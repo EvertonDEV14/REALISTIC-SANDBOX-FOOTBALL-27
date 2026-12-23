@@ -23,12 +23,13 @@ struct MatchAccess {
     m.startRestart(RestartKind::FreeKick, team, spot);
   }
   // A foul by `offender` on `victim` where the victim is, with the ball loose
-  // (no advantage): the referee's decision as in play (severity > 0.74 a
-  // yellow, > 1.18 a red; the free kick or the penalty).
-  static void foul(Match& m, int offender, int victim, float severity) {
+  // (no advantage): he goes down (`down` false: or not, by the contact), and
+  // the referee's decision as in play (severity > 0.74 a yellow, > 1.18 a
+  // red; the free kick or the penalty).
+  static void foul(Match& m, int offender, int victim, float severity, bool down = true) {
     m.owner = -1;
     m.lastTeam = m.teamOf(offender);
-    m.callFoul(offender, victim, severity, false, m.players[static_cast<size_t>(victim)].body.pos);
+    m.callFoul(offender, victim, severity, down, m.players[static_cast<size_t>(victim)].body.pos);
   }
   // The same foul made by a standing tackle: `offender` lunges at `victim`
   // (the tackle's motion, already resolved: the foul is its contact, it
@@ -52,6 +53,9 @@ struct MatchAccess {
   static void knock(Match& m, int victim, int by, float height, float force, float closing = -1.0f) {
     m.knock(victim, by, height, force, closing);
   }
+  // ... and what it does to him (Match::takeContact): down (true), or
+  // knocked off his stride and up.
+  static bool takeContact(Match& m, int i, float ease = 1.0f, bool moved = false) { return m.takeContact(i, ease, moved); }
   static void setScore(Match& m, int home, int away) {
     m.teams[0].score = home;
     m.teams[1].score = away;

@@ -576,7 +576,7 @@ PlayerCommand restartPrepCommand(const Match& m) {
         // pause, the last stride held for an instant; then on to the ball
         const PenaltyRun& run = penaltyRun(r.runOrder.penStyle);
         pace = run.pace;
-        if (run.holdAt > 0.0f) {
+        if (run.holdTo > 0.0f) {
           if (r.stutter >= 0.0f && r.stutter < run.holdTime) pace = run.holdPace;
           else if (r.stutter >= run.holdTime) pace = run.afterPace;
           canKick = r.stutter >= run.holdTime;

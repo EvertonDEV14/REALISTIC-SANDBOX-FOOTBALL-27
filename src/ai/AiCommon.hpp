@@ -16,9 +16,10 @@ inline void moveTo(PlayerCommand& c, const MatchPlayer& p, Vector2 target, float
     return;
   }
   Vector2 dir{d.x / l, d.y / l};
-  // slow down when arriving (jog speed is 64% of the top speed)
-  const float top = std::max(1.0f, p.maxSpeed()), jog = 0.64f * top;
-  const bool run = urgency > 0.55f && l > 4.5f - 3.0f * (urgency - 0.55f);
+  // slow down when arriving
+  const float top = std::max(1.0f, p.maxSpeed()), jog = MatchPlayer::kJog * top;
+  // (short of breath he only sprints for what matters more)
+  const bool run = urgency > 0.55f + 0.125f * (1.0f - p.energy) && l > 4.5f - 3.0f * (urgency - 0.55f);
   float v = run ? top : jog * std::min(1.0f, l / 3.0f);
   if (run && !through) v = std::min(v, std::max(jog, p.arriveSpeed(l)));
   if (!run && l < 6.0f) v = std::min(v, std::max(0.25f * jog, std::sqrt(2.0f * 4.0f * l)));

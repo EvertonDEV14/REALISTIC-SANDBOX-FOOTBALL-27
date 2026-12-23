@@ -138,7 +138,9 @@ inline constexpr float kLeaveSpeed = 4.2f;              // the player going off 
 inline constexpr float kLeaveTimeout = 14.0f;           // ... and is off by then in any case
 inline constexpr float kSentOffSpeed = 2.9f;            // a player sent off walks (m/s)
 // The computer's coach replaces a player whose need of a rest reaches this:
-// minutes played / 90 x (1.25 - stamina) + 1.5 x (1 - breath) + 0.15 a yellow card.
-inline constexpr float kCpuSubNeed = 0.45f;
+// what the match has taken from his legs (1 - MatchPlayer::reserve) + 0.1 a
+// yellow card. One much weaker than him only comes on if it is this much more.
+inline constexpr float kCpuSubNeed = 0.28f;
+inline constexpr float kCpuSubSpent = 0.12f;
 
 }  // namespace rsf::match

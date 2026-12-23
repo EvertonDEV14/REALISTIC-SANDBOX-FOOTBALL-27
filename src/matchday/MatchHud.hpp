@@ -48,6 +48,13 @@ struct SubCardInfo {
 };
 SubCardInfo subCardInfo(const match::Match& m, size_t sub);
 
+// The colour of a player's breath (MatchPlayer::energy) on a bar: green while
+// it costs him next to nothing, then the warning, then the danger.
+Color breathColor(float energy);
+// The mark on that bar (left end `bar.x`, or the right one when `fromRight`)
+// for how far a rest still brings the breath back (MatchPlayer::reserve).
+void drawBreathMark(Rectangle bar, const match::MatchPlayer& p, float alpha, bool fromRight = false);
+
 // How a free kick struck at `contact` (the point of the ball the foot meets,
 // as the kicker sees it: x + its right side, y + its top; the unit disk) by
 // a right- or left-footed taker reads on the HUD: where on the ball, what

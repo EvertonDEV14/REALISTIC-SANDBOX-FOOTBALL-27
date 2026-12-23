@@ -235,7 +235,7 @@ TEST_CASE("câmera de escanteio: preparação, cruzamento acompanhado e volta ao
       CHECK_EQ(takerOut, 0);
       // the cross: the ball stays on screen while it is followed, and the main
       // camera comes back once it has been contested or cleared
-      int flightFrames = 0, flightOff = 0;
+      int flightFrames = 0, flightOff = 0, elsewhere = 0;
       float back = -1.0f;
       for (int f = 0; f < 60 * 6; ++f) {
         lab.frame();
@@ -246,6 +246,8 @@ TEST_CASE("câmera de escanteio: preparação, cruzamento acompanhado e volta ao
         } else if (back < 0.0f && lab.director.shot() == CameraShot::Play) {
           back = static_cast<float>(f + 1) / 60.0f;
         }
+        // (the game may bring another corner within these seconds)
+        if (back >= 0.0f && lab.director.shot() == CameraShot::Play && lab.cam.mode() != render::CamMode::Follow) ++elsewhere;
       }
       CHECK(flightFrames > 10);
       CHECK_EQ(flightOff, 0);
@@ -256,7 +258,7 @@ TEST_CASE("câmera de escanteio: preparação, cruzamento acompanhado e volta ao
       CHECK(seq[1] == CameraShot::CornerSetup);
       CHECK(seq[2] == CameraShot::CornerFlight);
       CHECK(seq[3] == CameraShot::Play);
-      CHECK(lab.cam.mode() == render::CamMode::Follow);
+      CHECK_EQ(elsewhere, 0);
       // never a cut: into the corner framing, during it and back to play
       CHECK(lab.maxMove < 2.5f);
       CHECK(lab.maxTurn < 3.0f);

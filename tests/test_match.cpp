@@ -332,11 +332,11 @@ TEST_CASE("chute: o motor prevê quando a bola será tocada (de primeira, conduz
       REQUIRE(m.owner == i);
       StrikeForecast f = followKick(m, type, Vector2{1.0f, 0.0f}, sprint);
       CHECK(f.struck);
-      // (sprinting he has the ball a stride ahead of him, and slowing down
-      // into the kick he may come to it a step later than going on as he went)
-      const float slack = sprint ? kDt : 0.0f;
-      CHECK(f.waited < kDt + slack);
-      CHECK(f.worstNear < 1e-4f + slack);
+      // (sprinting he has the ball a long stride ahead of him: a short
+      // wind-up is over a few steps before he has come to it, and the
+      // forecast knows)
+      CHECK(f.waited < (sprint ? 0.09f : kDt));
+      CHECK(f.worstNear < 1e-4f);
       CHECK(f.lastStep < 1e-4f);
     }
 

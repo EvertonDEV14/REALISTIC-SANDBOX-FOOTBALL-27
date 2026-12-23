@@ -1066,6 +1066,56 @@ void feelAccel(const Body& b, float dt, AnimState& s) {
   s.velKnown = true;
 }
 
+// A contact taken on his feet (stagger): the trunk swings over the legs. A
+// push up on his body carries the chest the way it went; low on the legs it
+// holds them back and the chest goes on the way he was running. The trunk
+// swings back like a spring with little damping (once past upright, slightly):
+// the exact motion of one, whatever the frame rate.
+constexpr float kSwayRate = 6.5f;      // rad/s
+constexpr float kSwayDamping = 0.5f;   // of the critical
+constexpr float kSwayMax = 0.62f;      // rad
+void feelContact(const Body& b, float dt, AnimState& s) {
+  const bool fresh = s.init && b.hitAge < s.contactAge && b.hitAge < 0.12f;
+  s.contactAge = b.hitAge;
+  const bool upright = b.act != Act::Fall && b.act != Act::GetUp && b.act != Act::Slide && b.act != Act::GkDive;
+  if (!upright) {
+    s.sway = s.swayVel = Vector2{0.0f, 0.0f};
+    return;
+  }
+  if (fresh) {
+    const float speed = std::hypot(b.vel.x, b.vel.y);
+    const float high = std::clamp((b.hitHeight - 0.2f) / 0.45f, 0.0f, 1.0f);
+    const float low = std::clamp((0.45f - b.hitHeight) / 0.35f, 0.0f, 1.0f);
+    const float along = speed > 0.1f ? 5.2f * low * b.stumble * std::min(1.0f, speed / 5.5f) / speed : 0.0f;
+    s.swayVel = {s.swayVel.x + 1.35f * high * b.hitPush.x + along * b.vel.x, s.swayVel.y + 1.35f * high * b.hitPush.y + along * b.vel.y};
+  }
+  if (dt <= 0.0f) return;
+  const float wd = kSwayRate * std::sqrt(1.0f - kSwayDamping * kSwayDamping);
+  const float e = std::exp(-kSwayDamping * kSwayRate * dt), c = std::cos(wd * dt), sn = std::sin(wd * dt);
+  auto swing = [&](float& x, float& v) {
+    const float k = (v + kSwayDamping * kSwayRate * x) / wd;
+    const float nx = e * (x * c + k * sn);
+    v = e * (v * c - (kSwayDamping * v + kSwayRate * x) * kSwayRate / wd * sn);
+    x = nx;
+  };
+  swing(s.sway.x, s.swayVel.x);
+  swing(s.sway.y, s.swayVel.y);
+  const float far = std::hypot(s.sway.x, s.sway.y);
+  if (far > kSwayMax) s.sway = {s.sway.x * kSwayMax / far, s.sway.y * kSwayMax / far};
+}
+
+// His own way of moving, from the figure's seed: nobody runs quite like
+// another. Small differences in how hard the arms swing, how bent they are
+// and how far out the elbows go, how much the trunk leans and turns, how
+// wide apart the feet come down.
+struct Manner {
+  float swing, elbow, out, lean, twist, width, chin;
+};
+Manner mannerOf(uint32_t seed) {
+  auto r = [&](uint32_t k) { return 2.0f * gfx::hash01(seed * 2654435761u + 97u * k) - 1.0f; };
+  return {1.0f + 0.2f * r(1), 0.24f * r(2), 0.055f * r(3), 0.035f * r(4), 1.0f + 0.28f * r(5), 0.011f * r(6), 0.03f * r(7)};
+}
+
 // Walking, running, turning and standing. The feet come from the gait
 // (planted in the world while on the ground); the legs are solved to them
 // and the trunk and arms move with the stride.
@@ -1086,15 +1136,24 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   const float aAhead = s.accel.x * fwd.x + s.accel.y * fwd.y, aLeft = s.accel.x * fwd.y - s.accel.y * fwd.x;
   const float leanAhead = std::atan(aAhead / 9.81f), leanLeft = std::atan(aLeft / 9.81f);
   const float drive = std::max(0.0f, leanAhead), brake = std::max(0.0f, -leanAhead);
+  // Off his stride after a contact (feelContact): how far the chest is ahead
+  // of the legs and to his left, and how much of his balance it takes.
+  const float swayAhead = s.sway.x * fwd.x + s.sway.y * fwd.y, swayLeft = s.sway.x * fwd.y - s.sway.y * fwd.x;
+  const float shaken = std::clamp(std::hypot(s.sway.x, s.sway.y) / 0.35f, 0.0f, 1.0f);
+  // Shoulder to shoulder with an opponent (Body::jostle), out of breath.
+  const float leaning = std::clamp(std::fabs(b.jostle) / 0.085f, 0.0f, 1.0f);
+  const float spent = std::clamp(b.tired, 0.0f, 1.0f);
+  const Manner own = mannerOf(st.seed);
   gait::Options opt;
-  opt.accel = s.accel;
-  opt.width = 0.07f * keeper;
+  // (the feet go after the chest, to get under it again)
+  opt.accel = {s.accel.x - 5.5f * s.sway.x, s.accel.y - 5.5f * s.sway.y};
+  opt.width = 0.07f * keeper + 0.04f * shaken + 0.03f * leaning + own.width;
   // (a hard brake or cut is made with the hips low, and so is a quick turn:
   // the knees bent, the legs free to go round)
   opt.crouch = 0.13f * keeper + (b.hasBall ? 0.02f : 0.0f) + 0.07f * brake + 0.05f * std::fabs(leanLeft) +
-               0.035f * std::clamp((s.turning - 1.5f) / 5.0f, 0.0f, 1.0f);
+               0.035f * std::clamp((s.turning - 1.5f) / 5.0f, 0.0f, 1.0f) + 0.06f * shaken + 0.03f * leaning;
   opt.sink = 0.03f * std::clamp(0.4f + 0.6f * b.mass / 75.0f, 0.8f, 1.25f);
-  opt.stepScale = (b.hasBall ? 0.88f : 1.0f) * std::clamp(b.stepScale, 0.4f, 1.0f);
+  opt.stepScale = (b.hasBall ? 0.88f : 1.0f) * std::clamp(b.stepScale, 0.4f, 1.0f) * (1.0f - 0.22f * shaken);
   gait::Plan g = gait::update(s.gait, b, hs, dt, opt);
   s.plan = g;
   float run = g.run;
@@ -1124,34 +1183,72 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   // curled over the hips), the shoulders turning against the hips, the head
   // held up, looking ahead and level.
   a.body.x = 0.55f * drive - 0.34f * brake;
-  a.spine.x = 0.03f + 0.016f * speed * std::max(cf, 0.0f) + 0.22f * drive + 0.16f * brake;
-  a.spine.y = 0.26f * swing * (0.6f + 0.4f * run);
+  a.spine.x = 0.03f + 0.016f * speed * std::max(cf, 0.0f) + 0.22f * drive + 0.16f * brake + (own.lean + 0.07f * spent) * moving;
+  a.spine.y = 0.26f * swing * (0.6f + 0.4f * run) * own.twist;
   a.body.z = 0.66f * leanLeft;
   a.spine.z = 0.22f * a.body.z;  // (+ to his right: the chest a little less into the turn)
-  a.head.x = -0.45f * a.spine.x - 0.7f * a.body.x;
+  a.head.x = -0.45f * a.spine.x - 0.7f * a.body.x + own.chin + 0.07f * spent;
   a.head.y = -0.6f * (a.spine.y + a.pelvis.y);
   a.head.z = 0.5f * a.body.z;
   // Arms swing against the legs, bent more and swung harder when running,
   // held a little away from the body for balance.
-  float armAmp = std::min(1.0f, 0.3f + 0.42f * run + 0.05f * speed) * moving;
+  // (short of breath they hang lower and swing less)
+  float armAmp = std::min(1.0f, 0.3f + 0.42f * run + 0.05f * speed) * moving * own.swing * (1.0f - 0.18f * spent);
   a.shL.x = 0.05f + 0.08f * run - armAmp * swing;
   a.shR.x = 0.05f + 0.08f * run + armAmp * swing;
-  a.shL.z = a.shR.z = 0.10f + 0.05f * run + 0.06f * std::clamp(speed / 8.0f, 0.0f, 1.0f);
-  a.elL = 0.22f + 1.15f * run + 0.35f * run * std::max(0.0f, -swing);
-  a.elR = 0.22f + 1.15f * run + 0.35f * run * std::max(0.0f, swing);
+  a.shL.z = a.shR.z = 0.10f + 0.05f * run + 0.06f * std::clamp(speed / 8.0f, 0.0f, 1.0f) + own.out * run;
+  const float bent = 0.22f + (1.15f + own.elbow - 0.3f * spent) * run;
+  a.elL = bent + 0.35f * run * std::max(0.0f, -swing);
+  a.elR = bent + 0.35f * run * std::max(0.0f, swing);
   // braking and cutting the arms go out for the balance, the one outside the
   // turn the most
   const float poise = std::clamp((std::hypot(aAhead < 0.0f ? aAhead : 0.0f, aLeft) - 1.5f) / 6.0f, 0.0f, 1.0f);
   const float outer = std::clamp(aLeft / 6.0f, -1.0f, 1.0f);  // + the right arm
   a.shL.z += poise * (0.24f + 0.24f * std::max(0.0f, -outer));
   a.shR.z += poise * (0.24f + 0.24f * std::max(0.0f, outer));
-  // Standing: breathing and the weight going from one foot to the other.
+  // Off his stride: the chest over the legs the way the contact sent it, the
+  // head held back up, the arms thrown out for the balance (more on the side
+  // he goes to, and ahead of him pitching forward).
+  if (shaken > 0.0f) {
+    a.body.x += 0.42f * swayAhead;
+    a.spine.x += 0.62f * swayAhead;
+    a.head.x -= 0.62f * swayAhead;
+    a.body.z += 0.42f * swayLeft;
+    a.spine.z -= 0.5f * swayLeft;
+    a.head.z += 0.6f * swayLeft;
+    const float ahead = std::clamp(swayAhead / 0.35f, 0.0f, 1.0f), toLeft = std::clamp(swayLeft / 0.35f, -1.0f, 1.0f);
+    a.shL.z += shaken * (0.5f + 0.4f * std::max(0.0f, toLeft));
+    a.shR.z += shaken * (0.5f + 0.4f * std::max(0.0f, -toLeft));
+    a.shL.x += 0.45f * ahead;
+    a.shR.x += 0.45f * ahead;
+    a.elL += (0.45f - a.elL) * 0.6f * shaken;
+    a.elR += (0.45f - a.elR) * 0.6f * shaken;
+  }
+  // Shoulder to shoulder: the trunk against the other's, the near arm bent
+  // between the two of them, the far one out for the balance.
+  if (leaning > 0.0f) {
+    const bool left = b.jostle > 0.0f;
+    a.body.z += b.jostle;
+    a.head.z += 0.6f * b.jostle;
+    Vector3 &nearArm = left ? a.shL : a.shR, &farArm = left ? a.shR : a.shL;
+    float& nearElbow = left ? a.elL : a.elR;
+    nearArm.x += (0.35f - nearArm.x) * 0.75f * leaning;
+    nearArm.z += (0.16f - nearArm.z) * 0.75f * leaning;
+    nearElbow += (1.75f - nearElbow) * 0.75f * leaning;
+    farArm.z += 0.38f * leaning;
+  }
+  // Standing: breathing (harder and quicker short of breath) and the weight
+  // going from one foot to the other.
   float idle = 1.0f - moving;
+  s.breath += dt * 3.1f * spent;
+  const float br = std::sin(time * 1.7f + s.idlePhase + s.breath);
+  if (idle > 0.0f || spent > 0.0f) {
+    a.spine.x += (0.02f * idle + 0.045f * spent * (0.35f + 0.65f * idle)) * br;
+    a.shL.z += (0.03f + 0.035f * spent) * br * idle;
+    a.shR.z += (0.03f + 0.035f * spent) * br * idle;
+  }
   if (idle > 0.0f) {
-    float br = std::sin(time * 1.7f + s.idlePhase);
-    a.spine.x += 0.02f * br * idle;
-    a.shL.z += 0.03f * br * idle;
-    a.shR.z += 0.03f * br * idle;
+    a.spine.x += 0.06f * spent * idle;
     float shift = std::sin(time * 0.6f + s.idlePhase * 1.7f) * idle;
     a.pelvis.z += 0.03f * shift;
     a.offset.x += 0.012f * shift;
@@ -2525,10 +2622,23 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
       kneel.head = {0.5f, 0.0f, 0.0f};
       kneel.shL = kneel.shR = {2.3f, 0.0f, 1.0f};
       kneel.elL = kneel.elR = 2.3f;
-      lyingFaceDown(lie);
+      // flat out: the belly and the legs down on the grass, the forehead
+      // buried in the arms folded round the head (elbows and forearms on it)
+      lie.body = {1.54f, 0.0f, 0.0f};
+      lie.offset = {0.0f, -0.852f, -0.25f};
       lie.pelvis = {0.0f, 0.0f, 0.0f};
       lie.spine = {0.0f, 0.0f, 0.0f};
+      lie.head = {-0.2f, 0.0f, 0.0f};
+      lie.shL = {2.51f, 1.76f, -0.46f};
+      lie.elL = 1.99f;
+      lie.shR = {2.53f, 1.67f, -0.41f};
+      lie.elR = 1.80f;
+      lie.hipL = {0.11f, 0.0f, 0.13f};
+      lie.hipR = {0.11f, 0.0f, 0.09f};
+      lie.knL = lie.knR = 0.13f;
+      lie.anL = lie.anR = 1.0f;
       lie.arL = lie.arR = 0.0f;
+      lie.clamp = 0.0f;
       lie.ik = 0.0f;
       float down = smooth01(keys(t, {{0.0f, 0.0f}, {0.10f, 0.0f}, {0.24f, 1.0f}, {0.60f, 1.0f}, {0.74f, 0.0f}, {1.0f, 0.0f}}));
       a = blend(kneel, lie, down);
@@ -2629,6 +2739,23 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
       a.ik = 1.0f;
       mixSolvedLegs(b, st.heightScale, a);
       return std::clamp(sec / 0.4f, 0.0f, 1.0f);
+    }
+    case Gesture::Winded: {
+      // bent over, the hands on the knees (gestureHands), the legs nearly
+      // straight, the head hanging, the back going up and down as he breathes
+      const float up = std::sin(sec * 2.0f * PI * 0.75f);
+      a.offset.y -= 0.10f;
+      a.offset.z -= 0.13f;
+      a.pelvis = {a.pelvis.x + 0.62f, 0.0f, 0.0f};
+      a.spine = {0.46f - 0.045f * up, 0.0f, 0.0f};
+      a.head = {-0.30f + 0.05f * up, 0.0f, 0.0f};
+      a.shL = a.shR = {0.95f, 0.0f, 0.2f};
+      a.elL = a.elR = 0.4f;
+      a.clamp = 0.0f;
+      a.ik = 1.0f;
+      mixSolvedLegs(b, st.heightScale, a);
+      const float left = b.actDur - sec;
+      return std::clamp(std::min(sec / 0.55f, left / 0.45f), 0.0f, 1.0f);
     }
     case Gesture::PhotoKneel: {
       // the front row of the photo: down on one knee (the right one; the left
@@ -3261,6 +3388,13 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, float build, float 
       h.target[1] = at(kShinR, Vector3{0.0f, 0.03f, 0.1f});
       h.pole[0] = {1.0f, 0.0f, -0.4f};
       h.pole[1] = {-1.0f, 0.0f, -0.4f};
+      break;
+    case Gesture::Winded:  // on the thighs, just above the knees, the elbows out
+      h.on = {true, true};
+      h.target[0] = at(kThighL, Vector3{0.0f, -0.33f, 0.095f});
+      h.target[1] = at(kThighR, Vector3{0.0f, -0.33f, 0.095f});
+      h.pole[0] = {1.0f, 0.1f, -0.5f};
+      h.pole[1] = {-1.0f, 0.1f, -0.5f};
       break;
     case Gesture::PhotoKneel: {
       // one on the raised knee, the other on the thigh he kneels on
@@ -3966,6 +4100,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   if ((b.act == Act::Kick || b.act == Act::Header) && swingPhase(b) <= 0.0f) shown = Act::None;
   // (whatever he is doing: he goes on from it into his run)
   feelAccel(b, dt, s);
+  feelContact(b, dt, s);
   bool first = !s.init;
   if (first) {
     s.init = true;

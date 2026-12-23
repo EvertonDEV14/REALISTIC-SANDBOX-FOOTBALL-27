@@ -1182,7 +1182,7 @@ void CinematicDirector::updateGoal(Match& m, const render::SceneFrame& live) {
       // where nobody stands in front of him
       const Vector2 K = live.players[static_cast<size_t>(c.keeper)].pos;
       const Vector2 out{-static_cast<float>(c.end), 0.0f};  // from the goal into the pitch
-      if (shotT_ <= dt_ + 1e-4f) {
+      if (cut_) {
         int fewest = 1 << 20;
         orbit0_ = 0.0f;
         for (float ang : {0.35f, -0.35f, 0.7f, -0.7f, 0.0f, 1.0f, -1.0f}) {
@@ -1213,16 +1213,21 @@ void CinematicDirector::updateGoal(Match& m, const render::SceneFrame& live) {
     }
     case CineShot::GoalTeammates: {
       // round the group, the crowd behind them; turned as little as needed
-      // for nobody else (an opponent, the referee) to stand before the lens
-      constexpr float kRound = 6.5f, kTurn = 10.0f * DEG2RAD;
-      if (shotT_ <= dt_ + 1e-4f) {
+      // for nobody else (an opponent, the referee) to stand before the lens,
+      // nor for a teammate still on his way to him to run past it
+      constexpr float kRound = 6.5f, kTurn = 10.0f * DEG2RAD, kPast = 2.9f;
+      if (cut_) {
         orbitDir_ = spot.y >= 0.0f ? -1.0f : 1.0f;
         std::array<Vector2, render::kScenePlayers + render::kSceneOfficials> others;
-        size_t n = 0;
+        std::array<Vector2, render::kScenePlayers> coming;
+        size_t n = 0, comers = 0;
         for (int i = 0; i < render::kScenePlayers; ++i) {
-          bool with = i == s;
+          if (i == s || !live.active[static_cast<size_t>(i)]) continue;
+          const Vector2 q = live.players[static_cast<size_t>(i)].pos;
+          bool with = false;
           for (int k = 0; k < c.mateCount; ++k) with = with || c.mates[k] == i;
-          if (!with && live.active[static_cast<size_t>(i)]) others[n++] = live.players[static_cast<size_t>(i)].pos;
+          if (!with) others[n++] = q;
+          else if (match::dist(q, S) > kRound - kPast) coming[comers++] = q;
         }
         if (live.officialsVisible)
           for (const Body& o : live.officials) others[n++] = o.pos;
@@ -1230,9 +1235,11 @@ void CinematicDirector::updateGoal(Match& m, const render::SceneFrame& live) {
         for (float off : {0.0f, 0.35f, -0.35f, 0.7f, -0.7f, 1.05f, -1.05f}) {
           const float a = match::angleOf(Vector2{-spot.x, -spot.y}) + off;
           int b = 0;
-          for (float t : {0.0f, 0.5f, 1.0f})
-            b += matchday::blockers(insideBoards(add(S, mul(match::fromAngle(a + orbitDir_ * kTurn * kMatesShot * t), kRound))), S,
-                                    std::span<const Vector2>(others.data(), n), 1.0f);
+          for (float t : {0.0f, 0.5f, 1.0f}) {
+            const Vector2 cp = insideBoards(add(S, mul(match::fromAngle(a + orbitDir_ * kTurn * kMatesShot * t), kRound)));
+            b += matchday::blockers(cp, S, std::span<const Vector2>(others.data(), n), 1.0f);
+            for (size_t k = 0; k < comers; ++k) b += segmentDistance(cp, coming[k], S) < kPast ? 1 : 0;
+          }
           if (b < fewest) {
             fewest = b;
             orbit0_ = a;
@@ -1647,7 +1654,7 @@ void CinematicDirector::replayCamera(const Segment& s) {
     case CineShot::ReplayCinematic: {
       // round the scorer as he strikes it, very slow; then after the ball
       // (the keeper and the net in the picture)
-      if (shotT_ <= dt_ + 1e-4f) orbit0_ = match::angleOf(sub(Vector2{0.0f, kHalfWidth + 10.0f}, replayAnchor_));
+      if (cut_) orbit0_ = match::angleOf(sub(Vector2{0.0f, kHalfWidth + 10.0f}, replayAnchor_));
       Vector2 who = replayActor_ >= 0 ? clip_.playerAt(replayActor_, playT_) : replayAnchor_;
       float a = orbit0_ + 0.35f * shotT_;
       Vector2 cp = insideBoards(add(replayAnchor_, mul(match::fromAngle(a), 5.0f)));
@@ -2106,18 +2113,28 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
       defaultsFor(scene_);
       const Vector3 shake = handheld(sceneT_ * 1.4f, 0.04f);
       if (shot_ == CineShot::FoulDown) {
-        // low, on the far side of him from the referee: him on the grass in
-        // front, the referee coming over behind him (far off: him alone)
-        const Vector2 V = live.players[static_cast<size_t>(other_)].pos;
+        // low, on the far side of him from the referee: him on the grass (or
+        // up, if he took it on his feet) in front, the referee coming over
+        // behind him (far off: him alone)
+        const Body& vb = live.players[static_cast<size_t>(other_)];
+        const Vector2 V = vb.pos;
         const Vector2 R = live.officials[0].pos;
         const float dVR = match::dist(V, R);
         const Vector2 away = unit(sub(V, R), n);
         const Vector2 cp = insideBoards(add(add(V, mul(away, 4.2f)), mul(sideOf(away), 1.3f)));
         const bool both = dVR < 14.0f;
-        const Vector2 look = both ? add(V, mul(sub(R, V), 0.3f)) : V;
-        const float fov = both ? fovToFit(dVR * 0.5f + 2.0f, match::dist(cp, look), aspect_, 26.0f, 46.0f) : 30.0f;
-        aim(Vector3Add(v3(cp, 1.0f), shake), v3(look, both ? 0.8f : 0.5f), fov, 4.0f);
-        focusOn(v3(V, 0.5f), 1.6f, 0.8f);
+        if (vb.act == match::Act::Fall || vb.act == match::Act::GetUp) {
+          const Vector2 look = both ? add(V, mul(sub(R, V), 0.3f)) : V;
+          const float fov = both ? fovToFit(dVR * 0.5f + 2.0f, match::dist(cp, look), aspect_, 26.0f, 46.0f) : 30.0f;
+          aim(Vector3Add(v3(cp, 1.0f), shake), v3(look, both ? 0.8f : 0.5f), fov, 4.0f);
+          focusOn(v3(V, 0.5f), 1.6f, 0.8f);
+        } else {
+          const Vector3 eye = v3(cp, 1.0f);
+          const Vector3 pts[4] = {v3(V, 1.03f * vb.height), v3(V, 0.0f), v3(R, 1.85f), v3(R, 0.9f)};
+          const Framing fr = frameAll(eye, pts, both ? 4 : 2, aspect_, 0.12f, 26.0f, 50.0f, clearHeight());
+          aim(Vector3Add(eye, shake), fr.target, fr.fov, 5.0f);
+          focusOn(v3(V, 1.2f), 1.6f, 0.8f);
+        }
       } else if (shot_ == CineShot::PrepTaker) {
         // ahead of him on his way to the ball; near it, from beyond the ball
         // (towards the goal): him walking up to it

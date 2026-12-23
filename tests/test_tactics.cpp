@@ -568,8 +568,11 @@ TEST_CASE("formação (3.2): jogador levado ao gol troca com o goleiro — ele v
   std::printf("  novo goleiro: %.0f m -> %.0f m do gol; antigo goleiro: %.0f m -> %.0f m\n", keeperFrom, keeperTo, outFrom, outTo);
   CHECK(keeperTo < 18.0f);
   CHECK(outTo > outFrom + 15.0f);
-  // and back again
-  REQUIRE(m.swapKeeper(0, 9));
+  // and back again (as soon as the ball is not in his hands)
+  for (int k = 0; k < 60 * 20 && !m.swapKeeper(0, 9); ++k) {
+    CHECK(m.players[st].body.holdingBall || m.phase() != Phase::Play);
+    m.step();
+  }
   CHECK_EQ(m.keeperOf(0), gk);
   CHECK_EQ(m.playerInSlot(0, 9), st);
   CHECK(m.players[st].role == Pos::ST);
@@ -619,7 +622,7 @@ TEST_CASE("substituição: feita na parada, sai pela linha mais próxima e entra
   const MatchPlayer& sub = m.players[out];
   CHECK(sub.info.id == newId);
   CHECK(sub.active && !sub.leaving);
-  CHECK(sub.energy == 1.0f && sub.yellows == 0);
+  CHECK(sub.energy > 0.99f && sub.yellows == 0);
   CHECK(std::fabs(sub.body.pos.x) < 2.0f && sub.body.pos.y > kHalfWidth - 0.5f);
   for (const MatchPlayer& p : m.players) CHECK(p.info.id != oldId);
   CHECK(m.teams[0].benchUsed[static_cast<size_t>(b)]);

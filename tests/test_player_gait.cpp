@@ -47,15 +47,17 @@ struct Run {
   float bodyTravel = 0;          // how far the body went meanwhile
   float minFootGap = 10;         // left ankle minus right ankle along the body's left (side steps)
   int steppingFrames = 0;
+  float worstLean = 0;           // the trunk (pelvis to neck) from upright (rad)
+  float leanAtEnd = 0;
 };
 
 using Path = std::function<void(float t, match::Body& b)>;
 
 // Runs a body along `path` for `seconds` (the first second is not measured,
 // the stride settles in).
-Run simulate(const Path& path, float seconds, float heightScale = 1.0f, FigureRole role = FigureRole::Outfield) {
+Run simulate(const Path& path, float seconds, float heightScale = 1.0f, FigureRole role = FigureRole::Outfield, uint32_t seed = 7) {
   FigureStyle st;
-  st.seed = 7;
+  st.seed = seed;
   st.heightScale = heightScale;
   st.role = role;
   match::Body b;
@@ -112,6 +114,10 @@ Run simulate(const Path& path, float seconds, float heightScale = 1.0f, FigureRo
       lastToe[k] = to;
     }
     if (measure) {
+      const Vector3 hips = Vector3Transform(Vector3Transform({0.0f, 0.97f, 0.0f}, pose.skin[kPelvis]), pose.model);
+      const Vector3 neck = Vector3Transform(Vector3Transform({0.0f, 1.49f, 0.0f}, pose.skin[kSpine]), pose.model);
+      r.leanAtEnd = std::atan2(std::hypot(neck.x - hips.x, neck.z - hips.z), neck.y - hips.y);
+      r.worstLean = std::max(r.worstLean, r.leanAtEnd);
       Vector2 left{std::sin(b.facing), -std::cos(b.facing)};
       Vector3 l = ankleOf(pose, 0), rr = ankleOf(pose, 1);
       r.minFootGap = std::min(r.minFootGap, (l.x - rr.x) * left.x + (l.z - rr.z) * left.y);
@@ -266,6 +272,138 @@ TEST_CASE("animação: pernas chegam aos pés e a chuteira não entra no gramado
     CHECK(r.lowestSole > -0.005f);
   }
   std::printf("    tornozelo desenhado x pé planejado: pior %.4f m; sola mais baixa %.4f m\n", worstIk, lowest);
+}
+
+TEST_CASE("animação: abalado por um contato, ombro a ombro, ofegante — os pés continuam onde pisam e o tronco se recompõe") {
+  auto onwards = [](match::Body& b) { b.pos = {b.pos.x + b.vel.x * kDt, b.pos.y + b.vel.y * kDt}; };
+  struct Case {
+    std::string name;
+    Path path;
+    float lean, most;  // the trunk leans at least and at most this much (rad)
+  };
+  std::vector<Case> cases;
+  char label[64];
+  for (float v : {0.0f, 2.5f, 5.0f, 7.0f}) {
+    // a contact every 2.5 s, from one side, from behind, in front (as
+    // Match::takeContact leaves a body: the push in his run, his balance gone)
+    for (Vector2 push : {Vector2{0.0f, 2.0f}, Vector2{1.8f, 0.6f}, Vector2{-1.6f, -0.8f}}) {
+      std::snprintf(label, sizeof label, "abalado a %.1f m/s (%+.1f, %+.1f)", v, push.x, push.y);
+      cases.push_back({label,
+                       [v, push, onwards](float t, match::Body& b) {
+                         const float u = std::fmod(t, 2.5f);
+                         b.facing = 0.0f;
+                         b.hitAge = u;
+                         if (u < kDt) {
+                           b.hitPush = push;
+                           b.hitHeight = 0.65f;
+                           b.stumble = 0.8f;
+                         }
+                         const float rest = std::exp(-3.5f * u);  // the legs take the push out of his run
+                         b.vel = {v + push.x * rest, push.y * rest};
+                         onwards(b);
+                       },
+                       0.10f, 0.95f});
+    }
+    if (v < 2.0f) continue;
+    std::snprintf(label, sizeof label, "ombro a ombro a %.1f m/s", v);
+    cases.push_back({label,
+                     [v, onwards](float t, match::Body& b) {
+                       b.facing = 0.0f;
+                       b.jostle = 0.15f * std::clamp(3.0f * std::sin(1.1f * t), -1.0f, 1.0f);
+                       b.vel = {v, 0.0f};
+                       onwards(b);
+                     },
+                     0.12f, 0.6f});
+  }
+  for (float v : {0.0f, 3.0f, 6.0f}) {
+    std::snprintf(label, sizeof label, "ofegante a %.1f m/s", v);
+    cases.push_back({label,
+                     [v, onwards](float, match::Body& b) {
+                       b.facing = 0.0f;
+                       b.tired = 1.0f;
+                       b.vel = {v, 0.0f};
+                       onwards(b);
+                     },
+                     0.05f, 0.6f});
+  }
+  for (const Case& c : cases) {
+    Run r = simulate(c.path, 7.4f);
+    std::printf("    %-36s pé apoiado: média %.3f, máx %.3f m/s; tronco até %.0f°, no fim %.0f°; tornozelo a %.3f m, sola %.4f m\n", c.name.c_str(),
+                mean(r.plantedSlip), maxOf(r.plantedSlip), r.worstLean * RAD2DEG, r.leanAtEnd * RAD2DEG, r.worstIk, r.lowestSole);
+    CHECK(mean(r.plantedSlip) < 0.03f);
+    CHECK(maxOf(r.plantedSlip) < 0.25f);
+    CHECK(r.worstContactHeight < 0.008f);
+    CHECK(r.worstIk < 0.04f);
+    CHECK(r.lowestSole > -0.008f);
+    CHECK(r.worstLean > c.lean);
+    CHECK(r.worstLean < c.most);
+  }
+}
+
+TEST_CASE("animação: cada jogador corre do seu jeito — braços, cotovelos e tronco variam pouco e sempre igual para o mesmo") {
+  struct Look {
+    float swing = 0, elbow = 0, lean = 0;
+  };
+  // at 6 m/s: how far the hands go back and forth, how bent the elbows are,
+  // how far the trunk leans
+  auto look = [](uint32_t seed) {
+    FigureStyle st;
+    st.seed = seed;
+    match::Body b;
+    AnimState s;
+    Pose p;
+    Look l;
+    float lo = 1e9f, hi = -1e9f;
+    int n = 0;
+    for (int f = 0; f < 60 * 4; ++f) {
+      b.vel = {6.0f, 0.0f};
+      b.pos = {b.pos.x + 6.0f * kDt, 0.0f};
+      PlayerModel::computePose(b, st, f * kDt, kDt, s, p);
+      if (f < 60) continue;
+      auto at = [&](int bone, Vector3 v) { return Vector3Transform(Vector3Transform(v, p.skin[static_cast<size_t>(bone)]), p.model); };
+      const Vector3 shoulder = at(kUpperArmL, {0.19f, 1.43f, 0.0f}), elbow = at(kForearmL, {0.205f, 1.155f, 0.0f});
+      const Vector3 wrist = at(kForearmL, {0.215f, 0.90f, 0.01f});
+      const Vector3 hips = at(kPelvis, {0.0f, 0.97f, 0.0f}), neck = at(kSpine, {0.0f, 1.49f, 0.0f});
+      lo = std::min(lo, elbow.x - shoulder.x);
+      hi = std::max(hi, elbow.x - shoulder.x);
+      l.elbow += PI - Vector3Angle(Vector3Subtract(shoulder, elbow), Vector3Subtract(wrist, elbow));
+      l.lean += std::atan2(neck.x - hips.x, neck.y - hips.y);
+      ++n;
+    }
+    l.swing = hi - lo;
+    l.elbow /= static_cast<float>(n);
+    l.lean /= static_cast<float>(n);
+    return l;
+  };
+  std::vector<Look> all;
+  for (uint32_t seed = 1; seed <= 24; ++seed) all.push_back(look(seed * 7919u));
+  auto span = [&](float Look::* f) {
+    float lo = 1e9f, hi = -1e9f;
+    for (const Look& l : all) {
+      lo = std::min(lo, l.*f);
+      hi = std::max(hi, l.*f);
+    }
+    return Vector2{lo, hi};
+  };
+  const Vector2 swing = span(&Look::swing), elbow = span(&Look::elbow), lean = span(&Look::lean);
+  std::printf("    24 jogadores a 6 m/s: cotovelo vai e vem %.2f a %.2f m, dobrado %.0f a %.0f°, tronco à frente %.1f a %.1f°\n", swing.x, swing.y,
+              elbow.x * RAD2DEG, elbow.y * RAD2DEG, lean.x * RAD2DEG, lean.y * RAD2DEG);
+  CHECK(swing.y > swing.x * 1.15f);
+  CHECK(elbow.y - elbow.x > 0.2f);
+  CHECK(lean.y - lean.x > 0.03f);
+  // all of them the run of a footballer
+  CHECK(elbow.x > 60.0f * DEG2RAD && elbow.y < 125.0f * DEG2RAD);
+  CHECK(lean.x > 0.02f && lean.y < 0.45f);
+  // the same player always runs the same way
+  const Look a = look(7919u), b = look(7919u);
+  CHECK(a.swing == b.swing && a.elbow == b.elbow && a.lean == b.lean);
+  // and the feet of any of them stay where they are put
+  for (uint32_t seed : {11u, 222u, 3333u, 44444u}) {
+    Run r = simulate(straight(5.0f), 5.0f, 1.0f, FigureRole::Outfield, seed);
+    CHECK(mean(r.plantedSlip) < 0.03f);
+    CHECK(r.worstIk < 0.03f);
+    CHECK(r.lowestSole > -0.005f);
+  }
 }
 
 TEST_CASE("animação: passos laterais não cruzam as pernas; parado não dá passos; teletransporte recomeça em pé") {

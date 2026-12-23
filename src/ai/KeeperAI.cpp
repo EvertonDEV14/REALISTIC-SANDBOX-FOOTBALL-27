@@ -399,7 +399,7 @@ void keeperCommand(Match& m, int i) {
       // the slower his reflexes (and the longer the stop); the human one
       // goes if he is holding a side as the taker stops.
       const PenaltyRun& run = penaltyRun(r.runOrder.penStyle);
-      if (r.stage == PrepStage::RunUp && run.holdAt > 0.0f && r.stutter >= keeperEarlyAt(run.holdTime) &&
+      if (r.stage == PrepStage::RunUp && run.holdTo > 0.0f && r.stutter >= keeperEarlyAt(run.holdTime) &&
           r.keeperEarly < 0 && b.act == Act::None) {
         bool human = m.config().humanTeam == t;
         bool early;

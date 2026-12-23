@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "match/BallHold.hpp"
+#include "match/Traffic.hpp"
 
 namespace rsf::match {
 
@@ -126,7 +127,7 @@ void Match::setupTeams() {
       p.topSpeed = 6.7f + 2.5f * p.sk.pace;
       if (p.keeper) p.topSpeed = std::min(p.topSpeed, 7.4f);
       setPhysique(p.body, p.info, p.sk);
-      p.energy = sheet.freshness(p.info.id);
+      p.setFresh(sheet.freshness(p.info.id));
     }
     teams[t].bench = sheet.bench;
     teams[t].benchUsed.assign(sheet.bench.size(), false);
@@ -361,6 +362,8 @@ void Match::step() {
     teamCommands(*this, 0);
     teamCommands(*this, 1);
     if (phase_ == Phase::Restart || phase_ == Phase::Kickoff) setPieceCommands(*this);
+    // round each other (not the player's own man, nor the people of a scene)
+    traffic::steer(*this);
     if (controlled_ >= 0 && players[controlled_].active) {
       bool restartHuman = phase_ == Phase::Restart || phase_ == Phase::Kickoff;
       // During a restart the human moves freely (outside the restart zones,
@@ -392,6 +395,7 @@ void Match::step() {
   // Restart distances and the room of a keeper holding the ball apply to
   // every command, the human's included.
   zones::steer(*this);
+  catchBreath();
 
   // ---- Players ----
   for (int i = 0; i < static_cast<int>(players.size()); ++i) {
@@ -408,6 +412,7 @@ void Match::step() {
   prevBallPos = ball.pos;
   updateBall();
   if (phase_ == Phase::Play || phase_ == Phase::Kickoff || phase_ == Phase::Restart) ballInteractions();
+  shoulderDuels();
   playerCollisions();
   zones::settle(*this);
   if (phase_ == Phase::Play) checkGoalAndOut();
@@ -571,12 +576,43 @@ void Match::applyCommand(int i, const PlayerCommand& c) {
   }
 }
 
+// How fast and which way a player on his feet goes for at a command: at the
+// pace asked for, less with the ball at his feet or in the middle of a kick
+// or a tackle.
+Vector2 Match::wantedVel(int i, const PlayerCommand& c) const {
+  const MatchPlayer& p = players[i];
+  const Body& b = p.body;
+  const float maxV = p.maxSpeed();
+  Vector2 mv = c.move;
+  const float m = len(mv);
+  if (m > 1.0f) mv = Vector2{mv.x / m, mv.y / m};
+  float speedCap = c.sprint ? maxV : maxV * MatchPlayer::kJog;
+  if (owner == i) speedCap *= c.sprint ? (0.86f + 0.10f * p.sk.dribbling) : 0.92f;
+  if (c.jockey) speedCap = std::min(speedCap, maxV * 0.48f);
+  if (c.shield) speedCap = std::min(speedCap, maxV * 0.34f);
+  if (b.act == Act::Kick || b.act == Act::Header) speedCap *= 0.55f;
+  if (b.act == Act::Tackle) speedCap *= 0.6f;
+  // a throw-in taker stands still with the ball; a free-kick taker may still
+  // take a step with it to the spot
+  bool carrying = phase_ == Phase::Restart && restart.taker == i && restart.stage == PrepStage::Carry;
+  if (b.holdingBall && !p.keeper && !carrying) speedCap = 0.0f;
+  return Vector2{mv.x * speedCap, mv.y * speedCap};
+}
+
+// How quickly he turns at `speed` (rad/s).
+float Match::turnRate(int i, float speed) const {
+  const MatchPlayer& p = players[i];
+  float rate = 7.0f + 6.0f * p.sk.agility;
+  if (owner == i) rate *= 0.75f + 0.25f * p.sk.dribbling;
+  if (speed > 6.0f) rate *= 0.7f;
+  return rate;
+}
+
 void Match::movePlayer(int i, const PlayerCommand& c) {
   MatchPlayer& p = players[i];
   Body& b = p.body;
   if (!p.active) return;
   b.hitAge = std::min(b.hitAge + kDt, 1.0e3f);
-  float maxV = p.maxSpeed();
   Vector2 desired{0.0f, 0.0f};
   bool locked = locksBody(b);
   // the length of his steps: a penalty run up in short steps (its style),
@@ -621,20 +657,7 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
     float k = std::max(0.0f, 1.0f - kLockedDrag * kDt);
     b.vel = Vector2{b.vel.x * k, b.vel.y * k};
   } else {
-    Vector2 mv = c.move;
-    float m = len(mv);
-    if (m > 1.0f) mv = Vector2{mv.x / m, mv.y / m}, m = 1.0f;
-    float speedCap = c.sprint ? maxV : maxV * 0.64f;
-    if (owner == i) speedCap *= c.sprint ? (0.86f + 0.10f * p.sk.dribbling) : 0.92f;
-    if (c.jockey) speedCap = std::min(speedCap, maxV * 0.48f);
-    if (c.shield) speedCap = std::min(speedCap, maxV * 0.34f);
-    if (b.act == Act::Kick || b.act == Act::Header) speedCap *= 0.55f;
-    if (b.act == Act::Tackle) speedCap *= 0.6f;
-    // a throw-in taker stands still with the ball; a free-kick taker may still
-    // take a step with it to the spot
-    bool carrying = phase_ == Phase::Restart && restart.taker == i && restart.stage == PrepStage::Carry;
-    if (b.holdingBall && !p.keeper && !carrying) speedCap = 0.0f;
-    desired = Vector2{mv.x * speedCap, mv.y * speedCap};
+    desired = wantedVel(i, c);
     const Vector2 dv = motion::change(b.vel, desired, p.limits(len(b.vel), grip()), kDt);
     b.vel = Vector2{b.vel.x + dv.x, b.vel.y + dv.y};
   }
@@ -663,10 +686,7 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
       target = angleOf(b.vel);
     }
     if (b.act == Act::Kick || b.act == Act::ThrowIn) target = angleOf(b.actDir);
-    float rate = 7.0f + 6.0f * p.sk.agility;
-    if (owner == i) rate *= 0.75f + 0.25f * p.sk.dribbling;
-    if (len(b.vel) > 6.0f) rate *= 0.7f;
-    b.facing = approachAngle(b.facing, target, rate * kDt);
+    b.facing = approachAngle(b.facing, target, turnRate(i, len(b.vel)) * kDt);
   }
   b.turn = wrapAngle(b.facing - oldFacing) / kDt;
   // head and shoulders: towards what it watches (straight ahead otherwise)
@@ -679,16 +699,9 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
   float sp = len(b.vel);
   b.stride += sp * kDt / (1.05f + 0.10f * sp);
 
-  // ---- stamina ----
-  float scale = 5.0f / std::max(1.0f, cfg_.halfMinutes);
-  if (c.sprint && sp > 0.7f * maxV) {
-    p.energy -= kDt * 0.0042f * (1.35f - p.sk.stamina) * scale;
-  } else if (sp < 2.5f) {
-    p.energy += kDt * 0.0016f * scale;
-  } else {
-    p.energy += kDt * 0.0005f * scale;
-  }
-  p.energy = clampf(p.energy, 0.25f, 1.0f);
+  // ---- breath ---- (a celebration, the interval: nothing of the match in it)
+  const bool playing = phase_ == Phase::Play || phase_ == Phase::Restart || phase_ == Phase::Kickoff;
+  p.breathe(sp, kDt, playing ? 5.0f / std::max(1.0f, cfg_.halfMinutes) : 0.0f);
 }
 
 void Match::updateActions(int i) {
@@ -817,34 +830,48 @@ bool Match::tryKickContact(int i) {
 // out; the body going on as it goes) is within the reach tryKickContact asks
 // for, at the latest the step the buffer runs out (the swing then goes
 // through without the ball). A ball in the hands is struck as soon as the
-// wind-up is over, and so is one at the feet (the dribble keeps it within
-// reach; one just brought under control a little too far off is pulled in
-// within a step or two, so the estimate can be a step early); one someone
-// else has is not struck. Worked out again every step, so a ball that
-// changes its path changes it too.
+// wind-up is over. One at his feet comes to them as he dribbles it into the
+// kick, slowing down (sprinting he has it a long stride ahead of him): his
+// steps and its touches as movePlayer and dribble will have them. One
+// someone else has is not struck. Worked out again every step, so a ball
+// that changes its path changes it too.
 float Match::strikeEta(int i) const {
   const MatchPlayer& p = players[i];
   const Body& b = p.body;
   bool restartPhase = phase_ == Phase::Restart || phase_ == Phase::Kickoff;
   bool blocked = (owner >= 0 && owner != i) || (restartPhase && (restart.taker != i || !restart.ready));
-  bool sure = !blocked && (b.holdingBall || owner == i);
+  const bool sure = !blocked && b.holdingBall;
+  const bool own = !blocked && !sure && owner == i;
   bool header = p.pendingKick.type == KickType::Header;
   float top = b.height + 0.25f + 0.7f * p.sk.jumping;
   constexpr int kMax = 64;  // (a wind-up and the buffer fit in a second)
   Vector3 path[kMax];
-  bool free = !blocked && !sure;
+  bool free = !blocked && !sure && !own;
   if (free) physics.predict(ball, kDt, kMax, path);
+  Body run;
+  BallState at0;
+  Vector2 want{0.0f, 0.0f};
+  if (own) run = b, at0 = ball, want = wantedVel(i, commands[i]);
   float at = b.actTime, cooldown = p.touchCooldown, buffer = p.kickBuffer;
   for (int m = 1; m <= kMax; ++m) {
     if (cooldown > 0.0f) cooldown -= kDt;
     at += kDt;
+    if (own) {
+      // (this step's touch, then he goes on)
+      dribble(i, run, at0);
+      physics.step(at0, kDt, nullptr);
+      const Vector2 dv = motion::change(run.vel, want, p.limits(len(run.vel), grip()), kDt);
+      run.vel = Vector2{run.vel.x + dv.x, run.vel.y + dv.y};
+      run.facing = approachAngle(run.facing, angleOf(run.actDir), turnRate(i, len(run.vel)) * kDt);
+      run.pos = Vector2{run.pos.x + run.vel.x * kDt, run.pos.y + run.vel.y * kDt};
+    }
     if (at < b.actDur) continue;
     float t = static_cast<float>(m) * kDt;
     bool reach = sure;
-    if (free && cooldown <= 0.0f) {
+    if (own || (free && cooldown <= 0.0f)) {
       // (by the check of that step both have moved m times more)
-      const Vector3& q = path[m - 1];
-      Vector2 body{b.pos.x + b.vel.x * t, b.pos.y + b.vel.y * t};
+      const Vector3& q = own ? at0.pos : path[m - 1];
+      Vector2 body = own ? run.pos : Vector2{b.pos.x + b.vel.x * t, b.pos.y + b.vel.y * t};
       float d = dist(body, ground(q));
       reach = header ? (d < 0.85f && q.y > 1.0f && q.y < top) : (d < 1.05f && q.y < 1.15f);
     }
@@ -1044,37 +1071,39 @@ void Match::updateBall() {
     return;
   }
 
-  // Dribbling: the ball is pushed towards a point ahead of the carrier.
-  if (owner >= 0) {
-    MatchPlayer& p = players[owner];
-    Body& b = p.body;
-    Vector2 f = fromAngle(b.facing);
-    float sp = len(b.vel);
-    float ratio = clampf(sp / std::max(1.0f, p.topSpeed), 0.0f, 1.2f);
-    bool sprint = commands[owner].sprint;
-    float ahead = 0.38f + 0.75f * ratio * ratio * (sprint ? 1.35f : 1.0f) * (1.15f - 0.35f * p.sk.dribbling);
-    if (commands[owner].shield) {
-      // ball on the far side from the nearest opponent
-      ahead = 0.42f;
-    }
-    Vector2 target{b.pos.x + f.x * ahead, b.pos.y + f.y * ahead};
-    Vector2 bp = ballGround();
-    float k = 7.5f + 5.0f * p.sk.dribbling - (sprint ? 2.5f : 0.0f);
-    Vector2 v{b.vel.x + (target.x - bp.x) * k, b.vel.y + (target.y - bp.y) * k};
-    float vmax = sp + 4.0f;
-    float vl = len(v);
-    if (vl > vmax) v = Vector2{v.x * vmax / vl, v.y * vmax / vl};
-    ball.vel.x = v.x;
-    ball.vel.z = v.y;
-    if (ball.pos.y > kBallRadius + 0.02f) ball.vel.y = std::min(ball.vel.y, 0.0f);
-    else {
-      // the carrier's touches roll it along (it does not skid)
-      ball.spin.x = v.y / kBallRadius;
-      ball.spin.z = -v.x / kBallRadius;
-    }
-  }
+  if (owner >= 0) dribble(owner, players[owner].body, ball);
 
   stepBallPhysics();
+}
+
+// Dribbling: `b`, the ball at his feet, pushes it towards a point ahead of
+// him, the further the faster he goes.
+void Match::dribble(int i, const Body& b, BallState& s) const {
+  const MatchPlayer& p = players[i];
+  const PlayerCommand& c = commands[i];
+  Vector2 f = fromAngle(b.facing);
+  float sp = len(b.vel);
+  float ratio = clampf(sp / std::max(1.0f, p.topSpeed), 0.0f, 1.2f);
+  float ahead = 0.38f + 0.75f * ratio * ratio * (c.sprint ? 1.35f : 1.0f) * (1.15f - 0.35f * p.sk.dribbling);
+  if (c.shield) {
+    // ball on the far side from the nearest opponent
+    ahead = 0.42f;
+  }
+  Vector2 target{b.pos.x + f.x * ahead, b.pos.y + f.y * ahead};
+  Vector2 bp = ground(s.pos);
+  float k = 7.5f + 5.0f * p.sk.dribbling - (c.sprint ? 2.5f : 0.0f);
+  Vector2 v{b.vel.x + (target.x - bp.x) * k, b.vel.y + (target.y - bp.y) * k};
+  float vmax = sp + 4.0f;
+  float vl = len(v);
+  if (vl > vmax) v = Vector2{v.x * vmax / vl, v.y * vmax / vl};
+  s.vel.x = v.x;
+  s.vel.z = v.y;
+  if (s.pos.y > kBallRadius + 0.02f) s.vel.y = std::min(s.vel.y, 0.0f);
+  else {
+    // the carrier's touches roll it along (it does not skid)
+    s.spin.x = v.y / kBallRadius;
+    s.spin.z = -v.x / kBallRadius;
+  }
 }
 
 void Match::stepBallPhysics() {
@@ -1456,8 +1485,14 @@ void Match::tackleContacts(int i) {
     bool keep = !slide && chance(rng_, 0.25f + 0.5f * p.sk.tackling - 0.25f * (v ? v->sk.strength : 0.5f));
     float success = 0.55f + 0.4f * p.sk.tackling - (v && owner == victim ? 0.35f * v->sk.dribbling : 0.0f);
     if (owner >= 0 && owner != i && !chance(rng_, clampf(success, 0.2f, 0.92f))) {
-      // the carrier rides the challenge
-      if (v) v->recover = 0.15f;
+      // the carrier rides the challenge (touched by it: a step off his stride)
+      if (v) {
+        v->recover = std::max(v->recover, 0.15f);
+        if (hitsPlayer) {
+          knock(victim, i, slide ? 0.10f : 0.25f, 0.1f);
+          takeContact(victim, 2.0f);
+        }
+      }
       return;
     }
     if (owner >= 0 && owner != i) owner = -1;
@@ -1479,17 +1514,16 @@ void Match::tackleContacts(int i) {
     // (a slide takes the legs, low; a standing tackle the shins)
     const float low = slide ? 0.10f : 0.25f;
     if (hitsPlayer && slide && fromBehind && carrierVictim && chance(rng_, 0.25f)) {
+      const float severity = 0.55f + 0.4f * static_cast<float>(rng_.uniform());
       knock(victim, i, low, 1.0f);
-      callFoul(i, victim, 0.55f + 0.4f * static_cast<float>(rng_.uniform()), false, b.pos);
+      takeContact(victim, stagger::kFoulFooting, false, 0.9f + 0.6f * severity);
+      callFoul(i, victim, severity, false, b.pos);
     } else if (hitsPlayer && carrierVictim && v) {
+      // the ball won and the man with it: the legs taken by a slide he goes
+      // down nearly always, caught by a standing tackle he stumbles on
       knock(victim, i, low, slide ? 0.7f : 0.3f);
-      if (slide) {
-        // the legs taken away with the ball: down he goes
-        fall::start(v->body, 0.9f);
-      } else {
-        // caught by a standing tackle: he stumbles and stays up
-        v->recover = 0.35f;
-      }
+      takeContact(victim, slide ? 1.0f : 1.2f);
+      v->recover = std::max(v->recover, 0.35f);
     }
     return;
   }
@@ -1499,14 +1533,16 @@ void Match::tackleContacts(int i) {
   if (fromBehind) pFoul = std::min(0.97f, pFoul * 1.4f);
   pFoul *= 0.75f + 0.5f * p.sk.aggression;
   if (!chance(rng_, clampf(pFoul, 0.05f, 0.97f))) {
-    // contact not penalised: the carrier stumbles
+    // contact not penalised: the carrier stumbles and plays on
     knock(victim, i, slide ? 0.10f : 0.25f, 0.2f);
-    v->recover = 0.25f;
+    takeContact(victim, 1.4f);
+    v->recover = std::max(v->recover, 0.25f);
     return;
   }
   float severity = static_cast<float>(rng_.uniform()) * (slide ? 1.0f : 0.6f) + (fromBehind ? 0.35f : 0.0f) +
                    0.15f * p.sk.aggression;
   knock(victim, i, slide ? 0.10f : 0.25f, 0.3f + 0.7f * severity);
+  takeContact(victim, stagger::kFoulFooting, false, 0.9f + 0.6f * severity);
   callFoul(i, victim, severity, false, v->body.pos);
 }
 
@@ -1527,6 +1563,109 @@ void Match::knock(int victim, int by, float height, float force, float closing) 
   v.hitPush = Vector2{n.x * dv, n.y * dv};
   v.hitHeight = clampf(height, 0.0f, 1.0f);
   v.hitAge = 0.0f;
+  v.stumble = 0.0f;
+}
+
+bool Match::takeContact(int i, float ease, bool moved, float duration) {
+  MatchPlayer& p = players[i];
+  Body& b = p.body;
+  // (down already, or diving: the ground has him)
+  if (b.act == Act::Fall || b.act == Act::GetUp || b.act == Act::Slide || b.act == Act::GkDive) return b.act == Act::Fall;
+  const float load = stagger::load(b), hold = ease * stagger::footing(p.sk, p.energy);
+  if (load >= hold && !b.holdingBall) {
+    fall::start(b, duration, moved);
+    p.kickPending = false;
+    return true;
+  }
+  // a brush takes nothing from him; near what he can stand, nearly all of it
+  const float share = clampf((load / hold - 0.2f) / 0.75f, 0.0f, 1.0f);
+  stagger::start(b, share, moved);
+  if (share > 0.25f) p.recover = std::max(p.recover, 0.42f * share);
+  return false;
+}
+
+// At a stoppage whoever is short of breath and has nowhere to go gets it
+// back: bent over with the hands on the knees, or standing with them on the
+// hips. Up again as soon as there is something to do.
+void Match::catchBreath() {
+  // (until the taker is at the ball, and nothing else is going on)
+  const bool pause = (phase_ == Phase::Restart || phase_ == Phase::Kickoff) && ceremony_.kind == CeremonyKind::None && !restart.ready &&
+                     (restart.stage == PrepStage::None || restart.stage < PrepStage::Signal);
+  for (int i = 0; i < static_cast<int>(players.size()); ++i) {
+    MatchPlayer& p = players[i];
+    Body& b = p.body;
+    const bool wanted = len(commands[i].move) > 0.15f || commands[i].kick;
+    if (p.resting) {
+      const bool done = b.act != Act::React || b.actTime >= b.actDur;
+      // (the last of it is him straightening up)
+      if (!done && (!pause || wanted)) b.actDur = std::min(b.actDur, b.actTime + (wanted ? 0.2f : 0.45f));
+      if (done) {
+        p.resting = false;
+        p.still = -4.0f;  // (not again at once)
+      }
+      continue;
+    }
+    if (!pause || wanted || p.keeper || i == controlled_ || i == restart.taker || b.act != Act::None || !canStartAction(p) ||
+        b.holdingBall || b.tired < MatchPlayer::kRestTired)
+      continue;
+    bool wall = false;
+    for (int w = 0; w < restart.wallCount; ++w) wall = wall || restart.wall[w] == i;
+    // (each in his own time)
+    if (wall || p.still < 0.7f + 0.23f * static_cast<float>((i * 7) % 11)) continue;
+    // (some bend over sooner than others)
+    const bool bent = b.tired > MatchPlayer::kBentTired * ((i * 5) % 3 == 0 ? 0.6f : 1.0f);
+    gesture(i, bent ? Gesture::Winded : Gesture::HandsOnHips, 3.0f + 0.2f * static_cast<float>((i * 3) % 7), Vector2{0.0f, 0.0f});
+    p.resting = true;
+  }
+}
+
+// Two opponents running side by side for the ball lean on each other,
+// shoulder to shoulder, and the one with more weight behind it pushes the
+// other off his line.
+void Match::shoulderDuels() {
+  constexpr float kBeside = 1.0f, kAbreast = 0.45f;  // m apart; m one is ahead of the other
+  constexpr float kShoulder = 0.245f, kShoulderUp = 1.35f;  // m, of the 1.80 m figure: from the middle to the side, off the grass
+  constexpr float kPush = 1.5f;                      // m/s^2 at most
+  std::array<float, 2 * kPlayersPerTeam> lean{};
+  auto running = [&](const MatchPlayer& p) {
+    const Act a = p.body.act;
+    return p.active && !p.body.holdingBall && len(p.body.vel) > 2.2f && a != Act::Fall && a != Act::GetUp && a != Act::Slide &&
+           a != Act::GkDive;
+  };
+  if (phase_ == Phase::Play) {
+    const Vector2 bp = ballGround();
+    for (int i = 0; i < kPlayersPerTeam; ++i) {
+      MatchPlayer& a = players[i];
+      if (!running(a) || dist(a.body.pos, bp) > 4.5f) continue;
+      for (int j = kPlayersPerTeam; j < 2 * kPlayersPerTeam; ++j) {
+        MatchPlayer& b = players[j];
+        if (!running(b)) continue;
+        const Vector2 d{b.body.pos.x - a.body.pos.x, b.body.pos.y - a.body.pos.y};
+        const float gap = len(d);
+        if (gap > kBeside || gap < 0.3f) continue;
+        const Vector2 va = norm(a.body.vel), vb = norm(b.body.vel);
+        if (dot(va, vb) < 0.8f) continue;
+        if (std::fabs(dot(d, norm(Vector2{va.x + vb.x, va.y + vb.y}))) > kAbreast) continue;
+        const float u = clampf((kBeside - gap) / (kBeside - 2.0f * kPlayerRadius), 0.0f, 1.0f), close = u * u * (3.0f - 2.0f * u);
+        // the shoulders meet half way between them
+        const float hs = 0.5f * (hold::bodyScale(a.body.height) + hold::bodyScale(b.body.height));
+        const float touch = std::asin(clampf(0.5f * (gap - 2.0f * kShoulder * hs) / (kShoulderUp * hs), 0.0f, 0.16f));
+        const float aLeft = d.x * std::sin(a.body.facing) - d.y * std::cos(a.body.facing);
+        const float bLeft = -(d.x * std::sin(b.body.facing) - d.y * std::cos(b.body.facing));
+        if (close * touch > std::fabs(lean[i])) lean[i] = (aLeft > 0.0f ? 1.0f : -1.0f) * close * touch;
+        if (close * touch > std::fabs(lean[j])) lean[j] = (bLeft > 0.0f ? 1.0f : -1.0f) * close * touch;
+        // who gives way
+        const float wa = a.body.mass * (0.6f + 0.8f * a.body.firm), wb = b.body.mass * (0.6f + 0.8f * b.body.firm);
+        const float push = clampf(4.0f * (wa - wb) / (wa + wb), -1.0f, 1.0f) * kPush * close * kDt;
+        a.body.vel = Vector2{a.body.vel.x + d.x / gap * push, a.body.vel.y + d.y / gap * push};
+        b.body.vel = Vector2{b.body.vel.x + d.x / gap * push, b.body.vel.y + d.y / gap * push};
+      }
+    }
+  }
+  for (size_t i = 0; i < lean.size(); ++i) {
+    float& j = players[i].body.jostle;
+    j += clampf(lean[i] - j, -0.6f * kDt, 0.6f * kDt);
+  }
 }
 
 void Match::playerCollisions() {
@@ -1573,9 +1712,10 @@ void Match::playerCollisions() {
       float vn = dot(rv, nrm);
       // opponents running into each other in play: both shaken by it (how
       // hard and from where; not again while the last knock is still fresh)
+      bool shakenA = false, shakenB = false;
       if (!groundA && !groundB && -vn > 1.8f && a.team != b.team && phase_ == Phase::Play) {
-        if (a.body.hitAge > 0.4f) knock(i, j, 0.65f, 0.0f, -vn);
-        if (b.body.hitAge > 0.4f) knock(j, i, 0.65f, 0.0f, -vn);
+        if (a.body.hitAge > 0.4f) knock(i, j, 0.65f, 0.0f, -vn), shakenA = true;
+        if (b.body.hitAge > 0.4f) knock(j, i, 0.65f, 0.0f, -vn), shakenB = true;
       }
       if (vn < 0.0f) {
         a.body.vel = Vector2{a.body.vel.x + nrm.x * vn * wa, a.body.vel.y + nrm.y * vn * wa};
@@ -1602,10 +1742,18 @@ void Match::playerCollisions() {
           bool behind = dot(norm(toO), fromAngle(c.body.facing)) < -0.5f;
           // shoulder to shoulder (from behind: in the back)
           knock(carrier, other, behind ? 0.70f : 0.80f, 0.4f, -vn);
-          if (behind && chance(rng_, 0.45f)) callFoul(other, carrier, 0.3f * static_cast<float>(rng_.uniform()), false,
-                                                      c.body.pos);
+          if (behind && chance(rng_, 0.45f)) {
+            (carrier == i ? shakenA : shakenB) = false;
+            takeContact(carrier, stagger::kFoulFooting, true);
+            callFoul(other, carrier, 0.3f * static_cast<float>(rng_.uniform()), false, c.body.pos);
+          } else {
+            (carrier == i ? shakenA : shakenB) = true;
+          }
         }
       }
+      // (their momentum exchanged by now: off their stride, or down)
+      if (shakenA) takeContact(i, 1.0f, true);
+      if (shakenB) takeContact(j, 1.0f, true);
     }
   }
 }

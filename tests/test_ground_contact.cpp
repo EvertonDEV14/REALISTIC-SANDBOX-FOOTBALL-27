@@ -311,7 +311,7 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
     AnimState s;
     Pose pose;
     float lowest = 1.0f, maxLift = 0.0f, kneeLow = 1.0f, seatLow = 1.0f, pelvisLow = 2.0f, handsHead = 1.0f, handsHips = 1.0f;
-    float pelvisEnd = 0.0f;
+    float pelvisEnd = 0.0f, bellyLow = 1.0f;
     // the celebrations of the hands at the face: both hands at the head
     // (the crest pulled up to the lips), one hand at it (the ear, the lips),
     // both arms up over the crown (to the sky)
@@ -351,6 +351,9 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
         kneeLow = std::min(kneeLow, std::max(kneeL.y, kneeR.y));
         seatLow = std::min(seatLow, pts.lowest(pose, true));
         pelvisLow = std::min(pelvisLow, pelvis.y);
+        // (the front of the trunk, at the waist and at the chest)
+        bellyLow = std::min(bellyLow, std::max(Vector3Transform(Vector3Transform({0.0f, 1.0f, 0.1f}, pose.skin[kPelvis]), pose.model).y,
+                                               Vector3Transform(Vector3Transform({0.0f, 1.28f, 0.12f}, pose.skin[kSpine]), pose.model).y));
         Vector3 crown = Vector3Add(pose.head, Vector3{0.0f, 0.12f, 0.0f});
         handsHead = std::min(handsHead, std::max(Vector3Distance(pose.handL, crown), Vector3Distance(pose.handR, crown)));
         Vector3 hipL = Vector3Transform(Vector3Transform({0.17f, 1.0f, 0.0f}, pose.skin[kPelvis]), pose.model);
@@ -374,7 +377,7 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
     CHECK(maxLift < 0.08f);  // the poses keep themselves out of the grass (little to lift)
     CHECK(pelvisEnd > 0.85f);  // standing again at the end
     if (cs.g == Gesture::KneeSlide || cs.g == Gesture::KneelHead || cs.g == Gesture::Despair) CHECK(kneeLow < 0.13f);  // on the knees, not above them
-    if (cs.g == Gesture::Despair) CHECK(pelvisLow < 0.4f);  // face down on the grass for a while
+    if (cs.g == Gesture::Despair) CHECK(bellyLow < 0.04f);  // face down on the grass for a while, lying on it (not over it)
     if (cs.g == Gesture::Sit) CHECK(seatLow < 0.08f);                                     // sitting on the grass
     if (cs.g == Gesture::Crouch) CHECK(pelvisLow < 0.72f);
     if (cs.g == Gesture::HandsOnHead || cs.g == Gesture::KneelHead || cs.g == Gesture::Crouch) CHECK(handsHead < 0.2f);

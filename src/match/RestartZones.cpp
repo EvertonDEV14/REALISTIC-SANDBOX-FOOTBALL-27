@@ -343,7 +343,7 @@ void steer(Match& m) {
     // outside: he may not step in. The speed at which he closes on the zone
     // (which moves with a keeper walking with the ball) is limited so that he
     // can stop at its edge; what is left of his movement slides along it.
-    float cap = (c.sprint ? 1.0f : 0.64f) * p.maxSpeed();
+    float cap = (c.sprint ? 1.0f : MatchPlayer::kJog) * p.maxSpeed();
     Vector2 mv = c.move;
     float ml = len(mv);
     if (ml > 1.0f) mv = Vector2{mv.x / ml, mv.y / ml};
@@ -362,7 +362,7 @@ void steer(Match& m) {
     float wl = len(w);
     if (wl > cap) {  // backing off from a keeper who walks at him: as fast as he can
       w = Vector2{w.x / wl * cap, w.y / wl * cap};
-      c.sprint = c.sprint || wl > 0.64f * p.maxSpeed();
+      c.sprint = c.sprint || wl > MatchPlayer::kJog * p.maxSpeed();
     }
     c.move = Vector2{w.x / cap, w.y / cap};
   }

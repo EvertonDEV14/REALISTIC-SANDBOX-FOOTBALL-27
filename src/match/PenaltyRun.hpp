@@ -15,11 +15,12 @@ struct PenaltyRun {
   float back = 2.7f;         // the mark: metres behind the spot along the kick
   float side = 0.9f;         //   and out to the side of the kicking foot
   float pace = 0.72f;        // the run-up's pace (PlayerCommand::move length)
-  // The check before the ball: that far from it (m; < 0 none) he begins to
-  // slow, down to `holdPace` if there is time for it (his legs brake him as
-  // in any run: MatchPlayer::braking), and `holdTime` s after that goes on to
-  // the ball at `afterPace`.
-  float holdAt = -1.0f;
+  // The check before the ball: it leaves him that far from it (m; < 0 none).
+  // He begins to slow where the pace he has come at and his legs ask for it
+  // (checkLength: they brake him as in any run, MatchPlayer::braking), down
+  // to `holdPace` if there is time for it, and `holdTime` s after that goes
+  // on to the ball at `afterPace`.
+  float holdTo = -1.0f;
   float holdTime = 0.0f;
   float holdPace = 0.0f;
   float afterPace = 0.0f;
@@ -33,6 +34,9 @@ struct PenaltyRun {
   float stepScale = 1.0f;    // the length of his steps in the run-up (< 1: shorter, quicker)
 };
 const PenaltyRun& penaltyRun(PenaltyStyle s);
+// How far the check takes one who comes at `speed` and slows to `slow` (m/s)
+// with legs that brake him at `braking` (m/s^2).
+float checkLength(const PenaltyRun& run, float speed, float slow, float braking);
 
 // The stutter's stop, and how far into it a keeper who bites goes.
 inline constexpr float kPenaltyStutter = 0.5f;
