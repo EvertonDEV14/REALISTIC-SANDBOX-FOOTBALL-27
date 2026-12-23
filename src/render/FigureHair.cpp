@@ -216,25 +216,32 @@ struct Sheet {
   };
   std::vector<V> v;
   uint8_t curl = 0;  // 0 straight .. 255 as curly as hair gets
+  int seam = -1;     // this column and the next one are the same line (the colours start again there)
   Sheet(int c, int r) : cols(c), rows(r), v(static_cast<size_t>(c) * static_cast<size_t>(r)) {}
   V& at(int c, int r) { return v[static_cast<size_t>(r) * static_cast<size_t>(cols) + static_cast<size_t>(c)]; }
 
-  void add(Geometry& g, bool closed, bool pole) {
+  // Normals from its own shape. (closed: the last column is the first one
+  // again; pole: the first row is one point)
+  void shape(bool closed, bool pole) {
     for (int r = 0; r < rows; ++r)
       for (int c = 0; c < cols; ++c) {
         int c0 = c - 1, c1 = c + 1;
         if (closed) c0 = c0 < 0 ? cols - 2 : c0, c1 = c1 >= cols ? 1 : c1;
         else c0 = std::max(c0, 0), c1 = std::min(c1, cols - 1);
+        if (seam >= 0 && (c == seam || c == seam + 1)) c0 = seam - 1, c1 = seam + 2;
         const int r0 = std::max(r - 1, 0), r1 = std::min(r + 1, rows - 1);
         const Vector3 across = Vector3Subtract(at(c1, r).p, at(c0, r).p), down = Vector3Subtract(at(c, r1).p, at(c, r0).p);
         at(c, r).n = Vector3Normalize(Vector3CrossProduct(down, across));
       }
-    if (pole) {  // the first row is one point
+    if (pole) {
       Vector3 n{};
       for (int c = 0; c < cols; ++c) n = Vector3Add(n, at(c, std::min(1, rows - 1)).n);
       n = Vector3Normalize(n);
       for (int c = 0; c < cols; ++c) at(c, 0).n = n;
     }
+  }
+
+  void add(Geometry& g, bool pole = false) {
     const int base = static_cast<int>(g.vertexCount());
     for (const V& q : v) {
       auto byte = [](float x) { return static_cast<uint8_t>(std::lround(std::clamp(x, 0.0f, 1.0f) * 255.0f)); };
@@ -242,6 +249,7 @@ struct Sheet {
     }
     for (int r = 0; r + 1 < rows; ++r)
       for (int c = 0; c + 1 < cols; ++c) {
+        if (c == seam) continue;
         const int i = base + r * cols + c;
         const auto a = static_cast<uint16_t>(i), b = static_cast<uint16_t>(i + 1), d = static_cast<uint16_t>(i + cols),
                    e = static_cast<uint16_t>(i + cols + 1);
@@ -273,7 +281,8 @@ void addLock(Geometry& g, const std::vector<Vector3>& path, const std::vector<fl
       v.bone = kOnHead, v.weight = kAll;
     }
   }
-  sheet.add(g, true, false);
+  sheet.shape(true, false);
+  sheet.add(g);
 }
 
 }  // namespace
@@ -346,6 +355,8 @@ void addHair(const Shape& s, const Appearance& look, uint32_t seed, int age, int
   }
 
   const int cols = kAround / stride + 1;
+  // how much of each column of long hair falls to the shoulders (behind the ears)
+  auto falls = [&](int c) { return longHair ? ease(1.62f, 1.95f, std::fabs(columnAngle(c * stride))) : 0.0f; };
   Sheet cap(cols, rows + 1);
   cap.curl = look.hair == HairStyle::Afro ? 255 : look.hair == HairStyle::Curly ? 128 : 0;
   for (int c = 0; c < cols; ++c) {
@@ -365,10 +376,10 @@ void addHair(const Shape& s, const Appearance& look, uint32_t seed, int age, int
       const float front = ease(0.4f, 0.9f, std::cos(around));
       if (faded && look.hair != HairStyle::Mohawk) thick *= mixf(ease(1.655f, 1.725f, q.base.y + 0.02f * front), 1.0f, 0.12f);
       // the taper at the edge: short over the forehead, long at the neck
-      const float taper = longHair ? 0.012f : mixf(0.024f, 0.014f, front) + 0.9f * thick;
+      const float taper = longHair ? 0.030f : mixf(0.024f, 0.014f, front) + 0.9f * thick;
       const float in = std::clamp(left / taper, 0.0f, 1.0f);
       const bool hangs = over > 0.3f || longHair;  // hair that falls over the skin ends in the air
-      const float lip = longHair ? 0.45f : hangs ? 0.10f : 0.0f;
+      const float lip = longHair ? mixf(mixf(0.12f, 0.04f, front), 0.55f, falls(c)) : hangs ? 0.10f : 0.0f;
       float height = thick > 0.0f ? thick * mixf(lip, 1.0f, 1.0f - std::pow(1.0f - in, 1.8f)) : thick;
       if (lip == 0.0f) height -= 0.0012f * (1.0f - ease(0.0f, 0.35f, in));
       if (last) height = -0.0015f;  // back under it, to the skin
@@ -389,16 +400,31 @@ void addHair(const Shape& s, const Appearance& look, uint32_t seed, int age, int
       v.light = 0.84f + 0.16f * bulk - 0.10f * (1.0f - ease(1.56f, 1.66f, q.base.y));
       if (last) v.light = longHair ? 0.45f : 0.70f;
       v.thin = last || hangs ? 0.0f : 1.0f - std::clamp(height / 0.0030f, 0.0f, 1.0f);
+      // (the flanks of a crest end in the skin, whole: past the back of the
+      // head one would see through them)
+      if (look.hair == HairStyle::Mohawk) v.thin *= 1.0f - ease(0.5f, 1.0f, in);
       if (hangs && !longHair && r >= rows - 1) v.thin = 0.5f;
+      if (longHair && !last) v.thin = (1.0f - falls(c)) * (1.0f - std::clamp(height / 0.0030f, 0.0f, 1.0f));  // (from the forehead it rises out of the skin)
       v.bone = q.bone, v.weight = q.weight;
     }
   }
+  constexpr float kAxis = -0.005f;  // (z of the middle of the neck)
+  if (longHair)  // straight down from where the head is widest, not along the skull into the nape
+    for (int c = 0; c < cols; ++c) {
+      float widest = 0.0f;
+      for (int r = 1; r < rows; ++r) {
+        Vector3& q = cap.at(c, r).p;
+        const float wide = std::hypot(q.x, q.z - kAxis);
+        widest = std::max(widest, wide);
+        const float k = mixf(1.0f, widest / std::max(0.01f, wide), falls(c));
+        q.x *= k, q.z = kAxis + (q.z - kAxis) * k;
+      }
+    }
   for (int r = 0; r <= rows; ++r) {  // (the seam at the back is one line)
     cap.at(cols - 1, r).p = cap.at(0, r).p;
     if (r == 0)
       for (int c = 1; c < cols; ++c) cap.at(c, 0).p = cap.at(0, 0).p;
   }
-  cap.add(g, true, true);
 
   const Vector2 dark = spotAt(s, net, kAround / 2, line[kAround / 2] * 0.3f).uv;  // (a place well inside the hair)
   if (tied) {
@@ -428,52 +454,61 @@ void addHair(const Shape& s, const Appearance& look, uint32_t seed, int age, int
     }
     addLock(g, path, radius, sides, dark, 14.0f);
   }
+  cap.shape(true, true);
   if (longHair) {
-    // from the hairline over the ears and down the neck to the shoulders, and
-    // back up on the inside
-    const int down = level == 0 ? 9 : level == 1 ? 5 : 3;
+    // from the ends of the cap down the neck to the shoulders, behind the
+    // ears, and back up on the inside
+    const int hang = level == 0 ? 10 : level == 1 ? 6 : 4;
     const float low = 1.500f + 0.018f * cut.b;
-    for (int side = 0; side < 1; ++side) {
-      Sheet fallS(cols, 2 * down + 1);
-      for (int c = 0; c < cols; ++c) {
-        const int col = c * stride;
-        const float around = columnAngle(col);
-        const Sheet::V& from = cap.at(c, rows - 1);
-        const float where = ease(1.05f, 1.45f, std::fabs(around));  // (none over the face)
-        const float plan = std::atan2(from.p.x, from.p.z + 0.005f);
-        const float aside = (plan < 0.0f ? -0.42f : 0.42f) * ease(PI, 1.2f, std::fabs(plan));  // it falls back over the shoulders
-        const Vector2 inside = spotAt(s, net, col, 0.45f * line[static_cast<size_t>(col)]).uv;
-        const float reach = mixf(from.p.y, low + 0.030f * std::max(0.0f, std::cos(around) + 0.3f) + 0.010f * noiseAt({around * 4.0f, 0.0f, 7.0f}, 1.0f, seed), where);
-        for (int r = 0; r <= 2 * down; ++r) {
-          const bool inner = r > down;
-          const float t = static_cast<float>(inner ? 2 * down - r : r) / static_cast<float>(down);
-          Sheet::V& v = fallS.at(c, r);
-          v = from;
-          const float y = mixf(from.p.y, reach, t);
-          const float wave = 0.0035f * noiseAt({around * 6.0f, y * 22.0f, 3.0f}, 1.0f, seed);
-          const float rx = 0.0985f + 0.004f * ease(1.62f, 1.52f, y) + wave, rz = 0.1010f + 0.006f * ease(1.62f, 1.52f, y) + wave;
-          const float way = plan + aside * ease(0.0f, 1.0f, t);
-          const Vector3 hang{std::sin(way) * rx, y, std::cos(way) * rz - 0.005f};
-          v.uv = inside;
-          const float go = where * ease(0.0f, 0.45f, t);
-          v.p = Vector3Add(Vector3Scale(from.p, 1.0f - go), Vector3Scale(hang, go));
-          v.p.y = y;
-          if (inner) {
-            const Vector3 in{-std::sin(plan) * 0.010f, 0.0f, -std::cos(plan) * 0.010f};
-            v.p = Vector3Add(v.p, in);
-          }
-          v.root = 1.0f - 0.8f * t;
-          v.thin = 0.75f * ease(0.7f, 1.0f, t);  // (it ends in points)
-          v.light = inner ? 0.42f : 0.95f - 0.20f * t;
-          // the ends rest on the shoulders, whatever the head does
-          const float still = 0.75f * ease(1.63f, 1.52f, y);
-          const auto w = static_cast<uint8_t>(std::lround(still * 255.0f));
-          v.bone = {kHead, kSpine, 0, 0}, v.weight = {static_cast<uint8_t>(255 - w), w, 0, 0};
-        }
+    // (from one ear round the back of the head to the other)
+    std::vector<int> column;
+    for (int c = cols / 2; c < cols; ++c)
+      if (falls(c) > 0.0f) column.push_back(c);
+    const int back = static_cast<int>(column.size()) - 1;
+    for (int c = 0; c < cols / 2; ++c)
+      if (falls(c) > 0.0f) column.push_back(c);
+    Sheet sheet(static_cast<int>(column.size()), 2 * hang);
+    sheet.seam = back;
+    for (int i = 0; i < sheet.cols; ++i) {
+      const int c = column[static_cast<size_t>(i)], col = c * stride;
+      const float around = columnAngle(col), where = falls(c);
+      const Sheet::V end = cap.at(c, rows - 1);
+      const float plan = std::atan2(end.p.x, end.p.z - kAxis), wide = std::hypot(end.p.x, end.p.z - kAxis);
+      const float aside = (plan < 0.0f ? -0.30f : 0.30f) * ease(PI, 1.6f, std::fabs(plan));  // it falls back over the shoulders
+      const float reach = mixf(end.p.y, low + 0.010f * noiseAt({2.4f * std::sin(around), 2.4f * std::cos(around), 7.0f}, 1.0f, seed), 0.35f + 0.65f * where);
+      for (int r = 1; r <= 2 * hang; ++r) {  // (its first row is the last one of the cap)
+        const bool inner = r > hang;
+        const float t = static_cast<float>(inner ? 2 * hang - r : r) / static_cast<float>(hang);
+        Sheet::V& v = sheet.at(i, r - 1);
+        v = end;
+        const float y = mixf(end.p.y, reach, t);
+        const float wave = 0.0045f * noiseAt({3.6f * std::sin(around), y * 22.0f, 3.6f * std::cos(around)}, 1.0f, seed) * ease(0.0f, 0.3f, t);
+        // (wider at the neck, to lie on the shoulders and the back)
+        const float r1 = std::max(wide, 0.096f) + 0.012f * ease(1.60f, 1.50f, y) + wave;
+        const float w = mixf(wide, r1, ease(0.0f, 0.7f, t)) - (inner ? 0.010f : 0.0f);
+        const float way = plan + aside * ease(0.0f, 1.0f, t);
+        v.p = {std::sin(way) * w, y, std::cos(way) * w + kAxis};
+        v.root = 1.0f - 0.8f * t;
+        v.thin = ease(0.60f, 1.0f, t);  // (it ends in points)
+        v.light = inner ? 0.42f : end.light - 0.20f * t;
+        // the ends rest on the shoulders, whatever the head does
+        const float still = 0.75f * ease(1.63f, 1.52f, y);
+        const auto held = static_cast<uint8_t>(std::lround(still * 255.0f));
+        v.bone = {kHead, kSpine, 0, 0}, v.weight = {static_cast<uint8_t>(255 - held), held, 0, 0};
       }
-      fallS.add(g, true, false);
+      cap.at(c, rows) = sheet.at(i, 0);
+      if (c == 0 || c == cols - 1) cap.at(cols - 1 - c, rows).p = sheet.at(i, 0).p;
     }
+    // (one surface: where the cap goes over into it, both have its normals)
+    cap.shape(true, true);
+    sheet.shape(false, false);
+    for (int i = 0; i < sheet.cols; ++i) {
+      Sheet::V &a = cap.at(column[static_cast<size_t>(i)], rows), &b = sheet.at(i, 0);
+      a.n = b.n = Vector3Normalize(Vector3Add(a.n, b.n));
+    }
+    sheet.add(g);
   }
+  cap.add(g, true);
 }
 
 std::vector<Rooted> addBeard(const Shape& s, const Appearance& look, int level, Geometry& g) {

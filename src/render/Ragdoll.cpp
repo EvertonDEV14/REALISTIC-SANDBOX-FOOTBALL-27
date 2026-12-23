@@ -29,7 +29,7 @@ constexpr float kGiveWay = 0.45f;     // s: a body still up that long after the 
 constexpr float kGiveWayIn = 0.20f;   // s they take to
 constexpr float kApart = 0.5f;        // m/s: how fast he and a person against him come apart
 constexpr float kNearPast = 0.25f;    // s: how long before now the people around him are followed back
-constexpr int kPasses = 20;           // of the constraints in a step, at most (two do for nearly all of them)
+constexpr int kPasses = 80;           // of the constraints in a step, at most (two do for nearly all of them)
 constexpr float kActiveAfterLanding = 0.12f;  // s the muscles still brace once he is down
 constexpr float kLetGo = 0.35f;               // s they take to let go then
 // Steering the centre of mass along the way the match takes him (1/s^2,
@@ -165,11 +165,11 @@ Vector3 sphereCentre(const Part& p, const PartDef& d, const Sphere& s) { return 
 // ---------------------------------------------------------------------------
 // The body: the parts of the procedural footballer (bind space, figure units:
 // 1.80 tall facing +Z), their share of the mass (adult proportions), the box
-// their inertia is taken from, the spheres that meet the grass and the
-// others, the range of each joint (its rotation from the rest pose in the
-// parent's frame, as a rotation vector: x the bending of the forward
-// kinematics of PlayerModel, y the twist, z the sideways swing) and how
-// strong its muscles are.
+// their inertia is taken from, the range of each joint (its rotation from the
+// rest pose in the parent's frame, as a rotation vector: x the bending of the
+// forward kinematics of PlayerModel, y the twist, z the sideways swing) and
+// how strong its muscles are. What meets the grass and the others are spheres
+// (Flesh).
 // ---------------------------------------------------------------------------
 struct Spec {
   int bone, parent;
@@ -177,8 +177,6 @@ struct Spec {
   Vector3 com, half;
   Vector3 lo, hi;
   float stiffness;
-  std::array<Sphere, kMaxSpheres> spheres;
-  int sphereCount;
   bool boot;
 };
 
@@ -198,7 +196,6 @@ void addPart(State& s, Spec sp, bool mirror) {
     sp.bone = mirrorBone(sp.bone);
     sp.parent = mirrorBone(sp.parent);
     sp.com.x = -sp.com.x;
-    for (int i = 0; i < sp.sphereCount; ++i) sp.spheres[static_cast<size_t>(i)].c.x = -sp.spheres[static_cast<size_t>(i)].c.x;
     Vector3 lo = sp.lo, hi = sp.hi;
     sp.lo = {lo.x, -hi.y, -hi.z};
     sp.hi = {hi.x, -lo.y, -lo.z};
@@ -212,24 +209,27 @@ void addPart(State& s, Spec sp, bool mirror) {
   };
   static_assert(kUpperArmL < kForearmL && kForearmL < kUpperArmR && kUpperArmR < kForearmR && kForearmR - kUpperArmL == 3);
   const float tall = along(sp.bone), size = sp.bone == kHead ? s.start.head : 1.0f;
+  const float wide = sp.bone == kSpine ? 1.0f + 0.6f * (s.start.shoulders - 1.0f) : 1.0f;
   if (sp.parent >= 0) {
     d.joint = sub(j, restJoint(sp.parent));
     if (sp.bone == kUpperArmL || sp.bone == kUpperArmR) d.joint.x *= s.start.shoulders;
     d.joint.y *= along(sp.parent);
   }
+  d.rest = sp.parent < 0 ? j : add(s.def[static_cast<size_t>(sp.parent)].rest, d.joint);
   d.com = sub(sp.com, j);
   d.com.y *= tall;
   float m = std::max(0.05f, sp.mass * s.totalMass);
   d.invMass = 1.0f / m;
   Vector3 h = sp.half;
   d.invI = {3.0f / (m * (h.y * h.y + h.z * h.z)), 3.0f / (m * (h.x * h.x + h.z * h.z)), 3.0f / (m * (h.x * h.x + h.y * h.y))};
-  d.sphereCount = sp.sphereCount;
-  for (int i = 0; i < sp.sphereCount; ++i) {
-    Sphere sph = sp.spheres[static_cast<size_t>(i)];
-    sph.c = Vector3Scale(sub(sph.c, j), size);
+  d.sphereCount = 0;
+  for (Sphere sph : s.start.flesh[static_cast<size_t>(sp.bone)]) {
+    if (sph.r <= 0.0f) continue;
+    sph.c = scl(sub(sph.c, j), size);
     sph.c.y *= tall;
+    sph.c.x *= wide;
     sph.r *= size;
-    d.spheres[static_cast<size_t>(i)] = sph;
+    d.spheres[static_cast<size_t>(d.sphereCount++)] = sph;
   }
   d.lo = sp.lo;
   d.hi = sp.hi;
@@ -239,43 +239,21 @@ void addPart(State& s, Spec sp, bool mirror) {
 }
 
 void buildBody(State& s) {
-  const float b = s.start.shoulders;
   s.totalMass = std::clamp(s.start.mass, 45.0f, 130.0f);
-  auto sph = [](float x, float y, float z, float r) { return Sphere{{x, y, z}, r}; };
-  // the trunk, the pelvis and the head (the spheres cover the drawn body to
-  // within a centimetre or two: tests/test_ragdoll.cpp)
-  addPart(s, {kPelvis, -1, 0.142f, {0.0f, 0.93f, -0.01f}, {0.16f, 0.10f, 0.11f}, {}, {}, 0.0f,
-              {sph(0.09f, 0.905f, -0.01f, 0.10f), sph(-0.09f, 0.905f, -0.01f, 0.10f), sph(0.0f, 0.93f, -0.065f, 0.095f),
-               sph(0.0f, 0.925f, 0.045f, 0.09f), sph(0.0f, 1.0f, 0.04f, 0.12f), sph(0.0f, 1.0f, -0.045f, 0.115f)}, 6, false}, false);
-  addPart(s, {kSpine, kPelvis, 0.355f, {0.0f, 1.25f, 0.0f}, {0.17f, 0.23f, 0.115f}, {-0.45f, -0.55f, -0.45f}, {1.0f, 0.55f, 0.45f},
-              260.0f,
-              {sph(0.07f, 1.12f, 0.01f, 0.11f), sph(-0.07f, 1.12f, 0.01f, 0.11f), sph(0.07f, 1.27f, 0.005f, 0.12f),
-               sph(-0.07f, 1.27f, 0.005f, 0.12f), sph(0.15f * b, 1.38f, -0.01f, 0.085f), sph(-0.15f * b, 1.38f, -0.01f, 0.085f),
-               sph(0.0f, 1.41f, 0.01f, 0.11f)}, 7, false},
+  addPart(s, {kPelvis, -1, 0.142f, {0.0f, 0.93f, -0.01f}, {0.16f, 0.10f, 0.11f}, {}, {}, 0.0f, false}, false);
+  addPart(s, {kSpine, kPelvis, 0.355f, {0.0f, 1.25f, 0.0f}, {0.17f, 0.23f, 0.115f}, {-0.45f, -0.55f, -0.45f}, {1.0f, 0.55f, 0.45f}, 260.0f, false},
           false);
-  addPart(s, {kHead, kSpine, 0.081f, {0.0f, 1.62f, 0.01f}, {0.09f, 0.12f, 0.10f}, {-0.75f, -1.1f, -0.5f}, {0.75f, 1.1f, 0.5f}, 60.0f,
-              {sph(0.0f, 1.655f, 0.012f, 0.10f), sph(0.0f, 1.71f, -0.005f, 0.085f), sph(0.0f, 1.64f, 0.07f, 0.06f),
-               sph(0.0f, 1.545f, 0.035f, 0.06f), sph(0.0f, 1.535f, -0.02f, 0.065f)}, 5, false}, false);
+  addPart(s, {kHead, kSpine, 0.081f, {0.0f, 1.62f, 0.01f}, {0.09f, 0.12f, 0.10f}, {-0.75f, -1.1f, -0.5f}, {0.75f, 1.1f, 0.5f}, 60.0f, false}, false);
   // an arm and a leg, and the same on the other side
   for (bool m : {false, true}) {
-    addPart(s, {kUpperArmL, kSpine, 0.028f, {0.198f, 1.29f, 0.0f}, {0.045f, 0.14f, 0.045f}, {-2.6f, -1.3f, -0.45f}, {0.9f, 1.3f, 2.3f},
-                45.0f, {sph(0.198f, 1.30f, 0.0f, 0.05f), sph(0.203f, 1.22f, 0.0f, 0.047f), sph(0.206f, 1.16f, 0.0f, 0.045f)}, 3, false}, m);
-    addPart(s, {kForearmL, kUpperArmL, 0.022f, {0.21f, 0.99f, 0.01f}, {0.04f, 0.17f, 0.04f}, {-2.6f, -0.6f, -0.12f},
-                {0.0f, 0.6f, 0.12f}, 25.0f,
-                {sph(0.207f, 1.11f, 0.0f, 0.046f), sph(0.209f, 1.02f, 0.003f, 0.044f), sph(0.211f, 0.94f, 0.005f, 0.043f),
-                 sph(0.213f, 0.865f, 0.008f, 0.044f), sph(0.214f, 0.79f, 0.01f, 0.046f)}, 5, false}, m);
-    addPart(s, {kThighL, kPelvis, 0.100f, {0.098f, 0.73f, 0.0f}, {0.075f, 0.21f, 0.075f}, {-2.0f, -0.6f, -0.35f}, {0.45f, 0.6f, 1.0f},
-                220.0f, {sph(0.098f, 0.80f, 0.0f, 0.085f), sph(0.099f, 0.67f, 0.01f, 0.08f), sph(0.10f, 0.55f, 0.012f, 0.068f)}, 3, false},
+    addPart(s, {kUpperArmL, kSpine, 0.028f, {0.198f, 1.29f, 0.0f}, {0.045f, 0.14f, 0.045f}, {-2.6f, -1.3f, -0.45f}, {0.9f, 1.3f, 2.3f}, 45.0f, false},
             m);
-    addPart(s, {kShinL, kThighL, 0.0465f, {0.10f, 0.32f, -0.01f}, {0.05f, 0.21f, 0.05f}, {0.0f, -0.35f, -0.1f}, {2.5f, 0.35f, 0.1f},
-                170.0f,
-                {sph(0.10f, 0.45f, 0.005f, 0.064f), sph(0.10f, 0.34f, 0.0f, 0.062f), sph(0.10f, 0.23f, 0.0f, 0.054f),
-                 sph(0.10f, 0.13f, 0.0f, 0.046f)}, 4, false},
+    addPart(s, {kForearmL, kUpperArmL, 0.022f, {0.21f, 0.99f, 0.01f}, {0.04f, 0.17f, 0.04f}, {-2.6f, -0.6f, -0.12f}, {0.0f, 0.6f, 0.12f}, 25.0f,
+                false},
             m);
-    addPart(s, {kFootL, kShinL, 0.0145f, {0.10f, 0.05f, 0.06f}, {0.045f, 0.04f, 0.13f}, {-0.75f, -0.3f, -0.4f}, {0.95f, 0.3f, 0.4f}, 50.0f,
-                {sph(0.10f, 0.05f, -0.03f, 0.05f), sph(0.125f, 0.035f, 0.07f, 0.035f), sph(0.075f, 0.035f, 0.07f, 0.035f),
-                 sph(0.12f, 0.032f, 0.172f, 0.032f), sph(0.08f, 0.032f, 0.172f, 0.032f)}, 5, true},
-            m);
+    addPart(s, {kThighL, kPelvis, 0.100f, {0.098f, 0.73f, 0.0f}, {0.075f, 0.21f, 0.075f}, {-2.0f, -0.6f, -0.35f}, {0.45f, 0.6f, 1.0f}, 220.0f, false}, m);
+    addPart(s, {kShinL, kThighL, 0.0465f, {0.10f, 0.32f, -0.01f}, {0.05f, 0.21f, 0.05f}, {0.0f, -0.35f, -0.1f}, {2.5f, 0.35f, 0.1f}, 170.0f, false}, m);
+    addPart(s, {kFootL, kShinL, 0.0145f, {0.10f, 0.05f, 0.06f}, {0.045f, 0.04f, 0.13f}, {-0.75f, -0.3f, -0.4f}, {0.95f, 0.3f, 0.4f}, 50.0f, true}, m);
   }
 }
 
@@ -644,7 +622,10 @@ void selfCollisions(State& s, Contacts& out) {
         Vector3 ca = sphereCentre(a, da, sa), cb = sphereCentre(b, db, sb);
         Vector3 d = sub(ca, cb);
         float dl = len(d);
-        float over = sa.r + sb.r - dl;
+        // (flesh and cloth that touch when he stands upright give way to each
+        // other: only what presses closer than that is held apart)
+        const float apart = std::min(sa.r + sb.r, len(sub(add(da.rest, sa.c), add(db.rest, sb.c))));
+        const float over = apart - dl;
         if (over <= 0.0f || dl < 1e-6f) continue;
         Vector3 n = scl(d, 1.0f / dl);
         Vector3 ra = sub(sub(ca, scl(n, sa.r)), a.x), rb = sub(add(cb, scl(n, sb.r)), b.x);
@@ -925,6 +906,42 @@ void step(State& s, float to) {
 }
 
 }  // namespace
+
+// (fitted by least squares to the surface of the drawn body, shirt, shorts
+// and boots included: tools/figure/build_figure.py makes that body)
+const Flesh& usualFlesh() {
+  static const Flesh flesh = [] {
+    Flesh f{};
+    auto put = [&f](int bone, std::initializer_list<Sphere> list) {
+      size_t k = 0;
+      for (const Sphere& s : list) f[static_cast<size_t>(bone)][k++] = s;
+    };
+    // (one of the left side and the same on the other)
+    auto both = [&f, &put](int bone, std::initializer_list<Sphere> list) {
+      put(bone, list);
+      auto& other = f[static_cast<size_t>(mirrorBone(bone))];
+      other = f[static_cast<size_t>(bone)];
+      for (Sphere& s : other) s.c.x = -s.c.x;
+    };
+    put(kPelvis, {{{0.055f, 0.885f, 0.021f}, 0.130f}, {{-0.055f, 0.885f, 0.021f}, 0.130f},
+                  {{0.052f, 0.990f, 0.026f}, 0.131f}, {{-0.052f, 0.990f, 0.026f}, 0.131f}});
+    put(kSpine, {{{0.048f, 1.162f, 0.029f}, 0.122f}, {{-0.048f, 1.162f, 0.029f}, 0.122f}, {{0.047f, 1.314f, 0.018f}, 0.131f},
+                 {{-0.047f, 1.314f, 0.018f}, 0.131f}, {{0.094f, 1.436f, -0.017f}, 0.098f}, {{-0.094f, 1.436f, -0.017f}, 0.098f},
+                 {{0.0f, 1.527f, 0.010f}, 0.066f}});
+    put(kHead, {{{0.0f, 1.661f, 0.029f}, 0.080f}, {{0.0f, 1.707f, 0.008f}, 0.078f}, {{0.0f, 1.709f, 0.066f}, 0.072f},
+                {{0.0f, 1.616f, 0.082f}, 0.066f}, {{0.0f, 1.567f, 0.013f}, 0.059f}});
+    both(kUpperArmL, {{{0.170f, 1.422f, -0.002f}, 0.078f}, {{0.181f, 1.331f, -0.005f}, 0.066f}, {{0.183f, 1.240f, 0.004f}, 0.058f}});
+    both(kForearmL, {{{0.203f, 1.121f, 0.004f}, 0.050f}, {{0.206f, 1.005f, 0.004f}, 0.038f}, {{0.205f, 0.900f, 0.000f}, 0.030f},
+                     {{0.188f, 0.820f, 0.010f}, 0.036f}, {{0.172f, 0.740f, 0.000f}, 0.030f}});
+    both(kThighL, {{{0.082f, 0.828f, 0.031f}, 0.104f}, {{0.085f, 0.700f, 0.024f}, 0.099f}, {{0.092f, 0.590f, 0.012f}, 0.067f}});
+    both(kShinL, {{{0.103f, 0.501f, -0.014f}, 0.060f}, {{0.110f, 0.397f, -0.028f}, 0.070f}, {{0.113f, 0.261f, -0.020f}, 0.058f},
+                  {{0.105f, 0.149f, -0.011f}, 0.046f}});
+    both(kFootL, {{{0.102f, 0.044f, -0.022f}, 0.046f}, {{0.106f, 0.049f, 0.044f}, 0.048f}, {{0.090f, 0.033f, 0.120f}, 0.035f},
+                  {{0.122f, 0.032f, 0.109f}, 0.034f}, {{0.098f, 0.030f, 0.176f}, 0.032f}});
+    return f;
+  }();
+  return flesh;
+}
 
 void getUpFrom(Start& start, float at, const std::array<Matrix, kParts>& faceDown, const std::array<Matrix, kParts>& faceUp) {
   static constexpr std::array<int, kParts> kParentOf{-1,      kPelvis, kSpine,  kSpine, kUpperArmL, kSpine, kUpperArmR,

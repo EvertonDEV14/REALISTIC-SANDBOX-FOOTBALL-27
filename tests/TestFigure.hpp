@@ -100,6 +100,14 @@ class BodyPoints {
     }
     return low;
   }
+  // of the shirt between two heights of the standing figure (the belly 0.90
+  // to 1.08, the chest 1.15 to 1.36)
+  float lowestShirt(const rsf::render::Pose& pose, float from, float to) const {
+    float low = 1e9f;
+    for (size_t i = 0; i < points_.size(); ++i)
+      if (points_[i].slot == rsf::render::kSlotShirt && points_[i].at.y > from && points_[i].at.y < to) low = std::min(low, at(pose, i).y);
+    return low;
+  }
   // of the seat of the shorts: their back below the hips
   float lowestSeat(const rsf::render::Pose& pose) const {
     float low = 1e9f;

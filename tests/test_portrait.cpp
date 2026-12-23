@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "TestFigure.hpp"
 #include "TestFramework.hpp"
 #include "render/Minifaces.hpp"
 #include "render/PlayerModel.hpp"
@@ -30,14 +31,16 @@ Shot portrait(FigureRole role, int heightCm) {
   Kit kit;
   Appearance look;
   FigureStyle st = PreviewStage::figureStyle(kit, look, 0, heightCm, role, "retrato");
-  PortraitView v = portraitView(1.8f * st.heightScale);
+  rsftest::shape(st, look);
+  PortraitView v = portraitView(PreviewStage::headOf(st));
   AnimState anim{};
   Pose pose{};
   PreviewStage::poseFigure(st, v.figureYawDeg, v.poseTime, 0.0f, anim, pose);
   Camera3D cam = PreviewStage::orbitCamera(v.target, v.distance, v.yawDeg, v.pitchDeg, v.fovy);
-  auto world = [&](Vector3 bind) { return Vector3Transform(Vector3Transform(bind, pose.skin[kHead]), pose.model); };
+  auto world = [&](Vector3 bind) { return Vector3Transform(Vector3Transform(bind, pose.mesh[kHead]), pose.model); };
   Shot s;
-  Vector3 centre = world({0.0f, 1.66f, 0.0f}), crown = world({0.0f, 1.78f, 0.0f}), nose = world({0.0f, 1.66f, 1.0f});
+  const Vector3 chin = st.mesh->mold.chin, top = st.mesh->mold.crown;
+  Vector3 centre = world({0.0f, 0.5f * (chin.y + top.y), 0.0f}), crown = world(top), nose = world({0.0f, 0.5f * (chin.y + top.y), 1.0f});
   s.head = GetWorldToScreenEx(centre, cam, kSize, kSize);
   s.headPx = Vector2Distance(s.head, GetWorldToScreenEx(crown, cam, kSize, kSize));
   Vector3 f = Vector3Normalize(Vector3Subtract(nose, centre));
@@ -63,5 +66,6 @@ TEST_CASE("minifaces: goleiro enquadrado como os jogadores de linha (rosto de fr
     // any height: the head in the same place of the cell, the same size
     CHECK(Vector2Distance(o.head, ref.head) < 0.03f * kSize);
     CHECK(std::fabs(o.headPx - ref.headPx) < 0.04f * ref.headPx);
+    CHECK(o.head.y - 1.45f * o.headPx > 0.0f);  // (with room for the hair)
   }
 }

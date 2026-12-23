@@ -104,7 +104,10 @@ Point settle(const Body& b, bool keeper, float time) {
     p.reach = smooth01(u);
     return p;
   }
-  p.local = Vector3Lerp(meet, kChest, smooth01((time - r) / liftTime(meet)));
+  const float up = smooth01((time - r) / liftTime(meet));
+  p.local = Vector3Lerp(meet, kChest, up);
+  // (a low ball comes up in front of the bent knees, not through the thighs)
+  p.local.x += 0.10f * lowness(meet) * std::sin(PI * up);
   return p;
 }
 

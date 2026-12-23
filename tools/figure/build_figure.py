@@ -1041,8 +1041,17 @@ def shirt_coordinates(kit, piece, V0):
     d2 = z - np.interp(x, bins, ridge)
     up = lambda t: np.interp(x, *t) + np.maximum(x - t[0].max(), 0)
     s2 = up(back) + (up(front) - up(back)) * sstep(-0.055, 0.055, d2)  # (the two go over into each other: no step on the shoulder)
+    # (what is past the shoulder's end is the sleeve's: no strip of another
+    # stripe shows in the corner)
+    most = 0.221 * wide / 0.25
+    s2 = most - np.log1p(np.exp((most - s2) / 0.004)) * 0.004
     k = sstep(1.27, 1.36, y)
     s, d = s1 + (s2 - s1) * k, d1 + (d2 - d1) * k
+    # (and no kinks in the lines over the shoulders)
+    signed_s = side * s
+    even = smooth(signed_s[:, None], neighbours(len(P), piece.T[(piece.T < piece.cloth).all(1)]), 8, 0.5)[:, 0]
+    signed_s += (even - signed_s) * sstep(1.33, 1.40, y) * sstep(0.05, 0.09, x)
+    s = np.abs(signed_s)
     uv = np.stack([side * s * 0.25 / wide, (y - kit.HEM) / (1.500 - kit.HEM)], 1)
     return uv, d
 
@@ -1529,18 +1538,30 @@ def posed(table, local, curl):
     return M
 
 
-def touching(table, parts, P, B, w, shifts, poses=240, ways=300):
-    """the points that can touch the ground: those furthest out in some
-    direction in one of many poses of many bodies. `parts`: name -> (first,
-    count, studs); `shifts`: how the build of the body moves the points"""
+# How far the physics of a fall turns each joint (render/Ragdoll.cpp:
+# buildBody; rotation vectors, of the left side).
+FALLS = dict(spine=((-0.45, -0.55, -0.45), (1.0, 0.55, 0.45)), head=((-0.75, -1.1, -0.5), (0.75, 1.1, 0.5)), up=((-2.6, -1.3, -0.45), (0.9, 1.3, 2.3)),
+             fore=((-2.6, -0.6, -0.12), (0.0, 0.6, 0.12)), thigh=((-2.0, -0.6, -0.35), (0.45, 0.6, 1.0)),
+             shin=((0.0, -0.35, -0.1), (2.5, 0.35, 0.1)), foot=((-0.75, -0.3, -0.4), (0.95, 0.3, 0.4)))
+
+
+def touching(table, parts, P, B, w, shifts, poses=6000, ways=300, near=0.001):
+    """the points that can touch the ground: enough of them that in every
+    direction of every one of many poses of many bodies one is no further than
+    `near` (m) from the outermost point of the body. A third of the poses such
+    as the animations have, the rest as a fall can leave them. `parts`: name
+    -> (first, count, studs); `shifts`: how the build of the body moves the
+    points"""
     rng = np.random.default_rng(27)
     i = np.arange(ways) + 0.5
     y, a = 1 - 2 * i / ways, np.pi * (3 - np.sqrt(5)) * i
-    D = np.stack([np.sqrt(1 - y * y) * np.cos(a), y, np.sqrt(1 - y * y) * np.sin(a)], 1)
+    around = np.stack([np.sqrt(1 - y * y) * np.cos(a), y, np.sqrt(1 - y * y) * np.sin(a)], 1)
     X, Y, Z = np.eye(3)
-    seen = np.zeros(len(P), bool)
+    seen, last = np.zeros(len(P), bool), 0
+    worn = [np.concatenate([np.arange(parts[n][0], parts[n][0] + parts[n][1])[~parts[n][2]] for n in ('head',) + o]) for o in OUTFITS]
     for k in range(poses):
         u, local = rng.uniform, {}
+        D = around @ rotv(rng.normal(size=3), u(0, np.pi))  # (turned any way, for what lies between them)
         local['spine'] = rotv(X, u(-0.4, 0.9)) @ rotv(Y, u(-0.5, 0.5)) @ rotv(Z, u(-0.4, 0.4))
         local['head'] = rotv(X, u(-0.7, 0.7)) @ rotv(Y, u(-1, 1)) @ rotv(Z, u(-0.4, 0.4))
         for s, m in (('L', 1), ('R', -1)):
@@ -1549,14 +1570,28 @@ def touching(table, parts, P, B, w, shifts, poses=240, ways=300):
             local['hand' + s] = rotv(Z, m * u(-0.7, 1.4)) @ rotv(X, u(-0.3, 0.3))
             local['thigh' + s] = rotv(Y, m * u(-0.4, 0.4)) @ rotv(X, -u(-0.4, 1.9)) @ rotv(Z, m * u(-0.2, 0.8))
             local['shin' + s], local['foot' + s] = rotv(X, u(0, 2.3)), rotv(X, u(-0.5, 0.9))
+        if k % 3:
+            for b, (lo, hi) in FALLS.items():
+                for s, m in ((('', 1),) if b in ('spine', 'head') else (('L', 1), ('R', -1))):
+                    r = u(lo, hi) * [1, m, m]
+                    local[b + s] = rotv(r, min(np.linalg.norm(r), 2.7))
+            for s, m in (('L', 1), ('R', -1)):
+                local['hand' + s] = rotv(Y, u(-1.45, 1.45)) @ local['hand' + s]
         c = u(0, 1)
         M = posed(table, local, dict(fingers1=1.4 * c, fingers2=1.6 * c, index1=1.3 * c, index2=1.6 * c, thumb1=0.5 * c, thumb2=0.7 * c))
         A, t = np.array([M[n][0] for n in BONES]), np.array([M[n][1] for n in BONES])
         V = P + sum(d * u(0, 0.8) * (u() < 0.5) for d in shifts)
         Q = sum(w[:, j, None] * (np.einsum('nij,nj->ni', A[B[:, j]], V) + t[B[:, j]]) for j in range(4))
-        for worn in OUTFITS:
-            v = np.concatenate([np.arange(parts[n][0], parts[n][0] + parts[n][1])[~parts[n][2]] for n in ('head',) + worn])
-            seen[v[np.unique((Q[v] @ D.T).argmax(0))]] = True
+        for v in worn:
+            far = Q[v] @ D.T
+            most, has = far.max(0), seen[v]
+            short = np.flatnonzero(most - far[has].max(0) > near) if has.any() else np.arange(ways)
+            for d in short:
+                if not has.any() or most[d] - far[has, d].max() > near:  # (a point just added may serve several ways)
+                    has[far[:, d].argmax()] = True
+                    last = k
+            seen[v[has]] = True
+    print('points that touch the ground: %d (the last one needed in pose %d of %d)' % (seen.sum(), last, poses))
     return np.flatnonzero(seen)
 
 

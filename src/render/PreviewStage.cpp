@@ -212,6 +212,18 @@ void PreviewStage::poseFigure(const FigureStyle& st, float yawDeg, float time, f
   PlayerModel::computePose(body, st, time, dt, anim, pose);
 }
 
+PreviewStage::HeadSpan PreviewStage::headOf(const FigureStyle& st) {
+  HeadSpan out;
+  Vector3 chin{0.0f, out.chin, 0.12f}, crown{0.0f, out.crown, 0.0f};
+  if (st.mesh) chin = st.mesh->mold.chin, crown = st.mesh->mold.crown;
+  AnimState anim{};
+  Pose pose{};
+  poseFigure(st, 0.0f, 0.4f, 0.0f, anim, pose);
+  auto height = [&](Vector3 p) { return Vector3Transform(Vector3Transform(p, pose.mesh[kHead]), pose.model).y; };
+  out.chin = height(chin), out.crown = height(crown);
+  return out;
+}
+
 void PreviewStage::drawFigure(float yawDeg, float time, float dt) {
   if (!inPass_ || !figureOk_) return;
   poseFigure(style_, yawDeg, time, dt, anim_, pose_);

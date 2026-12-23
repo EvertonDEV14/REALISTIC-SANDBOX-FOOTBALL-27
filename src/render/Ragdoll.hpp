@@ -42,6 +42,17 @@ struct Obstacle {
   Vector2 vel{};
 };
 
+struct Sphere {
+  Vector3 c{};
+  float r = 0;
+};
+// The spheres of every part that meet the grass and the others, on the rest
+// skeleton (figure units); r = 0: none there.
+using Flesh = std::array<std::array<Sphere, kMaxSpheres>, kParts>;
+// Those of the usual body: they cover it as it is drawn to within a
+// centimetre or so.
+const Flesh& usualFlesh();
+
 // How the fall begins. The frame of the fall is the figure's own when he was
 // knocked down: the rest skeleton faces +Z, its left side is +X, it is 1.80
 // figure units tall and the grass is y = 0.
@@ -53,8 +64,10 @@ struct Start {
   float pushHeight = 0.4f;  // where it came: 0 the feet .. 1 the shoulders
   float mass = 75.0f;       // kg
   float firm = 0.5f;        // 0..1: how firmly he holds himself (strength, balance)
-  // his lengths against the rest skeleton (render::Lengths)
+  // his lengths against the rest skeleton (render::Lengths), and his body
+  // before them
   float shoulders = 1.0f, trunk = 1.0f, arms = 1.0f, head = 1.0f;
+  Flesh flesh = usualFlesh();
   float heightScale = 1.0f; // metres per figure unit
   // When he starts to get up (s into the fall; < 0: he does not here) and
   // the pose the get-up starts from, lying on his front and on his back: the
@@ -75,19 +88,15 @@ struct Start {
 // How long before getting up the body is arranged for it (s).
 inline constexpr float kSettle = 0.45f;
 
-struct Sphere {
-  Vector3 c{};  // bone frame
-  float r = 0;
-};
-
 // One rigid part (a bone) and how it is made.
 struct PartDef {
   int parent = -1;
   Vector3 joint{};   // where it hangs from its parent (parent's bone frame)
+  Vector3 rest{};    // and where that is when he stands upright, his arms hanging
   Vector3 com{};     // centre of mass (own bone frame)
   float invMass = 0;
   Vector3 invI{};    // inverse inertia about the centre of mass (bone axes)
-  std::array<Sphere, kMaxSpheres> spheres{};
+  std::array<Sphere, kMaxSpheres> spheres{};  // (their centres in the bone frame)
   int sphereCount = 0;
   Vector3 lo{}, hi{};  // range of the joint: its rotation from the rest pose (parent frame, rotation vector)
   float stiffness = 0; // muscles of the joint (N m / rad, before firmness and mass)

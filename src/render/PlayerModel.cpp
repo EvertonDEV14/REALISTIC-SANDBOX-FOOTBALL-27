@@ -1026,10 +1026,13 @@ const std::array<Matrix, figure::kMeshBones>& intoBones() {
 }
 
 // The points of a figure that can touch the ground (figure::Touch), and which
-// of them are on his arms from the elbow down and on his legs from the knee.
+// of them are on his arms from the elbow down, on his legs from the knee and
+// on what he sits and lies on.
 struct Ground {
   const figure::Touch* touch = nullptr;
   std::array<std::vector<size_t>, 2> arm, leg;  // left, right
+  std::vector<size_t> trunk;                    // the head, the trunk, the seat and the thighs: what he sits and lies on
+  std::vector<size_t> knees;                    // from the knees to the feet: what he kneels on
 };
 
 const Ground& groundOf(figure::Outfit outfit) {
@@ -1038,7 +1041,16 @@ const Ground& groundOf(figure::Outfit outfit) {
     for (size_t o = 0; o < g.size(); ++o) {
       g[o].touch = &figure::touchOf(static_cast<figure::Outfit>(o));
       const figure::Touch& t = *g[o].touch;
-      for (size_t k = 0; k < t.at.size(); ++k)
+      for (size_t k = 0; k < t.at.size(); ++k) {
+        float body = 0.0f;
+        for (size_t c = 0; c < 4; ++c)
+          for (int b : {kPelvis, kSpine, kHead, kThighL, kThighR}) body += t.bone[k][c] == b ? t.weight[k][c] : 0.0f;
+        if (body > 0.75f) g[o].trunk.push_back(k);
+        float knee = 0.0f;
+        for (size_t c = 0; c < 4; ++c)
+          for (int b : {static_cast<int>(kShinL), static_cast<int>(kShinR), static_cast<int>(figure::kKneeHalfL), static_cast<int>(figure::kKneeHalfR)})
+            knee += t.bone[k][c] == b ? t.weight[k][c] : 0.0f;
+        if (knee > 0.55f) g[o].knees.push_back(k);
         for (int side = 0; side < 2; ++side) {
           const int thigh = side == 0 ? kThighL : kThighR, shin = thigh + 1, foot = thigh + 2, knee = figure::kKneeHalfL + side;
           const int fore = side == 0 ? kForearmL : kForearmR, hand = figure::kHandL + side, elbow = figure::kElbowHalfL + side;
@@ -1055,6 +1067,7 @@ const Ground& groundOf(figure::Outfit outfit) {
           // (what of the thigh alone lies under the hip goes with the trunk)
           if (leg && !thighOnly) g[o].leg[static_cast<size_t>(side)].push_back(k);
         }
+      }
     }
     return g;
   }();
@@ -1160,9 +1173,18 @@ void reachLegs(Angles& a, const LegEnds& e) {
     auto sole = [&](float ang, Vector3 c) {
       return ankle.y + dirOut(mul(mul(leg.shin, MatrixRotateX(ang)), MatrixRotateZ(ar)), c).y;
     };
+    // (turned the way that brings the point up: the toes by bending the foot
+    // up when he stands over it, by stretching it when the shin lies along the
+    // grass behind the knee)
     const Vector3 tip = kSole[4], heel{0.0f, -0.081f, -0.055f};
-    for (int k = 0; k < 16 && sole(an, tip) < -kSoleSink && an > -0.7f; ++k) an = std::max(-0.7f, an - 0.06f);
-    for (int k = 0; k < 16 && sole(an, heel) < -kSoleSink && an < 1.2f; ++k) an = std::min(1.2f, an + 0.06f);
+    for (const Vector3& c : {tip, heel}) {
+      const float way = sole(an + 0.03f, c) > sole(an - 0.03f, c) ? 0.06f : -0.06f;
+      for (int k = 0; k < 16 && sole(an, c) < -kSoleSink; ++k) {
+        const float to = std::clamp(an + way, -0.7f, 1.2f);
+        if (sole(to, c) <= sole(an, c)) break;
+        an = to;
+      }
+    }
     // (all of the boot: on its side, or under a kneeling leg, it is not the
     // sole that touches)
     for (int k = 0; k < 3; ++k) {
@@ -1187,10 +1209,10 @@ void reachLegs(Angles& a, const LegEnds& e) {
 void slidePose(Angles& a, bool right, float z) {
   // (the whole body: nothing of the running it came from goes on in it)
   a.body = {-1.0f, 0.0f, 0.0f};
-  a.offset = {0.0f, -0.785f, z};
+  a.offset = {0.0f, -0.86f, z};
   a.pelvis = {0.0f, 0.0f, 0.0f};
   a.clamp = 0.0f;
-  (right ? a.hipR : a.hipL) = {0.5f, 0.0f, 0.1f};
+  (right ? a.hipR : a.hipL) = {0.6f, 0.0f, 0.1f};
   (right ? a.knR : a.knL) = 0.05f;
   (right ? a.anR : a.anL) = 0.3f;
   (right ? a.hipL : a.hipR) = {1.1f, 0.0f, 0.15f};
@@ -1234,19 +1256,22 @@ float feetAfterSlide(const Body& b, float hs, const AnimState& s, Angles& a) {
   return toFigure(b, hs, {s.slideRest.x, 0.0f, s.slideRest.y}).z;
 }
 
+void settle(Angles& a, const FigureStyle& st, bool onKnees = false);  // (below, with the ground poses)
+
 // Sitting at the end of a slide, ready to get up: the knees up, the feet
 // flat on the grass where he will stand up, the hands on the grass beside
 // the hips and a little behind them.
 void sitAfterSlide(const Body& b, const FigureStyle& st, const AnimState& s, Angles& a) {
   feetAfterSlide(b, st.heightScale, s, a);
   a.body = {-0.55f, 0.0f, 0.0f};
-  a.offset = {0.0f, -0.76f, slidePelvisZ(b, s)};
+  a.offset = {0.0f, -0.85f, slidePelvisZ(b, s)};
   a.pelvis = {0.0f, 0.0f, 0.0f};
   a.clamp = 0.0f;
   a.spine = {0.3f, 0.0f, 0.0f};
   a.head = {0.3f, 0.0f, 0.0f};
   a.shL = a.shR = {-0.2f, 0.0f, 0.3f};
   a.elL = a.elR = 0.05f;
+  settle(a, st);
 }
 
 // Crouching over the feet halfway up from a slide (the trunk forward over
@@ -1412,6 +1437,43 @@ float diveSide(const Body& b) {
 }
 
 // ---------------------------------------------------------------------------
+// Sitting, lying and kneeling
+// ---------------------------------------------------------------------------
+// These poses are made for the skeleton, and a body rests on the grass by its
+// own shape: the pelvis goes down (or up) to where what he sits and lies on
+// touches it, or, kneeling, his knees and shins.
+void settle(Angles& a, const FigureStyle& st, bool onKnees) {
+  static thread_local MeshBones M;
+  const TouchPoints pts = touchPoints(st);
+  Skeleton sk;
+  forward(a, st.len, sk);
+  bodyMesh(sk.W, st.len, {}, M);
+  float low = 1e9f;
+  for (size_t k : pts.ground->trunk) low = std::min(low, touchPoint(pts, k, M).y);
+  if (onKnees)
+    for (size_t k : pts.ground->knees) low = std::min(low, touchPoint(pts, k, M).y);
+  a.offset.y -= std::clamp(low + sk.lift + kSoleSink, -0.2f, 0.2f);
+}
+
+// The same, and the feet onto the grass where the angles of the legs would
+// have them in it (`flat`: he has them flat on it).
+void layDown(Angles& a, const FigureStyle& st, bool flat = false, bool onKnees = false) {
+  settle(a, st, onKnees);
+  LegEnds e = legEnds(a);
+  if (flat)
+    for (size_t i = 0; i < 2; ++i) e.ankle[i].y = kJ[kFootL].y - kSoleSink, e.flat[i] = 1.0f;
+  reachLegs(a, e);
+}
+
+// The least height of the ankle of a foot pitched by `pitch` (+ toes down)
+// that is not in the grass.
+float ankleOver(float pitch) {
+  float low = 0.0f;
+  for (Vector3 c : footHull()) low = std::min(low, c.y * std::cos(pitch) - c.z * std::sin(pitch));
+  return -low - kSoleSink;
+}
+
+// ---------------------------------------------------------------------------
 // Goalkeeper dive to the side
 // ---------------------------------------------------------------------------
 // The match reaches the ball with the hands at match::dive::hands: towards
@@ -1568,6 +1630,7 @@ void smotherPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
   down.knL = 0.35f;
   down.knR = 0.6f;
   down.clamp = 0.0f;
+  layDown(down, st);
   LegEnds ends = lerpEnds(legEnds(a), legEnds(down), roll);
   Angles p = blend(a, down, roll);
   if (s.diveFeetSet) {
@@ -1581,10 +1644,6 @@ void smotherPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
   a = p;
 }
 
-// Pose of the current action written over `a`. Returns its weight (0..1).
-// Kneeling upright on both knees, the shins flat on the grass behind them,
-// the body leaning `lean` (+ forward, - back): the knee slide, the knees after
-// a chance missed. The thighs keep the shins level whatever the lean.
 // Face down on the grass, as a fall leaves him (the legs by their angles).
 void lyingFaceDown(Angles& a) {
   a.body.x = 1.42f;
@@ -1601,6 +1660,9 @@ void lyingFaceDown(Angles& a) {
   a.head.x = -0.6f;
 }
 
+// Kneeling upright on both knees, the shins flat on the grass behind them,
+// the body leaning `lean` (+ forward, - back): the knee slide, the knees after
+// a chance missed. The thighs keep the shins level whatever the lean.
 void kneelPose(Angles& a, float lean) {
   a.body = {lean, 0.0f, 0.0f};
   // (knee joints about 7 cm over the grass, the thighs 0.42 m long)
@@ -1638,19 +1700,19 @@ void lyingFaceUp(Angles& a) {
 
 // Sitting up on the grass where he lay: leaning back on the hands behind
 // him, the knees up and the feet flat in front, where he will stand (the
-// pelvis joint 0.165 over the grass: the thighs 45 degrees up, the shins down
+// pelvis joint 0.12 over the grass: the thighs 45 degrees up, the shins down
 // to the soles, the arms straight to the grass behind).
 void sittingUp(Angles& a) {
   a.body = {-0.30f, 0.0f, 0.0f};
-  a.offset = {0.0f, -0.805f, -0.45f};
+  a.offset = {0.0f, -0.85f, -0.50f};
   a.pelvis = {0.0f, 0.0f, 0.0f};
   a.spine = {0.15f, 0.0f, 0.0f};
   a.clamp = 0.0f;
   a.ik = 0.0f;
   a.hipL = {2.06f, 0.0f, 0.15f};
   a.hipR = {2.06f, 0.0f, 0.15f};
-  a.knL = a.knR = 1.73f;
-  a.anL = a.anR = 0.63f;
+  a.knL = a.knR = 1.56f;
+  a.anL = a.anR = 0.80f;
   a.arL = a.arR = 0.0f;
   a.shL = a.shR = {-0.6f, 0.0f, 0.25f};
   a.elL = a.elR = 0.1f;
@@ -1708,10 +1770,11 @@ void pushUpReady(Angles& a) {
 
 // The pose the get-up starts from, lying on the front or the back (the
 // physics of the fall arranges the body that way before it, Ragdoll::kSettle).
-Angles lyingToGetUp(bool onBack) {
+Angles lyingToGetUp(bool onBack, const FigureStyle& st) {
   Angles a;
   if (onBack) lyingFaceUp(a);
   else pushUpReady(a);
+  layDown(a, st);
   return a;
 }
 
@@ -1734,14 +1797,15 @@ struct UpFrom {
 };
 UpFrom upFrom(const AnimState& s) { return {s.upOnBack, s.upYaw, s.upShift}; }
 
-UpKeys upKeys(const UpFrom& u) {
+UpKeys upKeys(const UpFrom& u, const FigureStyle& st) {
   UpKeys k;
+  k.lie = lyingToGetUp(u.onBack, st);
   if (u.onBack) {
-    lyingFaceUp(k.lie);
     sittingUp(k.mid);
+    layDown(k.mid, st, true);
   } else {
-    pushUpReady(k.lie);
     handsAndKnees(k.mid);
+    layDown(k.mid, st, false, true);
   }
   squatUp(k.low);
   k.lie.body.y += u.yaw;
@@ -1764,10 +1828,13 @@ Vector3 turnedWith(const Angles& a, Vector3 r) {
   return Vector3Add(pelvisAt(a), {r.x * c + r.z * sn, r.y, -r.x * sn + r.z * c});
 }
 
-float getUpFromFall(const AnimState& s, float t, Angles& a) {
-  const UpKeys k = upKeys(upFrom(s));
+float getUpFromFall(const FigureStyle& st, const AnimState& s, float t, Angles& a) {
+  const UpKeys k = upKeys(upFrom(s), st);
   const float u1 = smooth01(t / kUpMid), u2 = smooth01((t - kUpMid) / (kUpLow - kUpMid));
   a = t < kUpMid ? blend(k.lie, k.mid, u1) : blend(k.mid, k.low, u2);
+  // (from lying to kneeling, or to sitting, he never leaves the grass, nor
+  // goes into it on the way)
+  if (t < kUpMid) settle(a, st, !s.upOnBack);
   // The legs by where the feet go: the angles of two poses blended would
   // sweep a foot through the grass on its way from behind the knees to under
   // the body. Coming up onto the knees (onto the seat) the feet are drawn
@@ -1800,6 +1867,14 @@ float getUpFromFall(const AnimState& s, float t, Angles& a) {
       (left ? a.arL : a.arR) = (left ? k.mid.arL : k.mid.arR) + ((left ? k.low.arL : k.low.arR) - (left ? k.mid.arL : k.mid.arR)) * v;
     }
     e.twist[i] = left ? a.hipL.y : a.hipR.y;
+    // (a foot to the side of its hip while the leg is folded up, the body
+    // turning over it: the leg turned towards it. By the abduction alone the
+    // knee would be thrown out and back)
+    const Matrix P = pelvisMatrix(a);
+    const Vector3 hip = Vector3Transform(Vector3Subtract(kJ[left ? kThighL : kThighR], kJ[kPelvis]), P);
+    const Vector3 d = dirIn(P, Vector3Subtract(e.ankle[i], hip));
+    const float folded = smooth01((0.6f - Vector3Length(d)) / 0.18f), out = left ? d.x : -d.x;
+    e.twist[i] += folded * std::clamp(std::atan2(out - 0.05f, std::max(0.12f, d.z)), -0.6f, 0.6f);
   }
   reachLegs(a, e);
   return keys(t, {{0.0f, 1.0f}, {kUpLow, 1.0f}, {1.0f, 0.0f}});
@@ -2037,6 +2112,8 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
       lie.arL = lie.arR = 0.0f;
       lie.clamp = 0.0f;
       lie.ik = 0.0f;
+      layDown(kneel, st, false, true);
+      layDown(lie, st);
       float down = smooth01(keys(t, {{0.0f, 0.0f}, {0.10f, 0.0f}, {0.24f, 1.0f}, {0.60f, 1.0f}, {0.74f, 0.0f}, {1.0f, 0.0f}}));
       a = blend(kneel, lie, down);
       return keys(t, {{0.0f, 0.0f}, {0.08f, 1.0f}, {0.94f, 1.0f}, {1.0f, 0.0f}});
@@ -2103,7 +2180,9 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
     case Gesture::Trophy:  // as long as the ceremony needs, the hands going to it first
       a.ik = ik0;
       trophyPose(b, st, a);
-      return smooth01(sec / 0.45f);
+      // (soon: the hands' way starts from where they hung, and it is what
+      // keeps them clear of what the trophy stands on)
+      return smooth01(sec / 0.24f);
     case Gesture::Medal:  // the head bowed for the medal, the arms at the sides
       a.ik = ik0;
       a.spine.x += 0.12f;
@@ -2173,7 +2252,7 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
       // on the grass, leaning back, knees up and the feet flat in front, the
       // hands behind on the grass
       a.body = {-0.35f, 0.0f, 0.0f};
-      a.offset = {0.0f, -0.77f, 0.05f};
+      a.offset = {0.0f, -0.85f, 0.05f};
       a.pelvis = {0.0f, 0.0f, 0.0f};
       a.hipL = {1.85f, 0.0f, 0.2f};
       a.hipR = {1.85f, 0.0f, 0.14f};
@@ -2187,6 +2266,7 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
       a.elL = a.elR = 0.08f;
       a.clamp = 0.0f;
       a.ik = 0.0f;
+      layDown(a, st, true);
       return keys(t, {{0.0f, 0.0f}, {0.15f, 1.0f}, {0.85f, 1.0f}, {1.0f, 0.0f}});
     }
     default: break;
@@ -2194,6 +2274,7 @@ float gesturePose(const Body& b, const FigureStyle& st, float t, float ik0, Angl
   return 0.0f;
 }
 
+// Pose of the current action written over `a`. Returns its weight (0..1).
 float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angles& a) {
   const float ik0 = a.ik;  // the gait's (a gesture of the arms leaves the legs to it)
   a.ik = 0.0f;  // the legs as the action's angles say (the kicks solve theirs)
@@ -2243,6 +2324,7 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
     case Act::Tackle: return tacklePose(b, st, s, a);
     case Act::Slide: {
       slidePose(a, lat < 0.0f, slidePelvisZ(b, s));
+      layDown(a, st);
       // once the tackle is done the legs come in under the body, the feet
       // onto the grass where he will stand up, and the trunk comes up
       float g = smooth01((t - 0.55f) / 0.45f);
@@ -2261,6 +2343,8 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
         a.footR.ankle = lerp3(fromR, sit.footR.ankle, g);
         a.footL.pitch = pitchL * (1.0f - g);
         a.footR.pitch = pitchR * (1.0f - g);
+        a.footL.ankle.y = std::max(a.footL.ankle.y, b.floorY + ankleOver(a.footL.pitch) * hs);
+        a.footR.ankle.y = std::max(a.footR.ankle.y, b.floorY + ankleOver(a.footR.pitch) * hs);
         a.ik = 1.0f;
         mixSolvedLegs(b, hs, a);
       }
@@ -2284,7 +2368,7 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
         mixSolvedLegs(b, st.heightScale, a);
         return keys(t, {{0.0f, 1.0f}, {0.4f, 1.0f}, {1.0f, 0.0f}});
       }
-      if (b.act == Act::GetUp && s.upFromRag) return getUpFromFall(s, t, a);
+      if (b.act == Act::GetUp && s.upFromRag) return getUpFromFall(st, s, t, a);
       if (b.act == Act::GetUp && s.upSide != 0.0f) {
         // Up from lying on the side where the dive left the keeper: the body
         // rolls back up over the hips, the knees coming in under it halfway.
@@ -2298,6 +2382,7 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
         return w;
       }
       lyingFaceDown(a);
+      layDown(a, st);
       return w;
     }
     case Act::ThrowIn: {
@@ -2489,7 +2574,8 @@ HandShape fingers(float fingers1, float fingers2, float index1, float index2, fl
 const HandShape kRelaxedHand = fingers(25, 30, 18, 22, 8, 10), kRunningHand = fingers(40, 48, 33, 40, 14, 18),
                 kOpenHand = fingers(8, 10, 5, 8, 0, 2), kFlatHand = fingers(3, 3, 3, 3, 0, 0), kFist = fingers(80, 95, 78, 95, 25, 40),
                 kPointing = fingers(80, 95, 4, 4, 30, 35), kGrip = fingers(68, 78, 62, 74, 20, 32), kPinch = fingers(52, 62, 25, 88, -5, 30),
-                kBallHand = fingers(20, 24, 17, 20, 4, 6), kCupped = fingers(18, 24, 14, 20, 6, 10);
+                kBallHand = fingers(20, 24, 17, 20, 4, 6), kCupped = fingers(18, 24, 14, 20, 6, 10),
+                kRestingHand = fingers(8, 12, 6, 10, 2, 4);
 
 // The wrist bent (rad): `flex` the palm towards the forearm (< 0: the back of
 // the hand), `side` towards the thumb, `turn` the palm to the back (the arm
@@ -2578,6 +2664,49 @@ float lowestOfArm(const std::array<Matrix, kBoneCount>& W, const Lengths& len, i
   return low;
 }
 
+// A hand that comes down to the grass lies on it, open, the palm down, as far
+// as the wrist goes and as much as it is there (`weight`: of the pose). It
+// opens onto the grass, not into it: only as far as it has the room.
+void handsOnGrass(const Skeleton& sk, const Lengths& len, const TouchPoints& pts, float weight, std::array<HandShape, 2>& hands) {
+  if (weight <= 0.0f) return;
+  for (int i = 0; i < 2; ++i) {
+    const bool left = i == 0;
+    const Matrix& fore = sk.W[left ? kForearmL : kForearmR];
+    const float height = Vector3Transform(handOffset(left, len), fore).y + sk.lift;
+    const float on = weight * (1.0f - smooth01((height - 0.07f) / 0.12f));
+    if (on <= 0.0f) continue;
+    Vector3 ahead = dirOut(fore, {0.0f, -1.0f, 0.0f});
+    ahead.y = 0.0f;
+    if (Vector3Length(ahead) < 0.25f) {
+      // (an arm straight down: the fingers out to the side and back)
+      ahead = dirOut(sk.W[kSpine], {left ? 1.0f : -1.0f, 0.0f, -0.6f});
+      ahead.y = 0.0f;
+    }
+    HandShape flat = kRestingHand;
+    flat.wrist = restHand(fore, left, Vector3Normalize(ahead));
+    // (the most of the way at which nothing of the hand is in the grass; if
+    // it is in it all the way, where it is least)
+    HandShape& hand = hands[static_cast<size_t>(i)];
+    const HandShape was = hand;
+    auto over = [&](float f) { return lowestOfArm(sk.W, len, i, mix(was, flat, f), pts) + sk.lift + kHandSink; };
+    float best = on, room = over(on);
+    constexpr int kSteps = 6;
+    for (int k = kSteps - 1; k >= 0 && room < 0.0f; --k) {
+      const float f = on * static_cast<float>(k) / kSteps, o = over(f);
+      if (o <= room) continue;
+      best = f, room = o;
+      if (room < 0.0f) continue;
+      float a = f, b = on * static_cast<float>(k + 1) / kSteps;  // (between the two it touches the grass)
+      for (int it = 0; it < 5; ++it) {
+        const float m = 0.5f * (a + b);
+        (over(m) >= 0.0f ? a : b) = m;
+      }
+      best = a;
+    }
+    hand = mix(was, flat, best);
+  }
+}
+
 // Getting up from a fall (getUpFromFall) the hands push the body up off the
 // grass: face down beside the chest, then under the shoulders on the hands
 // and knees; on the back by the hips, then behind them sitting up. Each
@@ -2586,11 +2715,13 @@ float lowestOfArm(const std::array<Matrix, kBoneCount>& W, const Lengths& len, i
 // as the body rises over the feet. The arms are solved to there, the hand
 // laid flat on the grass (raised until nothing of it is in it), blended in
 // over the angles of the pose. `hands`: how they are held.
-void getUpHands(const UpFrom& u, float t, const Lengths& len, const TouchPoints& pts, Skeleton& sk, std::array<HandShape, 2>& hands) {
+void getUpHands(const UpFrom& u, float t, const FigureStyle& st, Skeleton& sk, std::array<HandShape, 2>& hands) {
+  const Lengths& len = st.len;
+  const TouchPoints pts = touchPoints(st);
   const float off = u.onBack ? kUpMid : kUpMid + 0.04f;
   const float wh = 1.0f - smooth01((t - off) / 0.2f);
   if (wh <= 0.0f) return;
-  const UpKeys k = upKeys(u);
+  const UpKeys k = upKeys(u, st);
   Skeleton kl, km;
   forward(k.lie, len, kl);
   forward(k.mid, len, km);
@@ -2655,11 +2786,16 @@ void getUpHands(const UpFrom& u, float t, const Lengths& len, const TouchPoints&
   }
 }
 
-// An arm the take-over from a fall brings into the grass (its forearm or
-// hand) goes over it instead: the hand raised out of the grass and the arm
-// solved to it, the elbow kept the way it points (the rest of the body is not
-// lifted for it).
-void armsOverGrass(Skeleton& sk, const Lengths& len, const TouchPoints& pts, const std::array<HandShape, 2>& hands) {
+// An arm of a body falling, lying or getting up that comes into the grass (its
+// forearm or hand) goes over it: the hand raised and the arm solved to there,
+// the elbow kept the way it points. Only the difference that makes is put on
+// the arm as it is (one from the physics of a fall is turned at the elbow as
+// well as bent): with little of it in the grass it moves little, so that it
+// never jumps from one frame to the next.
+// (`holding`: the hands stay on the ball they have: the elbow is swung up
+// out of the grass first, and the hand only goes up with it if that is not
+// enough)
+void armsOverGrass(Skeleton& sk, const Lengths& len, const TouchPoints& pts, const std::array<HandShape, 2>& hands, bool holding = false) {
   for (int i = 0; i < 2; ++i) {
     const bool left = i == 0;
     const int upper = left ? kUpperArmL : kUpperArmR, fore = left ? kForearmL : kForearmR;
@@ -2668,14 +2804,27 @@ void armsOverGrass(Skeleton& sk, const Lengths& len, const TouchPoints& pts, con
     if (low >= -kHandSink) continue;
     Vector3 target = Vector3Transform(handOffset(left, len), sk.W[fore]);
     const Vector3 pole = dirIn(sk.W[kSpine], Vector3Subtract(origin(sk.W[fore]), origin(sk.W[upper])));
-    Matrix rot = MatrixIdentity();
-    float bend = 0.0f;
+    const Matrix shoulder = mul(sk.W[kSpine], T(boneOffset(upper, kSpine, len))), elbow = T(elbowOffset(left, len));
+    const Matrix arm = mul(MatrixInvert(shoulder), sk.W[upper]), joint = mul(MatrixInvert(mul(sk.W[upper], elbow)), sk.W[fore]);
+    Matrix rot0 = MatrixIdentity();
+    float bend0 = 0.0f;
+    solveArm(sk, left, len, target, pole, rot0, bend0);
+    auto put = [&](Vector3 towards) {
+      Matrix rot = MatrixIdentity();
+      float bend = 0.0f;
+      solveArm(sk, left, len, target, towards, rot, bend);
+      sk.W[upper] = mul(mul(shoulder, mul(rot, MatrixTranspose(rot0))), arm);
+      sk.W[fore] = mul(mul(mul(sk.W[upper], elbow), MatrixRotateX(bend0 - bend)), joint);
+      low = lowestOfArm(sk.W, len, i, hand, pts);
+    };
+    Vector3 to = pole;
+    if (holding) {
+      const Vector3 up = dirIn(sk.W[kSpine], {0.0f, 1.0f, 0.0f}), side = Vector3Normalize(pole);
+      for (float k = 0.25f; k <= 3.0f && low < -kHandSink; k *= 1.6f) put(to = Vector3Add(side, Vector3Scale(up, k)));
+    }
     for (int it = 0; it < 4 && low < -kHandSink; ++it) {
       target.y += -kHandSink - low;
-      solveArm(sk, left, len, target, pole, rot, bend);
-      sk.W[upper] = mul(mul(sk.W[kSpine], T(boneOffset(upper, kSpine, len))), rot);
-      sk.W[fore] = mul(mul(sk.W[upper], T(elbowOffset(left, len))), MatrixRotateX(-bend));
-      low = lowestOfArm(sk.W, len, i, hand, pts);
+      put(to);
     }
   }
 }
@@ -2770,13 +2919,20 @@ void trophyPose(const Body& b, const FigureStyle& st, Angles& a) {
     }
     return worst;
   };
+  // (no more than it takes, and rather the arms a little straighter than a
+  // deep bow: handles as high as his face come no nearer once the shoulders
+  // go down more than forward)
   if (over < 1.0f && beyond(0.0f) > 0.0f) {
+    auto strain = [&](float lean) {
+      const float bent = lean / 0.5f, far = std::max(0.0f, beyond(lean)) / 0.02f;
+      return bent * bent + far * far;
+    };
     float lo = 0.0f, hi = 1.0f;
-    for (int i = 0; i < 10; ++i) {
-      const float lean = 0.5f * (lo + hi);
-      (beyond(lean) > 0.0f ? lo : hi) = lean;
+    for (int i = 0; i < 16; ++i) {
+      const float x = lo + (hi - lo) / 3.0f, y = hi - (hi - lo) / 3.0f;
+      strain(x) < strain(y) ? hi = y : lo = x;
     }
-    leanOver(a, hi);
+    leanOver(a, 0.5f * (lo + hi));
   }
   if (a.ik > 0.0f) mixSolvedLegs(b, hs, a);
 }
@@ -2868,13 +3024,18 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, const Lengths& len,
       const Vector3 mid = figurePoint(b.holdFrom);
       const float half = std::clamp(b.actDir.x, 0.03f, 0.4f) / std::max(0.3f, hs), over = overhead(mid.y);
       // (well below the shoulders, by the base of a trophy standing on
-      // something: the elbows out at the sides, over it, not down into it)
-      const float out = smooth01((1.31f - mid.y) / 0.2f);
+      // something, or reaching far out over what it stands on: the elbows
+      // out at the sides, over it, not down into it)
+      const float out = std::max(smooth01((1.31f - mid.y) / 0.2f), smooth01((mid.z - 0.42f) / 0.14f));
+      // (on their way up from where they hung: close to the body, the elbows
+      // behind it, not swinging out against what stands in front)
+      const float back = smooth01((0.34f - mid.z) / 0.14f);
       for (size_t i = 0; i < 2; ++i) {
         const float sx = i == 0 ? 1.0f : -1.0f;
         h.on[i] = true;
         h.target[i] = {mid.x + sx * half, mid.y - sk.lift, mid.z};
-        h.pole[i] = lerp3(lerp3(Vector3{sx * 0.6f, -1.0f, -0.25f}, Vector3{sx, 0.15f, -0.1f}, out), Vector3{sx * 0.7f, 0.0f, 0.8f}, over);
+        const Vector3 aside = lerp3(Vector3{sx, 0.15f, -0.1f}, Vector3{sx * 0.45f, -0.25f, -1.0f}, back);
+        h.pole[i] = lerp3(lerp3(Vector3{sx * 0.6f, -1.0f, -0.25f}, aside, out), Vector3{sx * 0.7f, 0.0f, 0.8f}, over);
       }
       break;
     }
@@ -3143,6 +3304,39 @@ void blendSkeleton(const std::array<Matrix, kBoneCount>& from, std::array<Matrix
   to = out;
 }
 
+// The spheres of a fall on his own body: each goes with the flesh around it,
+// from the usual body to his (a belly, a broad back, thick thighs).
+ragdoll::Flesh fleshOf(const FigureStyle& st) {
+  constexpr float kNear = 0.03f;  // m: how far from the surface of a sphere what it covers may be
+  ragdoll::Flesh flesh = ragdoll::usualFlesh();
+  const figure::Touch& t = figure::touchOf(st.outfit);
+  if (!st.mesh || st.mesh->mold.touch.size() != t.at.size()) return flesh;
+  std::vector<std::pair<Vector3, Vector3>> near;  // the usual point (rest skeleton) and how far his is from it
+  for (size_t b = 0; b < flesh.size(); ++b) {
+    const Matrix& in = intoBones()[b];
+    for (ragdoll::Sphere& sph : flesh[b]) {
+      if (sph.r <= 0.0f) continue;
+      near.clear();
+      Vector3 mean{};
+      for (size_t k = 0; k < t.at.size(); ++k) {
+        if (t.bone[k][0] != b || t.weight[k][0] < 0.5f) continue;
+        const Vector3 was = Vector3Transform(t.at[k], in), at = Vector3Add(was, kJ[b]);
+        if (std::fabs(Vector3Distance(at, sph.c) - sph.r) > kNear) continue;
+        near.emplace_back(at, Vector3Subtract(Vector3Transform(st.mesh->mold.touch[k], in), was));
+        mean = Vector3Add(mean, near.back().second);
+      }
+      if (near.size() < 5) continue;  // (no telling: as it is)
+      mean = Vector3Scale(mean, 1.0f / static_cast<float>(near.size()));
+      float out = 0.0f;
+      for (const auto& [at, moved] : near)
+        out += Vector3DotProduct(Vector3Subtract(moved, mean), Vector3Normalize(Vector3Subtract(at, sph.c)));
+      sph.c = Vector3Add(sph.c, mean);
+      sph.r = std::max(0.4f * sph.r, sph.r + out / static_cast<float>(near.size()));
+    }
+  }
+  return flesh;
+}
+
 // Knocked down: the bones by the physics of the fall (render/Ragdoll), in the
 // figure's frame. `pre`: the pose he had when the contact came.
 void ragdollSkeleton(const Body& b, const FigureStyle& st, AnimState& s, const Angles& pre, Skeleton& sk) {
@@ -3183,6 +3377,7 @@ void ragdollSkeleton(const Body& b, const FigureStyle& st, AnimState& s, const A
     start.mass = b.mass;
     start.firm = b.firm;
     start.shoulders = st.len.shoulders, start.trunk = st.len.trunk, start.arms = st.len.arms, start.head = st.len.head;
+    start.flesh = fleshOf(st);
     start.heightScale = hs;
     if (speed > 1e-4f) {
       start.wayDir = Vector3Normalize(intoFigure(b.facing, hs, way));
@@ -3190,11 +3385,11 @@ void ragdollSkeleton(const Body& b, const FigureStyle& st, AnimState& s, const A
     }
     // (the get-up's first pose, the hands as it puts them)
     Skeleton down, up;
-    forward(lyingToGetUp(false), st.len, down);
-    forward(lyingToGetUp(true), st.len, up);
+    forward(lyingToGetUp(false, st), st.len, down);
+    forward(lyingToGetUp(true, st), st.len, up);
     std::array<HandShape, 2> hands;
-    getUpHands(UpFrom{false}, 0.0f, st.len, touchPoints(st), down, hands);
-    getUpHands(UpFrom{true}, 0.0f, st.len, touchPoints(st), up, hands);
+    getUpHands(UpFrom{false}, 0.0f, st, down, hands);
+    getUpHands(UpFrom{true}, 0.0f, st, up, hands);
     ragdoll::getUpFrom(start, b.actDur, down.W, up.W);
     ragdoll::begin(s.rag, start);
     s.ragFacing = b.facing;
@@ -3430,8 +3625,9 @@ int nextFigureLod(int current, float heightPx, float fullAbovePx, float lightBel
 
 namespace {
 // Looking at a point of the world (AnimState::gazeAt) instead of where the
-// pose has the head: the shoulders take a little of a wide turn, the head the
-// rest, as far as the neck goes, easing from one thing to the next.
+// pose has the head: the shoulders take a little of a wide turn (not with the
+// trophy in the hands: they are where both arms reach it), the head the rest,
+// as far as the neck goes, easing from one thing to the next.
 void lookAtPoint(const Body& b, float hs, float dt, bool first, AnimState& s, Angles& a) {
   const float want = std::clamp(s.gazeWeight, 0.0f, 1.0f), k = first ? 1.0f : approach(6.0f, dt);
   if (want > 0.0f) {
@@ -3450,7 +3646,8 @@ void lookAtPoint(const Body& b, float hs, float dt, bool first, AnimState& s, An
     s.gazeOn = 0.0f;
     return;
   }
-  a.spine.y += std::clamp(0.28f * s.gazeTurn, -0.32f, 0.32f) * s.gazeOn;
+  const bool holds = (b.act == Act::Celebrate || b.act == Act::React) && match::gestureOf(b.actParam) == match::Gesture::Trophy;
+  if (!holds) a.spine.y += std::clamp(0.28f * s.gazeTurn, -0.32f, 0.32f) * s.gazeOn;
   const float chestTurn = a.body.y + a.pelvis.y + a.spine.y, chestLean = a.body.x + a.pelvis.x + a.spine.x;
   a.head.y += (std::clamp(s.gazeTurn - chestTurn, -1.1f, 1.1f) - a.head.y) * s.gazeOn;
   a.head.x += (std::clamp(-s.gazeUp - chestLean, -0.62f, 0.55f) - a.head.x) * s.gazeOn;
@@ -3755,7 +3952,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
       Vector3 up = dirOut(spine, {0.0f, 1.0f, 0.0f});  // towards the head
       float along = std::hypot(up.x, up.z);
       s.upYaw = along < 0.3f ? 0.0f : s.upOnBack ? std::atan2(-up.x, -up.z) : std::atan2(up.x, up.z);
-      Vector3 lying = Vector3Add(kJ[kPelvis], lyingToGetUp(s.upOnBack).offset);
+      Vector3 lying = Vector3Add(kJ[kPelvis], lyingToGetUp(s.upOnBack, st).offset);
       Vector3 at = origin(pelvis);
       s.upShift = {at.x - lying.x, 0.0f, at.z - lying.z};
     }
@@ -3827,13 +4024,13 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   // pelvis (blending the angles of two legs with their feet in the same
   // place would move the foot) — the last frame of a fade too.
   bool between = (w > 0.0f && w < 1.0f) || faded;
+  const TouchPoints touch = touchPoints(st);
   if (between && reach) reachLegs(a, ends);
   else if (between && a.ik > 0.0f) mixSolvedLegs(b, hs0, a);
   // The ball in the hands: a low ball bends the body until the hands reach it.
   HandsPlan plan = handsPlan(b, st, s);
   const Lengths& len = st.len;
   const float hs = st.heightScale;
-  const TouchPoints touch = touchPoints(st);
   if (plan.active && !plan.fromDive && !plan.fromChest && !plan.dive) {
     float c = crouchFor(a, plan, len, hs);
     if (c > 0.0f) crouch(a, c * plan.reach);
@@ -3879,7 +4076,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
     forward(a, len, sk);
     if (shown != Act::Fall) s.rag.active = false;
     if (shown == Act::GetUp && s.upFromRag && w > 0.0f)
-      getUpHands(upFrom(s), std::clamp(b.actTime / std::max(0.05f, b.actDur), 0.0f, 1.0f), len, touch, sk, hands);
+      getUpHands(upFrom(s), std::clamp(b.actTime / std::max(0.05f, b.actDur), 0.0f, 1.0f), st, sk, hands);
   }
   const bool fromRag = shown == Act::GetUp && s.upFromRag && b.actTime < kRagBlend;
   if (fromRag) {
@@ -3958,15 +4155,22 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   }
 
   for (Matrix& m : W) m.m13 += sk.lift;
-  bodyMesh(W, len, hands, out.mesh);
-  // Nothing of the body goes into the ground: a figure that is not standing
+  sk.lift = 0.0f;
+  // Nothing of the body goes into the ground: when a figure is not standing
   // on its feet (diving, sliding, falling, lying, getting up, and on the way
-  // into those) is lifted onto it where a part of it would go in.
+  // into those) an arm that would go into it is raised out of it, and the
+  // whole figure is lifted onto it where the rest would go in.
+  const bool low = a.clamp < 1.0f || knocked || fromRag;
+  if (low && !fromRag) {
+    if (!plan.active) handsOnGrass(sk, len, touch, knocked ? 1.0f : 1.0f - a.clamp, hands);
+    armsOverGrass(sk, len, touch, hands, plan.active);
+  }
+  bodyMesh(W, len, hands, out.mesh);
   out.groundLift = 0.0f;
-  if (a.clamp < 1.0f || knocked || fromRag) {
-    float low = 0.0f;
-    for (size_t k = 0; k < touch.at->size(); ++k) low = std::min(low, touchPoint(touch, k, out.mesh).y);
-    const float up = std::max(0.0f, -low - kSoleSink);
+  if (low) {
+    float lowest = 0.0f;
+    for (size_t k = 0; k < touch.at->size(); ++k) lowest = std::min(lowest, touchPoint(touch, k, out.mesh).y);
+    const float up = std::max(0.0f, -lowest - kSoleSink);
     if (up > 0.0f) {
       for (Matrix& m : W) m.m13 += up;
       for (Matrix& m : out.mesh) m.m13 += up;

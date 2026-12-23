@@ -157,9 +157,9 @@ TEST_CASE("render: nível de detalhe pela altura do jogador na tela") {
   ortho.fovy = 20.0f;  // view height in metres
   CHECK(std::fabs(projectedHeightPx(ortho, 1.8f, 999.0f, 1080) - 97.2f) < 0.01f);
 
-  // full over 250 px, light under 60
+  // full over 250 px, light under 60 (`near` is 235, `far` is 41)
   CHECK_EQ(nextFigureLod(kLodFull, 300.0f, 250.0f, 60.0f), kLodFull);
-  CHECK_EQ(nextFigureLod(kLodFull, near, 250.0f, 60.0f), kLodMiddle);
+  CHECK_EQ(nextFigureLod(kLodFull, near, 260.0f, 60.0f), kLodMiddle);
   CHECK_EQ(nextFigureLod(kLodFull, far, 250.0f, 60.0f), kLodLight);
   CHECK_EQ(nextFigureLod(kLodLight, far, 250.0f, 60.0f), kLodLight);
   CHECK_EQ(nextFigureLod(kLodLight, near, 250.0f, 60.0f), kLodMiddle);

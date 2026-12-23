@@ -29,14 +29,14 @@ struct MinifaceRequest {
 std::string minifaceKey(const std::string& playerId, const Appearance& look, const Kit& kit, int heightCm, const PersonFacts& facts,
                         bool keeper, Color top, Color bottom);
 
-// Camera of the portrait of a figure `heightM` tall (PreviewStage::begin):
+// Camera of the portrait of whoever has his head there (PreviewStage::begin):
 // head and shoulders, slightly turned.
 struct PortraitView {
   Vector3 target{};
   float distance = 1.0f, yawDeg = 0.0f, pitchDeg = 0.0f, fovy = 30.0f;
   float figureYawDeg = 0.0f, poseTime = 0.4f;  // PreviewStage::drawFigure
 };
-PortraitView portraitView(float heightM);
+PortraitView portraitView(PreviewStage::HeadSpan head);
 
 // Minifaces generated from each player's look: head and shoulders drawn by
 // the same player model as the match, so a player looks the same in menus,

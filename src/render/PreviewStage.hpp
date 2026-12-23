@@ -59,6 +59,13 @@ class PreviewStage {
   // The pose drawFigure() draws: standing at the origin, turned `yawDeg`
   // from facing the camera.
   static void poseFigure(const FigureStyle& st, float yawDeg, float time, float dt, AnimState& anim, Pose& pose);
+  // Where the head of a figure is as drawFigure() has it: the heights of the
+  // chin and of the crown, the hair not counted (m over the floor).
+  struct HeadSpan {
+    float chin = 1.548f, crown = 1.785f;
+    float size() const { return crown - chin; }
+  };
+  static HeadSpan headOf(const FigureStyle& st);
 
   // A trophy model (0..2) in a competition's colours, standing on the floor.
   void setTrophy(int model, Color primary, Color secondary);
@@ -77,6 +84,7 @@ class PreviewStage {
                  const std::string& savesRoot, const BootSpec& boots, std::string* warning, const PersonFacts& facts = {});
   bool hasFigure() const { return figureOk_; }
   float figureHeight() const { return 1.8f * style_.heightScale; }  // metres
+  HeadSpan head() const { return headOf(style_); }
   void drawFigure(float yawDeg, float time, float dt);
   // The figure of setFigure() in a pose worked out elsewhere (a frame of an
   // animation or of a fall: PlayerModel::computePose with figureStyle()).

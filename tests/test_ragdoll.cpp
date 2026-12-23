@@ -831,6 +831,9 @@ TEST_CASE("ragdoll: todas as quedas de partidas inteiras — a figura fica onde 
     struct Now {
       bool down = false, rising = false;
       float gap = 0.0f, lying = 0.0f, low = 1.0f, lift = 0.0f, jump = 0.0f;
+      int lowBone = -1;  // where and when he was lowest
+      Act lowAct = Act::None;
+      float lowT = 0.0f;
       std::array<Vector3, kBoneCount> last{}, last2{};
       int frames = 0;
     };
@@ -870,7 +873,11 @@ TEST_CASE("ragdoll: todas as quedas de partidas inteiras — a figura fica onde 
         n.gap = std::max(n.gap, gap);
         if (knocked) n.lying = gap;
         n.lift = std::max(n.lift, pose.groundLift);
-        if (ground) n.low = std::min(n.low, pts[k].lowest(pose));
+        if (ground) {
+          int bone = -1;
+          const float low = pts[k].lowest(pose, &bone);
+          if (low < n.low) n.low = low, n.lowBone = bone, n.lowAct = b.act, n.lowT = b.actTime;
+        }
         if (rate.dt < 0.02f && n.frames >= 2 && ground)
           for (size_t q = 0; q < j.size(); ++q)
             n.jump = std::max(n.jump, Vector3Length(Vector3Add(Vector3Subtract(j[q], Vector3Scale(n.last[q], 2.0f)), n.last2[q])));
@@ -892,8 +899,10 @@ TEST_CASE("ragdoll: todas as quedas de partidas inteiras — a figura fica onde 
           worstLift = std::max(worstLift, n.lift);
           worstJump = std::max(worstJump, n.jump);
           if (std::getenv("RSF_RAGDOLL_FALLS"))
-            std::printf("      semente %d t %.2f jogador %d: até %.2f m do jogo, deitado %.2f m, mais baixo %+.4f m, correção %.3f m, tranco %.3f m\n",
-                        static_cast<int>(rate.seed), t, i, n.gap, n.lying, n.low, n.lift, n.jump);
+            std::printf("      semente %d t %.2f jogador %d: até %.2f m do jogo, deitado %.2f m, mais baixo %+.4f m (osso %d, %s há %.2f s), "
+                        "correção %.3f m, tranco %.3f m\n",
+                        static_cast<int>(rate.seed), t, i, n.gap, n.lying, n.low, n.lowBone, n.lowAct == Act::Fall ? "caindo" : "levantando",
+                        n.lowT, n.lift, n.jump);
         }
       }
     }

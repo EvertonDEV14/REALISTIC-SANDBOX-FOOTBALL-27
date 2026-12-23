@@ -323,9 +323,7 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
         kneeLow = std::min(kneeLow, std::max(kneeL.y, kneeR.y));
         seatLow = std::min(seatLow, pts.lowestSeat(pose));
         pelvisLow = std::min(pelvisLow, pelvis.y);
-        // (the front of the trunk, at the waist and at the chest)
-        bellyLow = std::min(bellyLow, std::max(Vector3Transform(Vector3Transform({0.0f, 1.0f, 0.1f}, pose.skin[kPelvis]), pose.model).y,
-                                               Vector3Transform(Vector3Transform({0.0f, 1.28f, 0.12f}, pose.skin[kSpine]), pose.model).y));
+        bellyLow = std::min(bellyLow, std::max(pts.lowestShirt(pose, 0.90f, 1.08f), pts.lowestShirt(pose, 1.15f, 1.36f)));  // (belly and chest)
         Vector3 crown = Vector3Add(pose.head, Vector3{0.0f, 0.12f, 0.0f});
         handsHead = std::min(handsHead, std::max(Vector3Distance(pose.handL, crown), Vector3Distance(pose.handR, crown)));
         Vector3 hipL = Vector3Transform(Vector3Transform({0.17f, 1.0f, 0.0f}, pose.skin[kPelvis]), pose.model);

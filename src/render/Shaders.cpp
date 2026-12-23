@@ -448,7 +448,7 @@ void main() {
       float side = abs(fract(at) * 2.0 - 1.0);  // (0 in the middle of a strand)
       float lock = noise2(vec2(vAux.x * 1.7, 0.5));
       strand = hash21(vec2(floor(at), 3.0));
-      if (vMark.b > 1.0 - near * (slot < 6.5 ? (0.20 + 0.75 * strand) * side : fray)) discard;
+      if (vMark.b > 1.0 - near * (slot < 6.5 ? (0.20 + 0.50 * strand) * side + 0.28 * hash21(vec2(floor(at), 7.0)) : fray)) discard;
       base *= (0.90 + 0.18 * lock) * (1.0 + near * (0.20 * strand - 0.10) * (1.0 - 0.6 * side));
     }
   } else if (slot < 7.5) {

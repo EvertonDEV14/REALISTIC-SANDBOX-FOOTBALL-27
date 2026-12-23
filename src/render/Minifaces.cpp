@@ -28,13 +28,13 @@ std::string minifaceKey(const std::string& playerId, const Appearance& look, con
   return playerId + tail;
 }
 
-PortraitView portraitView(float heightM) {
-  // Everything scales with the figure (the model is a 1.80 m skeleton scaled
-  // to the player's height): the camera too, so every head sits in the same
-  // place of the cell at the same size, whoever it is.
+PortraitView portraitView(PreviewStage::HeadSpan head) {
+  // The camera goes by the head: it sits in the same place of the cell at the
+  // same size, whoever it is and however tall (heads differ less than
+  // heights do).
   PortraitView v;
-  v.target = {0.0f, heightM * 0.885f, 0.0f};
-  v.distance = 1.05f * heightM / 1.8f;
+  v.target = {0.0f, head.crown - 0.81f * head.size(), 0.0f};
+  v.distance = 1.05f * head.size() / PreviewStage::HeadSpan{}.size();
   v.yawDeg = 14.0f;
   v.pitchDeg = 3.0f;
   v.fovy = 30.0f;
@@ -144,7 +144,7 @@ void MinifaceCache::process(const std::string& savesRoot, const std::string& fon
     }
     // head and shoulders, slightly turned, rendered at twice the size and
     // scaled down into the cell (smooth edges without multisampling)
-    PortraitView v = portraitView(stage_.figureHeight());
+    PortraitView v = portraitView(stage_.head());
     if (!stage_.begin(kCell * 2, kCell * 2, v.target, v.distance, v.yawDeg, v.pitchDeg, r.top, r.bottom, v.fovy)) {
       failed_ = true;
       break;

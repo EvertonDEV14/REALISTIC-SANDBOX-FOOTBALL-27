@@ -342,7 +342,9 @@ class PlayerEditorScreen : public Screen {
     float yaw = yaw_ + (spin_ ? std::fmod(now * 24.0f, 360.0f) : 0.0f);
     Color top{46, 56, 84, 255}, bottom{14, 18, 32, 255};
     if (view_ == 0) {
-      if (stage_.begin(1176, 1120, {0, h * 0.915f, 0}, 1.2f, yaw, pitch_, top, bottom, 22.0f)) {
+      const auto head = stage_.head();
+      const float size = head.size() / render::PreviewStage::HeadSpan{}.size();
+      if (stage_.begin(1176, 1120, {0, head.crown - 0.138f * size, 0}, 1.2f * size, yaw, pitch_, top, bottom, 22.0f)) {
         stage_.drawFigure(0.0f, 0.4f, 0.0f);
         stage_.end();
       }
