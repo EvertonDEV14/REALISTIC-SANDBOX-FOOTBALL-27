@@ -46,6 +46,7 @@ struct Lengths {
   float chest = 0.150f;  // from the spine to the front of the shirt at the breastbone
   float lap = 0.155f;    // from the hips to the front of the shirt over the thighs
   float seat = 0.110f;   // and to the back of it
+  Vector3 lips{0.0f, 1.600f, 0.142f};  // the middle of his mouth, in the model
 };
 
 // The body of one person on the GPU, a mesh for each level of detail (see
@@ -173,6 +174,9 @@ struct AnimState {
   std::array<float, 2> ikWeight{};
   std::array<Quaternion, 2> ikRot{};
   std::array<float, 2> ikElbow{};
+  // ... and of its wrist, when a gesture places the hand by a part of it
+  std::array<bool, 2> ikHand{};
+  std::array<Quaternion, 2> ikWrist{};
   // Ball caught in a dive: where it was in the hands (figure space), the
   // keeper gets up with it from there.
   bool diveBallSet = false;
@@ -237,6 +241,10 @@ inline constexpr Vector2 kKissLips{0.155f, 1.57f};
 // raised it faces whoever he shows it to (a real card is about 7.6 x 10.4 cm).
 inline constexpr Vector3 kCardCentre{0.053f, -0.142f, 0.060f};
 inline constexpr Vector3 kCardHalf{0.038f, 0.052f, 0.0035f};
+// His whistle, in the same frame: between the pads of the two, its mouthpiece
+// out of them this way, to this far from the middle of it.
+inline constexpr Vector3 kWhistleGrip{0.0565f, -0.1055f, 0.055f}, kWhistleOut{0.676f, -0.627f, 0.388f};
+inline constexpr float kWhistleReach = 0.030f;
 
 struct Pose {
   std::array<Matrix, kBoneCount> skin{};           // rest skeleton -> figure space
@@ -247,11 +255,12 @@ struct Pose {
   // ball between the hands, or falling from them for a kick (world).
   bool holdsBall = false;
   Vector3 ball{};
-  int propStyle = 0;                       // 1 assistant flag, 2 card
+  int propStyle = 0;                       // 1 assistant flag, 2 card, 3 whistle
   Vector3 propColor{1, 1, 0};
   // The card the referee holds up (propStyle 2): its centre and the normal
   // of its face (world). The face is shown to the player, not to the sides.
   Vector3 card{}, cardFace{};
+  Vector3 whistle{};  // the end of the mouthpiece of his whistle (propStyle 3; world)
   // How far the whole figure had to be lifted (figure metres) so that no
   // part of it is in the ground: 0 for a pose that keeps itself on it. A
   // part landing on the grass first (the knees of a fall) is lifted a
@@ -269,7 +278,7 @@ struct Pose {
 // metre, so the finer geometry would never show there).
 inline constexpr int kFigureLods = figure::kLevels;
 inline constexpr int kLodFull = 0, kLodMiddle = 1, kLodLight = 2;
-inline constexpr int kPropStyles = 3;  // 0 none, 1 assistant flag, 2 card
+inline constexpr int kPropStyles = 4;  // 0 none, 1 assistant flag, 2 card, 3 whistle
 
 // Where a pose puts a vertex of the model (figure space, before pose.model):
 // the bones that hold it, by their weights, as the player shader does.

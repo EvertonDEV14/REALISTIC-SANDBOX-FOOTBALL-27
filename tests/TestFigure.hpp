@@ -30,6 +30,7 @@ inline bool shape(rsf::render::FigureStyle& st, const rsf::Appearance& look, int
   auto body = std::make_shared<rsf::render::FigureMesh>();
   if (!rsf::render::figure::buildMold(st.body, look, st.outfit, st.seed, body->mold, levels)) return false;
   st.len.waist = body->mold.waist, st.len.chest = body->mold.chest, st.len.lap = body->mold.lap, st.len.seat = body->mold.seat;
+  st.len.lips = body->mold.lips;
   st.mesh = std::move(body);
   return true;
 }
@@ -77,10 +78,15 @@ class BodyPoints {
   // or the cloth nearest to it.
   template <class Take>
   float distance(const rsf::render::Pose& pose, Vector3 p, Take take) const {
+    return distanceTo(pose, p, [&](size_t i) { return take(points_[i].slot); });
+  }
+  // the same for the points `which` says (by their number)
+  template <class Which>
+  float distanceTo(const rsf::render::Pose& pose, Vector3 p, Which takes) const {
     float best = 1e9f;
     size_t which = 0;
     for (size_t i = 0; i < points_.size(); ++i) {
-      if (!take(points_[i].slot)) continue;
+      if (!takes(i)) continue;
       const float d = Vector3Distance(at(pose, i), p);
       if (d < best) best = d, which = i;
     }

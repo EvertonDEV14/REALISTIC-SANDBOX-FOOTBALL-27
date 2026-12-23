@@ -2667,8 +2667,16 @@ void bendOf(Quaternion q, float& turn, float& bend) {
   bend = 2.0f * std::asin(std::clamp(std::hypot(q.x, q.z), 0.0f, 1.0f));
 }
 
+// No further than a wrist goes.
+Quaternion withinWrist(Quaternion q) {
+  float turn = 0.0f, bend = 0.0f;
+  bendOf(q, turn, bend);
+  const float over = std::max(std::fabs(turn) / 1.45f, bend / 1.5f);
+  return over > 1.0f ? QuaternionSlerp(Quaternion{0.0f, 0.0f, 0.0f, 1.0f}, q, 1.0f / over) : q;
+}
+
 // Laid on the grass the way that is easiest for it, the fingers near `ahead`,
-// and no further than a wrist goes (`turn` 1.45, bend 1.5 rad).
+// and no further than a wrist goes.
 Quaternion restHand(const Matrix& fore, bool left, Vector3 ahead) {
   Quaternion best{0.0f, 0.0f, 0.0f, 1.0f};
   float least = 1e9f;
@@ -2681,10 +2689,7 @@ Quaternion restHand(const Matrix& fore, bool left, Vector3 ahead) {
     const float cost = std::pow(turn / 1.2f, 2.0f) + std::pow(bend / 1.2f, 2.0f) + 0.35f * a * a;
     if (cost < least) least = cost, best = q;
   }
-  float turn = 0.0f, bend = 0.0f;
-  bendOf(best, turn, bend);
-  const float over = std::max(std::fabs(turn) / 1.45f, bend / 1.5f);
-  return over > 1.0f ? QuaternionSlerp(Quaternion{0.0f, 0.0f, 0.0f, 1.0f}, best, 1.0f / over) : best;
+  return withinWrist(best);
 }
 
 // Lowest point of a forearm and its hand.
@@ -2899,12 +2904,46 @@ void legsOverGrass(Skeleton& sk, const TouchPoints& pts) {
 // ground shift): onto the hips, onto the head or behind it, together in
 // front of the chest (clapping), round a teammate, out in front palms down,
 // or along the line to a teammate (pointing). Arms not listed go by the
-// angles of the pose.
+// angles of the pose. What goes to the target is the middle of the hand, or
+// a part of it with the whole hand `turned` for it.
 struct GestureHands {
   std::array<bool, 2> on{};          // 0 left, 1 right
   std::array<Vector3, 2> target{};
   std::array<Vector3, 2> pole{};     // chest frame
+  std::array<bool, 2> placed{};
+  std::array<Vector3, 2> part{};     // the part of the hand (its frame)
+  std::array<Matrix, 2> turned{};    // the frame of the hand (figure space)
 };
+
+// A part of the left hand (its frame: from the wrist, the fingers along -y,
+// the thumb towards +z; the right one mirrors it) that touches something:
+// where it is, a direction of the hand there, and another across it (made
+// square to the first).
+struct HandPart {
+  Vector3 at, along, across;
+};
+// the straight index finger (kPointing), its side to the thumb and its pad;
+// the whistle between thumb and index (kPinch)
+const HandPart kIndexSide{{-0.050f, -0.156f, 0.052f}, {-0.42f, -0.90f, 0.13f}, {-0.476f, 0.340f, 0.813f}},
+    kIndexPad{{-0.060f, -0.168f, 0.047f}, {-0.42f, -0.90f, 0.13f}, {-0.907f, 0.423f, 0.0f}},
+    kWhistleEnd{Vector3Add({-kWhistleGrip.x, kWhistleGrip.y, kWhistleGrip.z},
+                           Vector3Scale(Vector3Normalize({-kWhistleOut.x, kWhistleOut.y, kWhistleOut.z}), kWhistleReach)),
+                {-kWhistleOut.x, kWhistleOut.y, kWhistleOut.z}, kFingersAlong};
+// the flat hand (kFlatHand) this far from the wrist, as it lies on something
+HandPart palmAt(float from) {
+  return {Vector3Add(Vector3Scale(kPalmOut, kWristOver), Vector3Scale(kFingersAlong, from)), kFingersAlong, kPalmOut};
+}
+
+// The frame of three directions square to each other, from the first two.
+Matrix frameOf(Vector3 along, Vector3 across) {
+  const Vector3 x = Vector3Normalize(along), y = Vector3Normalize(Vector3Subtract(across, Vector3Scale(x, Vector3DotProduct(across, x)))),
+                z = Vector3CrossProduct(x, y);
+  Matrix m = MatrixIdentity();
+  m.m0 = x.x, m.m1 = x.y, m.m2 = x.z;
+  m.m4 = y.x, m.m5 = y.y, m.m6 = y.z;
+  m.m8 = z.x, m.m9 = z.y, m.m10 = z.z;
+  return m;
+}
 
 Vector3 figurePoint(Vector3 local) { return {local.z, local.y, local.x}; }
 
@@ -2973,8 +3012,26 @@ void trophyPose(const Body& b, const FigureStyle& st, Angles& a) {
 GestureHands gestureHands(const Body& b, const Skeleton& sk, const Lengths& len, float hs) {
   using match::Gesture;
   GestureHands h;
-  if (b.act != Act::Celebrate && b.act != Act::React) return h;
+  if (b.act != Act::Celebrate && b.act != Act::React && b.act != Act::Whistle) return h;
   const auto& W = sk.W;
+  // A part of a hand brought to `to` with its directions turned to `along`
+  // and `across` in the frame of a bone (as for the left hand, and the pole
+  // too: the right mirrors them).
+  auto place = [&](size_t i, const HandPart& p, Vector3 to, int bone, Vector3 along, Vector3 across, Vector3 pole) {
+    const float sx = i == 0 ? 1.0f : -1.0f;
+    auto side = [sx](Vector3 v) { return Vector3{sx * v.x, v.y, v.z}; };
+    h.on[i] = h.placed[i] = true;
+    h.target[i] = to, h.pole[i] = side(pole), h.part[i] = side(p.at);
+    h.turned[i] = mul(frameOf(dirOut(W[bone], side(along)), dirOut(W[bone], side(across))),
+                      MatrixTranspose(frameOf(side(p.along), side(p.across))));
+  };
+  // (by his mouth)
+  const Matrix head = mul(W[kHead], boneScale(kHead, len));
+  auto byLips = [&](Vector3 off) { return Vector3Transform(Vector3Add(Vector3Subtract(len.lips, kJ[kHead]), off), head); };
+  if (b.act == Act::Whistle) {
+    place(1, kWhistleEnd, byLips({0.0f, 0.0f, 0.001f}), kHead, {0.0f, 0.12f, -1.0f}, {-0.77f, 0.64f, 0.0f}, {0.6f, -0.8f, 0.3f});
+    return h;
+  }
   auto at = [&](int bone, Vector3 p) { return Vector3Transform(p, W[bone]); };
   auto both = [&](Vector3 local, int bone, Vector3 pole) {
     for (size_t i = 0; i < 2; ++i) {
@@ -2991,11 +3048,20 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, const Lengths& len,
     case Gesture::KneelHead: both({0.055f, 0.29f, -0.02f}, kHead, {1.0f, 0.3f, 0.5f}); break;
     case Gesture::LookUp: both({0.045f, 0.17f, -0.12f}, kHead, {1.0f, 0.4f, 0.2f}); break;
     case Gesture::Applaud: {
-      // palm to palm in front of the breastbone, the forearms coming up to it
-      // from the elbows at his sides; actSpeed 0..1: higher, up to over the head
+      // the fingers of the right hand on the palm of the left in front of
+      // the breastbone; actSpeed 0..1: higher, up to over the head
       const float open = 0.5f + 0.5f * std::cos(b.actTime * 2.0f * PI * 2.6f), high = std::clamp(b.actSpeed, 0.0f, 1.0f);
-      both(lerp3(Vector3{0.02f + 0.1f * open, 0.26f, 0.36f}, Vector3{0.02f + 0.13f * open, 0.86f, 0.12f}, high), kSpine,
-           lerp3(Vector3{0.3f, -1.0f, -0.1f}, Vector3{1.0f, 0.0f, 0.35f}, high));
+      const Vector3 meet = lerp3(Vector3{0.0f, 0.27f, 0.37f}, Vector3{0.0f, 0.86f, 0.12f}, high);
+      const Vector3 pole = lerp3(Vector3{0.5f, -1.0f, -0.1f}, Vector3{1.0f, 0.0f, 0.35f}, high);
+      // (the way out of the left palm: to the right, and up in front of him)
+      const Vector3 out = Vector3Normalize(lerp3(Vector3{-1.0f, 0.45f, 0.10f}, Vector3{-1.0f, 0.0f, 0.0f}, high));
+      for (size_t i = 0; i < 2; ++i) {
+        const float sx = i == 0 ? 1.0f : -1.0f;
+        const Vector3 along = lerp3(i == 0 ? Vector3{0.10f, 0.45f, 0.90f} : Vector3{-0.25f, 0.85f, 0.45f}, Vector3{0.0f, 1.0f, i == 0 ? 0.30f : -0.05f}, high);
+        // (they meet a little nearer than each lies on something flat)
+        const Vector3 apart = Vector3Scale(out, sx * (0.0075f - 0.0015f * high - (0.09f + 0.03f * high) * open));
+        place(i, palmAt(i == 0 ? 0.08f : 0.13f), at(kSpine, Vector3Add(meet, apart)), kSpine, along, {out.x, sx * out.y, sx * out.z}, pole);
+      }
       break;
     }
     case Gesture::Hug: both({0.2f, 0.3f, 0.43f}, kSpine, {1.0f, 0.1f, -0.1f}); break;
@@ -3006,7 +3072,9 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, const Lengths& len,
     }
     case Gesture::Plead: {  // palm to palm in front of the chest, pushed out and back
       const float pump = 0.5f + 0.5f * std::sin(b.actTime * 2.0f * PI * 1.4f);
-      both({0.022f, 0.3f + 0.03f * pump, 0.34f + 0.08f * pump}, kSpine, {0.8f, -0.6f, -0.2f});
+      for (size_t i = 0; i < 2; ++i)
+        place(i, palmAt(kPalmAlong), at(kSpine, {i == 0 ? 0.001f : -0.001f, 0.33f + 0.03f * pump, 0.32f + 0.08f * pump}), kSpine,
+              {0.0f, 0.80f, 0.60f}, {-1.0f, 0.0f, 0.0f}, {0.8f, -0.6f, -0.2f});
       break;
     }
     case Gesture::BadgeKiss: {
@@ -3038,18 +3106,13 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, const Lengths& len,
       break;
     }
     case Gesture::Shush:
-      // the right hand upright in front of the mouth, a finger on the lips
-      h.on[1] = true;
-      h.target[1] = at(kHead, Vector3{-0.005f, 0.045f, 0.165f});
-      h.pole[1] = {-1.0f, -0.8f, 0.0f};
+      // the right hand upright in front of the chin, the finger on the lips
+      place(1, kIndexSide, byLips({0.0f, 0.001f, 0.005f}), kHead, {-0.05f, 0.96f, 0.23f}, {0.17f, 0.0f, -0.98f}, {0.6f, -1.0f, 0.2f});
       break;
     case Gesture::SkyPoint:
-      // first the fingers kissed (the right hand at the lips)
-      if (b.actDur > 0.0f && b.actTime < 0.2f * b.actDur) {
-        h.on[1] = true;
-        h.target[1] = at(kHead, Vector3{-0.01f, 0.05f, 0.17f});
-        h.pole[1] = {-1.0f, -0.8f, 0.0f};
-      }
+      // first the finger kissed
+      if (b.actDur > 0.0f && b.actTime < 0.2f * b.actDur)
+        place(1, kIndexPad, byLips({0.0f, 0.0f, 0.003f}), kHead, {-0.62f, 0.76f, 0.18f}, {0.0f, 0.1f, -1.0f}, {0.8f, -0.8f, 0.1f});
       break;
     case Gesture::Trophy: {
       // on the trophy, either side of it: the elbows down in front of the
@@ -3614,6 +3677,7 @@ void dressFigure(FigureStyle& s, const Appearance& look, int headSide, const std
     if (l > 0) g = figure::Geometry{};
   }
   s.len.waist = body->mold.waist, s.len.chest = body->mold.chest, s.len.lap = body->mold.lap, s.len.seat = body->mold.seat;
+  s.len.lips = body->mold.lips;
   Image head = figure::paintHead(look, s.body, s.seed, headSide, savesRoot);
   if (head.data) {
     s.headTexture = gfx::textureFromImage(head, true, false, false);
@@ -3718,7 +3782,7 @@ std::array<HandShape, 2> handsFor(const Body& b, const FigureStyle& st, Act show
     case Act::Header: both(mix(kRelaxedHand, kOpenHand, 0.6f)); break;
     case Act::Signal: h[0] = h[1] = kOpenHand; break;
     case Act::Card: h[1] = kPinch; break;
-    case Act::Whistle: h[1] = bent(kPinch, false, 0.35f, 0.0f, 0.0f); break;
+    case Act::Whistle: h[1] = kPinch; break;
     case Act::Celebrate:
     case Act::React: {
       const float lat = b.actDir.x * std::sin(b.facing) - b.actDir.y * std::cos(b.facing);
@@ -3731,7 +3795,7 @@ std::array<HandShape, 2> handsFor(const Body& b, const FigureStyle& st, Act show
         case Gesture::ArmsOpen: bothBent(kOpenHand, -0.25f, 0.0f, -0.5f); break;
         case Gesture::Hug: both(kCupped); break;
         case Gesture::ArmsUp: both(fists ? kFist : kOpenHand); break;
-        case Gesture::Applaud: bothBent(kFlatHand, 0.0f, 0.12f, 0.0f); break;
+        case Gesture::Applaud: both(kFlatHand); break;
         case Gesture::HandsOnHips: bothBent(kCupped, -0.75f, -0.1f, 0.0f); break;
         case Gesture::HandsOnHead:
         case Gesture::KneelHead:
@@ -3741,7 +3805,7 @@ std::array<HandShape, 2> handsFor(const Body& b, const FigureStyle& st, Act show
         case Gesture::Calm: bothBent(kOpenHand, -0.6f, 0.0f, 0.9f); break;
         case Gesture::BadgeKiss: b.actDur > 0.0f && b.actTime / b.actDur > 0.58f ? both(kFist) : both(kPinch); break;
         case Gesture::CupEar: h[near] = bent(kCupped, near == 0, -0.3f, 0.0f, -0.4f); break;
-        case Gesture::Shush: h[1] = bent(kPointing, false, 0.2f, 0.0f, 0.0f); break;
+        case Gesture::Shush: h[1] = kPointing; break;
         case Gesture::SkyPoint: both(kPointing); break;
         case Gesture::Trophy: both(mix(kBallHand, kGrip, 0.35f)); break;
         case Gesture::Present: both(kPinch); break;
@@ -3822,8 +3886,8 @@ figure::Expression faceFor(const Body& b, const FigureStyle& st, Act shown, floa
   return e;
 }
 
-// The things people carry: the assistant's flag and the referee's card, in
-// the right hand (its frame: from the wrist, the fingers along -y, the thumb
+// The things people carry: the assistant's flag, the referee's card and his
+// whistle, in the right hand (its frame: from the wrist, the fingers along -y, the thumb
 // towards +z), as the model has it.
 figure::Geometry propGeometry(int style) {
   gfx::MeshBuilder b;
@@ -3847,6 +3911,12 @@ figure::Geometry propGeometry(int style) {
     }
   } else if (style == 2) {
     b.box(kCardCentre, kCardHalf, c, {0.0f, static_cast<float>(kSlotPropCloth)});
+  } else if (style == 3) {
+    // the round body between the two fingers, the mouthpiece out of it
+    const Vector3 across = Vector3Normalize({0.70f, 0.54f, -0.46f}), out = Vector3Normalize(kWhistleOut);
+    const Vector2 uv2{0.0f, static_cast<float>(kSlotProp)};
+    b.cylinder(Vector3Subtract(kWhistleGrip, Vector3Scale(across, 0.007f)), Vector3Add(kWhistleGrip, Vector3Scale(across, 0.007f)), 0.0095f, 0.0095f, 14, c, true, uv2);
+    b.cylinder(kWhistleGrip, Vector3Add(kWhistleGrip, Vector3Scale(out, kWhistleReach)), 0.0065f, 0.0048f, 8, c, true, uv2);
   }
   figure::Geometry g;
   g.pos = b.positions(), g.nrm = b.normals(), g.idx = b.indices();
@@ -4176,9 +4246,35 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
         float bend;
         bool dive = plan.dive || plan.fromDive;
         Vector3 pole = gesture ? gh.pole[static_cast<size_t>(i)] : dive ? divePole(diveSide(b), left) : armPole(left, toTarget, plan.oneHand);
-        solveArm(sk, left, len, target, pole, rot, bend);
+        const bool placed = gesture && gh.placed[static_cast<size_t>(i)];
+        if (placed) {
+          // the wrist goes where the part of the hand is then at its target
+          // (turned no further than it goes: the arm takes what is left)
+          const Matrix& turned = gh.turned[static_cast<size_t>(i)];
+          const Vector3 part = gh.part[static_cast<size_t>(i)];
+          const Matrix shoulder = mul(W[kSpine], T(boneOffset(upper, kSpine, len))), elbow = T(elbowOffset(left, len));
+          Vector3 wristAt = Vector3Subtract(target, dirOut(turned, part));
+          for (int it = 0; it < 4; ++it) {
+            solveArm(sk, left, len, wristAt, pole, rot, bend, 0.0f);
+            const Matrix f = mul(mul(mul(shoulder, rot), elbow), MatrixRotateX(-bend));
+            Matrix level = f;
+            level.m12 = level.m13 = level.m14 = 0.0f;
+            const Quaternion q = withinWrist(QuaternionFromMatrix(mul(MatrixTranspose(level), turned)));
+            s.ikWrist[static_cast<size_t>(i)] = q;
+            const Vector3 miss = Vector3Subtract(target, Vector3Transform(Vector3Add(wristOffset(left, len), Vector3RotateByQuaternion(part, q)), f));
+            if (Vector3Length(miss) < 0.0005f) break;
+            wristAt = Vector3Add(wristAt, miss);
+          }
+        } else {
+          solveArm(sk, left, len, target, pole, rot, bend);
+        }
+        s.ikHand[static_cast<size_t>(i)] = placed;
         s.ikRot[static_cast<size_t>(i)] = QuaternionFromMatrix(rot);
         s.ikElbow[static_cast<size_t>(i)] = bend;
+      }
+      if (s.ikHand[static_cast<size_t>(i)]) {
+        Quaternion& wrist = hands[static_cast<size_t>(i)].wrist;
+        wrist = QuaternionSlerp(wrist, s.ikWrist[static_cast<size_t>(i)], wk);
       }
       Quaternion q = QuaternionSlerp(QuaternionFromMatrix(upperArmRot(a, left)), s.ikRot[static_cast<size_t>(i)], wk);
       float el = (left ? a.elL : a.elR) + (s.ikElbow[static_cast<size_t>(i)] - (left ? a.elL : a.elR)) * wk;
@@ -4233,6 +4329,11 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
     const Matrix hand = mul(out.model, mul(mul(W[kForearmR], T(wristOffset(false, len))), QuaternionToMatrix(hands[1].wrist)));
     out.card = Vector3Transform(kCardCentre, hand);
     out.cardFace = Vector3Normalize(dirOut(hand, {0.0f, 0.0f, 1.0f}));
+  }
+  if (b.act == Act::Whistle && st.role != FigureRole::Assistant) {
+    out.propStyle = 3;
+    const Matrix hand = mul(out.model, mul(mul(W[kForearmR], T(wristOffset(false, len))), QuaternionToMatrix(hands[1].wrist)));
+    out.whistle = Vector3Transform(Vector3Add(kWhistleGrip, Vector3Scale(Vector3Normalize(kWhistleOut), kWhistleReach)), hand);
   }
 }
 

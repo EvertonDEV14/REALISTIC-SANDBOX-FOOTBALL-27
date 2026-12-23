@@ -356,7 +356,8 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
       std::printf("      as mãos: as duas a %.2f m da boca, uma a %.2f m; uma a %.2f m da orelha; as duas %+.2f m acima do alto da cabeça\n",
                   bothAtMouth, oneAtMouth, oneAtEar, handsOverCrown);
     if (cs.g == Gesture::BadgeKiss) CHECK(bothAtMouth < 0.2f);  // the crest pulled up to the lips
-    if (cs.g == Gesture::Shush) CHECK(oneAtMouth < 0.12f);      // (the palm under the finger on the lips)
+    // (the palm a finger under the lips; the finger itself: test_figure)
+    if (cs.g == Gesture::Shush) CHECK(oneAtMouth < 0.14f);
     if (cs.g == Gesture::CupEar) CHECK(oneAtEar < 0.1f);
     if (cs.g == Gesture::SkyPoint) CHECK(handsOverCrown > 0.18f);  // both arms straight up to the sky (0.25 m at most)
   }
