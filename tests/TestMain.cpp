@@ -7,6 +7,7 @@
 #include "core/Log.hpp"
 #include "core/Paths.hpp"
 #include "raylib.h"
+#include "render/Figure.hpp"
 
 namespace rsftest {
 std::filesystem::path tempDir(const std::string& name) {
@@ -42,6 +43,7 @@ int main(int argc, char** argv) {
     }
   }
   SetTraceLogLevel(LOG_WARNING);
+  rsf::render::figure::setAssetFolder(rsf::pathToUtf8(rsftest::root() / "assets" / "models"));
   int failedCases = 0, ran = 0;
   for (const auto& t : rsftest::registry()) {
     if (filter && !std::strstr(t.name, filter)) continue;

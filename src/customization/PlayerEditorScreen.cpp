@@ -323,7 +323,9 @@ class PlayerEditorScreen : public Screen {
     bool keeper = p_.isGoalkeeper();
     Appearance look = p_.look;
     render::BootSpec boots = matchday::bootsFor(look, app.equipment(), app.paths(), nullptr);
-    std::string key = appearanceToJson(look).dump() + kitToJson(kit).dump() + str::fmt("|%d|%d|%d|", p_.heightCm, p_.number, keeper ? 1 : 0) +
+    const render::PersonFacts facts = render::factsOf(p_);
+    std::string key = appearanceToJson(look).dump() + kitToJson(kit).dump() +
+                      str::fmt("|%d|%d|%d|%d|%.2f|%.2f|", p_.heightCm, p_.number, keeper ? 1 : 0, facts.age, facts.strength, facts.pace) +
                       boots.model;
     float now = app.time();
     // editors rebuild the figure on every change: at most ~12 times a second while painting
@@ -332,7 +334,7 @@ class PlayerEditorScreen : public Screen {
       stageBuiltAt_ = now;
       std::string w;
       stage_.setFigure(kit, look, p_.number, p_.heightCm, keeper ? render::FigureRole::Keeper : render::FigureRole::Outfield, seedKey(),
-                       pathToUtf8(app.paths().saves), boots, &w);
+                       pathToUtf8(app.paths().saves), boots, &w, facts);
       stageNote_ = w;
     }
     if (!stage_.hasFigure()) return;

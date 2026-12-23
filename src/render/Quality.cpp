@@ -89,8 +89,9 @@ QualityProfile profileFor(Quality q) {
       p.rainDrops = 250;
       p.clouds = false;
       p.anisotropic = false;
-      p.limbSegments = 6;
+      p.figureFullAbovePx = 900.0f;
       p.figureLightBelowPx = 160.0f;
+      p.headTexture = 128;
       p.flags = false;
       p.glow = false;
       p.grassTexture = 0;
@@ -107,7 +108,7 @@ QualityProfile profileFor(Quality q) {
       p.rainDrops = 600;
       p.clouds = false;
       p.anisotropic = false;
-      p.limbSegments = 8;
+      p.figureFullAbovePx = 640.0f;
       p.figureLightBelowPx = 110.0f;
       p.flags = false;
       p.glow = true;
@@ -135,8 +136,9 @@ QualityProfile profileFor(Quality q) {
       p.netSpacing = 0.19f;
       p.grassTexture = 1024;
       p.rainDrops = 2200;
-      p.limbSegments = 12;
+      p.figureFullAbovePx = 300.0f;
       p.figureLightBelowPx = 52.0f;
+      p.headTexture = 512;
       p.stadiumDetail = 2;
       p.dof = 2;
       break;
@@ -149,8 +151,9 @@ QualityProfile profileFor(Quality q) {
       p.netSpacing = 0.15f;
       p.grassTexture = 1024;
       p.rainDrops = 3500;
-      p.limbSegments = 14;
+      p.figureFullAbovePx = 200.0f;
       p.figureLightBelowPx = 38.0f;
+      p.headTexture = 512;
       p.stadiumDetail = 2;
       p.dof = 3;
       break;

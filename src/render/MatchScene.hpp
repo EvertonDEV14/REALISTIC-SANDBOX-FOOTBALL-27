@@ -54,6 +54,7 @@ struct SceneFigure {
   // The foot he kicks with (a player's preferred foot); unset: drawn from
   // the seed key (officials).
   std::optional<bool> rightFooted;
+  PersonFacts facts;  // what is known of him that shows in his body
 };
 
 // Everything the 3D scene of a match is built from (prepared by the match
@@ -131,7 +132,7 @@ struct SceneStats {
   size_t spectators = 0;
   std::array<size_t, kCrowdLevels> spectatorsByLevel{};  // drawn in the last frame: near, middle, far (instanced crowd)
   size_t flags = 0;
-  int figuresFull = 0, figuresLight = 0;  // level of detail of the people on the pitch
+  std::array<int, kFigureLods> figures{};  // the people on the pitch by level of detail: full, middle, light
   int shadowLights = 0;
   bool instancedCrowd = false;
   bool degradedShaders = false;

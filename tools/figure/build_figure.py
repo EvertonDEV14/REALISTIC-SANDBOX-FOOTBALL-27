@@ -376,6 +376,52 @@ class Part:
             T += [(poly[0], poly[k], poly[k + 1]) for k in range(1, len(poly) - 1)]
         return Part(rows, T).compact()
 
+    def finer(self, pick):
+        """the triangles `pick` cut in four, the new points on the smooth
+        surface that goes through the old ones (butterfly subdivision); the
+        triangles next to them are cut to meet them"""
+        wing = {}  # edge -> the points across it
+        for t in self.T:
+            for k in range(3):
+                wing.setdefault((min(t[k], t[(k + 1) % 3]), max(t[k], t[(k + 1) % 3])), []).append(int(t[(k + 2) % 3]))
+        across = lambda a, b, but: [c for c in wing.get((min(a, b), max(a, b)), []) if c != but]
+        rows, new = list(self.rows), {}
+        for t in self.T[pick]:
+            for k in range(3):
+                e = a, b = min(t[k], t[(k + 1) % 3]), max(t[k], t[(k + 1) % 3])
+                if e in new:
+                    continue
+                mix = [(a, 0.5), (b, 0.5)]
+                if len(wing[e]) == 2:
+                    c, d = wing[e]
+                    outer = [across(p, q, r) for p, q, r in ((a, c, b), (b, c, a), (a, d, b), (b, d, a))]
+                    if all(len(o) == 1 for o in outer):
+                        mix += [(c, 0.125), (d, 0.125)] + [(o[0], -0.0625) for o in outer]
+                r = {}
+                for v, w in mix:
+                    for i, x in rows[v].items():
+                        r[i] = r.get(i, 0) + x * w
+                new[e] = len(rows)
+                rows.append(r)
+        T = []
+        for t in self.T:
+            m = [new.get((min(t[k], t[(k + 1) % 3]), max(t[k], t[(k + 1) % 3]))) for k in range(3)]
+            split = [k for k in range(3) if m[k] is not None]
+            if len(split) == 3:
+                T += [(t[0], m[0], m[2]), (m[0], t[1], m[1]), (m[2], m[1], t[2]), (m[0], m[1], m[2])]
+            elif len(split) == 2:
+                k = 3 - sum(split)  # the edge left whole
+                a, b, c = t[k], t[(k + 1) % 3], t[(k + 2) % 3]
+                p, q = m[(k + 1) % 3], m[(k + 2) % 3]
+                T += [(a, b, p), (a, p, q), (q, p, c)]
+            elif len(split) == 1:
+                k = split[0]
+                a, b, c = t[k], t[(k + 1) % 3], t[(k + 2) % 3]
+                T += [(a, m[k], c), (m[k], b, c)]
+            else:
+                T.append(tuple(t))
+        return Part(rows, T)
+
     def compact(self):
         used = np.unique(self.T)
         inv = np.full(len(self.rows), -1)
@@ -569,6 +615,17 @@ class Kit:
         t = self.SEAM_LOW - self.SEAM_TOP
         n = unit(np.array([-t[1], t[0]]))
         return np.abs(Q[:, 0]) * n[0] + Q[:, 1] * n[1] - self.SEAM_TOP @ n
+
+    def armhole(self, Q):
+        """the same along the line where the sleeve is sewn on: a little into
+        the chest half way down and out again round the armpit, where it runs
+        between the side of the trunk and the sleeve (m)"""
+        y = np.linspace(0.70, 1.70, 1001)
+        x = np.interp(y, [0.90, 1.20, 1.24, 1.273, 1.305, 1.325, 1.345, 1.37, 1.40, 1.44, 1.475, 1.55], [0.270, 0.213, 0.203, 0.1950, 0.1918, 0.181, 0.170, 0.1655, 0.167, 0.173, 0.180, 0.195])
+        w = np.hanning(23)
+        x[11:-11] = np.convolve(x, w / w.sum(), 'valid')
+        lean = np.sqrt(1 + np.gradient(x, y) ** 2)
+        return (np.abs(Q[:, 0]) - np.interp(Q[:, 1], y, x)) / np.interp(Q[:, 1], y, lean)
 
     def dress(self, name, V):
         """a piece over the variation V of the (fitted) human"""
@@ -790,6 +847,9 @@ class Boots:
                 j = (i + 1) % 5
                 S += [(k + i, k + j, k + 5 + j), (k + i, k + 5 + j, k + 5 + i)]
             S += [(k + 5, k + 5 + i, k + 6 + i) for i in range(1, 4)]
+        # (the ankles of the game are a little lower than those of the human:
+        # the sole on the ground there, the studs in it)
+        local[:, 1] += (P[1] - KJ['foot'][1]) * (1 - sstep(0.025, 0.085, local[:, 1]))
         self.points1, self.T1, self.uv1, self.first_stud = local, np.concatenate([T, np.array(S)]), uv, first
 
     def both(self):
@@ -805,10 +865,10 @@ class Boots:
 # The pieces of the figure as the game draws them
 # ---------------------------------------------------------------------------
 def signed(h, name, up='-incr', down='-decr'):
-    """a target that goes both ways, on both sides of the face"""
+    """a target that goes both ways, on both sides of the face or the body"""
     d = np.zeros_like(h.V)
     group, n = name.split('/')
-    for side in (('l-', 'r-') if group in ('eyes', 'cheek', 'ears') else ('',)):
+    for side in (('l-', 'r-') if group in ('eyes', 'cheek', 'ears', 'armslegs') else ('',)):
         d = d + 0.5 * (h.target('%s/%s%s%s' % (group, side, n, up)) - h.target('%s/%s%s%s' % (group, side, n, down)))
     return d
 
@@ -825,6 +885,9 @@ def variations(h, base):
         'european': man(race=(1, 0, 0)), 'african': man(race=(0, 1, 0)), 'asian': man(race=(0, 0, 1)),
         'strong': man(muscle=1.0), 'slight': man(muscle=0.30), 'heavy': man(weight=0.90), 'lean': man(weight=0.12),
         'older': man(age='old', muscle=0.62, weight=0.5), 'vshape': signed(h, 'torso/torso-vshape'),
+        'chest': signed(h, 'torso/torso-muscle-pectoral') + signed(h, 'torso/torso-muscle-dorsi'),
+        'armMuscle': sum(signed(h, 'armslegs/' + n) for n in ('upperarm-muscle', 'upperarm-shoulder-muscle', 'lowerarm-muscle')),
+        'legMuscle': sum(signed(h, 'armslegs/' + n) for n in ('upperleg-muscle', 'lowerleg-muscle')),
     }
     for key, name in (('headWidth', 'head/head-scale-horiz'), ('headHeight', 'head/head-scale-vert'), ('headDepth', 'head/head-scale-depth'),
                       ('nape', 'head/head-back-scale-depth'), ('faceFat', 'head/head-fat'), ('foreheadHeight', 'forehead/forehead-scale-vert'),
@@ -940,17 +1003,19 @@ def edge_distance(piece, P):
 
 def shirt_coordinates(kit, piece, V0):
     """uv: `s` across the shirt, from 0 in the middle of the chest and of the
-    back to +-0.25 at his left and right sides, and `v` from the hem (0) to
-    the neckline (1). aux: how far a point is in front of the seams down the
-    sides and along the shoulders (m, negative behind). With these the shader
-    has the front and the back of the shirt without a cut in the mesh."""
+    back to +-0.25 at his left and right sides under the arms (by the length
+    of the cloth: stripes run straight down it and end at the seams), and `v`
+    from the hem (0) to the neckline (1). aux: how far a point is in front of
+    the seams down the sides and along the shoulders (m, negative behind).
+    With these the shader has the front and the back of the shirt without a
+    cut in the mesh."""
     P = piece.points(V0)[:piece.cloth]
     p = kit.parts[piece.name]
     x, y, z, side = np.abs(P[:, 0]), P[:, 1], P[:, 2], np.where(P[:, 0] >= 0, 1.0, -1.0)
     trunk = p.T[(p.at(kit.arm)[p.T].max(1) < 0.6)]
     levels = np.arange(kit.HEM + 0.012, 1.345, 0.02)
     th = np.arange(NA) * 2 * np.pi / NA
-    S, F, centre, wide = [], [], [], []
+    S, F, centre, wide = [], [], [], 0.0
     for l in levels:
         q = slice_at(P[:, 0], P[:, 2], y, trunk, l)
         q = np.concatenate([q, q * [-1, 1]])
@@ -960,22 +1025,25 @@ def shirt_coordinates(kit, piece, V0):
         half = NA // 2 + 1  # from the front round his left to the back
         arc = np.concatenate([[0], np.cumsum(np.hypot(np.diff(X[:half]), np.diff(Z[:half])))])
         k = np.argmax(X[:half])
-        S.append(np.where(np.arange(half) <= k, 0.25 * arc / arc[k], 0.25 * (arc[-1] - arc) / (arc[-1] - arc[k])))
+        S.append(np.where(np.arange(half) <= k, arc, arc[-1] - arc))
         F.append(arc[k] - arc)
         centre.append(c[1])
-        wide.append(arc[k])
+        wide = arc[k]
     table = lambda t: np.array([np.concatenate([r, r[-2:0:-1]]) for r in t])
     cz, an = np.interp(y, levels, centre), None
     an = np.arctan2(x, z - cz)
     s1, d1 = look_up(table(S), y, an, levels), look_up(table(F), y, an, levels)
+    front, back = (X[:k + 1], arc[:k + 1]), (X[k:half][::-1], (arc[-1] - arc[k:])[::-1])  # at the top of these slices: how far across, how much cloth
     # over the armpits: straight up from there, the front meeting the back on the shoulders
     bins = np.arange(0.06, 0.22, 0.01)
     ridge = np.array([P[(np.abs(x - b) < 0.012) & (y > 1.40)][:, [1, 2]][np.argmax(P[(np.abs(x - b) < 0.012) & (y > 1.40)][:, 1])][1] for b in bins])
     ridge = np.convolve(np.pad(ridge, 2, 'edge'), np.ones(5) / 5, 'valid')
-    s2, d2 = x * 0.25 / wide[-1], z - np.interp(x, bins, ridge)
+    d2 = z - np.interp(x, bins, ridge)
+    up = lambda t: np.interp(x, *t) + np.maximum(x - t[0].max(), 0)
+    s2 = up(back) + (up(front) - up(back)) * sstep(-0.055, 0.055, d2)  # (the two go over into each other: no step on the shoulder)
     k = sstep(1.27, 1.36, y)
     s, d = s1 + (s2 - s1) * k, d1 + (d2 - d1) * k
-    uv = np.stack([side * s, (y - kit.HEM) / (1.500 - kit.HEM)], 1)
+    uv = np.stack([side * s * 0.25 / wide, (y - kit.HEM) / (1.500 - kit.HEM)], 1)
     return uv, d
 
 
@@ -1025,7 +1093,7 @@ class Face:
         self.eye = 0.5 * (v.min(0) + v.max(0))
         self.eye_r = 0.5 * (v[:, 1].max() - v[:, 1].min())
         self.zc = v[:, 2].max() - self.eye[0] / np.tan(self.LON)
-        self.neck = np.array([1.500, 1.600, -0.005])  # under the chin the axis goes back to the middle of the neck
+        self.neck = np.array([1.470, 1.556, -0.005])  # under the chin the axis goes back to the middle of the neck
         y = self.eye[1]
         self.mouth_y = y - 0.0732
         # heights on the middle of the face and the latitudes they have in the map
@@ -1053,27 +1121,31 @@ class Face:
     def lips(self, Q):
         """> 0 on the lips (about the distance to their border, m)"""
         x, y = np.abs(Q[:, 0]), Q[:, 1] - self.mouth_y
-        top = np.interp(x, [0, 0.0020, 0.0050, 0.0090, 0.0150, 0.0205, 0.0245], [0.0108, 0.0114, 0.0122, 0.0108, 0.0068, 0.0028, -0.0004])
-        low = np.interp(x, [0, 0.0060, 0.0110, 0.0165, 0.0210, 0.0245], [-0.0148, -0.0142, -0.0121, -0.0085, -0.0046, -0.0012])
-        return np.where(Q[:, 2] > self.zc + 0.03, np.minimum(top - y, y - low), -1.0)
+        top = np.interp(x, [0, 0.0020, 0.0050, 0.0090, 0.0150, 0.0205, 0.0250, 0.0272], [0.0108, 0.0114, 0.0122, 0.0108, 0.0070, 0.0026, -0.0020, -0.0044])
+        low = np.interp(x, [0, 0.0060, 0.0110, 0.0165, 0.0210, 0.0250, 0.0272], [-0.0160, -0.0156, -0.0142, -0.0118, -0.0095, -0.0072, -0.0050])
+        return np.where(Q[:, 2] > self.zc + 0.03, np.minimum(np.minimum(top - y, y - low), 0.0272 - x), -1.0)
 
     def beard(self, Q):
         """> 0 where a beard grows (about the distance to its border, m)"""
         x, y, lon = np.abs(Q[:, 0]), Q[:, 1] - self.eye[1], np.abs(self.lon(Q))
-        cheek = np.interp(lon, [0.0, 0.22, 0.34, 0.55, 0.85, 1.20, 1.45], [-0.0505, -0.0530, -0.0590, -0.0600, -0.0530, -0.0360, -0.0100])
-        neck = np.interp(lon, [0.0, 0.6, 1.1, 1.45], [-0.136, -0.133, -0.118, -0.085])
-        d = np.minimum(np.minimum(cheek - y, y - neck), (1.47 - lon) * 0.075)
-        chin = np.minimum(0.0055 - x, 0.5) * 0.7  # under the lower lip only its middle
-        under = np.where((y > self.mouth_y - self.eye[1] - 0.030) & (y < self.mouth_y - self.eye[1]) & (x < 0.022), np.maximum(chin, -(y - (self.mouth_y - self.eye[1] - 0.026))), 1.0)
-        return np.minimum(np.minimum(d, under), -self.lips(Q) - 0.001)
+        # over the cheeks to the sideburns, along the jaw to the ear, under the chin
+        cheek = np.interp(lon, [0.0, 0.22, 0.34, 0.55, 0.85, 1.12, 1.32, 1.42, 1.48], [-0.0505, -0.0530, -0.0590, -0.0600, -0.0540, -0.0420, -0.0270, -0.0100, 0.0100])
+        neck = np.interp(lon, [0.0, 0.6, 1.1, 1.45, 1.70], [-0.136, -0.133, -0.118, -0.088, -0.050])
+        back = np.interp(y, [-0.135, -0.100, -0.070, -0.045, 0.0], [1.20, 1.44, 1.60, 1.70, 1.72])
+        d = np.minimum(np.minimum(cheek - y, y - neck), (back - lon) * 0.080)
+        d = np.minimum(d, 0.6 * (-0.006 - y) + 0.006 * (lon < 1.2))  # it ends in front of the ear little by little
+        # thin at both sides under the lower lip
+        low = y - (self.mouth_y - self.eye[1])
+        thin = 0.0025 + 0.0085 * np.hypot((x - 0.0125) / 0.0070, (low + 0.0200) / 0.0065)
+        return np.minimum(np.minimum(d, thin), -self.lips(Q) - 0.001)
 
     def scalp(self, Q):
         """> 0 where hair grows: the hairline, the temples, the sideburns, round the ears, the nape"""
         y, lon = Q[:, 1] - self.eye[1], np.abs(self.lon(Q))
-        line = np.interp(lon, [0.0, 0.25, 0.50, 0.72, 0.90, 1.06, 1.20, 1.30], [0.0735, 0.0750, 0.0780, 0.0760, 0.0650, 0.0420, 0.0200, 0.0120])
+        line = np.interp(lon, [0.0, 0.25, 0.48, 0.66, 0.80, 0.92, 1.02, 1.14, 1.30], [0.0620, 0.0627, 0.0640, 0.0634, 0.0578, 0.0450, 0.0320, 0.0200, 0.0110])
         line = np.where(lon > 1.30, np.interp(lon, [1.30, 1.45, 1.75, 1.98, 2.15, 2.40, 2.75, np.pi], [0.0120, 0.0110, 0.0130, 0.0040, -0.0290, -0.0640, -0.0800, -0.0830]), line)
         slope = np.interp(lon, [0.6, 0.95, 1.2, 1.3, 1.9, 2.1, 2.4], [1.0, 0.55, 0.6, 1.0, 0.7, 0.45, 0.9])
-        burn = np.minimum(np.minimum((lon - 1.24) * 0.080, (1.56 - lon) * 0.080), y + 0.026)
+        burn = np.minimum(np.minimum((lon - np.interp(y, [-0.026, 0.020], [1.42, 1.24])) * 0.080, (1.76 - lon) * 0.080), y + 0.024)
         return np.maximum((y - line) * slope, burn)
 
 
@@ -1108,6 +1180,8 @@ def bake(uv, T, values, size, height):
         total, count = np.zeros_like(out), np.zeros((size, size))
         for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
             s = np.roll(seen, (dy, dx), (0, 1))
+            if dy:  # (the top and the bottom do not meet)
+                s[0 if dy > 0 else -1] = False
             total += np.roll(out, (dy, dx), (0, 1)) * s[..., None]
             count += s
         k = ~seen & (count > 0)
@@ -1126,11 +1200,14 @@ def face_maps(face, head, Q, ear, size=256):
     N = normals(Q, head.T)
     nb = neighbours(len(Q), head.T)
     crease = ((smooth(Q, nb, 1, 1.0) - Q) * N).sum(1)
+    crease -= smooth(crease[:, None], nb, 14, 1.0)[:, 0]
     crease = smooth(np.clip(crease / 0.0006, -1, 1)[:, None], nb, 1, 0.4)[:, 0]
     field = lambda d, r: np.clip(0.5 + 0.5 * d / r, 0, 1)
     uv, radius = face.uv(Q), np.linalg.norm(Q - [0, face.eye[1], face.zc], axis=1)
     f = bake(face.window(uv), T, np.concatenate([Q, crease[:, None]], 1), size, radius)
     p = f[..., :3].reshape(-1, 3)
+    i = (np.arange(size) + 0.5) / size
+    f[..., 3] *= np.outer(sstep(0.0, 0.10, np.minimum(i, 1 - i)), sstep(0.0, 0.10, np.minimum(i, 1 - i)))  # (none at the edges: it goes over into the head)
     lid = np.minimum(np.abs(np.linalg.norm(p - face.eye, axis=1) - face.eye_r), np.abs(np.linalg.norm(p - face.eye * [-1, 1, 1], axis=1) - face.eye_r))
     a = np.stack([field(face.lips(p), 0.004), np.clip(1 - lid / 0.004, 0, 1), field(f[..., 3].ravel(), 1.0), field(face.beard(p), 0.012)], 1)
     g = bake(np.stack([uv[:, 0], 1 - uv[:, 1]], 1), T, np.concatenate([Q, ear[:, None]], 1), size, radius)
@@ -1147,7 +1224,7 @@ PLAYER = ('head', 'eyes', 'mouth', 'arms', 'hands', 'legs', 'socks', 'boots', 's
 SUIT = ('top', 'trousers')
 # triangles at each level of detail
 BUDGET = {
-    'head': (3800, 1200, 320), 'eyes': (180, 60, 20), 'mouth': (420, 0, 0), 'arms': (700, 240, 84), 'hands': (2600, 760, 150),
+    'head': (5200, 1300, 330), 'eyes': (180, 60, 20), 'mouth': (420, 0, 0), 'arms': (700, 240, 84), 'hands': (2600, 760, 150),
     'legs': (760, 280, 96), 'socks': (480, 190, 80), 'boots': (1200, 420, 110), 'shirt': (2700, 900, 250), 'shorts': (900, 320, 110),
     'top': (3000, 1040, 310), 'trousers': (1200, 420, 150),
 }
@@ -1188,6 +1265,11 @@ def head_pieces(kit, face, O):
     out = seen[p.T].any(1)
     bag = keep(p, ~out & inside[p.T].all(1))
     p = keep(p, out)
+    # the skull, a rougher mesh than the face: finer, for its outline
+    Q = p.at(O)
+    t = Q[p.T]
+    long_ = np.linalg.norm(t - np.roll(t, 1, 1), axis=2).max(1)
+    p = p.finer((long_ > 0.0105) & (t[:, :, 1].min(1) > 1.585) & (p.at(ear)[p.T].max(1) < 0.05)).compact()
     # the back of the head: the map ends and begins again there
     Q, T = p.at(O), p.T.copy()
     line = np.flatnonzero((np.abs(Q[:, 0]) < 1e-6) & (Q[:, 2] < face.axis(Q)))
@@ -1253,7 +1335,7 @@ def assemble(human):
         trim = 1 - np.clip(edge_distance(p, P) / 0.06, 0, 1)
         if name in ('shirt', 'top'):
             p.uv[:p.cloth], p.aux[:p.cloth] = shirt_coordinates(kit, p, O)
-            p.color[:p.cloth, 2] = np.clip(0.5 + kit.seam(P) / 0.16, 0, 1)
+            p.color[:p.cloth, 2] = np.clip(0.5 + kit.armhole(P) / 0.16, 0, 1)
         else:
             s, x, t, z = limb_coordinates(fit, P, 'shin' if name == 'socks' else 'thigh')
             p.uv[:p.cloth], p.aux[:p.cloth] = np.stack([s * (0.5 + 2 * x), t], 1), z
@@ -1405,7 +1487,82 @@ def planar(a, dtype):
     return np.asarray(a).astype(dtype).T.tobytes()
 
 
-def write_figure(path, fit, face, O, pieces, morphs):
+# ---------------------------------------------------------------------------
+# The body on the grass
+# ---------------------------------------------------------------------------
+PARENT = dict(spine='pelvis', head='spine', up='spine', fore='up', hand='fore', thigh='pelvis', shin='thigh', foot='shin')
+OUTFITS = [('arms', 'hands', 'legs', 'socks', 'boots', 'shirt', 'shorts'), ('hands', 'legs', 'socks', 'boots', 'top', 'shorts'),
+           ('hands', 'boots', 'top', 'trousers')]  # (and the head)
+
+
+def posed(table, local, curl):
+    """the bones of the mesh as the game moves them (render/PlayerModel.cpp:
+    meshBones): rotation and shift of each. `local`: the rotation of a bone of
+    the skeleton from the one it hangs from; `curl`: of the fingers"""
+    J = dict(KJ, hand=KJ['wrist'])
+    G, C, M = {}, {}, {}
+    for s, m in (('L', 1), ('R', -1)):
+        side = lambda b: b if b in ('pelvis', 'spine', 'head') else b + s
+        for b in ('pelvis', 'spine', 'head', 'up', 'fore', 'hand', 'thigh', 'shin', 'foot'):
+            n, R = side(b), local.get(side(b), np.eye(3))
+            if b == 'pelvis':
+                G[n], C[n] = R, J[b]
+                continue
+            a = PARENT[b]
+            G[n] = G[side(a)] @ R
+            C[n] = C[side(a)] + G[side(a)] @ ((J[b] - J[a]) * [m, 1, 1])
+    pivot = {n: P for n, P, R, A in table}
+    for n, P, R, A in table:
+        if n in G:
+            M[n] = (G[n] @ R.T, C[n] - G[n] @ R.T @ P)
+    for s in 'LR':
+        for h, a, b in (('shHalf', 'spine', 'up' + s), ('elHalf', 'up' + s, 'fore' + s), ('knHalf', 'thigh' + s, 'shin' + s)):
+            D = M[a][0].T @ M[b][0]
+            t = np.arccos(np.clip((np.trace(D) - 1) / 2, -1, 1))
+            H = M[a][0] @ rotv((D[2, 1] - D[1, 2], D[0, 2] - D[2, 0], D[1, 0] - D[0, 1]), t / 2) if t > 1e-5 else M[a][0]
+            M[h + s] = (H, M[b][0] @ pivot[h + s] + M[b][1] - H @ pivot[h + s])
+    for n, P, R, A in table:
+        if n[:-2] in GROUPS:
+            up, t = M['hand' + n[-1] if n[-2] == '1' else n[:-2] + '1' + n[-1]]
+            r = up @ rotv(A, curl.get(n[:-1], 0.0))
+            M[n] = (r, up @ P + t - r @ P)
+    return M
+
+
+def touching(table, parts, P, B, w, shifts, poses=240, ways=300):
+    """the points that can touch the ground: those furthest out in some
+    direction in one of many poses of many bodies. `parts`: name -> (first,
+    count, studs); `shifts`: how the build of the body moves the points"""
+    rng = np.random.default_rng(27)
+    i = np.arange(ways) + 0.5
+    y, a = 1 - 2 * i / ways, np.pi * (3 - np.sqrt(5)) * i
+    D = np.stack([np.sqrt(1 - y * y) * np.cos(a), y, np.sqrt(1 - y * y) * np.sin(a)], 1)
+    X, Y, Z = np.eye(3)
+    seen = np.zeros(len(P), bool)
+    for k in range(poses):
+        u, local = rng.uniform, {}
+        local['spine'] = rotv(X, u(-0.4, 0.9)) @ rotv(Y, u(-0.5, 0.5)) @ rotv(Z, u(-0.4, 0.4))
+        local['head'] = rotv(X, u(-0.7, 0.7)) @ rotv(Y, u(-1, 1)) @ rotv(Z, u(-0.4, 0.4))
+        for s, m in (('L', 1), ('R', -1)):
+            local['up' + s] = rotv(Y, m * u(-0.6, 0.6)) @ rotv(X, -u(-0.8, 2.9)) @ rotv(Z, m * u(-0.2, 1.6))
+            local['fore' + s] = rotv(X, -u(0, 2.4))
+            local['hand' + s] = rotv(Z, m * u(-0.7, 1.4)) @ rotv(X, u(-0.3, 0.3))
+            local['thigh' + s] = rotv(Y, m * u(-0.4, 0.4)) @ rotv(X, -u(-0.4, 1.9)) @ rotv(Z, m * u(-0.2, 0.8))
+            local['shin' + s], local['foot' + s] = rotv(X, u(0, 2.3)), rotv(X, u(-0.5, 0.9))
+        c = u(0, 1)
+        M = posed(table, local, dict(fingers1=1.4 * c, fingers2=1.6 * c, index1=1.3 * c, index2=1.6 * c, thumb1=0.5 * c, thumb2=0.7 * c))
+        A, t = np.array([M[n][0] for n in BONES]), np.array([M[n][1] for n in BONES])
+        V = P + sum(d * u(0, 0.8) * (u() < 0.5) for d in shifts)
+        Q = sum(w[:, j, None] * (np.einsum('nij,nj->ni', A[B[:, j]], V) + t[B[:, j]]) for j in range(4))
+        for worn in OUTFITS:
+            v = np.concatenate([np.arange(parts[n][0], parts[n][0] + parts[n][1])[~parts[n][2]] for n in ('head',) + worn])
+            seen[v[np.unique((Q[v] @ D.T).argmax(0))]] = True
+    return np.flatnonzero(seen)
+
+
+def write_figure(path, fit, face, O, pieces, morphs, extra):
+    """`morphs`: how the human changes; `extra`: name -> {piece: how its
+    points move}, for what is no change of the human"""
     text = lambda t, n: t.encode().ljust(n, b'\0')
     out = [struct.pack('<I', len(BONES))]
     for name, P, R, A in bone_table(fit, O):
@@ -1450,17 +1607,27 @@ def write_figure(path, fit, face, O, pieces, morphs):
     out.append(planar(rows(lambda p: p.slot), 'u1') + planar(np.round(np.clip(rows(lambda p: p.color), 0, 1) * 255), 'u1'))
     out.append(planar(B, 'u1') + planar(w, 'u1') + planar(weld, '<u2'))
     out.append(struct.pack('<I', k) + pack(np.concatenate(index).astype('<u2')))
+    build = [rows(lambda p, V=fit(fit.h.man() + morphs[m]): p.points(V)) - P for m in ('strong', 'slight', 'heavy', 'lean', 'african', 'asian')]
+    parts = {name: (first[name], len(order[name]), pieces[name].color[order[name], 1] > (0.5 if name == 'boots' else 2)) for name in names}
+    touch = touching(bone_table(fit, O), parts, P, B, w / 255, build)
+    print('%d of them can touch the ground' % len(touch))
+    out.append(struct.pack('<I', len(touch)) + pack(touch.astype('<u2')))
     # --- the variations
     base = {name: pieces[name].points(O)[order[name]] for name in names}
     B0 = fit.h.man()
 
     def variation(m):
-        V, parts = fit(B0 + morphs[m]), []
+        V, parts = O if m in extra else fit(B0 + morphs[m]), []
         for i, name in enumerate(names):
             p = pieces[name]
-            if hasattr(p, 'cloth') and np.abs(p.part.at(V) - p.part.at(O)).max() < 1e-5:
+            if m in extra:
+                if name not in extra[m]:
+                    continue
+                d = extra[m][name][order[name]]
+            elif hasattr(p, 'cloth') and np.abs(p.part.at(V) - p.part.at(O)).max() < 1e-5:
                 continue
-            d = p.points(V)[order[name]] - base[name]
+            else:
+                d = p.points(V)[order[name]] - base[name]
             top = np.abs(d).max()
             if top < 2e-4:
                 continue
@@ -1468,14 +1635,14 @@ def write_figure(path, fit, face, O, pieces, morphs):
             k = np.flatnonzero(np.abs(q).max(1) > 0)
             parts.append(struct.pack('<IfI', i, top / 127, len(k)) + pack(np.diff(k, prepend=0).astype('<u2')) + planar(q[k], 'i1'))
         return text(m, 20) + struct.pack('<I', len(parts)) + b''.join(parts)
-    out.append(struct.pack('<I', len(morphs)))
-    out += forked(variation, list(morphs))
+    out.append(struct.pack('<I', len(morphs) + len(extra)))
+    out += forked(variation, list(morphs) + list(extra))
     raw = b''.join(out)
     z = zlib.compressobj(9, zlib.DEFLATED, -15)
     data = z.compress(raw) + z.flush()
     with open(path, 'wb') as f:
         f.write(b'RSF27FIG' + struct.pack('<II', 1, len(raw)) + data)
-    print('%s: %d points, %d variations, %d bytes (%d unpacked)' % (path, n, len(morphs), len(data) + 16, len(raw)))
+    print('%s: %d points, %d variations, %d bytes (%d unpacked)' % (path, n, len(morphs) + len(extra), len(data) + 16, len(raw)))
 
 
 def glove(human, fit, kit, O):
@@ -1495,7 +1662,7 @@ def main():
     fit, kit, face, O, pieces = assemble(human)
     morphs = {**variations(human, human.man()), **expressions(human)}
     os.makedirs(out, exist_ok=True)
-    write_figure(os.path.join(out, 'figure.bin'), fit, face, O, pieces, morphs)
+    write_figure(os.path.join(out, 'figure.bin'), fit, face, O, pieces, morphs, {'glove': {'hands': glove(human, fit, kit, O)}})
     from PIL import Image
     head = pieces['head']
     ear = np.where(np.isin(np.arange(len(head.W)), np.unique(head.T)), head.color[:, 3], 1.0)

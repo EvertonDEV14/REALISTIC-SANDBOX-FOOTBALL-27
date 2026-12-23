@@ -752,8 +752,9 @@ void MatchScreen::drawDiagnostics(App& app) {
                renderMs_),
       str::fmt("Qualidade %s  |  cena %dx%d  |  janela %dx%d", render::qualityLabel(bundle_.quality), st.renderWidth, st.renderHeight,
                GetScreenWidth(), GetScreenHeight()),
-      str::fmt("Triângulos %zu  |  nas sombras %zu  |  pessoas em campo: %d detalhadas, %d leves (abaixo de %.0f px)", st.triangles,
-               st.shadowTriangles, st.figuresFull, st.figuresLight, qp.figureLightBelowPx),
+      str::fmt("Triângulos %zu  |  nas sombras %zu  |  pessoas em campo: %d de perto (%.0f px ou mais), %d médias, %d leves (abaixo de %.0f px)",
+               st.triangles, st.shadowTriangles, st.figures[render::kLodFull], qp.figureFullAbovePx, st.figures[render::kLodMiddle],
+               st.figures[render::kLodLight], qp.figureLightBelowPx),
       st.instancedCrowd
           ? str::fmt("Torcedores %zu instanciados: %zu perto, %zu médios, %zu longe (desenhados)  |  bandeiras %zu", st.spectators,
                      st.spectatorsByLevel[0], st.spectatorsByLevel[1], st.spectatorsByLevel[2], st.flags)

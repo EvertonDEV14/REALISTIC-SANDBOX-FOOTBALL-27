@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "TestFigure.hpp"
 #include "TestFramework.hpp"
 #include "TestWindow.hpp"
 #include "controls/Bindings.hpp"
@@ -220,7 +221,7 @@ TEST_CASE("ragdoll: em quedas de todo tipo nada entra no gramado, as juntas fica
     st.spin = g.in(-3.0f, 3.0f);
     st.mass = g.in(55.0f, 100.0f);
     st.firm = g.next();
-    st.build = g.in(0.88f, 1.14f);
+    st.shoulders = g.in(0.92f, 1.09f), st.trunk = g.in(0.96f, 1.04f), st.arms = g.in(0.96f, 1.04f), st.head = g.in(0.97f, 1.04f);
     st.heightScale = hs;
     FallRun r = runFall(st, 4.5f);
     ++cases;
@@ -531,39 +532,14 @@ TEST_CASE("ragdoll: massa e firmeza estimadas de todos os jogadores do banco sã
 // ---------------------------------------------------------------------------
 namespace {
 
-// The vertices of the figure (bind space) and their skinning, without the
-// props (flags, cards) that are not the body.
-struct BodyPoints {
-  std::vector<Vector3> pos;
-  std::vector<VertexSkin> skin;
-  BodyPoints() {
-    PlayerMeshBuilders mb;
-    buildPlayerMeshes(mb, 12, false);
-    const std::vector<float>& p = mb.base.positions();
-    for (size_t v = 0; v < mb.base.vertexCount(); ++v) {
-      int slot = static_cast<int>(std::lround(mb.base.vertexUv2(v).y));
-      if (slot == kSlotProp || slot == kSlotPropCloth || slot == kSlotSpare) continue;
-      pos.push_back({p[v * 3], p[v * 3 + 1], p[v * 3 + 2]});
-      skin.push_back(vertexSkin(mb.base, v));
-    }
-  }
-  float lowest(const Pose& pose, int* bone = nullptr) const {
-    float low = 1e9f;
-    for (size_t i = 0; i < pos.size(); i += 3) {
-      float y = Vector3Transform(skinPoint(pose, pos[i], skin[i]), pose.model).y;
-      if (y < low) {
-        low = y;
-        if (bone) *bone = skin[i].w2 > 0.5f ? skin[i].bone2 : skin[i].bone;
-      }
-    }
-    return low;
-  }
-
-};
-
-const BodyPoints& bodyPoints() {
-  static const BodyPoints points;
-  return points;
+// The player of a match as he is drawn there: his own body.
+FigureStyle someone(const match::Body& b, uint32_t seed) {
+  rsftest::Who who;
+  who.heightCm = static_cast<int>(std::lround(b.height * 100.0f));
+  who.id = "queda-" + std::to_string(seed);
+  FigureStyle st = rsftest::person(who);
+  st.seed = seed;
+  return st;
 }
 
 std::array<Vector3, kBoneCount> joints(const Pose& p) {
@@ -595,13 +571,11 @@ struct KnockRun {
 // The victim knocked down in front of the camera of the test: the match goes
 // on, his figure is posed each frame as the scene does it.
 KnockRun watchFall(match::Match& m, int vic) {
-  FigureStyle st;
-  st.seed = 7;
-  st.heightScale = m.players[static_cast<size_t>(vic)].body.height / 1.80f;
+  const FigureStyle st = someone(m.players[static_cast<size_t>(vic)].body, 7);
   AnimState s;
   Pose pose;
   KnockRun r;
-  const BodyPoints& pts = bodyPoints();
+  const rsftest::BodyPoints pts(st);
   std::array<Vector3, kBoneCount> last{}, last2{};
   int have = 0;
   Act lastAct = Act::None;
@@ -769,9 +743,7 @@ TEST_CASE("ragdoll: no jogo, de 144 a 8 quadros por segundo, a figura cai e leva
       if (vic < 0 && !m.players[static_cast<size_t>(m.first(0) + k)].keeper) vic = m.first(0) + k;
       if (off < 0 && !m.players[static_cast<size_t>(m.first(1) + k)].keeper) off = m.first(1) + k;
     }
-    FigureStyle st;
-    st.seed = 7;
-    st.heightScale = m.players[static_cast<size_t>(vic)].body.height / 1.80f;
+    const FigureStyle st = someone(m.players[static_cast<size_t>(vic)].body, 7);
     AnimState s;
     Pose pose;
     SceneFrame frame;
@@ -841,7 +813,6 @@ TEST_CASE("ragdoll: todas as quedas de partidas inteiras — a figura fica onde 
   REQUIRE(ragDb().club("bra-flamengo") != nullptr);
   controls::ControlMap map = controls::defaultControls();
   controls::AimInfo aim;
-  const BodyPoints& pts = bodyPoints();
   int falls = 0, stood = 0, backs = 0;
   float worstGap = 0.0f, worstLying = 0.0f, lowest = 1.0f, worstLift = 0.0f, worstJump = 0.0f;
   double sumLying = 0.0;
@@ -854,6 +825,7 @@ TEST_CASE("ragdoll: todas as quedas de partidas inteiras — a figura fica onde 
     matchday::MatchSession session(ragConfig(rate.seed));
     match::Match& m = session.match();
     std::array<FigureStyle, kScenePlayers> st;
+    std::vector<rsftest::BodyPoints> pts;
     std::array<AnimState, kScenePlayers> anim;
     std::array<int, kScenePlayers> seen{};
     struct Now {
@@ -864,8 +836,8 @@ TEST_CASE("ragdoll: todas as quedas de partidas inteiras — a figura fica onde 
     };
     std::array<Now, kScenePlayers> now;
     for (int i = 0; i < kScenePlayers; ++i) {
-      st[static_cast<size_t>(i)].seed = static_cast<uint32_t>(100 + i);
-      st[static_cast<size_t>(i)].heightScale = m.players[static_cast<size_t>(i)].body.height / 1.80f;
+      st[static_cast<size_t>(i)] = someone(m.players[static_cast<size_t>(i)].body, static_cast<uint32_t>(100 + i));
+      pts.emplace_back(st[static_cast<size_t>(i)]);
       seen[static_cast<size_t>(i)] = -10;
     }
     SceneFrame frame;
@@ -898,7 +870,7 @@ TEST_CASE("ragdoll: todas as quedas de partidas inteiras — a figura fica onde 
         n.gap = std::max(n.gap, gap);
         if (knocked) n.lying = gap;
         n.lift = std::max(n.lift, pose.groundLift);
-        if (ground) n.low = std::min(n.low, pts.lowest(pose));
+        if (ground) n.low = std::min(n.low, pts[k].lowest(pose));
         if (rate.dt < 0.02f && n.frames >= 2 && ground)
           for (size_t q = 0; q < j.size(); ++q)
             n.jump = std::max(n.jump, Vector3Length(Vector3Add(Vector3Subtract(j[q], Vector3Scale(n.last[q], 2.0f)), n.last2[q])));

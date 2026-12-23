@@ -19,6 +19,7 @@ render::SceneFigure figureFor(const Player& p, const Kit& kit, bool keeper) {
   f.role = keeper ? render::FigureRole::Keeper : render::FigureRole::Outfield;
   f.seedKey = p.id;
   f.rightFooted = p.rightFooted();
+  f.facts = render::factsOf(p);
   return f;
 }
 

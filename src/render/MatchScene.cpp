@@ -117,8 +117,8 @@ bool MatchScene::init(const SceneSetup& setup, std::string* warning) {
   }
   note(w);
   if (!font_.load(setup.fontFile, 64)) note("Fonte das placas não encontrada; textos de placas e faixas omitidos.");
-  if (!model_.init(profile_.limbSegments, setup.fontFile)) {
-    if (warning) *warning = "Não foi possível criar o modelo 3D dos jogadores.";
+  if (!model_.init(setup.fontFile)) {
+    if (warning) *warning = "Não foi possível carregar o modelo 3D dos jogadores (assets/models).";
     lib_.shutdown();
     return false;
   }
@@ -229,7 +229,8 @@ void MatchScene::shutdown() {
 void MatchScene::buildFigure(int slot, const SceneFigure& f) {
   auto idx = static_cast<size_t>(slot);
   releaseFigureStyle(styles_[idx]);
-  styles_[idx] = makeFigureStyle(f.kit, f.look, f.number, f.heightCm, f.role, f.seedKey);
+  styles_[idx] = makeFigureStyle(f.kit, f.look, f.number, f.heightCm, f.role, f.seedKey, f.facts);
+  dressFigure(styles_[idx], f.look, profile_.headTexture, setup_.savesRoot);
   if (f.rightFooted) styles_[idx].rightFooted = *f.rightFooted;  // the foot the match kicks with
   if (bootFit_[idx] >= 0) styles_[idx].slots[kSlotBoots].w = 0.0f;  // hidden: the imported boots are drawn
   // imported kit texture wrapped around the shirt (shared by the team)
@@ -242,13 +243,6 @@ void MatchScene::buildFigure(int slot, const SceneFigure& f) {
       it = kitTextures_.end() - 1;
     }
     styles_[idx].kitTexture = it->second;
-  }
-  if (setup_.quality >= Quality::Low) {
-    Image img = buildHeadImage(f.look, setup_.savesRoot);
-    if (img.data) {
-      styles_[idx].headTexture = gfx::textureFromImage(img, true, false, false);
-      UnloadImage(img);
-    }
   }
   anim_[idx] = AnimState{};
 }
@@ -576,12 +570,12 @@ void MatchScene::drawScene(const Camera3D& cam, const SceneFrame& f, const Crowd
 
   size_t tris = stadium_.triangles() + crowd_.trianglesDrawn() + nets_[0].triangles() + nets_[1].triangles() + 2 * 12 * 8 * 2 +
                 ceremony_.triangles(f.ceremony);
-  stats_.figuresFull = stats_.figuresLight = 0;
+  stats_.figures.fill(0);
   for (int i = 0; i < kSceneCast; ++i) {
     auto k = static_cast<size_t>(i);
     if (!drawn_[k]) continue;
     tris += model_.triangles(styles_[k], poses_[k], lod_[k]);
-    (lod_[k] == kLodLight ? stats_.figuresLight : stats_.figuresFull) += 1;
+    ++stats_.figures[static_cast<size_t>(lod_[k])];
     if (i < kScenePlayers) tris += boots_.triangles(bootFit_[k]);
   }
   stats_.triangles = tris;
@@ -595,7 +589,7 @@ void MatchScene::chooseLods(const Camera3D& cam, int viewportHeight) {
     const Pose& p = poses_[k];
     Vector3 centre{p.model.m12, p.head.y * 0.5f, p.model.m14};  // pelvis height, roughly
     float px = projectedHeightPx(cam, 1.8f * styles_[k].heightScale, Vector3Distance(cam.position, centre), viewportHeight);
-    lod_[k] = nextFigureLod(lod_[k], px, profile_.figureLightBelowPx);
+    lod_[k] = nextFigureLod(lod_[k], px, profile_.figureFullAbovePx, profile_.figureLightBelowPx);
   }
 }
 

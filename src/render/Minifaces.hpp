@@ -21,11 +21,13 @@ struct MinifaceRequest {
   Appearance look;
   Kit kit;
   int heightCm = 0;
+  PersonFacts facts;    // his age and build (factsOf)
   bool keeper = false;
   Color top{40, 46, 70, 255}, bottom{14, 18, 32, 255};
 };
 
-std::string minifaceKey(const std::string& playerId, const Appearance& look, const Kit& kit, bool keeper, Color top, Color bottom);
+std::string minifaceKey(const std::string& playerId, const Appearance& look, const Kit& kit, int heightCm, const PersonFacts& facts,
+                        bool keeper, Color top, Color bottom);
 
 // Camera of the portrait of a figure `heightM` tall (PreviewStage::begin):
 // head and shoulders, slightly turned.

@@ -574,7 +574,7 @@ TEST_CASE("cinemáticas: o árbitro mostra o cartão de frente — perto do joga
       }
       if (r.cine.view().shot != CineShot::CardShown) continue;
       shownFor += 1.0f / 60.0f;
-      if (pose.propStyle != 2.0f || pose.card.y < pose.head.y + 0.25f) continue;  // (not up yet)
+      if (pose.propStyle != 2 || pose.card.y < pose.head.y + 0.25f) continue;  // (not up yet)
       ++raised;
       turnRaised = std::max(turnRaised, turn);
       const Camera3D& cam = r.cam.camera();

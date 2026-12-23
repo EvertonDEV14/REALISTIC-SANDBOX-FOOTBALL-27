@@ -583,7 +583,8 @@ class SettingsScreen : public Screen {
          }},
         {"Gotas de chuva", [](const render::QualityProfile& q) { return str::fmt("%d", q.rainDrops); }},
         {"Filtro anisotrópico", [&](const render::QualityProfile& q) { return yesNo(q.anisotropic); }},
-        {"Segmentos dos jogadores", [](const render::QualityProfile& q) { return str::fmt("%d", q.limbSegments); }},
+        {"Jogadores detalhados", [](const render::QualityProfile& q) { return str::fmt("a partir de %.0f px", q.figureFullAbovePx); }},
+        {"Textura do rosto", [](const render::QualityProfile& q) { return str::fmt("%d px", q.headTexture); }},
     };
     float y = area.y;
     draw::rect({area.x, y, area.width, headH}, theme::panelLighter);

@@ -53,7 +53,8 @@ struct Start {
   float pushHeight = 0.4f;  // where it came: 0 the feet .. 1 the shoulders
   float mass = 75.0f;       // kg
   float firm = 0.5f;        // 0..1: how firmly he holds himself (strength, balance)
-  float build = 1.0f;       // breadth of the shoulders (FigureStyle::build)
+  // his lengths against the rest skeleton (render::Lengths)
+  float shoulders = 1.0f, trunk = 1.0f, arms = 1.0f, head = 1.0f;
   float heightScale = 1.0f; // metres per figure unit
   // When he starts to get up (s into the fall; < 0: he does not here) and
   // the pose the get-up starts from, lying on his front and on his back: the

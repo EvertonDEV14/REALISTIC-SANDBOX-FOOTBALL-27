@@ -26,8 +26,9 @@ struct QualityProfile {
   int rainDrops = 1200;
   bool clouds = true;
   bool anisotropic = true;
-  int limbSegments = 10;
+  float figureFullAbovePx = 420.0f;  // people taller than this on screen use the closest mesh (the face moves)
   float figureLightBelowPx = 72.0f;  // people shorter than this on screen use the light mesh
+  int headTexture = 256;             // side of the picture of a face in pixels
   bool flags = true;           // waving flags in the crowd
   bool glow = true;            // floodlight halos
   int grassTexture = 512;      // side of the turf detail texture in pixels (0: flat colours only); from 512

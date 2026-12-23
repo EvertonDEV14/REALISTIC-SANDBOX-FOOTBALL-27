@@ -14,12 +14,15 @@ uint64_t fnv1a(std::string_view s, uint64_t h = 1469598103934665603ull) {
 }
 }  // namespace
 
-std::string minifaceKey(const std::string& playerId, const Appearance& look, const Kit& kit, bool keeper, Color top, Color bottom) {
+std::string minifaceKey(const std::string& playerId, const Appearance& look, const Kit& kit, int heightCm, const PersonFacts& facts,
+                        bool keeper, Color top, Color bottom) {
   uint64_t h = fnv1a(appearanceToJson(look).dump());
   h = fnv1a(kitToJson(kit).dump(), h);
-  char bg[24];
-  std::snprintf(bg, sizeof bg, "%02x%02x%02x%02x%02x%02x", top.r, top.g, top.b, bottom.r, bottom.g, bottom.b);
-  h = fnv1a(bg, h);
+  // (his ratings only by tenths: a training session does not change a face)
+  char rest[64];
+  std::snprintf(rest, sizeof rest, "%02x%02x%02x%02x%02x%02x|%d|%d|%.0f|%.0f", top.r, top.g, top.b, bottom.r, bottom.g, bottom.b, heightCm,
+                facts.age, 10.0f * facts.strength, 10.0f * facts.pace);
+  h = fnv1a(rest, h);
   char tail[40];
   std::snprintf(tail, sizeof tail, "|%016llx|%c", static_cast<unsigned long long>(h), keeper ? 'k' : 'o');
   return playerId + tail;
@@ -132,8 +135,9 @@ void MinifaceCache::process(const std::string& savesRoot, const std::string& fon
     if (!stillWanted || cells_.count(r.key)) continue;
     int cell = takeCell();
     if (cell < 0) break;  // every portrait is on screen right now
+    stage_.setHeadTexture(256);
     stage_.setFigure(r.kit, r.look, 0, r.heightCm, r.keeper ? FigureRole::Keeper : FigureRole::Outfield, r.seedKey, savesRoot,
-                     BootSpec{}, nullptr);
+                     BootSpec{}, nullptr, r.facts);
     if (!stage_.hasFigure()) {
       if (!stage_.failure().empty()) failed_ = true;
       break;

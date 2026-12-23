@@ -1,10 +1,12 @@
 #pragma once
 #include <array>
+#include <memory>
 #include <string>
 
 #include "match/MatchPlayer.hpp"
 #include "players/Appearance.hpp"
 #include "raylib.h"
+#include "render/Figure.hpp"
 #include "render/Gait.hpp"
 #include "render/Gfx.hpp"
 #include "render/Ragdoll.hpp"
@@ -13,20 +15,21 @@
 
 namespace rsf::render {
 
-// Rigid bones of the procedural footballer (rest pose faces +Z, 1.80 m).
+// Bones of the poses (rest pose: standing, the arms hanging, facing +Z,
+// 1.80 m); the model has these and some more (figure::MeshBone).
 enum Bone : int {
   kPelvis, kSpine, kHead, kUpperArmL, kForearmL, kUpperArmR, kForearmR, kThighL, kShinL, kFootL, kThighR, kShinR, kFootR,
   kBoneCount
 };
-inline constexpr int kBoneSlots = 16;  // uniform array size (3 rows each)
 // Where a bone hangs from its parent in the rest skeleton (bind space).
 Vector3 restJoint(int bone);
 
-// Material slots (colors come from the kit and the appearance).
-// kSlotLeg: the legs between the shorts and the socks (bare: the skin;
-// trousers: their colour).
+// Material slots (colors come from the kit and the appearance). The sleeves
+// are a part of the shirt (kSlotSleeve is their colour); kSlotForearm: the
+// bare arms; kSlotLeg: the bare legs between the shorts and the socks;
+// kSlotSkin: the hands without gloves; kSlotShorts: shorts or trousers.
 enum Slot : int { kSlotShirt, kSlotSleeve, kSlotShorts, kSlotSocks, kSlotSkin, kSlotFace, kSlotHair, kSlotBoots, kSlotGloves,
-                  kSlotBeard, kSlotForearm, kSlotProp, kSlotPropCloth, kSlotSpare, kSlotLeg, kSlotCount };
+                  kSlotBeard, kSlotForearm, kSlotProp, kSlotPropCloth, kSlotSpare, kSlotLeg, kSlotEye, kSlotCount };
 
 // Dignitary: an authority of the competition at a title ceremony (a dark
 // suit, a white shirt and a tie). Staff: the champions' coach and his
@@ -34,9 +37,25 @@ enum Slot : int { kSlotShirt, kSlotSleeve, kSlotShorts, kSlotSocks, kSlotSkin, k
 // and trousers.
 enum class FigureRole : uint8_t { Outfield, Keeper, Referee, Assistant, Dignitary, Staff };
 
-// What of a figure is bare skin (FigureStyle::skinParts), besides the head
-// and the neck.
-inline constexpr int kSkinForearms = 1, kSkinHands = 2, kSkinLegs = 4;
+// Lengths of a person against the 1.80 m skeleton of the poses (1: the same),
+// and two measures of his clothes his own hands and a medal go by (m).
+struct Lengths {
+  float trunk = 1.0f, arms = 1.0f, shoulders = 1.0f, head = 1.0f;
+  float waist = 0.155f;  // from the middle to his side, above the hips
+  float chest = 0.150f;  // from the spine to the front of the shirt at the breastbone
+};
+
+// The body of one person on the GPU, a mesh for each level of detail (see
+// dressFigure), and what the closest one needs to move with the face.
+struct FigureMesh {
+  std::array<Mesh, figure::kLevels> level{};
+  figure::Mold mold;
+  figure::Expression shown{};  // what the closest level shows now
+  FigureMesh() = default;
+  FigureMesh(const FigureMesh&) = delete;
+  FigureMesh& operator=(const FigureMesh&) = delete;
+  ~FigureMesh();
+};
 
 // Everything needed to draw one person (built once per match).
 struct FigureStyle {
@@ -45,33 +64,51 @@ struct FigureStyle {
   Vector3 shirt2{1, 1, 1}, shirt3{1, 1, 1};
   Vector4 number{-1, 0, 0, 0};  // tens (-1 none), ones, visible
   Vector3 numberColor{1, 1, 1};
-  float hairStyle = 2, beardStyle = 0;
-  Texture2D kitTexture{};   // optional
-  Texture2D headTexture{};  // face + painted hair (owned)
+  Texture2D kitTexture{};             // optional
+  Texture2D headTexture{};            // the picture of the head (owned; dressFigure)
+  std::shared_ptr<FigureMesh> mesh;   // his body (owned; dressFigure)
   float heightScale = 1.0f;
-  float build = 1.0f;
-  Vector3 headScale{1, 1, 1};
+  Lengths len;
+  figure::Physique body;  // his shape
+  figure::Outfit outfit = figure::Outfit::Player;
   FigureRole role = FigureRole::Outfield;
   bool rightFooted = true;
   uint32_t seed = 0;
   // A keeper standing still in a match takes his crouched ready stance.
   // Off the pitch (portraits, editors) he stands like everybody else.
   bool readyStance = true;
-  // kSkin* bits: a footballer's forearms, hands and legs; a keeper's legs
-  // (gloves and long sleeves); hands only in a suit or a training top.
-  int skinParts = kSkinForearms | kSkinHands | kSkinLegs;
 };
 
-// Builds the style of a player from kit, appearance and height.
+// What is known of a person that shows in his body (0: not known).
+struct PersonFacts {
+  int age = 0;
+  float strength = 0.0f, pace = 0.0f;  // 0..1 (the ratings)
+};
+
+// What the records of a player say of it. The age is the one he had at the
+// date of the squads' data: a career does not change his face.
+PersonFacts factsOf(const Player& p);
+
+// Builds the style of a player from kit, appearance, height and what is known
+// of him: colours, body and face (no GPU needed; dressFigure makes the meshes).
 FigureStyle makeFigureStyle(const Kit& kit, const Appearance& look, int number, int heightCm, FigureRole role,
-                            const std::string& seedKey);
+                            const std::string& seedKey, const PersonFacts& facts = {});
+// Makes what is drawn of a style: the meshes of his body (all levels, or only
+// the closest one for a portrait) and the picture of his head, `headSide`
+// texels high. `savesRoot` resolves imported face images. Needs the GPU.
+void dressFigure(FigureStyle& s, const Appearance& look, int headSide, const std::string& savesRoot, bool closestOnly = false);
 // Referee kit that contrasts with both teams and, when given, with both
 // goalkeepers (Law 4: keepers must stand out from the match officials too).
 Kit officialsKit(const Kit& home, const Kit& away, const Kit* homeKeeper = nullptr, const Kit* awayKeeper = nullptr);
 void releaseFigureStyle(FigureStyle& s);
-// Face and painted hair texture (left half face, right half hair). `savesRoot`
-// resolves imported face images.
-Image buildHeadImage(const Appearance& look, const std::string& savesRoot);
+
+// How a hand is held: the fingers bent (rad: the thumb, the index and the
+// other three, each at its root and further out) and the wrist turned from
+// the line of the forearm (in the frame of the forearm).
+struct HandShape {
+  float thumb1 = 0.14f, thumb2 = 0.17f, index1 = 0.31f, index2 = 0.38f, fingers1 = 0.44f, fingers2 = 0.52f;
+  Quaternion wrist{0.0f, 0.0f, 0.0f, 1.0f};
+};
 
 // Per-figure animation memory (smoothing between frames).
 struct AnimState {
@@ -181,6 +218,9 @@ struct AnimState {
   Vector3 gazeAt{};
   float gazeWeight = 0.0f;
   float gazeOn = 0.0f, gazeTurn = 0.0f, gazeUp = 0.0f;
+  // The hands (0 left, 1 right) and the face, easing from one thing to the next.
+  std::array<HandShape, 2> hands{};
+  figure::Expression face{};
 };
 
 // The lips of whoever kisses a trophy (match::Gesture::Trophy, the head
@@ -188,22 +228,23 @@ struct AnimState {
 // frame of the 1.80 m figure.
 inline constexpr Vector2 kKissLips{0.155f, 1.57f};
 
-// The referee's card in the right hand (bind space, on the forearm bone):
-// held by its edge between the thumb and the fingers, its face to the front
-// of the hand, so with the arm raised it faces whoever he shows it to
-// (a real card is about 7.6 x 10.4 cm).
-inline constexpr Vector3 kCardCentre{-0.212f, 0.70f, 0.02f};
+// The referee's card in the right hand (its frame: from the wrist, the
+// fingers along -y, the thumb towards +z): held by its edge between the thumb
+// and the index finger, its face to the front of the hand, so with the arm
+// raised it faces whoever he shows it to (a real card is about 7.6 x 10.4 cm).
+inline constexpr Vector3 kCardCentre{0.053f, -0.142f, 0.060f};
 inline constexpr Vector3 kCardHalf{0.038f, 0.052f, 0.0035f};
 
 struct Pose {
-  std::array<Matrix, kBoneSlots> skin{};  // bind space -> figure space
+  std::array<Matrix, kBoneCount> skin{};           // rest skeleton -> figure space
+  std::array<Matrix, figure::kMeshBones> mesh{};   // bind space of the model -> figure space
   Matrix model{};                         // figure space -> world
   Vector3 handR{}, handL{}, head{};        // world positions
   // Ball held by this figure (keeper, throw-in taker): the centre of the
   // ball between the hands, or falling from them for a kick (world).
   bool holdsBall = false;
   Vector3 ball{};
-  float propStyle = 0;                     // 1 assistant flag, 2 card
+  int propStyle = 0;                       // 1 assistant flag, 2 card
   Vector3 propColor{1, 1, 0};
   // The card the referee holds up (propStyle 2): its centre and the normal
   // of its face (world). The face is shown to the player, not to the sides.
@@ -216,53 +257,38 @@ struct Pose {
   // The middle of the chest, on the shirt, and the way it faces (world): a
   // medal hangs there.
   Vector3 chest{}, chestFwd{0, 0, 1};
+  figure::Expression face{};
 };
 
-// Levels of detail of the footballer: full, and light for figures that are
-// small on screen and for the ground shadows (the shadow texture has about
-// 10-25 texels per metre, so the finer geometry would never show there).
-inline constexpr int kFigureLods = 2;
-inline constexpr int kLodFull = 0, kLodLight = 1;
+// Levels of detail of a figure (figure::kLevels): full for close shots,
+// middle for the usual match cameras, and light for people small on screen
+// and for the ground shadows (the shadow texture has about 10-25 texels per
+// metre, so the finer geometry would never show there).
+inline constexpr int kFigureLods = figure::kLevels;
+inline constexpr int kLodFull = 0, kLodMiddle = 1, kLodLight = 2;
 inline constexpr int kPropStyles = 3;  // 0 none, 1 assistant flag, 2 card
 
-// The geometry of one level, split so that each figure draws only its own
-// hair, beard and prop instead of every variant.
-struct PlayerMeshBuilders {
-  gfx::MeshBuilder base;
-  std::array<gfx::MeshBuilder, kHairStyleCount> hair;    // index = HairStyle (Bald: empty)
-  std::array<gfx::MeshBuilder, kBeardStyleCount> beard;  // index = BeardStyle (None: empty)
-  std::array<gfx::MeshBuilder, kPropStyles> prop;
-};
-// Builds the meshes of one level on the CPU (no GPU needed).
-void buildPlayerMeshes(PlayerMeshBuilders& out, int limbSegments, bool light);
-
-// How a vertex of those meshes follows the skeleton: its bone and, at the
-// joints, a second bone pulling it by `w2` (0..1), so that the limbs bend
-// smoothly (linear blend of the two bones, as the player shader does).
-struct VertexSkin {
-  int bone = 0, bone2 = 0;
-  float w2 = 0.0f;
-};
-VertexSkin vertexSkin(const gfx::MeshBuilder& b, size_t vertex);
-// A bind-space point of the figure skinned by `s` in `pose` (figure space,
-// before pose.model).
-Vector3 skinPoint(const Pose& pose, Vector3 bindPoint, const VertexSkin& s);
+// Where a pose puts a vertex of the model (figure space, before pose.model):
+// the bones that hold it, by their weights, as the player shader does.
+Vector3 skinPoint(const Pose& pose, const figure::Geometry& g, size_t vertex);
 
 // Height in pixels of something `heightM` tall seen at `distance` metres.
 float projectedHeightPx(const Camera3D& cam, float heightM, float distance, int viewportHeight);
-// Level for a figure `heightPx` tall: light below `lightBelowPx`, with a
-// margin around the threshold so a figure does not switch every frame.
-int nextFigureLod(int current, float heightPx, float lightBelowPx);
+// Level for a figure `heightPx` tall: full above `fullAbovePx`, light below
+// `lightBelowPx`, with a margin around both so that a figure does not switch
+// every frame.
+int nextFigureLod(int current, float heightPx, float fullAbovePx, float lightBelowPx);
 
 class PlayerModel {
  public:
-  bool init(int limbSegments, const std::string& fontFile);
+  bool init(const std::string& fontFile);
   void shutdown();
-  bool ready() const { return lods_[kLodFull].base.vertexCount > 0; }
+  bool ready() const { return ready_; }
 
   // Animation from the simulated body (dt = frame time for smoothing).
   static void computePose(const match::Body& body, const FigureStyle& st, float time, float dt, AnimState& state, Pose& out);
 
+  // A style with its body (dressFigure).
   void draw(const ShaderLib& lib, const FigureStyle& st, const Pose& pose, Vector4 tint = {0, 0, 0, 0}, int lod = kLodFull);
   // Flattened onto the ground with `shadowMatrix` (shadow pass, flat white,
   // light level).
@@ -273,15 +299,10 @@ class PlayerModel {
   size_t triangles(const FigureStyle& st, const Pose& pose, int lod) const;
 
  private:
-  struct MeshSet {
-    Mesh base{};
-    std::array<Mesh, kHairStyleCount> hair{};
-    std::array<Mesh, kBeardStyleCount> beard{};
-    std::array<Mesh, kPropStyles> prop{};
-  };
-  void uploadPose(const ShaderLib& lib, const FigureStyle& st, const Pose& pose);
-  void drawParts(const MeshSet& set, const FigureStyle& st, const Pose& pose, const Matrix& xf);
-  std::array<MeshSet, kFigureLods> lods_{};
+  void uploadPose(const ShaderLib& lib, const Pose& pose);
+  void drawParts(const FigureStyle& st, const Pose& pose, const Matrix& xf, int lod);
+  bool ready_ = false;
+  std::array<Mesh, kPropStyles> prop_{};
   Material material_{};
   Texture2D digits_{};
   Texture2D white_{};

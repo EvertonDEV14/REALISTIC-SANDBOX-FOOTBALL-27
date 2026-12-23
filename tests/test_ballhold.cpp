@@ -4,12 +4,16 @@
 // the same point (any height and build) and, when it is let go, the physics
 // takes over from the point where the hands released it.
 //
-// "Through the hands or the body" is measured on the real figure: the CPU
-// mesh of the footballer skinned with the computed pose.
+// "Through the hands or the body" is measured on the real figure: the body
+// made for that person, bent into the computed pose.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
+#include <memory>
+#include <vector>
 
+#include "TestFigure.hpp"
 #include "TestFramework.hpp"
 #include "leagues/Database.hpp"
 #include "match/BallHold.hpp"
@@ -68,35 +72,12 @@ Match makeMatch(uint64_t seed, int humanTeam) {
 }
 
 FigureStyle figure(float heightM, float build, bool keeper) {
-  FigureStyle st;
-  st.heightScale = hold::bodyScale(heightM);
-  st.build = build;
-  st.role = keeper ? FigureRole::Keeper : FigureRole::Outfield;
-  return st;
-}
-
-// The footballer's mesh at rest: position, skinning (one or two bones) and
-// material slot of every vertex.
-struct RestMesh {
-  std::vector<Vector3> pos;
-  std::vector<render::VertexSkin> skin;
-  std::vector<int> slot;
-};
-
-const RestMesh& restMesh() {
-  static RestMesh m;
-  if (m.pos.empty()) {
-    render::PlayerMeshBuilders b;
-    render::buildPlayerMeshes(b, 12, false);
-    const std::vector<float>& p = b.base.positions();
-    for (size_t v = 0; v < b.base.vertexCount(); ++v) {
-      Vector2 t = b.base.vertexUv2(v);
-      m.pos.push_back(Vector3{p[v * 3], p[v * 3 + 1], p[v * 3 + 2]});
-      m.skin.push_back(render::vertexSkin(b.base, v));
-      m.slot.push_back(static_cast<int>(std::lround(t.y)));
-    }
-  }
-  return m;
+  rsftest::Who who;
+  who.heightCm = static_cast<int>(std::lround(heightM * 100.0f));
+  who.role = keeper ? FigureRole::Keeper : FigureRole::Outfield;
+  who.id = "bola-nas-maos";
+  who.build = build;
+  return rsftest::person(who);
 }
 
 // How the drawn figure holds the ball at `ball` (world).
@@ -106,29 +87,19 @@ struct Grip {
   bool centreInside = false;  // the ball's centre inside the trunk or the head
 };
 
-Grip grip(const Pose& pose, Vector3 ball) {
+Grip grip(const FigureStyle& st, const Pose& pose, Vector3 ball) {
+  // (one body for each person of the tests)
+  static std::map<const render::FigureMesh*, std::unique_ptr<rsftest::BodyPoints>> bodies;
+  static std::vector<std::shared_ptr<render::FigureMesh>> kept;
+  std::unique_ptr<rsftest::BodyPoints>& body = bodies[st.mesh.get()];
+  if (!body) body = std::make_unique<rsftest::BodyPoints>(st), kept.push_back(st.mesh);
   Grip g;
   g.handGap[0] = Vector3Distance(pose.handL, ball) - kBallRadius;
   g.handGap[1] = Vector3Distance(pose.handR, ball) - kBallRadius;
-  const RestMesh& rm = restMesh();
-  for (size_t v = 0; v < rm.pos.size(); ++v) {
-    if (rm.slot[v] == render::kSlotGloves) continue;  // the hands themselves
-    if (rm.slot[v] == render::kSlotProp || rm.slot[v] == render::kSlotPropCloth || rm.slot[v] == render::kSlotSpare) continue;
-    Vector3 w = Vector3Transform(render::skinPoint(pose, rm.pos[v], rm.skin[v]), pose.model);
-    g.bodyDepth = std::max(g.bodyDepth, kBallRadius - Vector3Distance(w, ball));
-  }
-  // the centre inside the trunk (shirt and shorts rings) or the head, in the
-  // rest frame of each bone
-  Matrix toFigure = MatrixInvert(pose.model);
-  auto rest = [&](int bone) {
-    return Vector3Transform(Vector3Transform(ball, toFigure), MatrixInvert(pose.skin[static_cast<size_t>(bone)]));
-  };
-  Vector3 s = rest(render::kSpine);
-  if (s.y > 0.93f && s.y < 1.505f && (s.x * s.x) / (0.196f * 0.196f) + (s.z * s.z) / (0.121f * 0.121f) < 1.0f) g.centreInside = true;
-  Vector3 p = rest(render::kPelvis);
-  if (p.y > 0.80f && p.y < 1.0f && (p.x * p.x) / (0.172f * 0.172f) + (p.z * p.z) / (0.12f * 0.12f) < 1.0f) g.centreInside = true;
-  Vector3 h = Vector3Subtract(rest(render::kHead), Vector3{0.0f, 1.66f, 0.012f});
-  if ((h.x * h.x) / (0.093f * 0.093f) + (h.y * h.y) / (0.118f * 0.118f) + (h.z * h.z) / (0.104f * 0.104f) < 1.0f) g.centreInside = true;
+  // (not the hands themselves)
+  const float d = body->distance(pose, ball, [](int slot) { return slot != render::kSlotGloves && slot != render::kSlotSkin; });
+  g.bodyDepth = std::max(0.0f, kBallRadius - d);
+  g.centreInside = d < 0.0f;
   return g;
 }
 
@@ -177,7 +148,7 @@ TEST_CASE("bola nas mãos: goleiro segura a bola entre as mãos, sem atravessar 
       Vector3 sim = hold::ballPoint(b, true);
       REQUIRE(pose.holdsBall);
       CHECK(Vector3Distance(pose.ball, sim) < 0.005f);  // drawn where the match has it
-      Grip g = grip(pose, pose.ball);
+      Grip g = grip(st, pose, pose.ball);
       CHECK(handsOn(g));
       CHECK(g.bodyDepth < 0.012f);
       CHECK(!g.centreInside);
@@ -215,7 +186,7 @@ TEST_CASE("bola nas mãos: defesa rasteira — a bola rola para as mãos do gole
         minY = std::min(minY, sim.y);
         prev = sim;
         hold::Point pt = hold::path(b, true, hold::bodyScale(h));
-        w.add(grip(pose, pose.ball), Vector3Distance(pose.ball, sim), pt.reach >= 1.0f && anim.ikWeight[0] >= 1.0f);
+        w.add(grip(st, pose, pose.ball), Vector3Distance(pose.ball, sim), pt.reach >= 1.0f && anim.ikWeight[0] >= 1.0f);
       }
       Vector3 end = hold::toLocal(b, prev, hold::bodyScale(h));
       std::printf("    rasteira de (%.2f, %.2f, %.2f), %.2f m: mãos %d/%d, corpo %.3f m, maior passo %.3f m, no peito em %.2f s\n", from.x,
@@ -258,7 +229,7 @@ TEST_CASE("bola nas mãos: goleiro andando e virando com a bola, as mãos a acom
     maxStep = std::max(maxStep, Vector3Distance(sim, prev));
     prev = sim;
     REQUIRE(pose.holdsBall);
-    w.add(grip(pose, pose.ball), Vector3Distance(pose.ball, sim), k > 10);
+    w.add(grip(st, pose, pose.ball), Vector3Distance(pose.ball, sim), k > 10);
   }
   std::printf("    andando: mãos na bola em %d de %d quadros, corpo dentro da bola %.3f m, desenho x simulação %.3f m\n", w.framesOn,
               w.frames, w.bodyDepth, w.drawnVsSim);
@@ -299,7 +270,7 @@ TEST_CASE("bola nas mãos: lateral — pega no chão, prepara atrás da cabeça 
         maxStep = std::max(maxStep, Vector3Distance(sim, prev));
         prev = sim;
         // the hands are checked once they reached the ball (the ball waits on the line until then)
-        pick.add(grip(pose, pose.ball), Vector3Distance(pose.ball, sim), pt.reach >= 1.0f && anim.ikWeight[0] >= 1.0f);
+        pick.add(grip(st, pose, pose.ball), Vector3Distance(pose.ball, sim), pt.reach >= 1.0f && anim.ikWeight[0] >= 1.0f);
       }
       // the throw
       b.act = Act::ThrowIn;
@@ -314,7 +285,7 @@ TEST_CASE("bola nas mãos: lateral — pega no chão, prepara atrás da cabeça 
         maxStep = std::max(maxStep, Vector3Distance(sim, prev));
         prev = sim;
         lastHeld = sim;
-        Grip g = grip(pose, pose.ball);
+        Grip g = grip(st, pose, pose.ball);
         thr.add(g, Vector3Distance(pose.ball, sim), true);
       }
       // released where the hands are at the end of the throw
@@ -394,7 +365,7 @@ TEST_CASE("bola nas mãos: no jogo o goleiro agarra, anda com a bola e a repõe;
       if (before) maxHeldStep = std::max(maxHeldStep, Vector3Distance(m.ball.pos, prev));
       walked = std::max(walked, dist(kb.pos, caughtAt));
       bool settled = kb.holdTime > hold::gatherTime(kb, true) + 0.1f && (kb.act == Act::GkHold || kb.act == Act::None);
-      if (settled) w.add(grip(pose, pose.ball), Vector3Distance(pose.ball, m.ball.pos), true);
+      if (settled) w.add(grip(st, pose, pose.ball), Vector3Distance(pose.ball, m.ball.pos), true);
     } else if (before) {
       released = true;
       relStep = k;
@@ -461,7 +432,7 @@ TEST_CASE("bola nas mãos: lateral no jogo — pega na linha, segura na prepara�
       if (wasReady) maxStep = std::max(maxStep, Vector3Distance(m.ball.pos, prev));
       hold::Point pt = hold::path(b, false, hold::bodyScale(b.height));
       bool reached = pt.reach >= 1.0f && anim.ikWeight[0] >= 1.0f && anim.ikWeight[1] >= 1.0f;
-      w.add(grip(pose, pose.ball), Vector3Distance(pose.ball, m.ball.pos), reached);
+      w.add(grip(st, pose, pose.ball), Vector3Distance(pose.ball, m.ball.pos), reached);
     } else if (ready) {
       thrown = true;
       CHECK(m.phase() == Phase::Play);
@@ -523,7 +494,7 @@ TEST_CASE("bola nas mãos: mergulho, levantar e queda com a bola — as duas mã
       REQUIRE(pose.holdsBall);
       minY = std::min(minY, pose.ball.y);
       // the hands close on the ball within a few frames of the catch
-      w.add(grip(pose, pose.ball), 0.0f, b.holdTime > 0.26f);
+      w.add(grip(st, pose, pose.ball), 0.0f, b.holdTime > 0.26f);
     }
     std::printf("    mergulho (lado %+.0f): mãos na bola %d/%d, corpo %.3f m, bola no mínimo a %.3f m do chão\n", side, w.framesOn,
                 w.frames, w.bodyDepth, minY);

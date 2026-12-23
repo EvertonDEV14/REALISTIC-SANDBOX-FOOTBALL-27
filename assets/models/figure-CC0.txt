@@ -1,0 +1,25 @@
+figure.bin e face_maps.png — o corpo humano do RSF27 (jogadores, goleiros,
+árbitros e comissões)
+
+Origem: malha base "hm08", variações de forma (targets) e pesos do esqueleto
+padrão do projeto MakeHuman — https://github.com/makehumancommunity/makehuman
+Licença: Creative Commons CC0 1.0 Universal (domínio público)
+         https://creativecommons.org/publicdomain/zero/1.0/
+
+O projeto MakeHuman liberou esses arquivos como CC0 em setembro de 2020. Quem
+detinha os direitos na época: Data Collection AB, Joel Palmius e Jonas
+Hauquier (as variações de forma são, na origem, de Manuel Bastioni). Só esses
+arquivos de dados foram usados; nenhum código do MakeHuman (que tem outra
+licença) faz parte do jogo.
+
+Processamento (tools/figure/build_figure.py): o corpo é ajustado ao esqueleto
+do jogo, com 1,80 m, e vestido (camisa, calção, meiões, chuteiras, camisa de
+manga comprida, calça) por peças feitas para o jogo; só ficam a cabeça e o
+pescoço, os braços, as mãos, as pernas e as roupas.
+  figure.bin     12 peças em três níveis de detalhe, os pesos de 33 ossos e
+                 85 variações (origens, músculos, peso, idade, traços do rosto,
+                 expressões)
+  face_maps.png  onde ficam os lábios, a borda das pálpebras, os vincos do
+                 rosto, a barba, o couro cabeludo e as orelhas
+O rosto e o corpo de cada pessoa são gerados pelo jogo a partir dessas
+variações: não são retratos de pessoas reais.

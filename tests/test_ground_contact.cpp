@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "TestFigure.hpp"
 #include "TestFramework.hpp"
 #include "match/MatchPlayer.hpp"
 #include "raymath.h"
@@ -24,39 +25,14 @@ namespace {
 
 constexpr float kDt = 1.0f / 60.0f;
 
-// The vertices of the figure (bind space) and their skinning, without the
-// props (flags, cards) that are not the body.
-struct BodyPoints {
-  std::vector<Vector3> pos;
-  std::vector<VertexSkin> skin;
-  std::vector<bool> seat;  // the seat of the shorts: their back below the hips
-  BodyPoints() {
-    PlayerMeshBuilders mb;
-    buildPlayerMeshes(mb, 12, false);
-    const std::vector<float>& p = mb.base.positions();
-    for (size_t v = 0; v < mb.base.vertexCount(); ++v) {
-      int slot = static_cast<int>(std::lround(mb.base.vertexUv2(v).y));
-      if (slot == kSlotProp || slot == kSlotPropCloth || slot == kSlotSpare) continue;
-      pos.push_back({p[v * 3], p[v * 3 + 1], p[v * 3 + 2]});
-      skin.push_back(vertexSkin(mb.base, v));
-      seat.push_back(slot == kSlotShorts && pos.back().y < 0.95f && pos.back().z < -0.03f);
-    }
-  }
-  // lowest point of the body, or of the seat of the shorts (held by the
-  // hips and the thighs)
-  float lowest(const Pose& pose, bool seatOnly = false) const {
-    float low = 1e9f;
-    for (size_t i = 0; i < pos.size(); ++i) {
-      if (seatOnly && !seat[i]) continue;
-      low = std::min(low, Vector3Transform(skinPoint(pose, pos[i], skin[i]), pose.model).y);
-    }
-    return low;
-  }
-};
-
-const BodyPoints& bodyPoints() {
-  static const BodyPoints points;
-  return points;
+// The people of these tests: a player, a goalkeeper.
+FigureStyle someone(uint32_t seed, FigureRole role = FigureRole::Outfield) {
+  rsftest::Who who;
+  who.role = role;
+  who.id = "gramado";
+  FigureStyle st = rsftest::person(who);
+  st.seed = seed;
+  return st;
 }
 
 Vector3 solePoint(const Pose& p, int foot, float z) {
@@ -79,14 +55,13 @@ struct GroundRun {
 };
 
 GroundRun runGround(Act act, float speed, float side, float param = 0.0f) {
-  FigureStyle st;
-  st.seed = 5;
+  const FigureStyle st = someone(5, act == Act::GkDive ? FigureRole::Keeper : FigureRole::Outfield);
   match::Body b;
   b.height = 1.8f;
   AnimState s;
   Pose pose;
   GroundRun r;
-  const BodyPoints& pts = bodyPoints();
+  const rsftest::BodyPoints pts(st);
   const float t0 = 1.0f;
   bool started = false, up = false;
   float lastPelvis = 0.0f, headBest = -1.0f, afterUp = -1.0f;
@@ -161,7 +136,7 @@ GroundRun runGround(Act act, float speed, float side, float param = 0.0f) {
     Vector3 pelvis = Vector3Transform(Vector3Transform({0.0f, 0.97f, 0.0f}, pose.skin[kPelvis]), pose.model);
     if (act == Act::Slide) {
       if (b.act == Act::Slide && b.actTime >= 0.25f && b.actTime <= 0.6f)
-        r.pelvisOver = std::max(r.pelvisOver, pts.lowest(pose, true) - pts.lowest(pose));
+        r.pelvisOver = std::max(r.pelvisOver, pts.lowestSeat(pose) - pts.lowest(pose));
       if (b.act == Act::Slide || b.act == Act::GetUp) r.backStep = std::min(r.backStep, pelvis.x - lastPelvis);
     }
     lastPelvis = pelvis.x;
@@ -246,11 +221,9 @@ TEST_CASE("animação: queda e mergulhos — nenhuma parte do corpo entra no gra
 }
 
 TEST_CASE("animação: lateral e reposição com as mãos — os pés ficam no gramado onde estão, sem afundar") {
-  const BodyPoints& pts = bodyPoints();
   for (Act act : {Act::ThrowIn, Act::GkThrow}) {
-    FigureStyle st;
-    st.seed = 3;
-    st.role = act == Act::GkThrow ? FigureRole::Keeper : FigureRole::Outfield;
+    const FigureStyle st = someone(3, act == Act::GkThrow ? FigureRole::Keeper : FigureRole::Outfield);
+    const rsftest::BodyPoints pts(st);
     match::Body b;
     b.height = 1.8f;
     AnimState s;
@@ -292,7 +265,8 @@ TEST_CASE("animação: lateral e reposição com as mãos — os pés ficam no g
 
 TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado sem entrar no gramado; mãos onde devem ir") {
   using match::Gesture;
-  const BodyPoints& pts = bodyPoints();
+  const FigureStyle st = someone(9);
+  const rsftest::BodyPoints pts(st);
   struct Case {
     Gesture g;
     float dur, speed;
@@ -304,8 +278,6 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
                         {Gesture::Despair, 5.4f, 0.0f},   {Gesture::BadgeKiss, 2.8f, 0.0f}, {Gesture::CupEar, 2.5f, 0.0f},
                         {Gesture::Shush, 2.5f, 1.0f},     {Gesture::SkyPoint, 2.4f, 0.0f}};
   for (const Case& cs : cases) {
-    FigureStyle st;
-    st.seed = 9;
     match::Body b;
     b.height = 1.8f;
     AnimState s;
@@ -349,7 +321,7 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
         Vector3 kneeL = Vector3Transform(Vector3Transform({0.10f, 0.52f, 0.05f}, pose.skin[kShinL]), pose.model);
         Vector3 kneeR = Vector3Transform(Vector3Transform({-0.10f, 0.52f, 0.05f}, pose.skin[kShinR]), pose.model);
         kneeLow = std::min(kneeLow, std::max(kneeL.y, kneeR.y));
-        seatLow = std::min(seatLow, pts.lowest(pose, true));
+        seatLow = std::min(seatLow, pts.lowestSeat(pose));
         pelvisLow = std::min(pelvisLow, pelvis.y);
         // (the front of the trunk, at the waist and at the chest)
         bellyLow = std::min(bellyLow, std::max(Vector3Transform(Vector3Transform({0.0f, 1.0f, 0.1f}, pose.skin[kPelvis]), pose.model).y,

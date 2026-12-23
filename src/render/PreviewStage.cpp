@@ -165,20 +165,19 @@ void PreviewStage::drawModel(float yawDeg, float fitSize) const {
 
 void PreviewStage::setFigure(const Kit& kit, const Appearance& look, int number, int heightCm, FigureRole role,
                              const std::string& seedKey, const std::string& savesRoot, const BootSpec& boots,
-                             std::string* warning) {
+                             std::string* warning, const PersonFacts& facts) {
   figureOk_ = false;
   if (!init()) return;
   if (!playerInit_) {
-    playerInit_ = player_.init(10, fontFile_);
-    if (!playerInit_) return;
+    playerInit_ = player_.init(fontFile_);
+    if (!playerInit_) {
+      failure_ = "Não foi possível carregar o modelo 3D dos jogadores (assets/models).";
+      return;
+    }
   }
   releaseFigureStyle(style_);
-  style_ = figureStyle(kit, look, number, heightCm, role, seedKey);
-  Image img = buildHeadImage(look, savesRoot);
-  if (img.data) {
-    style_.headTexture = gfx::textureFromImage(img, true, false, false);
-    UnloadImage(img);
-  }
+  style_ = figureStyle(kit, look, number, heightCm, role, seedKey, facts);
+  dressFigure(style_, look, headTexture_, savesRoot, true);
   // the kit texture and boot files are kept while they do not change (editors
   // rebuild the figure on every color or slider change)
   if (kit.texture != kitTexPath_) {
@@ -195,8 +194,8 @@ void PreviewStage::setFigure(const Kit& kit, const Appearance& look, int number,
 }
 
 FigureStyle PreviewStage::figureStyle(const Kit& kit, const Appearance& look, int number, int heightCm, FigureRole role,
-                                      const std::string& seedKey) {
-  FigureStyle st = makeFigureStyle(kit, look, number, heightCm, role, seedKey);
+                                      const std::string& seedKey, const PersonFacts& facts) {
+  FigureStyle st = makeFigureStyle(kit, look, number, heightCm, role, seedKey, facts);
   // No match here: a keeper stands relaxed like anybody else instead of in
   // his crouched ready stance (it lowered and tilted his head out of the
   // portrait framing that every miniface shares).

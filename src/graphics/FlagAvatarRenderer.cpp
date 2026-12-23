@@ -132,7 +132,8 @@ void drawPlayerAvatar(const Player& p, const Kit* kit, Rectangle box, bool round
     const Kit& k = kit ? *kit : kNoKit;
     bool keeper = kit && kit->type == KitType::Goalkeeper;
     Appearance look = p.appearance();
-    std::string key = render::minifaceKey(p.id, look, k, keeper, top, bottom);
+    const render::PersonFacts facts = render::factsOf(p);
+    std::string key = render::minifaceKey(p.id, look, k, p.heightCm, facts, keeper, top, bottom);
     Rectangle src{};
     if (cache.find(key, &src)) {
       DrawTexturePro(cache.atlas(), src, box, {0, 0}, 0.0f, WHITE);
@@ -144,6 +145,7 @@ void drawPlayerAvatar(const Player& p, const Kit* kit, Rectangle box, bool round
       req.look = std::move(look);
       req.kit = k;
       req.heightCm = p.heightCm;
+      req.facts = facts;
       req.keeper = keeper;
       req.top = top;
       req.bottom = bottom;

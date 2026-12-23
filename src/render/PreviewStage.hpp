@@ -55,7 +55,7 @@ class PreviewStage {
   // The style of a figure as the stage shows it (setFigure without the
   // textures): the match's look, standing relaxed.
   static FigureStyle figureStyle(const Kit& kit, const Appearance& look, int number, int heightCm, FigureRole role,
-                                 const std::string& seedKey);
+                                 const std::string& seedKey, const PersonFacts& facts = {});
   // The pose drawFigure() draws: standing at the origin, turned `yawDeg`
   // from facing the camera.
   static void poseFigure(const FigureStyle& st, float yawDeg, float time, float dt, AnimState& anim, Pose& pose);
@@ -70,9 +70,11 @@ class PreviewStage {
 
   // TTF used for the shirt numbers (set before the first figure).
   void setFontFile(std::string ttf) { fontFile_ = std::move(ttf); }
+  // Side of the picture of a face (for the next figures).
+  void setHeadTexture(int side) { headTexture_ = side; }
   // Player in a relaxed pose (optional imported boots).
   void setFigure(const Kit& kit, const Appearance& look, int number, int heightCm, FigureRole role, const std::string& seedKey,
-                 const std::string& savesRoot, const BootSpec& boots, std::string* warning);
+                 const std::string& savesRoot, const BootSpec& boots, std::string* warning, const PersonFacts& facts = {});
   bool hasFigure() const { return figureOk_; }
   float figureHeight() const { return 1.8f * style_.heightScale; }  // metres
   void drawFigure(float yawDeg, float time, float dt);
@@ -99,6 +101,7 @@ class PreviewStage {
   PlayerModel player_;
   bool playerInit_ = false;
   std::string fontFile_;
+  int headTexture_ = 512;
   FigureStyle style_{};
   Texture2D kitTex_{};
   std::string kitTexPath_;

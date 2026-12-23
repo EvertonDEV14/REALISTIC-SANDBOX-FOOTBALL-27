@@ -47,8 +47,8 @@ class ShaderLib {
   } pitchU;
   struct {
     LightLocs l;
-    int bones = -1, slotColors = -1, hairStyle = -1, beardStyle = -1, pattern = -1, shirt2 = -1, shirt3 = -1, number = -1,
-        numberColor = -1, kitTex = -1, headTex = -1, shadowPass = -1, rim = -1, tint = -1, prop = -1, limbSkin = -1;
+    int bones = -1, slotColors = -1, pattern = -1, shirt2 = -1, shirt3 = -1, sleeve = -1, number = -1, numberColor = -1,
+        kitTex = -1, headTex = -1, shadowPass = -1, rim = -1, tint = -1;
   } playerU;
   struct {
     LightLocs l;
