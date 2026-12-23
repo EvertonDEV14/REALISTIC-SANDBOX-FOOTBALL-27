@@ -179,7 +179,7 @@ class MatchHud {
   const Player* playerInfo(const match::Match& m, int i) const;
 
   std::array<TeamInfo, 2> teams_;
-  std::string competition_, stadium_, city_;
+  std::string competition_, matchStage_, stadium_, city_;  // matchStage_: "Final", "Rodada 12"
   // the competition's badge (the replays' transition)
   bool leagueBadge_ = false;
   std::string leagueShort_, leagueImage_;

@@ -796,7 +796,7 @@ TEST_CASE("final: na entrada, as duas torcidas jogam papel picado nas suas cores
   st.shutdown();
 }
 
-TEST_CASE("final: a entrada em campo mostra a taça no pedestal junto ao túnel, com fumaça e papel das duas torcidas; num jogo comum, nada disso") {
+TEST_CASE("final: a entrada em campo mostra a taça no pedestal no centro do campo, com fumaça e papel das duas torcidas; num jogo comum, nada disso") {
   if (!rsftest::glWindow()) return;
   render::SceneFont font;
   render::StadiumModel st;
@@ -835,16 +835,16 @@ TEST_CASE("final: a entrada em campo mostra a taça no pedestal junto ao túnel,
         // the paper flies as the teams come out
         if (intro.stage() == matchday::IntroStage::Stadium) paperBefore |= c.paperAge >= 0.0f;
         if (intro.stage() == matchday::IntroStage::WalkOut) paperDuring |= c.paperAge >= 0.0f;
-        // the plinth: inside the boards, beside the way out of the tunnel
-        CHECK(std::fabs(c.plinthAt.z - (-render::kBoardLineZ + 1.3f)) < 1e-3f);
-        CHECK(std::fabs(c.plinthAt.x) > 2.2f);
-        CHECK(std::fabs(c.plinthAt.x) < 4.0f);
+        // the pedestal: on its dais, on the centre spot
+        CHECK(c.dais);
+        CHECK(std::fabs(c.plinthAt.x) < 1e-3f);
+        CHECK(std::fabs(c.plinthAt.z) < 1e-3f);
         if (!intro.trophyShot()) continue;
         trophyShot = true;
         // the trophy on top of the plinth, in the picture
         ++shotFrames;
         const Camera3D cc = cam.camera();
-        const Vector3 cup{c.plinthAt.x, 1.25f, c.plinthAt.z};
+        const Vector3 cup{c.plinthAt.x, c.plinthAt.y + render::podium::kPlinthHeight + 0.3f, c.plinthAt.z};
         const Vector3 fwd = Vector3Normalize(Vector3Subtract(cc.target, cc.position));
         const Vector2 s = GetWorldToScreenEx(cup, cc, 1600, 900);
         if (Vector3DotProduct(Vector3Subtract(cup, cc.position), fwd) > 0.0f && s.x > 80 && s.x < 1520 && s.y > 60 && s.y < 840) ++framed;

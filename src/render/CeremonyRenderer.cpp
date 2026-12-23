@@ -72,6 +72,21 @@ Image softDot(int size) {
   return img;
 }
 
+// A glint on metal: a bright point with four thin rays.
+Image starGlint(int size) {
+  Image img = GenImageColor(size, size, BLANK);
+  auto* px = static_cast<Color*>(img.data);
+  const float c = size * 0.5f;
+  for (int y = 0; y < size; ++y)
+    for (int x = 0; x < size; ++x) {
+      const float u = std::fabs(x + 0.5f - c) / c, v = std::fabs(y + 0.5f - c) / c, r = std::sqrt(u * u + v * v);
+      auto ray = [](float along, float across) { return std::pow(std::max(0.0f, 1.0f - along), 2.2f) * std::exp(-across * across * 900.0f); };
+      const float a = std::max(ray(u, v), ray(v, u)) + std::exp(-r * r * 60.0f);
+      px[y * size + x] = Color{255, 255, 255, static_cast<unsigned char>(255.0f * std::clamp(a * std::clamp((1.0f - r) * 4.0f, 0.0f, 1.0f), 0.0f, 1.0f))};
+    }
+  return img;
+}
+
 // A puff of smoke: a round cloud with a ragged edge and some texture.
 Image smokePuff(int size, uint32_t seed) {
   Image noise = gfx::noiseImage(size, seed, 4, 4);
@@ -139,12 +154,17 @@ void CeremonyRenderer::init(const CeremonySetup& setup, const SceneFont& font, c
   material_ = LoadMaterialDefault();
   materialOk_ = true;
   trophy_.set(setup.trophy, setup.primary, setup.secondary);
+  palette_ = ceremonyPalette(setup.primary, setup.secondary);
+  buildPedestal(setup, font);
   buildPodium(setup);
   buildBackdrop(setup, font);
   buildMedal(setup);
   Image d = softDot(64);
   dotTex_ = gfx::textureFromImage(d, true, false, false);
   UnloadImage(d);
+  Image st = starGlint(64);
+  starTex_ = gfx::textureFromImage(st, true, false, false);
+  UnloadImage(st);
   Image sm = smokePuff(128, seed ^ 0x5EEDu);
   smokeTex_ = gfx::textureFromImage(sm, true, false, false);
   UnloadImage(sm);
@@ -164,8 +184,9 @@ void CeremonyRenderer::init(const CeremonySetup& setup, const SceneFont& font, c
 }
 
 void CeremonyRenderer::shutdown() {
-  for (Mesh* m : {&podium_, &backdrop_, &backdropFrame_, &plinth_, &medal_}) gfx::unloadMesh(*m);
-  for (Texture2D* t : {&backdropTex_, &dotTex_, &smokeTex_}) {
+  for (Mesh* m : {&podium_, &backdrop_, &backdropFrame_, &medal_, &pedestal_, &pedestalLight_, &pedestalPrint_, &dais_, &daisLight_})
+    gfx::unloadMesh(*m);
+  for (Texture2D* t : {&backdropTex_, &dotTex_, &smokeTex_, &starTex_, &printTex_, &contactTex_}) {
     if (t->id) UnloadTexture(*t);
     *t = Texture2D{};
   }
@@ -180,7 +201,7 @@ void CeremonyRenderer::shutdown() {
   bursts_.clear();
   spots_.clear();
   scraps_.clear();
-  podiumTris_ = 0;
+  podiumTris_ = pedestalTris_ = daisTris_ = 0;
   ready_ = false;
 }
 
@@ -214,15 +235,28 @@ void CeremonyRenderer::buildPodium(const CeremonySetup& s) {
   }
   podiumTris_ = mb.triangleCount();
   podium_ = mb.build(false);
-  // the plinth of the trophy: a white column with a band of the
-  // competition's colour, a wider cap and foot
-  MeshBuilder pb;
-  const Color white{236, 236, 240, 255};
-  pb.box(Vector3{0.0f, 0.03f, 0.0f}, Vector3{0.34f, 0.03f, 0.34f}, scaled(white, 0.85f));
-  pb.box(Vector3{0.0f, kPlinthHeight * 0.5f, 0.0f}, Vector3{0.27f, kPlinthHeight * 0.5f, 0.27f}, white);
-  pb.box(Vector3{0.0f, kPlinthHeight * 0.62f, 0.0f}, Vector3{0.275f, 0.07f, 0.275f}, s.primary, {0.25f, 0.0f});
-  pb.box(Vector3{0.0f, kPlinthHeight - 0.025f, 0.0f}, Vector3{0.33f, 0.025f, 0.33f}, scaled(white, 0.92f));
-  plinth_ = pb.build(false);
+}
+
+// The pedestal of the trophy, the dais it stands on in the middle of the
+// pitch and the contact shadows under them.
+void CeremonyRenderer::buildPedestal(const CeremonySetup& s, const SceneFont& font) {
+  MeshBuilder solid, light, print;
+  stage::buildPedestal(solid, light, print, palette_);
+  pedestalTris_ = solid.triangleCount() + light.triangleCount() + print.triangleCount();
+  pedestal_ = solid.build(false);
+  pedestalLight_ = light.build(false);
+  pedestalPrint_ = print.build(false);
+  Image img = stage::pedestalPrint(s.title, s.trophy, palette_, font);
+  printTex_ = gfx::textureFromImage(img, true, false, true);
+  UnloadImage(img);
+  MeshBuilder dais, daisLight;
+  stage::buildDais(dais, daisLight, palette_);
+  daisTris_ = dais.triangleCount() + daisLight.triangleCount();
+  dais_ = dais.build(false);
+  daisLight_ = daisLight.build(false);
+  Image sh = stage::contactShadow(128, 0.72f);
+  contactTex_ = gfx::textureFromImage(sh, true, false, false);
+  UnloadImage(sh);
 }
 
 void CeremonyRenderer::buildBackdrop(const CeremonySetup& s, const SceneFont& font) {
@@ -482,6 +516,87 @@ Vector3 CeremonyRenderer::trophyInHands(const Pose& holder, float lift) const {
   return Vector3{mid.x, mid.y - g, mid.z};
 }
 
+void CeremonyRenderer::prepare(const CeremonyFrame& f) {
+  if (!ready_) return;
+  switch (f.ribbons) {
+    case CeremonyFrame::Ribbons::Finalists: trophy_.setRibbons(f.fans); break;
+    case CeremonyFrame::Ribbons::Champions: trophy_.setRibbons({f.colors[0], f.colors[1], f.colors[0], f.colors[1]}); break;
+    default: trophy_.setRibbons({setup_.primary, setup_.secondary, setup_.primary, setup_.secondary}); break;
+  }
+}
+
+bool CeremonyRenderer::trophyPlace(const CeremonyFrame& f, const Pose* poses, const bool* drawn, int count, Vector3* at, float* yawDeg) const {
+  // in the hands of its holder, or on the pedestal
+  const Vector3 onPlinth{f.plinthAt.x, f.plinthAt.y + podium::kPlinthHeight, f.plinthAt.z};
+  if (f.holder >= 0 && f.holder < count && drawn[f.holder]) {
+    const Pose& p = poses[f.holder];
+    const Vector3 fwd{p.model.m8, p.model.m9, p.model.m10};
+    *yawDeg = std::atan2(fwd.x, fwd.z) * RAD2DEG;
+    *at = trophyInHands(p, f.lift);
+    if (f.grab < 1.0f && f.plinth) {
+      // lifted off the pedestal as the hands close on it
+      const float k = std::clamp(f.grab, 0.0f, 1.0f), e = k * k * (3.0f - 2.0f * k);
+      *at = Vector3Lerp(onPlinth, *at, e);
+      *yawDeg *= e;
+    }
+    return true;
+  }
+  if (!f.plinth) return false;
+  *at = onPlinth;
+  *yawDeg = 0.0f;
+  return true;
+}
+
+void CeremonyRenderer::drawPedestal(const ShaderLib& lib, const CeremonyFrame& f) const {
+  // soft contact shadows: of the dais on the grass, of the pedestal on what
+  // it stands on, of the trophy on the pedestal
+  auto contact = [&](Vector3 c, float r, unsigned char alpha) {
+    rlSetTexture(contactTex_.id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(0, 0, 0, alpha);
+    rlTexCoord2f(0.0f, 0.0f);
+    rlVertex3f(c.x - r, c.y, c.z - r);
+    rlTexCoord2f(0.0f, 1.0f);
+    rlVertex3f(c.x - r, c.y, c.z + r);
+    rlTexCoord2f(1.0f, 1.0f);
+    rlVertex3f(c.x + r, c.y, c.z + r);
+    rlTexCoord2f(1.0f, 0.0f);
+    rlVertex3f(c.x + r, c.y, c.z - r);
+    rlEnd();
+    rlSetTexture(0);
+  };
+  const Vector3 foot = f.plinthAt;
+  Material m = material_;
+  const Texture2D white{rlGetTextureIdDefault(), 1, 1, 1, 7};
+  m.maps[MATERIAL_MAP_DIFFUSE].texture = white;
+  m.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
+  const Matrix at = MatrixTranslate(foot.x, foot.y, foot.z);
+  if (f.dais) {
+    const Matrix ground = MatrixTranslate(foot.x, foot.y - podium::kDaisHeight, foot.z);
+    rlDisableDepthMask();
+    contact(Vector3{foot.x, foot.y - podium::kDaisHeight + 0.012f, foot.z}, podium::kDaisRadius * 1.32f, 120);
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+    m.shader = lib.metal;
+    DrawMesh(dais_, m, ground);
+    m.shader = lib.lit;
+    DrawMesh(daisLight_, m, ground);
+  }
+  m.shader = lib.metal;
+  DrawMesh(pedestal_, m, at);
+  m.shader = lib.lit;
+  DrawMesh(pedestalLight_, m, at);
+  m.maps[MATERIAL_MAP_DIFFUSE].texture = printTex_;
+  gfx::setFloat(lib.lit, lib.litU.spec, 0.35f);
+  DrawMesh(pedestalPrint_, m, at);
+  gfx::setFloat(lib.lit, lib.litU.spec, 0.0f);
+  rlDisableDepthMask();
+  contact(Vector3{foot.x, foot.y + 0.004f, foot.z}, podium::kPlinthRadius * 1.4f, 110);
+  if (f.holder < 0) contact(Vector3{foot.x, foot.y + podium::kPlinthHeight + 0.002f, foot.z}, 0.24f, 120);
+  rlDrawRenderBatchActive();
+  rlEnableDepthMask();
+}
+
 void CeremonyRenderer::drawOpaque(const ShaderLib& lib, const CeremonyFrame& f, const Pose* poses, const bool* drawn, int count) const {
   if (!ready_ || !materialOk_) return;
   Material m = material_;
@@ -497,7 +612,17 @@ void CeremonyRenderer::drawOpaque(const ShaderLib& lib, const CeremonyFrame& f, 
     DrawMesh(backdrop_, m, MatrixIdentity());
     m.maps[MATERIAL_MAP_DIFFUSE].texture = white;
   }
-  if (f.plinth) DrawMesh(plinth_, m, MatrixTranslate(f.plinthAt.x, f.plinthAt.y, f.plinthAt.z));
+  // the lights on the trophy in its own shot: brighter reflections, going
+  // slowly round it (back as they were for whatever is drawn next)
+  const float shine = std::clamp(f.shine, 0.0f, 1.0f), lit = 1.0f + 0.35f * shine;
+  gfx::setVec3(lib.metal, lib.metalU.envTint, Vector3{lit, lit, lit});
+  gfx::setFloat(lib.metal, lib.metalU.envSpin, f.shineTurn);
+  if (f.plinth) drawPedestal(lib, f);
+  Vector3 at{};
+  float yaw = 0.0f;
+  if (trophyPlace(f, poses, drawn, count, &at, &yaw)) trophy_.draw(lib, at, yaw);
+  gfx::setVec3(lib.metal, lib.metalU.envTint, Vector3{1.0f, 1.0f, 1.0f});
+  gfx::setFloat(lib.metal, lib.metalU.envSpin, 0.0f);
   // the medals, the gold catching the light
   gfx::setFloat(lib.lit, lib.litU.spec, 0.9f);
   for (int i = 0; i < count && i < kCeremonyCast; ++i) {
@@ -508,36 +633,35 @@ void CeremonyRenderer::drawOpaque(const ShaderLib& lib, const CeremonyFrame& f, 
     if (Vector3Length(right) < 1e-3f) continue;
     right = Vector3Normalize(right);
     const Vector3 up = Vector3CrossProduct(fwd, right);
-    const Vector3 at = Vector3Add(p.chest, Vector3Scale(fwd, 0.006f));
-    Matrix xf{right.x, up.x, fwd.x, at.x, right.y, up.y, fwd.y, at.y, right.z, up.z, fwd.z, at.z, 0, 0, 0, 1};
+    const Vector3 c = Vector3Add(p.chest, Vector3Scale(fwd, 0.006f));
+    Matrix xf{right.x, up.x, fwd.x, c.x, right.y, up.y, fwd.y, c.y, right.z, up.z, fwd.z, c.z, 0, 0, 0, 1};
     DrawMesh(medal_, m, xf);
   }
   gfx::setFloat(lib.lit, lib.litU.spec, 0.0f);
   gfx::setFloat(lib.lit, lib.litU.emitBoost, 1.0f);
-  // the trophy: in the hands of its holder, or on the plinth
-  const Vector3 onPlinth{f.plinthAt.x, f.plinthAt.y + podium::kPlinthHeight, f.plinthAt.z};
-  if (f.holder >= 0 && f.holder < count && drawn[f.holder]) {
-    const Pose& p = poses[f.holder];
-    const Vector3 fwd{p.model.m8, p.model.m9, p.model.m10};
-    float yaw = std::atan2(fwd.x, fwd.z) * RAD2DEG;
-    Vector3 at = trophyInHands(p, f.lift);
-    if (f.grab < 1.0f && f.plinth) {
-      // lifted off the plinth as the hands close on it
-      const float k = std::clamp(f.grab, 0.0f, 1.0f), e = k * k * (3.0f - 2.0f * k);
-      at = Vector3Lerp(onPlinth, at, e);
-      yaw *= e;
-    }
-    trophy_.draw(lib, at, yaw);
-  } else if (f.plinth) {
-    trophy_.draw(lib, onPlinth, 0.0f);
+}
+
+void CeremonyRenderer::drawShadows(const ShaderLib& lib, const CeremonyFrame& f, const Pose* poses, const bool* drawn, int count,
+                                   const Matrix& flatten) const {
+  if (!ready_ || !materialOk_) return;
+  if (f.plinth) {
+    Material m = material_;
+    m.shader = lib.flat;
+    m.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
+    DrawMesh(pedestal_, m, MatrixMultiply(MatrixTranslate(f.plinthAt.x, f.plinthAt.y, f.plinthAt.z), flatten));
   }
+  Vector3 at{};
+  float yaw = 0.0f;
+  if (trophyPlace(f, poses, drawn, count, &at, &yaw)) trophy_.drawShadow(lib, at, yaw, flatten);
 }
 
 size_t CeremonyRenderer::triangles(const CeremonyFrame& f) const {
   if (!ready_) return 0;
   size_t t = 0;
   if (f.podium) t += podiumTris_ + 14;
-  if (f.plinth || f.holder >= 0) t += static_cast<size_t>(trophy_.triangles()) + 48;
+  if (f.plinth) t += pedestalTris_;
+  if (f.plinth && f.dais) t += daisTris_;
+  if (f.plinth || f.holder >= 0) t += static_cast<size_t>(trophy_.triangles());
   return t;
 }
 
@@ -782,6 +906,42 @@ void CeremonyRenderer::drawSparks(const Camera3D& cam, const CeremonyFrame& f, f
   particlesDrawn_ += drawnHere;
 }
 
+// The trophy in its own shot: a glint runs over the metal now and then,
+// where the lights catch its rim, its bowl and its handles.
+void CeremonyRenderer::drawGlints(const Camera3D& cam, const CeremonyFrame& f) const {
+  if (f.shine <= 0.02f || !f.plinth || f.holder >= 0) return;
+  const Vector3 foot{f.plinthAt.x, f.plinthAt.y + podium::kPlinthHeight, f.plinthAt.z};
+  const float h = trophy_.height(), r = std::min(trophy_.radius(), 0.45f * h);
+  // (share of its height, of its reach; what it shows most of the light on)
+  static const float kAt[5][2] = {{0.94f, -0.30f}, {0.72f, -0.46f}, {0.86f, 0.62f}, {0.50f, 0.30f}, {0.20f, -0.22f}};
+  const Vector3 fwd = Vector3Normalize(Vector3Subtract(cam.target, cam.position));
+  const Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, Vector3{0, 1, 0}));
+  const Vector3 up = Vector3CrossProduct(right, fwd);
+  rlDrawRenderBatchActive();
+  rlDisableDepthMask();
+  rlDisableDepthTest();
+  rlSetBlendMode(RL_BLEND_ADDITIVE);
+  rlSetTexture(starTex_.id);
+  rlBegin(RL_QUADS);
+  int n = 0;
+  for (int k = 0; k < 5; ++k) {
+    // each one for a third of a second, one after the other
+    const float t = std::fmod(f.shineTurn * 3.1f + 0.2f * k, 1.0f);
+    if (t > 0.3f) continue;
+    const float a = std::sin(PI * t / 0.3f) * f.shine;
+    const Vector3 c{foot.x + right.x * kAt[k][1] * r, foot.y + kAt[k][0] * h, foot.z + right.z * kAt[k][1] * r};
+    quadFacing(c, (0.05f + 0.05f * a) * (h / 0.6f), right, up, Color{255, 246, 224, static_cast<unsigned char>(230.0f * a)});
+    ++n;
+  }
+  rlEnd();
+  rlSetTexture(0);
+  rlSetBlendMode(RL_BLEND_ALPHA);
+  rlDrawRenderBatchActive();
+  rlEnableDepthTest();
+  rlEnableDepthMask();
+  particlesDrawn_ += n;
+}
+
 void CeremonyRenderer::drawEffects(const Camera3D& cam, const CeremonyFrame& f, float time) const {
   particlesDrawn_ = 0;
   if (!ready_) return;
@@ -792,6 +952,7 @@ void CeremonyRenderer::drawEffects(const Camera3D& cam, const CeremonyFrame& f, 
   rlEnableBackfaceCulling();
   drawSmoke(cam, f, time);
   drawSparks(cam, f, time);
+  drawGlints(cam, f);
 }
 
 }  // namespace rsf::render

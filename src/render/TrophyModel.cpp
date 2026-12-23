@@ -1,11 +1,13 @@
 #include "render/TrophyModel.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
 #include "raymath.h"
 #include "render/Gfx.hpp"
+#include "render/MetalParts.hpp"
 #include "rlgl.h"
 
 namespace rsf::render {
@@ -13,179 +15,51 @@ namespace rsf::render {
 namespace {
 
 using gfx::MeshBuilder;
+using namespace metal;
 
-// uv2 of the metal shader: (metalness, roughness)
-struct Finish {
-  float metal, rough;
-};
-constexpr Finish kPolished{1.0f, 0.07f};
-constexpr Finish kSatin{1.0f, 0.26f};
-constexpr Finish kStone{0.0f, 0.30f};
-constexpr Finish kEnamel{0.0f, 0.16f};
-constexpr Finish kFabric{0.0f, 0.62f};
-
-constexpr Color kSilver{242, 240, 235, 255};
-constexpr Color kGold{255, 198, 88, 255};
-constexpr Color kStoneColor{30, 30, 35, 255};
-
-constexpr float kTau = 6.28318530718f;
-
-Vector2 uv2(Finish f) { return {f.metal, f.rough}; }
-
-// A surface of revolution around the y axis from (radius, height) points.
-// A profile going up faces outwards, one going down faces the axis (the
-// inside of a cup). Smooth along the profile: a crease is a new call.
-void lathe(MeshBuilder& mb, const std::vector<Vector2>& prof, int segs, Color col, Finish f) {
-  const size_t n = prof.size();
-  if (n < 2) return;
-  std::vector<Vector2> nrm(n);
-  for (size_t i = 0; i < n; ++i) {
-    const Vector2 a = prof[i == 0 ? 0 : i - 1], b = prof[i + 1 < n ? i + 1 : n - 1];
-    const Vector2 t{b.x - a.x, b.y - a.y};
-    const float len = std::sqrt(t.x * t.x + t.y * t.y);
-    nrm[i] = len < 1e-6f ? Vector2{1, 0} : Vector2{t.y / len, -t.x / len};
-  }
-  const uint16_t base = static_cast<uint16_t>(mb.vertexCount());
-  for (size_t i = 0; i < n; ++i)
-    for (int j = 0; j <= segs; ++j) {
-      const float a = static_cast<float>(j) / static_cast<float>(segs) * kTau;
-      const float c = std::cos(a), s = std::sin(a);
-      mb.vertex({prof[i].x * c, prof[i].y, prof[i].x * s}, {nrm[i].x * c, nrm[i].y, nrm[i].x * s},
-                {static_cast<float>(j) / static_cast<float>(segs), static_cast<float>(i) / static_cast<float>(n - 1)}, col, uv2(f));
-    }
-  const int row = segs + 1;
-  for (size_t i = 0; i + 1 < n; ++i)
-    for (int j = 0; j < segs; ++j) {
-      const uint16_t a = static_cast<uint16_t>(base + i * row + j), b = static_cast<uint16_t>(base + (i + 1) * row + j);
-      mb.triangle(a, b, static_cast<uint16_t>(b + 1));
-      mb.triangle(a, static_cast<uint16_t>(b + 1), static_cast<uint16_t>(a + 1));
-    }
-}
-
-Vector3 bezier(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t) {
-  const float u = 1.0f - t;
-  const float a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
-  return {a * p0.x + b * p1.x + c * p2.x + d * p3.x, a * p0.y + b * p1.y + c * p2.y + d * p3.y, a * p0.z + b * p1.z + c * p2.z + d * p3.z};
-}
-
-std::vector<Vector3> bezierPath(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, int samples) {
-  std::vector<Vector3> out;
-  for (int i = 0; i <= samples; ++i) out.push_back(bezier(p0, p1, p2, p3, static_cast<float>(i) / static_cast<float>(samples)));
-  return out;
-}
-
-std::vector<Vector3> tangents(const std::vector<Vector3>& path) {
-  const size_t n = path.size();
-  std::vector<Vector3> t(n);
-  for (size_t i = 0; i < n; ++i) t[i] = Vector3Normalize(Vector3Subtract(path[std::min(i + 1, n - 1)], path[i == 0 ? 0 : i - 1]));
-  return t;
-}
-
-// A round tube along a path (the handles), its frame carried along without twisting.
-void tube(MeshBuilder& mb, const std::vector<Vector3>& path, float radius, int segs, Color col, Finish f) {
-  const size_t n = path.size();
-  if (n < 2) return;
-  const std::vector<Vector3> t = tangents(path);
-  Vector3 up = std::fabs(t[0].y) < 0.9f ? Vector3{0, 1, 0} : Vector3{1, 0, 0};
-  Vector3 nrm = Vector3Normalize(Vector3Subtract(up, Vector3Scale(t[0], Vector3DotProduct(up, t[0]))));
-  const uint16_t base = static_cast<uint16_t>(mb.vertexCount());
-  for (size_t i = 0; i < n; ++i) {
-    nrm = Vector3Normalize(Vector3Subtract(nrm, Vector3Scale(t[i], Vector3DotProduct(nrm, t[i]))));
-    const Vector3 bin = Vector3CrossProduct(t[i], nrm);
-    for (int j = 0; j <= segs; ++j) {
-      const float a = static_cast<float>(j) / static_cast<float>(segs) * kTau;
-      const Vector3 d = Vector3Add(Vector3Scale(nrm, std::cos(a)), Vector3Scale(bin, std::sin(a)));
-      mb.vertex(Vector3Add(path[i], Vector3Scale(d, radius)), d, {static_cast<float>(j) / static_cast<float>(segs), 0}, col, uv2(f));
-    }
-  }
-  const int row = segs + 1;
-  for (size_t i = 0; i + 1 < n; ++i)
-    for (int j = 0; j < segs; ++j) {
-      const uint16_t a = static_cast<uint16_t>(base + i * row + j), b = static_cast<uint16_t>(base + (i + 1) * row + j);
-      mb.triangle(a, static_cast<uint16_t>(b + 1), b);
-      mb.triangle(a, static_cast<uint16_t>(a + 1), static_cast<uint16_t>(b + 1));
-    }
-}
-
-// A ring (torus) around `axis` through `center`.
-void torus(MeshBuilder& mb, Vector3 center, Vector3 axis, float ringR, float tubeR, int segU, int segV, Color col, Finish f) {
-  axis = Vector3Normalize(axis);
-  const Vector3 helper = std::fabs(axis.y) < 0.9f ? Vector3{0, 1, 0} : Vector3{1, 0, 0};
-  const Vector3 e1 = Vector3Normalize(Vector3CrossProduct(axis, helper));
-  const Vector3 e2 = Vector3CrossProduct(axis, e1);
-  const uint16_t base = static_cast<uint16_t>(mb.vertexCount());
-  for (int i = 0; i <= segU; ++i) {
-    const float u = static_cast<float>(i) / static_cast<float>(segU) * kTau;
-    const Vector3 d = Vector3Add(Vector3Scale(e1, std::cos(u)), Vector3Scale(e2, std::sin(u)));
-    const Vector3 c = Vector3Add(center, Vector3Scale(d, ringR));
-    for (int j = 0; j <= segV; ++j) {
-      const float v = static_cast<float>(j) / static_cast<float>(segV) * kTau;
-      const Vector3 nrm = Vector3Add(Vector3Scale(d, std::cos(v)), Vector3Scale(axis, std::sin(v)));
-      mb.vertex(Vector3Add(c, Vector3Scale(nrm, tubeR)), nrm, {static_cast<float>(i) / static_cast<float>(segU), 0}, col, uv2(f));
-    }
-  }
-  const int row = segV + 1;
-  for (int i = 0; i < segU; ++i)
-    for (int j = 0; j < segV; ++j) {
-      const uint16_t a = static_cast<uint16_t>(base + i * row + j), b = static_cast<uint16_t>(base + (i + 1) * row + j);
-      mb.triangle(a, b, static_cast<uint16_t>(b + 1));
-      mb.triangle(a, static_cast<uint16_t>(b + 1), static_cast<uint16_t>(a + 1));
-    }
-}
-
-// A flat strip along a path, `side` its width's direction (the ribbons).
-void strip(MeshBuilder& mb, const std::vector<Vector3>& path, Vector3 side, float width, Color col, Finish f) {
-  const size_t n = path.size();
-  if (n < 2) return;
-  const std::vector<Vector3> t = tangents(path);
-  const uint16_t base = static_cast<uint16_t>(mb.vertexCount());
-  for (size_t i = 0; i < n; ++i) {
-    const Vector3 s = Vector3Normalize(Vector3Subtract(side, Vector3Scale(t[i], Vector3DotProduct(side, t[i]))));
-    const Vector3 nrm = Vector3Normalize(Vector3CrossProduct(s, t[i]));
-    // the end cut in a V
-    const float tail = i + 1 == n ? width * 0.45f : 0.0f;
-    mb.vertex(Vector3Add(path[i], Vector3Scale(s, -width * 0.5f)), nrm, {0, 0}, col, uv2(f));
-    mb.vertex(Vector3Add(path[i], Vector3Scale(s, width * 0.5f)), nrm, {1, 0}, col, uv2(f));
-    if (tail > 0) {
-      // the middle of the last edge goes up: a swallow-tail
-      const Vector3 mid = Vector3Subtract(path[i], Vector3Scale(t[i], tail));
-      mb.vertex(mid, nrm, {0.5f, 0}, col, uv2(f));
-    }
-  }
-  for (size_t i = 0; i + 1 < n; ++i) {
-    const uint16_t a = static_cast<uint16_t>(base + i * 2);
-    if (i + 2 == n) {
-      // the last quad split around the notch
-      const uint16_t l0 = a, r0 = static_cast<uint16_t>(a + 1), l1 = static_cast<uint16_t>(a + 2), r1 = static_cast<uint16_t>(a + 3),
-                     m = static_cast<uint16_t>(a + 4);
-      mb.triangle(l0, l1, m);
-      mb.triangle(l0, m, r0);
-      mb.triangle(r0, m, r1);
-    } else {
-      mb.triangle(a, static_cast<uint16_t>(a + 2), static_cast<uint16_t>(a + 3));
-      mb.triangle(a, static_cast<uint16_t>(a + 3), static_cast<uint16_t>(a + 1));
-    }
-  }
-}
-
-// Two ribbons in the competition's colours tied at `tie`, hanging outwards
-// (side +1 right, -1 left), and their knot.
+// A satin ribbon of two colours tied at `tie` on a handle (side +1 right, -1
+// left): the knot with its two loops and the two tails hanging outwards,
+// turned to the front with a soft twist (the ribbon reads from the front and
+// from the side).
 void ribbons(MeshBuilder& mb, Vector3 tie, float side, float length, Color primary, Color secondary) {
   for (int k = 0; k < 2; ++k) {
-    const float z = k == 0 ? 0.017f : -0.017f;
-    std::vector<Vector3> path;
-    const int samples = 14;
+    std::vector<Vector3> path, across;
+    const int samples = 18;
+    const float len = length * (k == 0 ? 1.0f : 0.84f), z0 = k == 0 ? 0.016f : 0.004f;
     for (int i = 0; i <= samples; ++i) {
       const float t = static_cast<float>(i) / static_cast<float>(samples);
       // hanging with a little flare and a gentle wave
-      const float x = tie.x + side * (0.010f + 0.05f * t * t + (k == 0 ? 0.006f : -0.004f) * t);
-      const float y = tie.y - length * t;
-      const float zz = z * (1.0f + 0.8f * t) + 0.006f * std::sin(t * 7.0f + k * 1.7f);
-      path.push_back({x, y, zz});
+      const float x = tie.x + side * ((k == 0 ? -0.004f : 0.012f) + (k == 0 ? 0.020f : 0.058f) * t + 0.022f * t * t);
+      path.push_back({x, tie.y - len * t, z0 + 0.012f * t + 0.010f * std::sin(t * 6.5f + k * 1.9f)});
+      // edge on out of the knot, open to the front below it
+      const float a = side * (1.15f * (1.0f - t) * (1.0f - t) + 0.45f * std::sin(t * 5.2f + k * 1.3f));
+      across.push_back({std::cos(a), 0.0f, std::sin(a)});
     }
-    strip(mb, path, {0, 0, 1}, 0.030f, k == 0 ? primary : secondary, kFabric);
+    strip(mb, path, across, 0.040f, k == 0 ? primary : secondary, kFabric);
   }
-  mb.ellipsoid(tie, {0.017f, 0.016f, 0.030f}, 8, 12, primary, uv2(kFabric));
+  // the loops of the bow, one each way
+  for (int k = 0; k < 2; ++k) {
+    const float out = k == 0 ? -1.0f : 1.0f;
+    std::vector<Vector3> path;
+    const int samples = 12;
+    for (int i = 0; i <= samples; ++i) {
+      const float a = static_cast<float>(i) / static_cast<float>(samples) * kTau;
+      path.push_back({tie.x + out * 0.024f * (1.0f - std::cos(a)), tie.y + 0.015f * std::sin(a) + 0.007f * (1.0f - std::cos(a)), tie.z + 0.018f});
+    }
+    const uint16_t base = static_cast<uint16_t>(mb.vertexCount());
+    for (size_t i = 0; i < path.size(); ++i) {
+      const float a = static_cast<float>(i) / static_cast<float>(samples) * kTau;
+      const Vector3 n{-out * std::cos(a), std::sin(a), 0.35f};
+      for (int e = -1; e <= 1; e += 2)
+        mb.vertex(Vector3Add(path[i], Vector3{0, 0, e * 0.014f}), Vector3Normalize(n), {0, 0}, k == 0 ? primary : secondary, uv2(kFabric));
+    }
+    for (int i = 0; i < samples; ++i) {
+      const uint16_t q = static_cast<uint16_t>(base + i * 2);
+      mb.triangle(q, static_cast<uint16_t>(q + 1), static_cast<uint16_t>(q + 3));
+      mb.triangle(q, static_cast<uint16_t>(q + 3), static_cast<uint16_t>(q + 2));
+    }
+  }
+  mb.ellipsoid({tie.x, tie.y, tie.z + 0.006f}, {0.016f, 0.017f, 0.026f}, 8, 12, primary, uv2(kFabric));
 }
 
 // The handles: a curve on the right side and its mirror; bosses at the joints.
@@ -210,7 +84,12 @@ void plinth(MeshBuilder& mb, float r0, float r1, float h, Color band, Color trim
   lathe(mb, {{at(h - 0.01f) + 0.001f, h - 0.01f}, {at(h - 0.005f) + 0.0045f, h - 0.005f}, {r1 + 0.001f, h}}, 56, trim, kPolished);
 }
 
-void buildClassicCup(MeshBuilder& mb, Color primary, Color secondary) {
+// The handles of the two cups (their curve on the right side), where a
+// ribbon is tied on it and how long it hangs.
+constexpr Vector3 kClassicHandle[4] = {{0.169f, 0.452f, 0}, {0.30f, 0.49f, 0}, {0.31f, 0.33f, 0}, {0.134f, 0.330f, 0}};
+constexpr Vector3 kTallHandle[4] = {{0.064f, 0.540f, 0}, {0.20f, 0.60f, 0}, {0.215f, 0.36f, 0}, {0.106f, 0.330f, 0}};
+
+void buildClassicCup(MeshBuilder& mb, Color primary) {
   plinth(mb, 0.165f, 0.155f, 0.10f, primary, kSilver);
   lathe(mb,
         {{0.118f, 0.100f}, {0.118f, 0.108f}, {0.105f, 0.118f}, {0.075f, 0.128f}, {0.045f, 0.142f}, {0.030f, 0.160f}, {0.028f, 0.180f},
@@ -223,14 +102,11 @@ void buildClassicCup(MeshBuilder& mb, Color primary, Color secondary) {
         {{0.170f, 0.483f}, {0.163f, 0.460f}, {0.158f, 0.420f}, {0.150f, 0.380f}, {0.135f, 0.345f}, {0.112f, 0.318f}, {0.080f, 0.300f},
          {0.040f, 0.291f}, {0.0f, 0.288f}},
         64, kSilver, kSatin);
-  const Vector3 p0{0.169f, 0.452f, 0}, p1{0.30f, 0.49f, 0}, p2{0.31f, 0.33f, 0}, p3{0.134f, 0.330f, 0};
-  handles(mb, p0, p1, p2, p3, 0.012f, 0.017f, kSilver, kPolished);
-  const Vector3 tie = bezier(p0, p1, p2, p3, 0.2f);
-  ribbons(mb, {tie.x, tie.y, 0.0f}, 1.0f, 0.22f, primary, secondary);
-  ribbons(mb, {-tie.x, tie.y, 0.0f}, -1.0f, 0.22f, primary, secondary);
+  const Vector3* h = kClassicHandle;
+  handles(mb, h[0], h[1], h[2], h[3], 0.012f, 0.017f, kSilver, kPolished);
 }
 
-void buildTallCup(MeshBuilder& mb, Color primary, Color secondary) {
+void buildTallCup(MeshBuilder& mb, Color primary) {
   plinth(mb, 0.125f, 0.118f, 0.075f, primary, kGold);
   lathe(mb,
         {{0.090f, 0.075f}, {0.090f, 0.082f}, {0.080f, 0.090f}, {0.058f, 0.100f}, {0.034f, 0.116f}, {0.022f, 0.140f}, {0.021f, 0.165f},
@@ -245,11 +121,8 @@ void buildTallCup(MeshBuilder& mb, Color primary, Color secondary) {
         64, kGold, kPolished);
   mb.ellipsoid({0, 0.662f, 0}, {0.022f, 0.022f, 0.022f}, 14, 24, kGold, uv2(kPolished));
   mb.ellipsoid({0, 0.690f, 0}, {0.008f, 0.014f, 0.008f}, 8, 12, kGold, uv2(kPolished));
-  const Vector3 p0{0.064f, 0.540f, 0}, p1{0.20f, 0.60f, 0}, p2{0.215f, 0.36f, 0}, p3{0.106f, 0.330f, 0};
-  handles(mb, p0, p1, p2, p3, 0.0085f, 0.013f, kGold, kPolished);
-  const Vector3 tie = bezier(p0, p1, p2, p3, 0.28f);
-  ribbons(mb, {tie.x, tie.y, 0.0f}, 1.0f, 0.26f, primary, secondary);
-  ribbons(mb, {-tie.x, tie.y, 0.0f}, -1.0f, 0.26f, primary, secondary);
+  const Vector3* h = kTallHandle;
+  handles(mb, h[0], h[1], h[2], h[3], 0.0085f, 0.013f, kGold, kPolished);
 }
 
 void buildArmillary(MeshBuilder& mb, Color primary, Color secondary) {
@@ -274,6 +147,28 @@ void buildArmillary(MeshBuilder& mb, Color primary, Color secondary) {
   mb.ellipsoid({0, 0.606f, 0}, {0.011f, 0.011f, 0.011f}, 10, 16, kGold, uv2(kPolished));
   mb.cylinder({0, 0.612f, 0}, {0, 0.645f, 0}, 0.0055f, 0.0008f, 12, kGold, false, uv2(kPolished));
 }
+
+void buildBody(MeshBuilder& mb, int model, Color primary, Color secondary) {
+  switch (model) {
+    case 1: buildTallCup(mb, primary); break;
+    case 2: buildArmillary(mb, primary, secondary); break;
+    default: buildClassicCup(mb, primary); break;
+  }
+}
+
+// The ribbons of both handles: colours of the -x one, then of the +x one
+// (the globe has no handles and no ribbons).
+void buildRibbons(MeshBuilder& mb, int model, const std::array<Color, 4>& c) {
+  if (model == 2) return;
+  const Vector3* h = model == 1 ? kTallHandle : kClassicHandle;
+  const Vector3 tie = bezier(h[0], h[1], h[2], h[3], model == 1 ? 0.28f : 0.2f);
+  const float length = model == 1 ? 0.29f : 0.25f;
+  ribbons(mb, {-tie.x, tie.y, 0.0f}, -1.0f, length, c[0], c[1]);
+  ribbons(mb, {tie.x, tie.y, 0.0f}, 1.0f, length, c[2], c[3]);
+}
+
+bool same(Color a, Color b) { return a.r == b.r && a.g == b.g && a.b == b.b; }
+Color solid(Color c) { return Color{c.r, c.g, c.b, 255}; }
 
 }  // namespace
 
@@ -321,34 +216,55 @@ Vector2 TrophyModel::liftGrip() const {
 
 void TrophyModel::set(int model, Color primary, Color secondary) {
   model = std::clamp(model, 0, kTrophyModels - 1);
-  auto same = [](Color a, Color b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
   if (ready() && model == model_ && same(primary, primary_) && same(secondary, secondary_)) return;
   if (mesh_.vaoId) UnloadMesh(mesh_);
   mesh_ = Mesh{};
   model_ = model;
   primary_ = primary;
   secondary_ = secondary;
-  primary.a = secondary.a = 255;
   MeshBuilder mb;
-  switch (model) {
-    case 1: buildTallCup(mb, primary, secondary); break;
-    case 2: buildArmillary(mb, primary, secondary); break;
-    default: buildClassicCup(mb, primary, secondary); break;
-  }
-  triangles_ = static_cast<int>(mb.triangleCount());
-  radius_ = 0.0f;
-  const std::vector<float>& pos = mb.positions();
-  for (size_t i = 0; i + 2 < pos.size(); i += 3) radius_ = std::max(radius_, std::sqrt(pos[i] * pos[i] + pos[i + 2] * pos[i + 2]));
+  buildBody(mb, model, solid(primary), solid(secondary));
+  bodyTriangles_ = static_cast<int>(mb.triangleCount());
+  auto reach = [](const MeshBuilder& b) {
+    float r = 0.0f;
+    const std::vector<float>& pos = b.positions();
+    for (size_t i = 0; i + 2 < pos.size(); i += 3) r = std::max(r, std::sqrt(pos[i] * pos[i] + pos[i + 2] * pos[i + 2]));
+    return r;
+  };
+  radius_ = reach(mb);
   mesh_ = mb.build(false);
   if (!material_ok_) {
     material_ = LoadMaterialDefault();
     material_ok_ = true;
   }
+  // its ribbons in the competition's colours
+  if (ribbonMesh_.vaoId) UnloadMesh(ribbonMesh_);
+  ribbonMesh_ = Mesh{};
+  MeshBuilder rb;
+  buildRibbons(rb, model, {});
+  radius_ = std::max(radius_, reach(rb));
+  setRibbons({primary, secondary, primary, secondary});
+}
+
+void TrophyModel::setRibbons(const std::array<Color, 4>& c) {
+  if (!ready()) return;
+  bool kept = ribbonMesh_.vaoId != 0;
+  for (size_t i = 0; i < c.size(); ++i) kept = kept && same(c[i], ribbon_[i]);
+  if (kept) return;
+  if (ribbonMesh_.vaoId) UnloadMesh(ribbonMesh_);
+  ribbonMesh_ = Mesh{};
+  ribbon_ = c;
+  MeshBuilder rb;
+  buildRibbons(rb, model_, {solid(c[0]), solid(c[1]), solid(c[2]), solid(c[3])});
+  triangles_ = bodyTriangles_ + static_cast<int>(rb.triangleCount());
+  if (!rb.empty()) ribbonMesh_ = rb.build(false);
 }
 
 void TrophyModel::shutdown() {
-  if (mesh_.vaoId) UnloadMesh(mesh_);
-  mesh_ = Mesh{};
+  for (Mesh* m : {&mesh_, &ribbonMesh_}) {
+    if (m->vaoId) UnloadMesh(*m);
+    *m = Mesh{};
+  }
   if (material_ok_) {
     // the default material's texture belongs to raylib: only the maps go
     MemFree(material_.maps);
@@ -356,7 +272,7 @@ void TrophyModel::shutdown() {
     material_ok_ = false;
   }
   model_ = -1;
-  triangles_ = 0;
+  triangles_ = bodyTriangles_ = 0;
 }
 
 void TrophyModel::draw(const ShaderLib& lib, Vector3 pos, float yawDeg, float scale) const {
@@ -364,11 +280,66 @@ void TrophyModel::draw(const ShaderLib& lib, Vector3 pos, float yawDeg, float sc
   Material m = material_;
   m.shader = lib.metal;
   m.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
-  const Matrix xf = MatrixMultiply(MatrixMultiply(MatrixScale(scale, scale, scale), MatrixRotateY(yawDeg * DEG2RAD)),
-                                   MatrixTranslate(pos.x, pos.y, pos.z));
+  const Matrix xf = place(pos, yawDeg, scale);
   rlDisableBackfaceCulling();
   DrawMesh(mesh_, m, xf);
+  if (ribbonMesh_.vaoId) DrawMesh(ribbonMesh_, m, xf);
   rlEnableBackfaceCulling();
+}
+
+void TrophyModel::drawShadow(const ShaderLib& lib, Vector3 pos, float yawDeg, const Matrix& flatten) const {
+  if (!ready() || !material_ok_) return;
+  Material m = material_;
+  m.shader = lib.flat;
+  m.maps[MATERIAL_MAP_DIFFUSE].color = WHITE;
+  const Matrix xf = MatrixMultiply(place(pos, yawDeg, 1.0f), flatten);
+  DrawMesh(mesh_, m, xf);
+  if (ribbonMesh_.vaoId) DrawMesh(ribbonMesh_, m, xf);
+}
+
+Matrix TrophyModel::place(Vector3 pos, float yawDeg, float scale) {
+  return MatrixMultiply(MatrixMultiply(MatrixScale(scale, scale, scale), MatrixRotateY(yawDeg * DEG2RAD)),
+                        MatrixTranslate(pos.x, pos.y, pos.z));
+}
+
+Image TrophyModel::silhouette(int model, int size) {
+  // the model's own triangles seen from the front, drawn twice as large and
+  // reduced: soft edges
+  model = std::clamp(model, 0, kTrophyModels - 1);
+  size = std::clamp(size, 16, 1024);
+  const int n = size * 2;
+  Image img = GenImageColor(n, n, Color{255, 255, 255, 0});
+  auto* px = static_cast<Color*>(img.data);
+  MeshBuilder mb;
+  buildBody(mb, model, WHITE, WHITE);
+  const std::vector<float>& pos = mb.positions();
+  const std::vector<uint16_t>& idx = mb.indices();
+  float top = 0.0f, wide = 0.0f;
+  for (size_t i = 0; i + 2 < pos.size(); i += 3) {
+    top = std::max(top, pos[i + 1]);
+    wide = std::max(wide, std::fabs(pos[i]));
+  }
+  const float k = 0.96f * static_cast<float>(n) / std::max(top, 2.0f * wide);
+  auto at = [&](uint16_t v) {
+    return Vector2{0.5f * n + pos[v * 3u] * k, 0.5f * n + (0.5f * top - pos[v * 3u + 1]) * k};
+  };
+  for (size_t t = 0; t + 2 < idx.size(); t += 3) {
+    const Vector2 a = at(idx[t]), b = at(idx[t + 1]), c = at(idx[t + 2]);
+    const float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if (std::fabs(area) < 1e-6f) continue;
+    const int x0 = std::max(0, static_cast<int>(std::floor(std::min({a.x, b.x, c.x})))), x1 = std::min(n - 1, static_cast<int>(std::ceil(std::max({a.x, b.x, c.x}))));
+    const int y0 = std::max(0, static_cast<int>(std::floor(std::min({a.y, b.y, c.y})))), y1 = std::min(n - 1, static_cast<int>(std::ceil(std::max({a.y, b.y, c.y}))));
+    for (int y = y0; y <= y1; ++y)
+      for (int x = x0; x <= x1; ++x) {
+        const Vector2 p{x + 0.5f, y + 0.5f};
+        const float u = ((b.x - p.x) * (c.y - p.y) - (b.y - p.y) * (c.x - p.x)) / area;
+        const float v = ((c.x - p.x) * (a.y - p.y) - (c.y - p.y) * (a.x - p.x)) / area;
+        constexpr float kEdge = -0.02f;  // (no hairlines between neighbours)
+        if (u >= kEdge && v >= kEdge && 1.0f - u - v >= kEdge) px[y * n + x].a = 255;
+      }
+  }
+  ImageResize(&img, size, size);
+  return img;
 }
 
 }  // namespace rsf::render

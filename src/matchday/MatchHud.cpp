@@ -153,6 +153,7 @@ void MatchHud::init(const MatchBundle& b, const Database& db) {
     ti.formation = match::formationName(shape, used);
   }
   competition_ = b.competition;
+  matchStage_ = b.stage;
   leagueBadge_ = false;
   if (const League* lg = db.league(b.competitionId)) {
     leagueBadge_ = true;
@@ -950,6 +951,15 @@ void MatchHud::drawLineupCard(int team, float t) {
 
 void MatchHud::drawIntro(const MatchIntro& intro) {
   float t = intro.stageTime(), len = std::max(0.1f, intro.stageLength());
+  if (const float veil = intro.veil(); veil > 0.004f)
+    draw::rect(canvas::visibleArea(), Color{0, 0, 0, static_cast<unsigned char>(std::clamp(veil, 0.0f, 1.0f) * 255.0f)});
+  if (const float scene = intro.trophySceneAmount(); scene > 0.004f) {
+    // the scene of the trophy: the bars and the darker edges of the cinematics
+    CineView v;
+    v.letterbox = scene;
+    v.vignette = 0.45f * scene;
+    drawCinematicBars(v);
+  }
   float fade = std::min(std::clamp(t / 0.4f, 0.0f, 1.0f), std::clamp((len - t) / 0.4f, 0.0f, 1.0f));
   switch (intro.stage()) {
     case IntroStage::Stadium: {
@@ -978,19 +988,28 @@ void MatchHud::drawIntro(const MatchIntro& intro) {
       break;
     }
     case IntroStage::WalkOut: {
-      // a final with the trophy on show: first the trophy by the tunnel, then
-      // (after the cut) the stadium
-      const bool trophy = intro.finalShow().on && intro.finalShow().trophy;
-      const float split = intro.walkSplit();
+      // the match that decides a final: the stadium, then the competition in
+      // the scene of its trophy, then the two finalists
       std::string title = utf8::upper(stadium_), sub = "As equipes entram em campo";
-      if (trophy && t < split) {
-        fade = std::min(std::clamp(t / 0.4f, 0.0f, 1.0f), std::clamp((split - t) / 0.3f, 0.0f, 1.0f));
-        title = utf8::upper(competition_.empty() ? std::string("Final") : competition_);
-        sub = "A taça espera o campeão";
-      } else if (trophy) {
-        fade = std::min(std::clamp((t - split) / 0.4f, 0.0f, 1.0f), std::clamp((len - t) / 0.4f, 0.0f, 1.0f));
+      float lift = 0.0f, width = 720.0f;
+      if (intro.trophyOnShow()) {
+        const float in = intro.trophySceneAt(), out = in + MatchIntro::kTrophyScene;
+        const std::string which = matchStage_.empty() ? std::string("Final") : matchStage_;
+        float from = 0.45f, to = in;
+        if (t >= out) {
+          from = out + 0.5f, to = len;
+          title = utf8::upper(teams_[0].name + "  x  " + teams_[1].name);
+          sub = competition_.empty() ? which : competition_ + "  ·  " + which;
+        } else if (t >= in) {
+          from = in + 0.3f, to = out;
+          title = utf8::upper(competition_.empty() ? which : competition_);
+          sub = (competition_.empty() ? std::string() : which + "  ·  ") + "O troféu em disputa";
+          width = 540.0f;  // (beside the pedestal)
+        }
+        fade = std::min(std::clamp((t - from) / 0.4f, 0.0f, 1.0f), std::clamp((to - t) / 0.3f, 0.0f, 1.0f));
+        lift = 28.0f * intro.trophySceneAmount();  // (above the bar)
       }
-      Rectangle r{60, canvas::kHeight - 180, 720, 96};
+      Rectangle r{60, canvas::kHeight - 180 - lift, width, 96};
       draw::rounded(r, 10, alphaOf(Color{12, 15, 26, 220}, fade));
       draw::rect({r.x, r.y, 8, r.height}, alphaOf(theme::lime, fade));
       drawTextBox(title, {r.x + 28, r.y + 8, r.width - 40, 44}, ts(Face::Display, 38, alphaOf(theme::text, fade)), HAlign::Left,

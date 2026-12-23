@@ -80,6 +80,22 @@ render::CameraPrefs cameraPrefs(const Settings& s) {
   return render::CameraPrefs{s.cameraStyle, s.cameraHeight, s.cameraZoom, s.cameraSpeed};
 }
 
+// The players of a match for the scenes of a final: who is on the pitch, on
+// which side, the captains.
+CeremonyCast castOf(const match::Match& m) {
+  CeremonyCast cast;
+  for (int i = 0; i < render::kScenePlayers && i < static_cast<int>(m.players.size()); ++i) {
+    const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
+    const size_t k = static_cast<size_t>(i);
+    cast.onPitch[k] = p.active;
+    cast.team[k] = m.teamOf(i);
+    cast.captainRank[k] = p.info.captainRank;
+    cast.rating[k] = p.info.overall();
+    cast.keeper[k] = p.keeper;
+  }
+  return cast;
+}
+
 // ---------------------------------------------------------------------------
 // Dialogs of the pause menu
 // ---------------------------------------------------------------------------
@@ -209,9 +225,14 @@ class MatchScreen : public Screen {
     if (what == "ceremony-captain-medal") return stage_ == Stage::Ceremony && ceremony_.hasMedal(ceremony_.captain());
     if (what == "ceremony-trophy-held") return stage_ == Stage::Ceremony && ceremony_.trophyHeld() && ceremony_.trophyHeldFor() >= after;
     // the walk-out: "intro-walk@t" t seconds into it, "intro-trophy@t" into
-    // the shot of the trophy by the tunnel (a final), "intro-lineup" the cards
+    // the scene of the trophy (a final), "intro-row@t" after that scene (the
+    // files opening to both sides of the trophy), "intro-lineup" the cards
+    const float scene = intro_.stageTime() - intro_.trophySceneAt();
     if (what == "intro-walk") return stage_ == Stage::Intro && intro_.stage() == IntroStage::WalkOut && intro_.stageTime() >= after;
-    if (what == "intro-trophy") return stage_ == Stage::Intro && intro_.trophyShot() && intro_.stageTime() >= after;
+    if (what == "intro-trophy") return stage_ == Stage::Intro && intro_.trophyShot() && scene >= after;
+    if (what == "intro-row")
+      return stage_ == Stage::Intro && intro_.stage() == IntroStage::WalkOut && intro_.trophyOnShow() &&
+             scene >= MatchIntro::kTrophyScene + after;
     if (what == "intro-lineup")
       return stage_ == Stage::Intro && (intro_.stage() == IntroStage::LineupHome || intro_.stage() == IntroStage::LineupAway) &&
              intro_.stageTime() >= after;
@@ -370,6 +391,9 @@ void MatchScreen::load(App& app) {
       matchday::IntroFinal fin;
       fin.on = true;
       fin.trophy = fs.trophyOnShow;
+      fin.trophyHeight = scene_.ceremony().trophyHeight();
+      const CeremonyCast cast = castOf(session_->match());
+      for (int t = 0; t < 2; ++t) fin.captain[static_cast<size_t>(t)] = std::max(0, matchday::captainOf(cast, t) - t * match::kPlayersPerTeam);
       const render::CrowdSide* sides[2] = {&bundle_.scene.crowd.home, &bundle_.scene.crowd.away};
       for (int k = 0; k < 2; ++k) {
         fin.fans[static_cast<size_t>(2 * k)] = Color{sides[k]->colorA.r, sides[k]->colorA.g, sides[k]->colorA.b, 255};
@@ -688,7 +712,10 @@ void MatchScreen::drawWorld(App& app) {
   float scale = std::clamp(bundle_.renderScale, 0.5f, 1.0f);
   float aspect = static_cast<float>(GetRenderWidth()) / static_cast<float>(std::max(1, GetRenderHeight()));
   const CineView& cv = cine_.view();
-  const render::DofParams* dof = cv.camera && cv.dof.on ? &cv.dof : nullptr;
+  render::DofParams lens;
+  if (stage_ == Stage::Intro) lens = intro_.dof();
+  else if (cv.camera) lens = cv.dof;
+  const render::DofParams* dof = lens.on ? &lens : nullptr;
   scene_.render(cam_.camera(), frame_, session_->crowd().mood(), cam_.visibleSections(aspect, scene_.stadium().standVolumes()), scale,
                 dof);
   renderMs_ = renderMs_ * 0.9f + msSince(t0) * 0.1f;
@@ -768,16 +795,8 @@ void MatchScreen::reportResult(bool abandoned) {
 
 void MatchScreen::startCeremony() {
   const match::Match& m = session_->match();
-  CeremonyCast cast;
+  CeremonyCast cast = castOf(m);
   cast.champion = std::clamp(title_->side, 0, 1);
-  for (int i = 0; i < render::kScenePlayers && i < static_cast<int>(m.players.size()); ++i) {
-    const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
-    cast.onPitch[static_cast<size_t>(i)] = p.active;
-    cast.team[static_cast<size_t>(i)] = m.teamOf(i);
-    cast.captainRank[static_cast<size_t>(i)] = p.info.captainRank;
-    cast.rating[static_cast<size_t>(i)] = p.info.overall();
-    cast.keeper[static_cast<size_t>(i)] = p.keeper;
-  }
   cast.homeName = bundle_.names[0];
   cast.awayName = bundle_.names[1];
   cast.competition = title_->info.competitionName;

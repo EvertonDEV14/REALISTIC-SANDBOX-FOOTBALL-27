@@ -547,6 +547,18 @@ void TitleCeremony::updateMedals(float dt) {
 // The steps
 // ---------------------------------------------------------------------------
 
+int captainOf(const CeremonyCast& cast, int team) {
+  int captain = -1, bestRank = 99, best = -1, bestRating = -1;
+  for (int i = 0; i < render::kScenePlayers; ++i) {
+    const size_t k = static_cast<size_t>(i);
+    if (!cast.onPitch[k] || cast.team[k] != team) continue;
+    const int r = cast.captainRank[k];
+    if (r > 0 && r < bestRank) bestRank = r, captain = i;
+    if (cast.rating[k] > bestRating) bestRating = cast.rating[k], best = i;
+  }
+  return captain >= 0 ? captain : best;
+}
+
 void TitleCeremony::start(const render::SceneFrame& f, const CeremonyCast& cast, const render::StadiumModel& stadium) {
   *this = TitleCeremony{};
   cast_ = cast;
@@ -555,6 +567,7 @@ void TitleCeremony::start(const render::SceneFrame& f, const CeremonyCast& cast,
   for (int i = 0; i < render::kScenePlayers; ++i) {
     bodies_[static_cast<size_t>(i)] = f.players[static_cast<size_t>(i)];
     actors_[static_cast<size_t>(i)].on = f.active[static_cast<size_t>(i)] && cast.onPitch[static_cast<size_t>(i)];
+    cast_.onPitch[static_cast<size_t>(i)] = actors_[static_cast<size_t>(i)].on;
   }
   for (int k = 0; k < render::kSceneOfficials; ++k) {
     bodies_[static_cast<size_t>(kReferee + k)] = f.officials[static_cast<size_t>(k)];
@@ -602,20 +615,9 @@ void TitleCeremony::start(const render::SceneFrame& f, const CeremonyCast& cast,
     fanDir_[static_cast<size_t>(side)] = u;
     fanFront_[static_cast<size_t>(side)] = sub(edge, mul(u, 3.0f));
   }
-  // the captain: the lowest captaincy rank on the pitch, else the best
-  int bestRank = 99, bestRating = -1;
-  for (int i = 0; i < render::kScenePlayers; ++i) {
-    if (!actors_[static_cast<size_t>(i)].on || !winner(i)) continue;
-    const int r = cast.captainRank[static_cast<size_t>(i)];
-    if (r > 0 && r < bestRank) bestRank = r, captain_ = i;
-  }
-  if (captain_ < 0)
-    for (int i = 0; i < render::kScenePlayers; ++i)
-      if (actors_[static_cast<size_t>(i)].on && winner(i) && cast.rating[static_cast<size_t>(i)] > bestRating)
-        bestRating = cast.rating[static_cast<size_t>(i)], captain_ = i;
+  captain_ = captainOf(cast_, cast.champion);
   // the beaten side's captain (or best player): the camera's face of the sorrow
-  bestRank = 99;
-  bestRating = -1;
+  int bestRank = 99, bestRating = -1;
   for (int i = 0; i < render::kScenePlayers; ++i) {
     if (!actors_[static_cast<size_t>(i)].on || !loser(i) || cast.keeper[static_cast<size_t>(i)]) continue;
     const int r = cast.captainRank[static_cast<size_t>(i)];

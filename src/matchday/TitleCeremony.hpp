@@ -64,6 +64,11 @@ struct CeremonyCast {
   uint32_t seed = 1;
 };
 
+// The captain of a side among those on the pitch: the lowest captaincy rank
+// (1 the captain, 2 his deputy), else the best of them; -1 nobody. He leads
+// his file at the entrance of a final and lifts the trophy.
+int captainOf(const CeremonyCast& cast, int team);
+
 // A caption of the HUD (the lower third).
 struct CeremonyCaption {
   bool on = false;

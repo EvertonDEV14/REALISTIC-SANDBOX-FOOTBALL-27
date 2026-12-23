@@ -27,6 +27,8 @@ uint32_t mix32(uint32_t x) {
 }  // namespace
 
 void MatchIntro::start(float totalSeconds, Vector3 tunnel, float standFront, uint32_t seed) {
+  configured_ = totalSeconds;
+  final_ = IntroFinal{};
   total_ = std::max(6.0f, totalSeconds);
   tunnel_ = tunnel;
   front_ = standFront;
@@ -87,6 +89,10 @@ void MatchIntro::update(float dt) {
 
 // Positions of every figure for the current stage.
 void MatchIntro::place(float dt) {
+  if (trophyOnShow()) {
+    placeFinal(dt);
+    return;
+  }
   bool walking = stage_ == IntroStage::Stadium || stage_ == IntroStage::WalkOut;
   float tau = stage_ == IntroStage::Stadium ? 0.0f : stageTime_;
   // Two shots: the column comes out of the tunnel, then (after a cut) it
@@ -124,13 +130,14 @@ void MatchIntro::fillFrame(render::SceneFrame& f) const {
   f.officialsVisible = true;
   f.ball = BallState{};
   f.ball.pos = {0.0f, kBallRadius, 0.0f};
-  f.ballVisible = stage_ == IntroStage::LineupHome || stage_ == IntroStage::LineupAway;
+  // (the pedestal of a final stands on its spot)
+  f.ballVisible = !trophyOnShow() && (stage_ == IntroStage::LineupHome || stage_ == IntroStage::LineupAway);
   f.controlled = -1;
   f.passTarget = -1;
   f.showAim = false;
   f.tunnelGateOpen = true;
   // a final: the stands lit up at both ends, the paper as the teams come
-  // out, the trophy waiting by the tunnel
+  // out, the trophy on its pedestal between them
   render::CeremonyFrame& c = f.ceremony;
   c = render::CeremonyFrame{};
   if (!final_.on) return;
@@ -141,14 +148,21 @@ void MatchIntro::fillFrame(render::SceneFrame& f) const {
   c.paperAge = out > 0.0f ? out : -1.0f;
   if (final_.trophy) {
     const Vector2 p = plinth();
-    c.plinth = true;
-    c.plinthAt = {p.x, 0.0f, p.y};
+    c.plinth = c.dais = true;
+    c.plinthAt = {p.x, render::podium::kDaisHeight, p.y};
+    c.ribbons = render::CeremonyFrame::Ribbons::Finalists;
+    c.shine = trophySceneAmount();
+    c.shineTurn = 0.22f * time_;
   }
 }
 
 void MatchIntro::driveCamera(render::MatchCamera& cam, float dt) const {
   float p = stageLength() > 0.0f ? std::clamp(stageTime_ / stageLength(), 0.0f, 1.0f) : 1.0f;
   bool first = stageTime_ <= dt + 1e-4f;
+  if (trophyOnShow() && stage_ != IntroStage::Stadium && stage_ != IntroStage::Done) {
+    driveFinal(cam, dt);
+    return;
+  }
   switch (stage_) {
     case IntroStage::Stadium: {
       // high over the stands, looking down into the bowl, slowly descending
@@ -160,16 +174,6 @@ void MatchIntro::driveCamera(render::MatchCamera& cam, float dt) const {
     }
     case IntroStage::WalkOut: {
       float split = walkSplit();
-      if (stageTime_ < split && final_.on && final_.trophy) {
-        // the trophy on its plinth in the foreground, the teams coming out of
-        // the tunnel behind it and walking past it, the camera drifting in
-        float q = stageTime_ / split;
-        const Vector2 pl = plinth();
-        Vector3 pos{pl.x + trackSide_ * (2.0f - 0.45f * q), 1.45f + 0.12f * q, pl.y + 5.2f - 1.0f * q};
-        Vector3 target{-trackSide_ * 0.6f, 1.4f, -render::kBoardLineZ - 1.0f};  // (the end of the tunnel's canopy)
-        cam.shot(pos, target, 38.0f, first ? 0.0f : 5.0f, dt);
-        break;
-      }
       if (stageTime_ < split) {  // facing the tunnel mouth
         float q = stageTime_ / split;
         Vector3 pos{trackSide_ * (4.5f - 1.5f * q), 2.4f + 0.6f * q, tunnel_.z + 10.0f - 1.5f * q};

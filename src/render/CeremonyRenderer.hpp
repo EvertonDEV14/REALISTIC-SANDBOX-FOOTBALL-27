@@ -1,12 +1,13 @@
 #pragma once
 // Draws what a final shows besides the people (render/Ceremony.hpp): the
-// podium, its backdrop and the trophy's plinth, the trophy, the medals, and
-// the particles of the presentation and of the title ceremony.
+// podium, its backdrop and the trophy's pedestal, the trophy, the medals,
+// and the particles of the presentation and of the title ceremony.
 #include <cstdint>
 #include <vector>
 
 #include "raylib.h"
 #include "render/Ceremony.hpp"
+#include "render/CeremonyStage.hpp"
 #include "render/Quality.hpp"
 #include "render/Shaders.hpp"
 #include "render/TrophyModel.hpp"
@@ -25,7 +26,7 @@ class CeremonyRenderer {
   ~CeremonyRenderer() { shutdown(); }
 
   // Builds the podium, its backdrop (the competition's name painted with
-  // `font`), the plinth, the trophy and the medal; sets up as many confetti
+  // `font`), the pedestal, the trophy and the medal; sets up as many confetti
   // flakes, sparks, smoke puffs and paper scraps as the graphics level
   // allows, and the spots in the stands (`stadium`) they come from. Nothing
   // when the setup is off.
@@ -33,9 +34,14 @@ class CeremonyRenderer {
   void shutdown();
   bool ready() const { return ready_; }
 
-  // The podium, the plinth, the trophy (on the plinth or between the hands
-  // of its holder) and the medals; `poses` / `drawn`: the scene's figures.
+  // Once a frame, before drawing: the trophy's ribbons as `f` has them.
+  void prepare(const CeremonyFrame& f);
+  // The podium, the pedestal, the trophy (on the pedestal or between the
+  // hands of its holder) and the medals; `poses` / `drawn`: the scene's figures.
   void drawOpaque(const ShaderLib& lib, const CeremonyFrame& f, const Pose* poses, const bool* drawn, int count) const;
+  // The shadows of the pedestal and of the trophy in the ground shadow
+  // texture (see GroundShadows::render).
+  void drawShadows(const ShaderLib& lib, const CeremonyFrame& f, const Pose* poses, const bool* drawn, int count, const Matrix& flatten) const;
   // After the opaque world: the confetti, the paper, the smoke, the flares,
   // the fireworks and the flashes.
   void drawEffects(const Camera3D& cam, const CeremonyFrame& f, float time) const;
@@ -47,6 +53,7 @@ class CeremonyRenderer {
   // in the hands of a figure (the foot of the trophy).
   float trophyHeight() const { return trophy_.ready() ? trophy_.height() : 0.5f; }
   Vector2 trophyGrip() const { return trophy_.grip(); }
+  const TrophyModel& trophy() const { return trophy_; }
   Vector3 trophyInHands(const Pose& holder, float lift) const;
   // A confetti flake `age` seconds after the cannons fired: where it is and
   // whether it has come to rest on the grass or on the podium (the tests).
@@ -94,7 +101,12 @@ class CeremonyRenderer {
     uint8_t color = 0;
   };
 
+  // Where the trophy stands this frame (its foot) and how it is turned; false: nowhere.
+  bool trophyPlace(const CeremonyFrame& f, const Pose* poses, const bool* drawn, int count, Vector3* at, float* yawDeg) const;
+  void drawPedestal(const ShaderLib& lib, const CeremonyFrame& f) const;
+
   void buildPodium(const CeremonySetup& s);
+  void buildPedestal(const CeremonySetup& s, const SceneFont& font);
   void buildBackdrop(const CeremonySetup& s, const SceneFont& font);
   void buildMedal(const CeremonySetup& s);
   void makeFlakes(int n, uint32_t seed);
@@ -105,16 +117,21 @@ class CeremonyRenderer {
   void drawScraps(const Camera3D& cam, const CeremonyFrame& f) const;
   void drawSmoke(const Camera3D& cam, const CeremonyFrame& f, float time) const;
   void drawSparks(const Camera3D& cam, const CeremonyFrame& f, float time) const;
+  void drawGlints(const Camera3D& cam, const CeremonyFrame& f) const;
 
   bool ready_ = false;
   CeremonySetup setup_;
   TrophyModel trophy_;
-  Mesh podium_{}, backdrop_{}, backdropFrame_{}, plinth_{}, medal_{};
-  Texture2D backdropTex_{};
-  Texture2D dotTex_{}, smokeTex_{};
+  CeremonyPalette palette_;
+  Mesh podium_{}, backdrop_{}, backdropFrame_{}, medal_{};
+  // the pedestal and the dais: enamel, stone and gold (metal shader), their
+  // rings of light and what is printed on the pedestal (lit shader)
+  Mesh pedestal_{}, pedestalLight_{}, pedestalPrint_{}, dais_{}, daisLight_{};
+  Texture2D backdropTex_{}, printTex_{}, contactTex_{};
+  Texture2D dotTex_{}, smokeTex_{}, starTex_{};
   Material material_{};
   bool materialOk_ = false;
-  size_t podiumTris_ = 0;
+  size_t podiumTris_ = 0, pedestalTris_ = 0, daisTris_ = 0;
   std::vector<Flake> flakes_;
   std::vector<Burst> bursts_;
   std::vector<Spot> spots_;

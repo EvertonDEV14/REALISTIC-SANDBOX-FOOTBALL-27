@@ -901,8 +901,10 @@ class ScreenshotTour : public AppDriver {
            if (auto m = sampleFinal(a)) a.resetTo(makeMatchScreen(m));
          },
          2.0f},
-        {"38-final-taca", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "intro-trophy@3.8"); }},
         {"38-final-entrada", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "intro-walk@5.4"); }},
+        {"38-final-taca", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "intro-trophy@3.4"); }},
+        {"38-final-filas", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "intro-row@2.6"); }},
+        {"38-final-times", [](App&) {}, 0.2f, [](App& a) { return matchScreenQuery(a.top(), "intro-lineup@3.2"); }},
         {"38a-cerimonia-apito",
          [](App& a) {
            // the scenes of the goal off (straight to the whistle)

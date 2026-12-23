@@ -2,7 +2,7 @@
 // What the 3D scene of a final shows for its presentation and its title
 // ceremony (official Etapa 3, item 5), besides the people: the podium with
 // its steps and its backdrop in the competition's colours, the trophy (on
-// its plinth or in the hands of whoever holds it), the medals round the
+// its pedestal or in the hands of whoever holds it), the medals round the
 // necks, the confetti in the champions' colours, the fireworks over the
 // roof, the flares and the coloured smoke in the supporters' stands, the
 // paper thrown from them and the photographers' flashes.
@@ -11,6 +11,7 @@
 // carried from frame to frame: the same moment always looks the same, and a
 // stretch skipped costs nothing.
 #include <array>
+#include <cstdint>
 #include <string>
 
 #include "raylib.h"
@@ -32,9 +33,14 @@ inline constexpr float kFront = kZ + kHalfDepth;
 inline constexpr float kBack = kZ - kHalfDepth;
 inline constexpr float kBackdropZ = kBack - 0.6f;
 inline constexpr float kBackdropHalfWidth = 7.6f, kBackdropHeight = 5.2f;
-// The trophy's plinth, in front of the middle of the floor, and its height.
+// The trophy's pedestal, in front of the middle of the floor: its height and
+// how far its foot reaches from its axis.
 inline constexpr Vector2 kPlinth{0.0f, kFront - 0.45f};
 inline constexpr float kPlinthHeight = 0.95f;
+inline constexpr float kPlinthRadius = 0.4f;
+// The low round dais (two steps) the same pedestal stands on in the middle
+// of the pitch while the teams walk out for a final.
+inline constexpr float kDaisRadius = 1.15f, kDaisHeight = 0.14f;
 // Height of the floor under the feet at `p` (world x, z): the podium's
 // floor, rising over its steps; 0 on the grass.
 float floorAt(Vector2 p);
@@ -55,8 +61,17 @@ inline constexpr int kCeremonyCast = 32;
 // What of it is on show in a frame.
 struct CeremonyFrame {
   bool podium = false;       // the podium and its backdrop
-  bool plinth = false;       // the plinth (with the trophy on it, unless somebody holds it)
-  Vector3 plinthAt{podium::kPlinth.x, podium::kHeight, podium::kPlinth.y};  // the foot of the plinth
+  bool plinth = false;       // the pedestal (with the trophy on it, unless somebody holds it)
+  Vector3 plinthAt{podium::kPlinth.x, podium::kHeight, podium::kPlinth.y};  // the foot of the pedestal
+  bool dais = false;         // the round dais under it (on the grass: the walk-out of a final)
+  // The ribbons on the trophy's handles: the competition's colours; each
+  // finalist's fans' on one handle, the home team's on the left (`fans`);
+  // the champions' (`colors`).
+  enum class Ribbons : uint8_t { Competition, Finalists, Champions };
+  Ribbons ribbons = Ribbons::Competition;
+  // The trophy in its own shot: the spotlights on it (0..1) and how far
+  // their reflections have gone round it (radians).
+  float shine = 0.0f, shineTurn = 0.0f;
   int holder = -1;           // the figure holding the trophy (-1: nobody)
   float grab = 1.0f;         // the holder taking it from the plinth: 0 still on it .. 1 in his hands
   float lift = 0.0f;         // in his hands: 0 at the chest .. 1 raised overhead

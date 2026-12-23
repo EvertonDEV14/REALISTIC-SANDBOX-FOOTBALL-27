@@ -8,6 +8,7 @@
 //   0 "Taça clássica": a wide silver cup with two loop handles on a plinth.
 //   1 "Copa alta": a tall golden vase with a lid, a finial and long handles.
 //   2 "Esfera armilar": a silver globe inside three golden rings on a stand.
+#include <array>
 #include <string>
 
 #include "raylib.h"
@@ -29,6 +30,11 @@ class TrophyModel {
   // Builds the meshes of a model in the competition's colours (rebuilt only
   // when something changed).
   void set(int model, Color primary, Color secondary);
+  // The ribbons on its handles in other colours than the competition's (which
+  // set() gives them): two for the handle at -x, two for the one at +x. A
+  // final has each finalist's on one side; then the champions' on both.
+  void setRibbons(const std::array<Color, 4>& colors);
+  const std::array<Color, 4>& ribbonColors() const { return ribbon_; }
   void shutdown();
   bool ready() const { return mesh_.vaoId != 0; }
   int model() const { return model_; }
@@ -47,14 +53,23 @@ class TrophyModel {
   // Draws it standing at `pos`, turned `yawDeg` (both faces of the thin
   // parts), `scale` times its size.
   void draw(const ShaderLib& lib, Vector3 pos, float yawDeg, float scale = 1.0f) const;
+  // Its shadow in the ground shadow texture (white, flattened by `flatten`).
+  void drawShadow(const ShaderLib& lib, Vector3 pos, float yawDeg, const Matrix& flatten) const;
+
+  // The outline of a model from the front, white on nothing (size x size,
+  // to unload): what the emblems of a competition show.
+  static Image silhouette(int model, int size);
 
  private:
-  Mesh mesh_{};
+  static Matrix place(Vector3 pos, float yawDeg, float scale);
+
+  Mesh mesh_{}, ribbonMesh_{};
   Material material_{};
   bool material_ok_ = false;
   int model_ = -1;
   Color primary_{}, secondary_{};
-  int triangles_ = 0;
+  std::array<Color, 4> ribbon_{};
+  int triangles_ = 0, bodyTriangles_ = 0;
   float radius_ = 0.2f;
 };
 

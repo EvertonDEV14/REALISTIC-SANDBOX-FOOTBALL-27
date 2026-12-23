@@ -297,6 +297,7 @@ void MatchScene::update(const SceneFrame& f, const CrowdMood& mood, float dt) {
     drawn_[k] = extrasBuilt_ && f.extrasActive[static_cast<size_t>(j)];
     if (drawn_[k]) PlayerModel::computePose(f.extras[static_cast<size_t>(j)], styles_[k], time_, dt, anim_[k], poses_[k]);
   }
+  ceremony_.prepare(f.ceremony);
   float wind = atmo_.weather().wind;
   for (auto& n : nets_) n.update(dt, f.ball, time_, wind);
   stadium_.update(dt, time_, wind);
@@ -345,6 +346,7 @@ void MatchScene::renderShadows(const SceneFrame& f, const Environment& env) {
       stats_.shadowTriangles += model_.triangles(styles_[k], poses_[k], kLodLight);
     }
     if (f.ballVisible) ball_.drawShadow(lib_, drawnBall(f), flat);
+    ceremony_.drawShadows(lib_, f.ceremony, poses_.data(), drawn_.data(), kSceneCast, flat);
     for (const auto& n : nets_) n.drawShadow(lib_, flat);
     stadium_.drawShadowCasters(lib_, flat);
   });
