@@ -24,10 +24,19 @@ inline constexpr float kVolleyDrop = 0.42f;
 inline constexpr float kPlaceRelease = 0.62f;
 // Where Act::PlaceBall puts the ball: on the grass in front of the feet.
 inline constexpr float kPlaceAhead = 0.40f;
+// Where a throw-in taker has the ball lying when he stops to pick it up: clear
+// of his toes, his last step included.
+inline constexpr float kPickAhead = 0.47f;
 
 // Scale of a figure `heightM` tall relative to the 1.80 m skeleton (the
 // renderer uses the same limits).
 float bodyScale(float heightM);
+
+// A throw-in from `spot` on the touchline: where its taker stands to pick the
+// ball up from the line, just off the pitch, and the way he faces there (into
+// the pitch).
+Vector2 throwInPlace(Vector2 spot, float scale);
+float throwInFacing(Vector2 spot);
 
 struct Point {
   Vector3 local{};       // centre of the ball

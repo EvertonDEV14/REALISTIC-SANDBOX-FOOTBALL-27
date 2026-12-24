@@ -409,11 +409,11 @@ TEST_CASE("bola nas mãos: lateral — pega no chão, prepara atrás da cabeça 
       float scale = hold::bodyScale(h);
       Body b;
       b.height = h;
-      b.pos = Vector2{10.0f, 34.25f};
-      b.facing = -PI / 2;
+      b.pos = hold::throwInPlace(Vector2{10.0f, 34.0f}, scale);
+      b.facing = hold::throwInFacing(Vector2{10.0f, 34.0f});
       b.holdingBall = true;
       b.act = Act::None;
-      // ready: the ball on the line, 25 cm in front of him (MatchRules)
+      // ready: the ball on the line, in front of him (MatchRules)
       Vector3 onLine{10.0f, kBallRadius, 34.0f};
       b.holdFrom = hold::toLocal(b, onLine, scale);
       AnimState anim;

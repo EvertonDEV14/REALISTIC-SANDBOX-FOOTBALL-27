@@ -115,6 +115,12 @@ Point settle(const Body& b, bool keeper, float time) {
 
 float bodyScale(float heightM) { return std::clamp(heightM, 1.55f, 2.08f) / 1.80f; }
 
+Vector2 throwInPlace(Vector2 spot, float scale) {
+  return Vector2{spot.x, spot.y + (spot.y > 0.0f ? 1.0f : -1.0f) * kPickAhead * scale};
+}
+
+float throwInFacing(Vector2 spot) { return spot.y > 0.0f ? -PI / 2 : PI / 2; }
+
 float gatherTime(const Body& b, bool keeper) {
   Vector3 from = b.holdFrom;
   return reachTime(from, keeper) + liftTime(meetPoint(from, keeper));

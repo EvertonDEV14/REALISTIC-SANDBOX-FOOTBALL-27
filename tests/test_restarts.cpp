@@ -6,10 +6,13 @@
 // goalkeeper holding the ball is not challenged.
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <functional>
+#include <string>
 
 #include "TestFramework.hpp"
 #include "leagues/Database.hpp"
+#include "match/BallHold.hpp"
 #include "match/Match.hpp"
 #include "match/MatchAccess.hpp"
 #include "match/TeamSheetBuilder.hpp"
@@ -314,6 +317,168 @@ TEST_CASE("reinícios: lateral com adversários a 2 m, mesmo o humano") {
   for (int i = 11; i < 22; ++i)
     if (m.players[i].active) CHECK(dist(t.pos[i], spot) > zones::kThrowInDistance - 0.15f);
   CHECK(!t.humanBackIn);
+}
+
+namespace {
+
+// What a player's own legs cannot do: how much his velocity changes in a step
+// (m/s) and how far he is put from where it takes him (m), with nobody
+// touching him.
+struct Jerk {
+  float dv = 0.0f, put = 0.0f, turn = 0.0f;
+  void add(const Match& m, int i, const Body& was) {
+    const Body& b = m.players[i].body;
+    for (int j = 0; j < 22; ++j)
+      if (j != i && m.players[j].active && dist(m.players[j].body.pos, b.pos) < 2.0f * kPlayerRadius + 0.06f) return;
+    dv = std::max(dv, dist(b.vel, was.vel));
+    put = std::max(put, dist(b.pos, Vector2{was.pos.x + b.vel.x * kDt, was.pos.y + b.vel.y * kDt}));
+    turn = std::max(turn, std::fabs(wrapAngle(b.facing - was.facing)));
+  }
+};
+
+}  // namespace
+
+TEST_CASE("reinícios: quem chega correndo à zona freia e sai dela — não bate numa parede nem é posto no lugar") {
+  struct Case {
+    const char* name;
+    RestartKind kind;
+    Vector2 spot;   // (attacking end of the taking team: +x)
+    Vector2 from;   // where he is when the ball goes dead, from the spot
+    float speed;    // m/s towards it
+    bool human;
+  };
+  const Case cases[] = {
+      {"lateral, a 2,3 m", RestartKind::ThrowIn, {6.0f, kHalfWidth}, {2.3f, -0.6f}, 7.0f, false},
+      {"lateral, a 2,1 m", RestartKind::ThrowIn, {-9.0f, -kHalfWidth}, {-1.2f, 1.8f}, 6.0f, false},
+      {"falta, a 9,6 m", RestartKind::IndirectFreeKick, {-12.0f, 3.0f}, {9.6f, 1.0f}, 7.5f, false},
+      {"falta, a 9,4 m, o jogador", RestartKind::IndirectFreeKick, {-12.0f, 3.0f}, {9.4f, -1.0f}, 7.0f, true},
+      {"tiro de meta, a 0,5 m da área", RestartKind::GoalKick, {-kHalfLength + 5.5f, 5.0f}, {11.5f, -6.0f}, 7.5f, false},
+      {"lateral, companheiro a 2,4 m", RestartKind::ThrowIn, {3.0f, kHalfWidth}, {1.7f, -1.7f}, 6.5f, false},
+  };
+  int n = 0;
+  for (const Case& c : cases) {
+    RestartLab lab(59 + static_cast<uint64_t>(n));
+    Match& m = lab.m;
+    REQUIRE(m.phase() == Phase::Play);
+    const float dir = static_cast<float>(m.attackDir(0));
+    const Vector2 spot{dir * c.spot.x, c.spot.y};
+    const bool mate = std::string(c.name).find("companheiro") != std::string::npos;
+    const int who = mate ? 6 : 20;
+    if (c.human) m.switchTo(who);
+    else m.switchTo(12);
+    MatchAccess::startRestart(m, c.kind, 0, spot);
+    if (mate && m.restart.taker == who) {
+      // (somebody else takes it)
+      lab.put(who, Vector2{0.0f, 0.0f});
+      for (int i = 1; i < 11; ++i)
+        if (i != who && m.players[i].active) lab.put(i, Vector2{spot.x - dir * 2.0f * static_cast<float>(i), spot.y * 0.8f});
+      MatchAccess::startRestart(m, c.kind, 0, spot);
+    }
+    REQUIRE(m.restart.taker != who);
+    const Vector2 from{spot.x + dir * c.from.x, spot.y + c.from.y};
+    lab.put(who, from);
+    const Vector2 way = norm(Vector2{spot.x - from.x, spot.y - from.y});
+    m.players[who].body.vel = Vector2{way.x * c.speed, way.y * c.speed};
+    m.players[who].body.facing = angleOf(way);
+    Jerk j;
+    float deepest = 0.0f, atKick = -9.0f, seconds = 0.0f;
+    bool taken = false;
+    std::array<Body, 22> was;
+    for (int k = 0; k < 60 * 25 && !taken; ++k) {
+      for (int i = 0; i < 22; ++i) was[i] = m.players[i].body;
+      const zones::Region r = zones::regionFor(m, who);
+      if (!r.empty()) atKick = zones::clearance(r, m.players[who].body.pos), deepest = std::min(deepest, atKick);
+      m.setHumanCommand(c.human ? lab.runAt(spot) : PlayerCommand{});
+      m.step();
+      if (m.phase() == Phase::Play) taken = true;
+      else j.add(m, who, was[who]);
+      seconds = static_cast<float>(k + 1) / 60.0f;
+    }
+    std::printf("    %s: a velocidade muda no máximo %.2f m/s por passo, posto fora do caminho %.3f m; entrou %.2f m, na cobrança a %.2f m, batida em %.1f s\n", c.name,
+                j.dv, j.put, -deepest, atKick, seconds);
+    CHECK(taken);
+    CHECK(j.dv < 0.30f);
+    CHECK(j.put < 0.025f);
+    CHECK(atKick > -0.16f);
+    CHECK(seconds < 14.0f);
+    ++n;
+  }
+}
+
+TEST_CASE("reinícios: lateral — o cobrador vai até a linha, para, vira para o campo e só então pega a bola") {
+  struct Case {
+    const char* name;
+    Vector2 from;   // from the spot: along the line, + into the pitch
+    float speed;
+    float facing;   // 0: facing the pitch
+    bool human;
+  };
+  const Case cases[] = {
+      {"do campo, correndo", {-1.0f, 6.0f}, 5.0f, PI, false}, {"pela linha, correndo", {-5.0f, 0.4f}, 6.0f, PI / 2, false},
+      {"ao lado da bola, de costas", {0.9f, 0.2f}, 0.0f, PI, false}, {"de fora", {1.5f, -1.0f}, 0.0f, -PI / 2, false},
+      {"de frente para a linha", {0.1f, 1.0f}, 2.0f, PI, false}, {"do campo, o jogador", {2.0f, 5.0f}, 5.0f, PI, true},
+  };
+  int n = 0;
+  for (const Case& c : cases)
+    for (float sideOf : {1.0f, -1.0f}) {
+      RestartLab lab(83 + static_cast<uint64_t>(n));
+      Match& m = lab.m;
+      REQUIRE(m.phase() == Phase::Play);
+      const Vector2 spot{4.0f, sideOf * kHalfWidth};
+      const int team = c.human ? 1 : 0, who = m.first(team) + 4;
+      const Vector2 from{spot.x + c.from.x, spot.y - sideOf * c.from.y};
+      for (int i = 0; i < 22; ++i)
+        if (m.players[i].active && i != who && dist(m.players[i].body.pos, spot) < 9.0f) lab.put(i, Vector2{m.players[i].body.pos.x, -sideOf * 5.0f + static_cast<float>(i) * 0.9f * -sideOf});
+      lab.put(who, from);
+      MatchAccess::startRestart(m, RestartKind::ThrowIn, team, spot);
+      REQUIRE(m.restart.taker == who);
+      Body& b = m.players[who].body;
+      const float in = sideOf > 0.0f ? -PI / 2 : PI / 2;
+      b.facing = wrapAngle(in + c.facing);
+      const Vector2 way = fromAngle(b.facing);
+      b.vel = Vector2{way.x * c.speed, way.y * c.speed};
+      Jerk j;
+      bool held = false, thrown = false;
+      float speed = 9.0f, off = 9.0f, ahead = 9.0f, aside = 9.0f, took = 0.0f, seconds = 0.0f;
+      for (int k = 0; k < 60 * 20 && !thrown; ++k) {
+        const Body was = b;
+        PlayerCommand order;
+        if (c.human && m.restart.ready && b.holdTime > 1.2f) {
+          order.kick = true;
+          order.order = KickOrder{KickType::ThrowShort, Vector2{spot.x + 5.0f, spot.y - sideOf * 6.0f}, 0.4f, -1, -1.0f};
+        }
+        m.setHumanCommand(order);
+        m.step();
+        seconds = static_cast<float>(k + 1) / 60.0f;
+        if (m.phase() == Phase::Play) {
+          thrown = true;
+          break;
+        }
+        j.add(m, who, was);
+        if (b.holdingBall && !held) {
+          held = true;
+          took = seconds;
+          speed = len(b.vel);
+          off = std::fabs(wrapAngle(b.facing - in));
+          ahead = b.holdFrom.x * hold::bodyScale(b.height), aside = std::fabs(b.holdFrom.z * hold::bodyScale(b.height));
+        }
+      }
+      std::printf("    %s: pega a bola aos %.1f s a %.2f m/s, %.2f rad fora, bola %.2f m à frente e %.2f ao lado; muda %.2f m/s, posto %.3f m, vira %.3f rad por passo; lança aos %.1f s\n",
+                  c.name, took, speed, off, ahead, aside, j.dv, j.put, j.turn, seconds);
+      CHECK(held);
+      CHECK(thrown);
+      CHECK(j.dv < 0.30f);
+      CHECK(j.put < 0.025f);
+      CHECK(j.turn < 0.24f);
+      CHECK(speed < 0.6f);
+      CHECK(off < 0.35f);
+      CHECK(ahead > 0.25f);
+      CHECK(ahead < 0.58f);
+      CHECK(aside < 0.22f);
+      CHECK(took < 7.0f);
+      CHECK(seconds < 12.0f);
+      ++n;
+    }
 }
 
 TEST_CASE("reinícios: escanteio organizado, sem sobreposição na pequena área") {

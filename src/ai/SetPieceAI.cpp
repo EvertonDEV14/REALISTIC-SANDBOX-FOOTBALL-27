@@ -370,7 +370,7 @@ void positions(Match& m, std::array<Vector2, 22>& tgt, std::array<bool, 22>& has
     if (r.kind == RestartKind::Penalty) {
       tgt[r.taker] = r.mark;
     } else if (r.kind == RestartKind::ThrowIn) {
-      tgt[r.taker] = Vector2{spot.x, spot.y + sgn(spot.y) * 0.3f};
+      tgt[r.taker] = hold::throwInPlace(spot, hold::bodyScale(m.players[r.taker].body.height));
     } else {
       Vector2 toGoal = norm(Vector2{attGoal.x - spot.x, attGoal.y - spot.y});
       if (r.kind == RestartKind::Corner || r.kind == RestartKind::GoalKick) toGoal = norm(Vector2{-spot.x * 0.2f, -spot.y});
@@ -461,6 +461,20 @@ Vector2 roundGoal(Vector2 from, Vector2 to, float end) {
   return from.x * end < kHalfLength ? front : back;
 }
 
+// Where to head for on the way to `stand`, right behind a ball at `spot` that
+// will be played towards `d`: round it, not over it, for somebody coming from
+// in front of it.
+Vector2 roundBall(Vector2 from, Vector2 stand, Vector2 spot, Vector2 d) {
+  const Vector2 seg{stand.x - from.x, stand.y - from.y};
+  const float sl2 = seg.x * seg.x + seg.y * seg.y;
+  const float u = sl2 > 1e-6f ? clampf(((spot.x - from.x) * seg.x + (spot.y - from.y) * seg.y) / sl2, 0.0f, 1.0f) : 0.0f;
+  const Vector2 near{from.x + seg.x * u, from.y + seg.y * u};
+  if (dist(from, stand) <= 0.25f || dist(near, spot) >= 0.3f) return stand;
+  const Vector2 side{-d.y, d.x};
+  const float s = (from.x - spot.x) * side.x + (from.y - spot.y) * side.y >= 0.0f ? 1.0f : -1.0f;
+  return Vector2{spot.x + side.x * s * 0.8f - d.x * 0.6f, spot.y + side.y * s * 0.8f - d.y * 0.6f};
+}
+
 // The command scaled down to a walk (`k` of the jog).
 void walk(PlayerCommand& c, float k) {
   float l = len(c.move);
@@ -486,20 +500,10 @@ PlayerCommand restartPrepCommand(const Match& m) {
         break;
       }
       if (r.kind == RestartKind::FreeKick) {
-        // up to the ball from behind it, turned the way it will be kicked:
-        // round it, not over it, when he comes from the goal side
+        // up to the ball from behind it, turned the way it will be kicked
         float scale = hold::bodyScale(b.height);
         Vector2 stand{r.spot.x - d.x * hold::kPlaceAhead * scale, r.spot.y - d.y * hold::kPlaceAhead * scale};
-        Vector2 go = stand;
-        Vector2 seg{stand.x - b.pos.x, stand.y - b.pos.y};
-        float sl2 = seg.x * seg.x + seg.y * seg.y;
-        float u = sl2 > 1e-6f ? clampf(((r.spot.x - b.pos.x) * seg.x + (r.spot.y - b.pos.y) * seg.y) / sl2, 0.0f, 1.0f) : 0.0f;
-        Vector2 near{b.pos.x + seg.x * u, b.pos.y + seg.y * u};
-        if (dist(b.pos, stand) > 0.25f && dist(near, r.spot) < 0.3f) {
-          Vector2 side{-d.y, d.x};
-          float s = (b.pos.x - r.spot.x) * side.x + (b.pos.y - r.spot.y) * side.y >= 0.0f ? 1.0f : -1.0f;
-          go = Vector2{r.spot.x + side.x * s * 0.8f - d.x * 0.6f, r.spot.y + side.y * s * 0.8f - d.y * 0.6f};
-        }
+        const Vector2 go = roundBall(b.pos, stand, r.spot, d);
         float l = dist(b.pos, go);
         moveTo(c, p, roundGoal(b.pos, go, end), 0.45f, 0.08f);
         walk(c, l > 6.0f ? 1.0f : 0.6f);  // the specialist jogs over from wherever he was
@@ -627,6 +631,15 @@ void setPieceCommands(Match& m) {
     c = PlayerCommand{};
     float urg = dist(p.body.pos, tgt[i]) > 10.0f ? 0.75f : 0.45f;
     if (i == r.taker) urg = 0.7f;
+    if (i == r.taker && r.kind == RestartKind::ThrowIn) {
+      // off the pitch, round the ball, the last metre turned to the pitch
+      // already: he picks the ball up from the line and throws from there
+      const Vector2 in{0.0f, -sgn(r.spot.y)};
+      moveTo(c, p, roundBall(p.body.pos, tgt[i], r.spot, in), urg, 0.1f);
+      if (dist(p.body.pos, tgt[i]) < 1.1f) face(c, Vector2{p.body.pos.x, p.body.pos.y + in.y * 6.0f});
+      else look(c, bp);
+      continue;
+    }
     // the taker and the wall stand exactly on their marks
     moveTo(c, p, tgt[i], urg, i == r.taker || inWall(r, i) ? 0.15f : 0.5f);
     look(c, bp);

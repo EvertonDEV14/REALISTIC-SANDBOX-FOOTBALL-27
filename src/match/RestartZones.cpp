@@ -35,6 +35,10 @@ namespace {
 constexpr float kFar = 1000.0f;   // bound of a half-plane
 constexpr float kBrake = 4.0f;    // m/s^2: inward speed allowed so a player can stop before the edge
 constexpr float kEdge = 0.05f;    // where that speed reaches zero
+constexpr float kSlip = 0.10f;    // m: carried in no further than this he is held at the edge
+constexpr float kRunsIn = 1.0f;   // m/s: faster than this it is no slip
+constexpr float kEaseOut = 1.0f;  // m/s: a slip put right
+constexpr float kHold = 12.0f;    // m/s^2: ... and what still takes him in taken away
 
 float shapeDist(const Shape& s, Vector2 p, Vector2* out) {
   if (s.kind == Shape::Disc) {
@@ -301,6 +305,7 @@ bool allClear(const Match& m, float tolerance) {
 
 void steer(Match& m) {
   int me = m.config().humanTeam >= 0 ? m.controlled() : -1;
+  const std::array<bool, 22> wasClear = m.zoneClear;
   bool restart = m.phase() == Phase::Restart || m.phase() == Phase::Kickoff;
   m.zoneRestart = restart;
   Vector2 look = restart ? m.restart.spot : m.ballGround();
@@ -316,11 +321,16 @@ void steer(Match& m) {
     // the zone of a keeper holding the ball moves with him: players keep a
     // little room instead of waiting for him to walk into them
     float room = restart ? 0.0f : 0.3f;
-    if (sd < room) {
-      // inside: out by the nearest exit (a CPU player already heading out
-      // keeps his own line), at a jog, sprinting when the exit is far
+    // (a slip over the edge, by a shoulder or a step too long: he is held
+    // there, see settle)
+    if (sd < room && !(restart && wasClear[i] && sd > -kSlip)) {
+      // inside (he was when the ball went dead, or his run took him in): out
+      // by the nearest exit from where he can stop, so that a runner goes on
+      // through or turns back, whichever is shorter (a CPU player already
+      // heading out keeps his own line), at a jog, sprinting when it is far
       m.zoneClear[i] = sd >= 0.0f;
-      Vector2 exit = legalPoint(r, p.body.pos, room + 0.5f);
+      const float v = len(p.body.vel), stop = restart && v > 1.0f ? p.stopDistance(v) / v : 0.0f;
+      Vector2 exit = legalPoint(r, Vector2{p.body.pos.x + p.body.vel.x * stop, p.body.pos.y + p.body.vel.y * stop}, room + 0.5f);
       Vector2 d{exit.x - p.body.pos.x, exit.y - p.body.pos.y};
       float l = len(d);
       Vector2 dir = l > 1e-3f ? Vector2{d.x / l, d.y / l} : out;
@@ -382,10 +392,15 @@ void settle(Match& m) {
     Body& b = m.players[i].body;
     Vector2 out;
     if (clearance(r, b.pos, &out) >= 0.0f) continue;
-    Vector2 q = legalPoint(r, b.pos, 0.0f);
-    if (dist(q, b.pos) > 0.6f) continue;  // not a small slip: he walks out instead
-    b.pos = q;
-    float vn = dot(b.vel, out);
+    // eased back to the edge, never put there; what still takes him in is
+    // held as legs hold it (one who runs in, or is further in than a slip,
+    // brakes and walks out: steer)
+    const Vector2 q = legalPoint(r, b.pos, 0.0f);
+    const float l = dist(q, b.pos);
+    if (l > kSlip + 0.05f || dot(b.vel, out) < -kRunsIn) continue;
+    const float back = l > 1e-5f ? std::min(1.0f, kEaseOut * kDt / l) : 1.0f;
+    b.pos = Vector2{b.pos.x + (q.x - b.pos.x) * back, b.pos.y + (q.y - b.pos.y) * back};
+    const float vn = std::max(dot(b.vel, out), -kHold * kDt);
     if (vn < 0.0f) b.vel = Vector2{b.vel.x - out.x * vn, b.vel.y - out.y * vn};
   }
 }

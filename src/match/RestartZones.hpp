@@ -60,14 +60,15 @@ bool inside(const Match& m, int i, float tolerance);
 bool allClear(const Match& m, float tolerance);
 
 // Before the players move: fills m.zoneRegion / m.zoneClear and steers the
-// commands. A player inside his region walks out by the nearest exit; a
-// player outside cannot step in: the inward part of his movement is taken
+// commands. A player inside his region walks out by the nearest exit (one who
+// ran in as the ball went dead brakes first, or runs on through a small one);
+// a player outside cannot step in: the inward part of his movement is taken
 // away near the edge, so he slides along it (CPU players go round it).
 void steer(Match& m);
 // Moving player i to p would take him into the region he had cleared.
 bool wouldEnter(const Match& m, int i, Vector2 p);
 // After movement and collisions (restarts only): a player who had cleared his
-// region and was carried back in by his momentum or a push returns to the edge.
+// region and slips over its edge (his momentum, a push) is eased back to it.
 void settle(Match& m);
 
 }  // namespace zones

@@ -461,8 +461,17 @@ void Match::updateRestart() {
     case RestartKind::Penalty: minTime = 3.2f; break;
     default: break;
   }
-  float d = dist(p.body.pos, restart.spot);
-  bool atBall = restart.kind == RestartKind::ThrowIn ? d < 1.1f : d < 0.9f;
+  const float d = dist(p.body.pos, restart.spot);
+  const float scale = hold::bodyScale(p.body.height);
+  bool atBall = d < 0.9f;
+  if (restart.kind == RestartKind::ThrowIn) {
+    // at his place behind the line, still and facing the pitch (held up on
+    // his way: from wherever he reaches the ball)
+    const bool late = restart.timer > 5.5f;
+    const float turned = std::fabs(wrapAngle(p.body.facing - hold::throwInFacing(restart.spot)));
+    atBall = dist(p.body.pos, hold::throwInPlace(restart.spot, scale)) < (late ? 0.4f : 0.11f) &&
+             len(p.body.vel) < (late ? 0.9f : 0.45f) && turned < (late ? 0.6f : 0.25f);
+  }
   if (restart.kind == RestartKind::Penalty) {
     atBall = dist(p.body.pos, restart.mark) < 0.5f;  // at the start of his run-up
     int gk = keeperOf(other(restart.team));
@@ -474,8 +483,10 @@ void Match::updateRestart() {
   if (restart.timer > 9.0f && !atBall) {
     // safety net: the taker is moved next to the ball (a penalty: to his mark)
     Vector2 dir = norm(Vector2{oppGoal(p.team).x - restart.spot.x, oppGoal(p.team).y - restart.spot.y});
-    p.body.pos = restart.kind == RestartKind::Penalty ? restart.mark
-                                                       : Vector2{restart.spot.x - dir.x * 0.6f, restart.spot.y - dir.y * 0.6f};
+    p.body.pos = restart.kind == RestartKind::Penalty   ? restart.mark
+                 : restart.kind == RestartKind::ThrowIn ? hold::throwInPlace(restart.spot, scale)
+                                                        : Vector2{restart.spot.x - dir.x * 0.6f, restart.spot.y - dir.y * 0.6f};
+    if (restart.kind == RestartKind::ThrowIn) p.body.facing = hold::throwInFacing(restart.spot);
     p.body.vel = Vector2{0, 0};
     atBall = true;
   }
@@ -489,14 +500,10 @@ void Match::updateRestart() {
       restart.stageTime = 0.0f;
     }
     if (restart.kind == RestartKind::ThrowIn) {
-      p.body.holdingBall = true;
-      p.body.vel = Vector2{0, 0};
-      // stand just outside the line, facing the pitch
-      p.body.pos = Vector2{restart.spot.x, restart.spot.y + sgn(restart.spot.y) * 0.25f};
-      p.body.facing = restart.spot.y > 0 ? -PI / 2 : PI / 2;
       // he picks the ball up from the line with both hands (match/BallHold)
+      p.body.holdingBall = true;
       p.body.holdTime = 0.0f;
-      p.body.holdFrom = hold::toLocal(p.body, at(restart.spot, kBallRadius), hold::bodyScale(p.body.height));
+      p.body.holdFrom = hold::toLocal(p.body, at(restart.spot, kBallRadius), scale);
     }
   }
 }
