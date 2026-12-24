@@ -1661,6 +1661,15 @@ def touching(table, parts, P, B, w, shifts, poses=18000, ways=300, near=0.001):
                     last = k
             seen[v[has]] = True
     print('points that touch the ground: %d (the last one needed in pose %d of %d)' % (seen.sum(), last, poses))
+    # (what one side of the body needs the other needs too: the poses had not
+    # laid it on every place of both)
+    for n, (first, count, studs) in parts.items():
+        at = P[first:first + count]
+        for k in np.flatnonzero(seen[first:first + count]):
+            off = np.linalg.norm(at - at[k] * [-1, 1, 1], axis=1)
+            if off[off.argmin()] < near:
+                seen[first + off.argmin()] = True
+    print('with those of the other side: %d' % seen.sum())
     return np.flatnonzero(seen)
 
 

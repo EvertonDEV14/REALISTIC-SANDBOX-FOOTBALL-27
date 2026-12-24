@@ -151,11 +151,20 @@ struct AnimState {
   gait::State gait;
   gait::Plan plan;
   std::array<float, 2> liftTurn{};     // how far the leg of a foot in the air was turned out at the hip as it left the grass
+  std::array<Vector3, 2> liftOver{};   // ... and how far its ankle had gone over from where the gait has it (figure space)
   std::array<bool, 2> inAir{};
   // A kick or a standing tackle: the foot that carries the body and the one
   // that goes through the ball, see render/Strike.hpp. Once the ball is
   // struck the gait goes on from those feet.
   strike::State strike;
+  // Which way each knee points about the line from the hip to the ankle (rad,
+  // from straight ahead, + inwards), how fast it goes round (rad/s), and the
+  // way the legs of the pose had it.
+  struct Knee {
+    float at = 0.0f, rate = 0.0f, want = 0.0f;
+    bool known = false;
+  };
+  std::array<Knee, 2> knee{};
   float sunk = 0.0f;  // the pelvis lower for the foot that carries him to be within reach (figure metres)
   // the cross-fade from the last pose takes the feet along too (not when the
   // new action starts from the feet of the gait, nor when the one that ended
@@ -179,6 +188,7 @@ struct AnimState {
   std::array<bool, 2> ikHand{};
   std::array<Quaternion, 2> ikWrist{};
   float bend = 0.0f;  // how far he is bent down to a low ball (0..1): he straightens up gradually
+  float bendWalks = 0.0f;  // ... and how much of it from the hips, on the move (0..1)
   // Ball caught in a dive: where it was in the hands (figure space), the
   // keeper gets up with it from there.
   bool diveBallSet = false;

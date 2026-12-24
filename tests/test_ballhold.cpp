@@ -280,6 +280,91 @@ TEST_CASE("bola nas mãos: a bola sobe do gramado ao peito e volta ao gramado �
   CHECK(slid < 0.02f);
 }
 
+TEST_CASE("bola nas mãos: agachado até a bola, os joelhos dobram sobre os pés — parado, virando ou andando, sem trocar de lado") {
+  // Down on his haunches the knees are over the feet, not knocked together
+  // nor thrown out, whatever way the feet point; and they stay there as he
+  // turns over his feet or goes on walking (a folded leg could be put on its
+  // foot with the knee to one side or to the other: it does not change from a
+  // picture to the next). No leg folds up further than a real one.
+  auto joint = [](const Pose& pose, int bone) {
+    return Vector3Transform(render::restJoint(bone), MatrixMultiply(pose.skin[static_cast<size_t>(bone)], pose.model));
+  };
+  struct Seen {
+    float jolt = 0.0f, aside = 0.0f, fold = 9.0f;
+  };
+  auto play = [&](const char* what, float h, bool keeper, float speed, float turn, bool places) {
+    const FigureStyle st = figure(h, 1.0f, keeper);
+    const float hs = hold::bodyScale(h);
+    Body b;
+    b.height = h;
+    b.pos = Vector2{-30.0f, 4.0f};
+    b.facing = 0.4f;
+    AnimState anim;
+    Pose pose;
+    Seen seen;
+    std::array<Vector3, 2> last{}, before{};
+    // (he stands or walks up to it for a second)
+    for (int k = -60; k < 110; ++k) {
+      const float t = k / 60.0f;
+      const float turns = turn * std::clamp((t + 0.2f) / 0.2f, 0.0f, 1.0f);
+      b.turn = turns;
+      b.facing += turns / 60.0f;
+      b.vel = Vector2{speed * std::cos(b.facing), speed * std::sin(b.facing)};
+      b.pos = Vector2{b.pos.x + b.vel.x / 60.0f, b.pos.y + b.vel.y / 60.0f};
+      b.act = Act::None;
+      if (places) {
+        b.holdFrom = hold::kChest;
+        b.holdTime = 3.0f + t;
+        b.holdingBall = t < 1.05f * hold::kPlaceRelease;
+        if (t >= 0.0f && t < 1.05f) b.act = Act::PlaceBall, b.actDur = 1.05f, b.actTime = t;
+      } else {
+        b.holdingBall = t >= 0.0f;
+        b.holdFrom = {0.55f, (kBallRadius + 0.005f) / hs, 0.0f};
+        b.holdTime = std::max(0.0f, t);
+        if (b.holdingBall && keeper) b.act = Act::GkHold;
+      }
+      PlayerModel::computePose(b, st, 5.0f + t, 1.0f / 60.0f, anim, pose);
+      for (size_t i = 0; i < 2; ++i) {
+        const Vector3 hip = joint(pose, i == 0 ? render::kThighL : render::kThighR), knee = joint(pose, i == 0 ? render::kShinL : render::kShinR),
+                      ankle = joint(pose, i == 0 ? render::kFootL : render::kFootR);
+        if (anim.bend > 0.02f) {
+          seen.jolt = std::max(seen.jolt, Vector3Length(Vector3Add(Vector3Subtract(knee, Vector3Scale(last[i], 2.0f)), before[i])) / hs);
+          seen.fold = std::min(seen.fold, Vector3Distance(hip, ankle) / hs);
+          // how far the knee is to the side of the line from the hip to the
+          // ankle, seen the way the body faces, standing on both feet
+          if (speed <= 0.0f && !anim.plan.stepping) {
+            const Vector2 side{std::sin(b.facing), -std::cos(b.facing)};
+            const float share = std::clamp((hip.y - knee.y) / std::max(0.05f, hip.y - ankle.y), 0.0f, 1.0f);
+            const Vector3 line = Vector3Lerp(hip, ankle, share);
+            seen.aside = std::max(seen.aside, std::fabs((knee.x - line.x) * side.x + (knee.z - line.z) * side.y) / hs);
+          }
+        }
+        before[i] = last[i], last[i] = knee;
+      }
+    }
+    std::printf("    %-26s %.2f m: joelho, maior tranco %.3f m, fora da linha %.3f m; quadril ao tornozelo, no mínimo %.3f m\n", what, h, seen.jolt,
+                seen.aside, seen.fold);
+    return seen;
+  };
+  for (float h : {1.65f, 1.80f, 1.95f}) {
+    for (float turn : {0.0f, 1.0f, -1.0f, 2.5f, -2.5f}) {
+      const bool on = std::fabs(turn) > 0.0f;
+      const Seen put = play(on ? "põe a bola, virando" : "põe a bola", h, true, 0.0f, turn, true);
+      const Seen picks = play(on ? "pega a bola, virando" : "pega a bola", h, false, 0.0f, turn, false);
+      for (const Seen& s : {put, picks}) {
+        CHECK(s.jolt < 0.12f);
+        CHECK(s.aside < 0.09f);
+        CHECK(s.fold > 0.35f);
+      }
+    }
+    for (float turn : {0.0f, 1.5f, -1.5f}) {
+      const Seen s = play("goleiro pega andando", h, true, 2.3f, turn, false);
+      CHECK(s.jolt < 0.17f);
+      CHECK(s.fold > 0.33f);
+    }
+  }
+}
+
 TEST_CASE("bola nas mãos: goleiro andando e virando com a bola, as mãos a acompanham") {
   FigureStyle st = figure(1.88f, 1.0f, true);
   Body b;

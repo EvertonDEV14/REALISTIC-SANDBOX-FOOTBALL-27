@@ -87,9 +87,16 @@ struct Angles {
     Vector3 ankle{0, 0, 0};
     float yaw = 0.0f, pitch = 0.0f, hold = 1.0f, clear = -1.0f, stands = 1.0f;
     float keeps = 1.0f;  // the foot points that way (1), or its leg is only turned at the hip by as much (0)
+    // How far the ankle goes over from there (figure space): solveLeg finds it
+    // for a planted foot whose ankle does not turn as far as asked, and one
+    // that has just left the grass still hangs by some of it.
+    Vector3 over{0, 0, 0};
   };
   Foot footL, footR;
   float ik = 0.0f;
+  // the shin turned about its own length (+ the toes outwards): a knee bent
+  // deep lets it, one nearly straight does not
+  float tuL = 0.0f, tuR = 0.0f;
 };
 static_assert(sizeof(Angles) <= sizeof(float) * 64, "AnimState buffers too small");
 static_assert(std::is_trivially_copyable_v<Angles>, "Angles is copied as raw floats");
@@ -128,11 +135,14 @@ Angles blend(const Angles& a, const Angles& b, float t) {
     f.clear = t < 0.5f ? x.clear : y.clear;
     f.stands = l(x.stands, y.stands);
     f.keeps = l(x.keeps, y.keeps);
+    f.over = v(x.over, y.over);
     return f;
   };
   r.footL = foot(a.footL, b.footL);
   r.footR = foot(a.footR, b.footR);
   r.ik = l(a.ik, b.ik);
+  r.tuL = l(a.tuL, b.tuL);
+  r.tuR = l(a.tuR, b.tuR);
   return r;
 }
 
@@ -190,6 +200,7 @@ constexpr float kBootEdge = 0.045f;  // centre of the sole to its edge (boot mes
 
 struct LegSolution {
   float hx = 0.0f, ty = 0.0f, hz = 0.0f, kn = 0.0f, an = 0.0f, ar = 0.0f;
+  float tu = 0.0f;  // turn of the shin about its length
   float wantAn = 0.0f;  // ankle angle of the pitch asked for (an is it within the ankle's range)
   Matrix shin{};        // the shin (figure space; mirrored for the right leg)
 };
@@ -276,7 +287,23 @@ LegSolution solveLegOnce(const Angles& a, bool left, Vector3 ankle, float yaw, f
   // the abduction (first) and a leaning pelvis turn the foot a little as the
   // leg swings, so for a foot near the ground the twist is corrected until
   // the foot points the way asked (seen from above).
+  //
+  //
+  // With the knee well bent (`bent`), though, a twist of the hip swings the
+  // knee in and out more than it turns the foot, or turns it the other way:
+  // there the foot turns with the shin, about its length, as far as a bent
+  // knee lets it, and the hip does what is left. Down on his haunches, the
+  // feet ahead of the hips (`deep`), the knee stays over the line from the hip
+  // to the foot.
+  const float asks = keeps * smooth01((hold - 0.3f) / 0.4f);  // (how much the foot has a heading to keep)
+  const float bent = asks * smooth01((kn - 1.0f) / 0.7f);
+  const float deep = bent * smooth01((d0.z / std::max(1e-4f, dl) - 0.45f) / 0.35f);
+  const float shinTurn = 0.6f * bent;
+  const float over = std::atan2(d0.x, std::max(1e-3f, d0.z));
   float ty = std::clamp(rel, -0.6f, 0.6f);
+  ty += (std::clamp(over, -0.6f, 0.6f) - ty) * deep;
+  const float tyLow = std::max(-0.6f, ty - 1.2f + 0.8f * bent), tyHigh = std::min(0.6f, ty + 1.2f - 0.8f * bent);
+  const int passes = bent > 0.0f ? 5 : 3;
   float hx = 0.0f, hz = 0.0f, an = 0.0f, ar = 0.0f;
   LegSolution out, best;
   float bestErr = 1e9f, lastTy = 0.0f, lastHead = 0.0f;
@@ -295,55 +322,67 @@ LegSolution solveLegOnce(const Angles& a, bool left, Vector3 ankle, float yaw, f
       const Vector3 h = hipAngles(legRot, ty);
       hx = h.x, twist = h.y, hz = h.z;
     }
-    // ankle: the foot pitched as asked, whatever the angle of the shin
-    Matrix shin = mul(mul(mp, legRot), MatrixRotateX(kn));
-    Vector3 u = dirOut(shin, {0.0f, 1.0f, 0.0f}), w = dirOut(shin, {0.0f, 0.0f, 1.0f});
-    float rr = std::max(1e-3f, std::hypot(u.y, w.y));
-    out.wantAn = std::atan2(w.y, u.y) + std::asin(std::clamp(std::sin(pitch) / rr, -1.0f, 1.0f));
-    out.shin = shin;
-    float held = std::clamp(out.wantAn, -0.7f, 1.2f);
-    // (a foot in the air hangs a little pointed from the shin)
-    an = 0.2f + (held - 0.2f) * hold;
-    if (clear >= 0.0f) {
-      // height of the tip of the boot and of the heel for an ankle angle
-      auto sole = [&](float ang, float z) {
-        float py = -0.081f, c = std::cos(ang), sn2 = std::sin(ang);
-        return ankle.y + u.y * (py * c - z * sn2) + w.y * (py * sn2 + z * c);
-      };
-      for (int k = 0; k < 16 && sole(an, 0.205f) < clear && an > -0.7f; ++k) an = std::max(-0.7f, an - 0.06f);
-      for (int k = 0; k < 16 && sole(an, -0.055f) < clear && an < 1.2f; ++k) an = std::min(1.2f, an + 0.06f);
-    }
-    // roll of the foot about its length: the sole level from side to side
-    Matrix pitched = mul(shin, MatrixRotateX(an));
-    Vector3 fx = dirOut(pitched, {1.0f, 0.0f, 0.0f}), fy = dirOut(pitched, {0.0f, 1.0f, 0.0f});
-    ar = hold * std::clamp(std::atan2(-fx.y, fy.y), -0.5f, 0.5f);
-    out.hx = hx, out.ty = twist, out.hz = hz, out.kn = kn, out.an = an, out.ar = ar;
-    // heading of the foot seen from above (only for one the leg stands over
-    // and not so steep that it has none; up on its toes at the end of a step
-    // of a run, the heel some 50 degrees up, it has: the toes stay where they
-    // are). In the air, or steeper, it points by as much less the way asked
-    // and by as much more where the leg takes it: let go of all at once, the
-    // knee would swing over to another place in a frame.
-    Vector3 foot = dirOut(pitched, {0.0f, 0.0f, 1.0f});
-    float head = std::atan2(foot.x, foot.z);
-    if (it == 0) {
-      const float kept = keeps * smooth01((hold - 0.3f) / 0.4f) * smooth01((std::hypot(foot.x, foot.z) - 0.35f) / 0.15f);
-      if (kept <= 0.0f) return out;
-      want = head + wrapPi(want - head) * kept;
+    // ankle: the foot pitched as asked, whatever the angle of the shin; the
+    // shin turned about its length as far as it may be for the heading
+    const Matrix bentShin = mul(mul(mp, legRot), MatrixRotateX(kn));
+    float turned = 0.0f, head = 0.0f;
+    for (int pass = 0;; ++pass) {
+      Matrix shin = turned != 0.0f ? mul(bentShin, MatrixRotateY(turned)) : bentShin;
+      Vector3 u = dirOut(shin, {0.0f, 1.0f, 0.0f}), w = dirOut(shin, {0.0f, 0.0f, 1.0f});
+      float rr = std::max(1e-3f, std::hypot(u.y, w.y));
+      out.wantAn = std::atan2(w.y, u.y) + std::asin(std::clamp(std::sin(pitch) / rr, -1.0f, 1.0f));
+      out.shin = shin;
+      float held = std::clamp(out.wantAn, -0.7f, 1.2f);
+      // (a foot in the air hangs a little pointed from the shin)
+      an = 0.2f + (held - 0.2f) * hold;
+      if (clear >= 0.0f) {
+        // height of the tip of the boot and of the heel for an ankle angle
+        auto sole = [&](float ang, float z) {
+          float py = -0.081f, c = std::cos(ang), sn2 = std::sin(ang);
+          return ankle.y + u.y * (py * c - z * sn2) + w.y * (py * sn2 + z * c);
+        };
+        for (int k = 0; k < 16 && sole(an, 0.205f) < clear && an > -0.7f; ++k) an = std::max(-0.7f, an - 0.06f);
+        for (int k = 0; k < 16 && sole(an, -0.055f) < clear && an < 1.2f; ++k) an = std::min(1.2f, an + 0.06f);
+      }
+      // roll of the foot about its length: the sole level from side to side
+      Matrix pitched = mul(shin, MatrixRotateX(an));
+      Vector3 fx = dirOut(pitched, {1.0f, 0.0f, 0.0f}), fy = dirOut(pitched, {0.0f, 1.0f, 0.0f});
+      ar = hold * std::clamp(std::atan2(-fx.y, fy.y), -0.5f, 0.5f);
+      out.hx = hx, out.ty = twist, out.hz = hz, out.kn = kn, out.an = an, out.ar = ar, out.tu = turned;
+      // heading of the foot seen from above (only for one the leg stands over
+      // and not so steep that it has none; up on its toes at the end of a step
+      // of a run, the heel some 50 degrees up, it has: the toes stay where they
+      // are). In the air, or steeper, it points by as much less the way asked
+      // and by as much more where the leg takes it: let go of all at once, the
+      // knee would swing over to another place in a frame.
+      Vector3 foot = dirOut(pitched, {0.0f, 0.0f, 1.0f});
+      head = std::atan2(foot.x, foot.z);
+      if (it == 0 && pass == 0) {
+        const float kept = asks * smooth01((std::hypot(foot.x, foot.z) - 0.35f) / 0.15f);
+        if (kept <= 0.0f) return out;
+        want = head + wrapPi(want - head) * kept;
+      }
+      if (pass == 3 || shinTurn <= 0.0f) break;
+      const float to = std::clamp(turned + wrapPi(want - head), -shinTurn, shinTurn);
+      if (std::fabs(to - turned) < 0.002f) break;
+      turned = to;
     }
     float err = wrapPi(want - head);
     // (each pass has the angles of its own twist: the one that turns the
     // foot closest to the heading asked for is kept)
     if (std::fabs(err) <= bestErr) best = out, bestErr = std::fabs(err);
-    if (it == 3 || std::fabs(err) < 0.002f) break;
+    if (it == passes || std::fabs(err) < 0.002f) break;
     // A leg below the hip turns the foot about as much as the twist; one
     // folded up in front of the body (the hip flexed past a right angle,
     // getting up from the ground) turns it less, or the other way. After
     // the first pass the step goes by how much the last one turned it,
     // damped where that was little (a large twist, the knee thrown out, for
-    // a small turn of the foot).
-    float slope = it == 0 ? 1.0f : wrapPi(head - lastHead) / (ty - lastTy);
-    float next = std::clamp(ty + 1.25f * err * slope / (slope * slope + 0.25f), -0.6f, 0.6f);
+    // a small turn of the foot). The first step of a bent leg is a short one,
+    // to see that.
+    float slope = it == 0 ? 1.0f - 2.2f * deep : wrapPi(head - lastHead) / (ty - lastTy);
+    float step = 1.25f * err * slope / (slope * slope + 0.25f);
+    if (it == 0) step = std::clamp(step, -1.2f + 1.14f * bent, 1.2f - 1.14f * bent);
+    float next = std::clamp(ty + step, tyLow, tyHigh);
     if (next == ty) break;
     lastTy = ty, lastHead = head;
     ty = next;
@@ -364,7 +403,10 @@ Matrix levelFoot(const Matrix& shin, float an) {
 }
 
 void solveLeg(Angles& a, bool left, Vector3 ankle, float yaw, float pitch, float hold = 1.0f, float clear = -1.0f, float stands = 1.0f,
-              float keeps = 1.0f) {
+              float keeps = 1.0f, Vector3 over = {}) {
+  const bool planted = hold >= 0.999f && clear < 0.0f && keeps >= 0.999f;
+  if (planted) over = {};
+  else ankle = Vector3Add(ankle, over);
   LegSolution leg = solveLegOnce(a, left, ankle, yaw, pitch, hold, clear, stands, keeps);
   // A planted foot the ankle cannot turn as far as asked (a leg spread far
   // to the side, whose ankle turns the sole out only so far; a heel put down
@@ -373,28 +415,24 @@ void solveLeg(Angles& a, bool left, Vector3 ankle, float yaw, float pitch, float
   // turns about that point, which stays where the plan has it on the grass,
   // not about the ankle, which would push the point into the ground or lift
   // it, and slide the sole: the ankle goes over by as much.
-  if (hold >= 0.999f && clear < 0.0f && keeps >= 0.999f) {
-    Vector3 shift{};
-    for (int k = 0; k < 3; ++k) {
-      Matrix plan = levelFoot(leg.shin, leg.wantAn);
-      Matrix now = mul(mul(leg.shin, MatrixRotateX(leg.an)), MatrixRotateZ(leg.ar));
-      float ground = 1e9f;
-      for (Vector3 c : kSole) ground = std::min(ground, dirOut(plan, c).y);
-      // the point lowest as the foot is: on the grass, where the plan has it
-      Vector3 move{};
-      float lowest = 1e9f;
-      for (Vector3 c : kSole) {
-        Vector3 q = dirOut(now, c);
-        if (q.y >= lowest) continue;
-        lowest = q.y;
-        Vector3 p = dirOut(plan, c);
-        move = {p.x - q.x, ground - q.y, p.z - q.z};
-      }
-      if (!left) move.x = -move.x;
-      if (Vector3Distance(move, shift) < 1e-4f) break;
-      shift = move;
-      leg = solveLegOnce(a, left, Vector3Add(ankle, shift), yaw, pitch, hold, clear, stands);
+  for (int k = 0; planted && k < 3; ++k) {
+    Matrix plan = levelFoot(leg.shin, leg.wantAn), now = mul(mul(leg.shin, MatrixRotateX(leg.an)), MatrixRotateZ(leg.ar));
+    float ground = 1e9f;
+    for (Vector3 c : kSole) ground = std::min(ground, dirOut(plan, c).y);
+    // the point lowest as the foot is: on the grass, where the plan has it
+    Vector3 move{};
+    float lowest = 1e9f;
+    for (Vector3 c : kSole) {
+      Vector3 q = dirOut(now, c);
+      if (q.y >= lowest) continue;
+      lowest = q.y;
+      Vector3 p = dirOut(plan, c);
+      move = {p.x - q.x, ground - q.y, p.z - q.z};
     }
+    if (!left) move.x = -move.x;
+    if (Vector3Distance(move, over) < 1e-4f) break;
+    over = move;
+    leg = solveLegOnce(a, left, Vector3Add(ankle, over), yaw, pitch, hold, clear, stands);
   }
   // ... and one in the air whose ankle does not turn the toes up as far as it
   // takes to clear the grass (the shin well over it) goes that much higher:
@@ -413,6 +451,8 @@ void solveLeg(Angles& a, bool left, Vector3 ankle, float yaw, float pitch, float
   (left ? a.knL : a.knR) = leg.kn;
   (left ? a.anL : a.anR) = leg.an;
   (left ? a.arL : a.arR) = leg.ar;
+  (left ? a.tuL : a.tuR) = leg.tu;
+  (left ? a.footL : a.footR).over = over;
 }
 
 // World point -> figure space of the body (x left, y up, z forward, metres
@@ -428,8 +468,8 @@ void solveLegs(const Body& b, float hs, Angles& a) {
   auto figYaw = [&](float worldYaw) { return wrapPi(b.facing - worldYaw); };
   const Angles::Foot& l = a.footL;
   const Angles::Foot& r = a.footR;
-  solveLeg(a, true, toFigure(b, hs, l.ankle), figYaw(l.yaw), l.pitch, l.hold, l.clear, l.stands, l.keeps);
-  solveLeg(a, false, toFigure(b, hs, r.ankle), figYaw(r.yaw), r.pitch, r.hold, r.clear, r.stands, r.keeps);
+  solveLeg(a, true, toFigure(b, hs, l.ankle), figYaw(l.yaw), l.pitch, l.hold, l.clear, l.stands, l.keeps, l.over);
+  solveLeg(a, false, toFigure(b, hs, r.ankle), figYaw(r.yaw), r.pitch, r.hold, r.clear, r.stands, r.keeps, r.over);
 }
 
 // The legs `a.ik` of the way from the angles of the pose to the feet of
@@ -442,7 +482,74 @@ void mixSolvedLegs(const Body& b, float hs, Angles& a) {
   a.knL += (solved.knL - a.knL) * k, a.knR += (solved.knR - a.knR) * k;
   a.anL += (solved.anL - a.anL) * k, a.anR += (solved.anR - a.anR) * k;
   a.arL += (solved.arL - a.arL) * k, a.arR += (solved.arR - a.arR) * k;
+  a.tuL += (solved.tuL - a.tuL) * k, a.tuR += (solved.tuR - a.tuR) * k;
+  a.footL.over = solved.footL.over, a.footR.over = solved.footR.over;
   a.clamp *= 1.0f - k;
+}
+
+// The knees of a pose, from the ones drawn last. With the hip and the foot
+// where they are, a leg is free to point its knee more to one side or to the
+// other, turning about the line between the two, and the way that suits the
+// foot best may be another one from a picture to the next (a foot let go of,
+// a leg folded up that turns over it). The knee goes over there like a limb
+// with its weight; the hip and the foot stay where they are, and the shin
+// turns about its length for the foot to go on pointing as it does.
+void steadyKnees(float dt, AnimState& s, Angles& a) {
+  constexpr float kMost = 160.0f;     // m/s^2, at the knee
+  constexpr float kSettles = 28.0f;   // 1/s: how fast it gets there
+  constexpr float kFootGoes = 0.5f;   // rad: how far the shin turns for the foot
+  for (size_t i = 0; i < 2; ++i) {
+    // (the right leg as the mirror image of a left one)
+    Vector3& hip = i == 0 ? a.hipL : a.hipR;
+    const float kn = i == 0 ? a.knL : a.knR;
+    float &an = i == 0 ? a.anL : a.anR, &ar = i == 0 ? a.arL : a.arR, &tu = i == 0 ? a.tuL : a.tuR;
+    AnimState::Knee& knee = s.knee[i];
+    const Matrix thigh = mul(mul(MatrixRotateY(hip.y), MatrixRotateX(-hip.x)), MatrixRotateZ(hip.z));
+    const Matrix shin = mul(thigh, MatrixRotateX(kn));
+    const Vector3 at = dirOut(thigh, {0.005f, -0.42f, 0.0f}), ankle = Vector3Add(at, dirOut(shin, {0.0f, -0.435f, 0.0f}));
+    const Vector3 line = Vector3Normalize(ankle);
+    // (which way it points about the line, from straight ahead)
+    Vector3 ahead = Vector3CrossProduct(line, {1.0f, 0.0f, 0.0f});
+    const float flat = Vector3Length(ahead);
+    if (flat < 0.2f) {
+      knee.known = false;
+      continue;
+    }
+    ahead = Vector3Scale(ahead, 1.0f / flat);
+    const Vector3 across = Vector3CrossProduct(line, ahead);
+    const Vector3 out = Vector3Subtract(at, Vector3Scale(line, Vector3DotProduct(at, line)));
+    const float want = std::atan2(Vector3DotProduct(out, across), Vector3DotProduct(out, ahead));
+    if (!knee.known) {
+      knee = {want, 0.0f, want, true};
+      continue;
+    }
+    if (dt < 1e-5f) continue;
+    const float most = kMost * dt * dt / std::max(0.02f, Vector3Length(out));
+    const float goesOn = knee.at + knee.rate * dt;
+    float now = want;
+    if (std::fabs(wrapPi(want - goesOn)) > most) {
+      // (critically damped towards the way asked for, which goes on turning)
+      const float asked = std::clamp(wrapPi(want - knee.want) / dt, -12.0f, 12.0f);
+      const float off = wrapPi(knee.at - want + asked * dt), rate = knee.rate - asked, x = kSettles * dt;
+      const float left = (off + (rate + kSettles * off) * dt) / (1.0f + x + 0.48f * x * x + 0.235f * x * x * x);
+      now = goesOn + std::clamp(wrapPi(want + left - goesOn), -most, most);
+    }
+    knee.rate = wrapPi(now - knee.at) / dt;
+    knee.at = wrapPi(now);
+    knee.want = want;
+    const float over = wrapPi(now - want);
+    if (std::fabs(over) < 1e-4f) continue;
+    const Matrix turned = mul(MatrixRotate(line, over), thigh);
+    const Matrix foot = mul(mul(mul(shin, MatrixRotateY(tu)), MatrixRotateX(an)), MatrixRotateZ(ar));
+    hip = hipAngles(turned, hip.y);
+    Matrix rest = mul(MatrixTranspose(mul(turned, MatrixRotateX(kn))), foot);
+    const Vector3 toes = dirOut(rest, {0.0f, 0.0f, 1.0f});
+    if (std::hypot(toes.x, toes.z) > 0.1f) tu = std::clamp(std::atan2(toes.x, toes.z), tu - kFootGoes, tu + kFootGoes);
+    rest = mul(MatrixRotateY(-tu), rest);
+    const Vector3 z = dirOut(rest, {0.0f, 0.0f, 1.0f}), y = dirOut(rest, {0.0f, 1.0f, 0.0f});
+    an = std::clamp(std::atan2(-z.y, z.z), -0.7f, 1.2f);
+    ar = std::clamp(std::atan2(-y.x, std::hypot(y.y, y.z)), -0.5f, 0.5f);
+  }
 }
 
 // How the body speeds up, brakes and turns (AnimState::accel), from one pose
@@ -701,7 +808,12 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   const float facesTo = b.facing - std::atan2(front.x, front.z);
   for (size_t i = 0; i < 2; ++i) {
     const bool air = g.stepping && !g.planted[i];
-    if (air && !s.inAir[i]) s.liftTurn[i] = s.drawn[0].turn[i];
+    if (air && !s.inAir[i]) {
+      Angles last;
+      std::memcpy(static_cast<void*>(&last), s.last.data(), sizeof(Angles));
+      s.liftTurn[i] = s.drawn[0].turn[i];
+      s.liftOver[i] = (i == 0 ? last.footL : last.footR).over;
+    }
     s.inAir[i] = air;
     if (!air) continue;
     Angles::Foot& f = i == 0 ? a.footL : a.footR;
@@ -710,6 +822,7 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
     const float with = facesTo + out * (s.liftTurn[i] + (then - s.liftTurn[i]) * smooth01(u));
     f.keeps = std::max(1.0f - smooth01(u / 0.2f), smooth01((u - 0.75f) / 0.25f));
     f.yaw = with + f.keeps * wrapPi(f.yaw - with);
+    f.over = Vector3Scale(s.liftOver[i], 1.0f - smooth01(u / 0.5f));
     // (he turned over that foot, or leans a long way: on its way it comes in
     // to where the leg goes with ease, not further out from the hip nor
     // further across than so much of how far down it is)
@@ -964,7 +1077,7 @@ Vector3 ankleOf(const Angles& a, bool left, float& pitch, float* yaw = nullptr) 
   Vector3 h = left ? a.hipL : Vector3{-a.hipR.x, -a.hipR.y, -a.hipR.z};
   Matrix W = mul(mul(pelvisMatrix(a), T(Vector3Subtract(kJ[thigh], kJ[kPelvis]))),
                  mul(mul(MatrixRotateY(h.y), MatrixRotateX(left ? -h.x : h.x)), MatrixRotateZ(h.z)));
-  W = mul(mul(W, T(Vector3Subtract(kJ[shin], kJ[thigh]))), MatrixRotateX(left ? a.knL : a.knR));
+  W = mul(mul(W, T(Vector3Subtract(kJ[shin], kJ[thigh]))), mul(MatrixRotateX(left ? a.knL : a.knR), MatrixRotateY(left ? a.tuL : -a.tuR)));
   W = mul(W, T(Vector3Subtract(kJ[foot], kJ[shin])));
   Vector3 toes = dirOut(mul(W, MatrixRotateX(left ? a.anL : a.anR)), {0.0f, 0.0f, 1.0f});
   pitch = std::asin(std::clamp(-toes.y, -1.0f, 1.0f));
@@ -1127,10 +1240,13 @@ void reachLegs(Angles& a, const LegEnds& e) {
     // foot some way)
     float yaw = heading + (left ? e.twist[i] : -e.twist[i]);
     Vector3 ankle = e.ankle[i];
+    // (the shin stays turned about its length as the pose has it)
+    const Matrix turned = MatrixRotateY(left ? a.tuL : a.tuR);
     LegSolution leg = solveLegOnce(a, left, ankle, yaw, 0.0f, 0.0f, -1.0f, 0.0f);
+    leg.shin = mul(leg.shin, turned);
     float an = left ? a.anL : a.anR, ar = left ? a.arL : a.arR;
     if (e.flat[i] > 0.0f) {
-      float flatAn = std::clamp(leg.wantAn, -0.7f, 1.2f);
+      float flatAn = std::clamp(std::atan2(dirOut(leg.shin, {0.0f, 0.0f, 1.0f}).y, dirOut(leg.shin, {0.0f, 1.0f, 0.0f}).y), -0.7f, 1.2f);
       Matrix pitched = mul(leg.shin, MatrixRotateX(flatAn));
       Vector3 fx = dirOut(pitched, {1.0f, 0.0f, 0.0f}), fy = dirOut(pitched, {0.0f, 1.0f, 0.0f});
       an += (flatAn - an) * e.flat[i];
@@ -1161,6 +1277,7 @@ void reachLegs(Angles& a, const LegEnds& e) {
       if (lowest >= -kSoleSink - 1e-4f) break;
       ankle.y += -kSoleSink - lowest;
       leg = solveLegOnce(a, left, ankle, yaw, 0.0f, 0.0f, -1.0f, 0.0f);
+      leg.shin = mul(leg.shin, turned);
     }
     (left ? a.hipL : a.hipR) = {leg.hx, leg.ty, leg.hz};
     (left ? a.knL : a.knR) = leg.kn;
@@ -1291,10 +1408,10 @@ void forward(const Angles& a, const Lengths& len, Skeleton& sk) {
   child(kUpperArmR, kSpine, upperArmRot(a, false));
   child(kForearmR, kUpperArmR, MatrixRotateX(-a.elR));
   child(kThighL, kPelvis, mul(mul(MatrixRotateY(a.hipL.y), MatrixRotateX(-a.hipL.x)), MatrixRotateZ(a.hipL.z)));
-  child(kShinL, kThighL, MatrixRotateX(a.knL));
+  child(kShinL, kThighL, mul(MatrixRotateX(a.knL), MatrixRotateY(a.tuL)));
   child(kFootL, kShinL, mul(MatrixRotateX(a.anL), MatrixRotateZ(a.arL)));
   child(kThighR, kPelvis, mul(mul(MatrixRotateY(-a.hipR.y), MatrixRotateX(-a.hipR.x)), MatrixRotateZ(-a.hipR.z)));
-  child(kShinR, kThighR, MatrixRotateX(a.knR));
+  child(kShinR, kThighR, mul(MatrixRotateX(a.knR), MatrixRotateY(-a.tuR)));
   child(kFootR, kShinR, mul(MatrixRotateX(a.anR), MatrixRotateZ(-a.arR)));
   // Feet on the ground: the lowest sole point touches y = 0.
   sk.lift = 0.0f;
@@ -2845,7 +2962,9 @@ void getUpHands(const UpFrom& u, float t, const FigureStyle& st, Skeleton& sk, s
 // Taking over from the fall, the bones turn from how they lay to the pose,
 // and between two places on the grass a hand would swing through the ground:
 // it goes straight from the one to the other instead (`from`, `to`: the bones
-// before and after, `t` of the way), the elbow kept the way it points.
+// before and after, `t` of the way), the elbow kept the way it points. But not
+// where that way goes by the shoulder, nearer than an arm folds: it would be
+// flung round there in a frame or two, and turning it takes the hand round.
 void handsStraight(const std::array<Matrix, kBoneCount>& from, const std::array<Matrix, kBoneCount>& to, float t, const Lengths& len, Skeleton& sk) {
   for (const bool left : {true, false}) {
     const int upper = left ? kUpperArmL : kUpperArmR, fore = left ? kForearmL : kForearmR;
@@ -2855,8 +2974,13 @@ void handsStraight(const std::array<Matrix, kBoneCount>& from, const std::array<
     const Matrix arm = mul(MatrixInvert(shoulder), sk.W[upper]), joint = mul(MatrixInvert(mul(sk.W[upper], elbow)), sk.W[fore]);
     Matrix was = MatrixIdentity(), rot = MatrixIdentity();
     float bent = 0.0f, bend = 0.0f;
-    solveArm(sk, left, len, Vector3Transform(hand, sk.W[fore]), pole, was, bent);
-    solveArm(sk, left, len, lerp3(Vector3Transform(hand, from[static_cast<size_t>(fore)]), Vector3Transform(hand, to[static_cast<size_t>(fore)]), t), pole, rot, bend);
+    const Vector3 turned = Vector3Transform(hand, sk.W[fore]);
+    const Vector3 was0 = Vector3Transform(hand, from[static_cast<size_t>(fore)]), to0 = Vector3Transform(hand, to[static_cast<size_t>(fore)]);
+    const Vector3 a = Vector3Subtract(was0, origin(from[static_cast<size_t>(upper)])), way = Vector3Subtract(Vector3Subtract(to0, origin(to[static_cast<size_t>(upper)])), a);
+    const float by = std::clamp(-Vector3DotProduct(a, way) / std::max(1e-6f, Vector3LengthSqr(way)), 0.0f, 1.0f);
+    const float past = Vector3Length(Vector3Add(a, Vector3Scale(way, by)));
+    solveArm(sk, left, len, turned, pole, was, bent);
+    solveArm(sk, left, len, lerp3(turned, lerp3(was0, to0, t), smooth01((past - 0.17f) / 0.12f)), pole, rot, bend);
     sk.W[upper] = mul(mul(shoulder, mul(rot, MatrixTranspose(was))), arm);
     sk.W[fore] = mul(mul(mul(sk.W[upper], elbow), MatrixRotateX(bent - bend)), joint);
   }
@@ -3412,33 +3536,48 @@ void handTargets(const HandsPlan& plan, const Skeleton& sk, float heightScale, V
 
 // The body of somebody bending down to a low ball: the hips low and back over
 // the heels, the back forward (c = 1 puts the hands on a ball on the ground
-// about 0.4 m in front of the feet).
-void stoop(Angles& a, float c) {
-  a.offset.y -= 0.40f * (1.0f - std::cos(1.85f * c));
-  a.offset.z -= 0.16f * std::sin(std::min(0.5f * PI, 1.6f * c));
-  a.pelvis.x += 0.6f * c;
+// about 0.4 m in front of the feet). On the move (`walks` 0..1) he bends more
+// at the hips and less at the knees: one leg has to go past the other.
+void stoop(Angles& a, float c, float walks) {
+  a.offset.y -= (0.40f - 0.20f * walks) * (1.0f - std::cos(1.85f * c));
+  a.offset.z -= (0.16f + 0.06f * walks) * std::sin(std::min(0.5f * PI, 1.6f * c));
+  a.pelvis.x += (0.6f + 0.4f * walks) * c;
   a.spine.x += 0.85f * c;
-  a.head.x -= 0.55f * c;
+  a.head.x -= (0.55f + 0.2f * walks) * c;
 }
 
 // ... on the feet he stands (or walks) on, which stay where they are: the
 // knees bend over them. A foot on its way through the air (`air`, null for
 // one on the grass) hangs from its leg as it did, turned out as far.
-void crouch(Angles& a, float c, const std::array<const Angles::Foot*, 2>& air) {
+void crouch(Angles& a, float c, float walks, const std::array<const Angles::Foot*, 2>& air) {
   std::array<Vector3, 2> ankle;
   std::array<float, 2> yaw, pitch;
   for (size_t i = 0; i < 2; ++i) ankle[i] = ankleOf(a, i == 0, pitch[i], &yaw[i]);
-  stoop(a, c);
+  stoop(a, c, walks);
   const Vector3 front = dirOut(pelvisMatrix(a), {0.0f, 0.0f, 1.0f});
-  for (size_t i = 0; i < 2; ++i) {
-    const bool left = i == 0;
-    if (!air[i]) {
-      solveLeg(a, left, ankle[i], yaw[i], pitch[i]);
-      continue;
+  const std::array<float, 2> twist{a.hipL.y, -a.hipR.y};
+  // (no lower than his legs fold, the calf against the thigh: also the one he
+  // takes through under him, when he bends down on the move)
+  constexpr float kFolded = 0.37f;  // hip to ankle, a knee bent by 130 degrees
+  for (int pass = 0;; ++pass) {
+    float up = 0.0f;
+    for (size_t i = 0; i < 2; ++i) {
+      const bool left = i == 0;
+      if (!air[i]) {
+        solveLeg(a, left, ankle[i], yaw[i], pitch[i]);
+      } else {
+        const Angles::Foot& f = *air[i];
+        const float with = std::atan2(front.x, front.z) + twist[i];
+        solveLeg(a, left, ankle[i], with + f.keeps * wrapPi(yaw[i] - with), pitch[i], f.hold, f.clear, f.stands, f.keeps);
+      }
+      float at = 0.0f;
+      const Vector3 foot = ankleOf(a, left, at);
+      const Vector3 hip = Vector3Transform(Vector3Subtract(kJ[left ? kThighL : kThighR], kJ[kPelvis]), pelvisMatrix(a));
+      const float aside = std::hypot(hip.x - foot.x, hip.z - foot.z);
+      if (aside < kFolded) up = std::max(up, foot.y + std::sqrt(kFolded * kFolded - aside * aside) - hip.y);
     }
-    const Angles::Foot& f = *air[i];
-    const float with = std::atan2(front.x, front.z) + (left ? a.hipL.y : -a.hipR.y);
-    solveLeg(a, left, ankle[i], with + f.keeps * wrapPi(yaw[i] - with), pitch[i], f.hold, f.clear, f.stands, f.keeps);
+    if (up < 1e-3f || pass == 3) break;
+    a.offset.y += up;
   }
 }
 
@@ -3464,7 +3603,7 @@ float reachExcess(const Angles& a, const HandsPlan& plan, const Lengths& len, fl
 // past a ball at the height of the waist, so it is looked for from standing
 // up. The first and the last of it are eased, on the length the arms have left
 // over: he starts and ends the bend without a jolt.
-float crouchFor(const Angles& a, const HandsPlan& plan, const Lengths& len, float heightScale) {
+float crouchFor(const Angles& a, const HandsPlan& plan, const Lengths& len, float heightScale, float walks) {
   // (the feet stay where they are, and with them the ground)
   Angles still = a;
   float lift = 0.0f;
@@ -3476,7 +3615,7 @@ float crouchFor(const Angles& a, const HandsPlan& plan, const Lengths& len, floa
   }
   auto excess = [&](float c) {
     Angles x = still;
-    if (c > 0.0f) stoop(x, c);
+    if (c > 0.0f) stoop(x, c, walks);
     return reachExcess(x, plan, len, heightScale, lift);
   };
   constexpr int kSteps = 8;
@@ -4527,14 +4666,18 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   // pose, and the bend to the ball and the look go on by themselves)
   // The ball in the hands: a low ball bends the body until the hands reach it.
   HandsPlan plan = handsPlan(b, st, s);
+  const float onTheMove = smooth01((std::hypot(b.vel.x, b.vel.y) - 0.4f) / 1.4f);
+  s.bendWalks = first ? onTheMove : s.bendWalks + (onTheMove - s.bendWalks) * approach(7.0f, dt);
   float bend = 0.0f;
-  if (plan.active && !plan.fromDive && !plan.fromChest && !plan.dive) bend = crouchFor(a, plan, len, hs) * plan.reach;
+  if (plan.active && !plan.fromDive && !plan.fromChest && !plan.dive) bend = crouchFor(a, plan, len, hs, s.bendWalks) * plan.reach;
   if (!first && bend < s.bend) bend += (s.bend - bend) * (1.0f - approach(14.0f, dt));
   s.bend = bend;
   if (bend > 1e-4f) {
     const bool walks = !ground && s.plan.stepping;
-    crouch(a, bend, {walks && !s.plan.planted[0] ? &loco.footL : nullptr, walks && !s.plan.planted[1] ? &loco.footR : nullptr});
+    crouch(a, bend, s.bendWalks, {walks && !s.plan.planted[0] ? &loco.footL : nullptr, walks && !s.plan.planted[1] ? &loco.footR : nullptr});
   }
+  if (first || ground || knocked) s.knee = {};
+  else steadyKnees(dt, s, a);
   if (s.gazeWeight > 0.0f || s.gazeOn > 0.0f) lookAtPoint(b, hs, dt, first, s, a);
 
   // The hands and the face, easing from what they did to what he does now.
