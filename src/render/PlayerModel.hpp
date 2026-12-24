@@ -173,8 +173,8 @@ struct AnimState {
   // Cross-fade between actions: the last output pose is frozen when the
   // action changes and faded out over a few frames.
   float fade = 0.0f;
-  std::array<float, 64> from{};
-  std::array<float, 64> last{};
+  std::array<float, 72> from{};
+  std::array<float, 72> last{};
   float lastWeight = 0.0f;  // of the action in it (0: walking, running or standing alone)
   // the last pose had its legs by their angles on the ground (lying,
   // sliding, diving, getting up), and so does the one faded from
@@ -185,6 +185,9 @@ struct AnimState {
   std::array<float, 2> ikHeld{}, ikGone{};  // letting go: the weight they had, how far gone it is (0..1)
   std::array<Quaternion, 2> ikRot{};
   std::array<float, 2> ikElbow{};
+  // which way round an elbow goes that is kept out of the grass with the hands
+  // on the ball (0: it is not in it)
+  std::array<float, 2> elbowRound{};
   // ... and of its wrist, when a gesture places the hand by a part of it
   std::array<bool, 2> ikHand{};
   std::array<Quaternion, 2> ikWrist{};
@@ -199,6 +202,7 @@ struct AnimState {
   float upSide = 0.0f;
   // the ankles (world) as a dive began: the feet push off from there
   std::array<Vector3, 2> diveFeet{};
+  std::array<float, 2> diveKnees{};  // and the way the knees pointed (rad about the line from hip to ankle)
   bool diveFeetSet = false;
   // Who was drawn last (what he was doing), and the bones of the last two
   // poses (figure space, the last one first), where he was, the way he faced

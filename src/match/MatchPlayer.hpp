@@ -318,6 +318,8 @@ inline constexpr float kFlight = 0.35f;   // s
 inline constexpr float kArm = 1.05f;      // m: hands beyond the body centre
 inline constexpr float kArmTime = 0.25f;  // s
 inline constexpr float kDuration = 1.15f; // s: until he starts getting up
+inline constexpr float kGetUp = 0.5f;     // s: up again quickly for the next one...
+inline constexpr float kGetUpHeld = 0.95f; // ... and with no hurry with the ball safe in his hands
 // Top speed of the push-off (m/s).
 float topSpeed(const Skills& sk);
 // Radius around the stretched arms within which the ball is reached.
@@ -330,6 +332,7 @@ float cover(float speed, float t, float handReach);
 // `b` is doing: towards the dive from the body centre, as high as the dive
 // goes (`b.actParam` 0 low .. 1 high).
 Vector3 hands(const Body& b);
+inline float getUp(const Body& b) { return b.holdingBall ? kGetUpHeld : kGetUp; }
 }  // namespace dive
 
 // How a player speeds up, brakes and turns on his feet (m/s^2 of his body).

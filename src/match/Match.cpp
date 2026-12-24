@@ -830,7 +830,7 @@ void Match::updateActions(int i) {
       if (b.actTime >= b.actDur) {
         b.act = Act::GetUp;
         b.actTime = 0.0f;
-        b.actDur = 0.5f;
+        b.actDur = dive::getUp(b);
       }
       break;
     case Act::GkCatch:

@@ -902,7 +902,7 @@ TEST_CASE("bola nas mãos: mergulho, levantar e queda com a bola — as duas mã
       } else if (t < 1.6f) {
         b.act = Act::GetUp;
         b.actTime = t - 1.1f;
-        b.actDur = 0.5f;
+        b.actDur = dive::getUp(b);
       } else {
         b.act = Act::GkHold;
         b.actTime = t - 1.6f;
@@ -921,6 +921,81 @@ TEST_CASE("bola nas mãos: mergulho, levantar e queda com a bola — as duas mã
     CHECK(w.bodyDepth < 0.03f);
     CHECK(!w.centreInside);
     CHECK(minY >= kBallRadius - 0.001f);
+  }
+}
+
+// The dive as the match moves it, to either side, low or high, the ball caught
+// early, in full stretch, coming down, or not at all: the arms go out to it
+// and bring it in, the legs come under him again, and no joint jumps on the
+// way (the elbows used to turn over where the hands passed near the shoulder,
+// or where the forearm came to the grass under the ball: up to 0.54 m from one
+// picture to the next).
+TEST_CASE("bola nas mãos: o goleiro mergulha, agarra ou não, e levanta — sem saltos dos braços nem das pernas") {
+  Skills sk{};
+  sk.gkDiving = 0.8f, sk.agility = 0.7f;
+  for (const float h : {1.80f, 1.95f}) {
+    const FigureStyle st = figure(h, 1.0f, true);
+    const float scale = hold::bodyScale(h);
+    for (const float side : {1.0f, -1.0f}) {
+      for (const float up : {0.0f, 0.45f, 0.9f}) {
+        for (const float caught : {-1.0f, 0.20f, 0.36f, 0.62f}) {
+          Body b;
+          b.height = h;
+          b.pos = Vector2{-50.0f, 0.0f};
+          AnimState anim;
+          Pose pose;
+          Jolts jolts;
+          Worst w, caughtIt;
+          for (int k = 0; k < 200; ++k) {
+            const bool started = k >= 40;
+            if (k == 40) {
+              b.act = Act::GkDive, b.actTime = 0.0f, b.actDur = dive::kDuration;
+              b.actDir = Vector2{0.0f, -side}, b.actParam = up, b.actSpeed = dive::topSpeed(sk);
+            }
+            // (Match::movePlayer, Match::updateActions)
+            if (b.act == Act::GkDive && b.actTime < dive::kPushOff) {
+              Vector2 dv = Vector2Subtract(Vector2Scale(b.actDir, b.actSpeed), b.vel);
+              const float most = std::max(20.0f, b.actSpeed / dive::kPushOff) / 60.0f;
+              if (Vector2Length(dv) > most) dv = Vector2Scale(Vector2Normalize(dv), most);
+              b.vel = Vector2Add(b.vel, dv);
+            } else if (started) {
+              const float drag = b.act != Act::GkDive ? kLockedDrag : b.actTime < dive::kPushOff + dive::kFlight ? 1.2f : 6.0f;
+              b.vel = Vector2Scale(b.vel, 1.0f - drag / 60.0f);
+            }
+            b.pos = Vector2Add(b.pos, Vector2Scale(b.vel, 1.0f / 60.0f));
+            if (b.act == Act::GkDive || b.act == Act::GetUp) {
+              b.actTime += 1.0f / 60.0f;
+              if (b.actTime >= b.actDur) {
+                const bool diving = b.act == Act::GkDive;
+                b.act = diving ? Act::GetUp : b.holdingBall ? Act::GkHold : Act::None, b.actTime = 0.0f;
+                b.actDur = diving ? dive::getUp(b) : 0.0f;
+              }
+            }
+            if (b.holdingBall) b.holdTime += 1.0f / 60.0f;
+            if (!b.holdingBall && caught >= 0.0f && b.act == Act::GkDive && b.actTime >= caught) {
+              b.holdingBall = true, b.holdTime = 0.0f;
+              b.holdFrom = hold::toLocal(b, dive::hands(b), scale);
+            }
+            PlayerModel::computePose(b, st, k / 60.0f, 1.0f / 60.0f, anim, pose);
+            jolts.add(pose, k - 40, started);
+            // (as it comes into the hands it may brush the forearm below it)
+            if (b.holdingBall) (b.holdTime < 0.05f ? caughtIt : w).add(grip(st, pose, pose.ball), 0.0f, b.holdTime > 0.26f);
+          }
+          std::printf("    %.2f m, lado %+.0f, altura %.2f, %s: tranco dos cotovelos %.3f m (quadro %d), das mãos %.3f m (%d), das pernas %.3f m (%d)", h, side, up,
+                      caught < 0.0f ? "sem agarrar" : TextFormat("agarra a %.2f s", caught), jolts.elbows, jolts.elbowsAt, jolts.hands, jolts.handsAt, jolts.legs, jolts.legsAt);
+          if (caught >= 0.0f) std::printf("; mãos na bola %d/%d, corpo %.3f m ao agarrar, %.3f m depois", w.framesOn, w.frames, caughtIt.bodyDepth, w.bodyDepth);
+          std::printf("\n");
+          CHECK(jolts.elbows < 0.12f);
+          CHECK(jolts.hands < 0.15f);
+          CHECK(jolts.legs < 0.12f);
+          if (caught >= 0.0f) {
+            CHECK_EQ(w.framesOn, w.frames);
+            CHECK(caughtIt.bodyDepth < 0.05f);
+            CHECK(w.bodyDepth < 0.012f);
+          }
+        }
+      }
+    }
   }
 }
 
@@ -995,7 +1070,7 @@ TEST_CASE("bola nas mãos: a bola parte de onde as mãos a tomaram, sem saltos (
         if (b.act == Act::GkDive && b.actTime >= b.actDur) {  // Match::updateActions
           b.act = Act::GetUp;
           b.actTime = 0.0f;
-          b.actDur = 0.5f;
+          b.actDur = dive::getUp(b);
         } else if (b.act == Act::GetUp && b.actTime >= b.actDur) {
           b.act = Act::GkHold;
         }
