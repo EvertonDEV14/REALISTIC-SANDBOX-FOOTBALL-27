@@ -299,6 +299,14 @@ void main() {
   vColor = uSlotColors[s].rgb;
   vAux = vertexTexCoord2;
   vMark = vertexColor;
+  // how open to the light: never quite dark; and under an arm it was worked
+  // out with the arms hanging, so it opens as the arm goes up
+  int arm = vertexPosition.x > 0.0 ? 9 : 15;
+  vec3 hangs = vec3(uBones[arm].y, uBones[arm + 1].y, uBones[arm + 2].y);
+  vec3 stands = vec3(uBones[3].y, uBones[4].y, uBones[5].y);
+  float up = 0.5 - 0.5 * dot(normalize(hangs), normalize(stands));
+  float by = smoothstep(0.09, 0.15, abs(vertexPosition.x)) * smoothstep(0.80, 1.0, vertexPosition.y);
+  vMark.r = 0.15 + 0.85 * mix(vMark.r, 1.0, 0.8 * by * smoothstep(0.03, 0.40, up));
   gl_Position = mvp * vec4(lp, 1.0);
 }
 )";
@@ -366,6 +374,7 @@ void main() {
   vec3 base = vColor;
   float slot = floor(vAux.y + 0.5);
   float open = vMark.r;
+  float hem = (1.0 - vMark.g) * 0.30;  // (clothes: metres from the nearest hem)
   float skin = 0.0;   // how much of it is skin
   float hair = 0.0;
   float strand = 0.5;
@@ -407,13 +416,13 @@ void main() {
         if (abs(at) < 0.5 + 0.5 * two) base = mix(base, uNumberColor, two > 0.5 && at < 0.0 ? tens : ones);
       }
       base = mix(base, uPattern > 5.5 && uPattern < 6.5 ? uShirt2 : uSleeve, sleeve);
-      if (vMark.b > 0.55 && vMark.g > 0.72) base = uShirt3;  // the cuffs
+      if (vMark.b > 0.55 && hem < 0.017) base = uShirt3;  // the cuffs
     }
     if (vMark.a > 0.5) base = uShirt3;  // the collar
     base *= 1.0 - 0.16 * smoothstep(0.012, 0.0, abs(vMark.b - 0.5));               // the seam of the sleeve
-    base *= 1.0 - 0.12 * smoothstep(0.05, 0.0, abs(vMark.g - 0.70)) * step(vMark.a, 0.5);  // the stitches of the hems
+    base *= 1.0 - 0.12 * smoothstep(0.003, 0.0, abs(hem - 0.018)) * step(vMark.a, 0.5);  // the stitches of the hems
   } else if (slot < 3.5) {
-    base *= 1.0 - 0.14 * smoothstep(0.05, 0.0, abs(vMark.g - 0.70));
+    base *= 1.0 - 0.14 * smoothstep(0.003, 0.0, abs(hem - 0.018));
   } else if (slot < 4.5 || (slot > 9.5 && slot < 10.5) || (slot > 13.5 && slot < 14.5)) {
     // hands, arms, legs; the palms are lighter
     skin = 1.0;

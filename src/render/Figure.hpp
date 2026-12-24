@@ -183,6 +183,11 @@ struct Rooted {
   Vector3 off{};                     // from there
 };
 
+// Where something rests on the body, and the way out of it there.
+struct Rest {
+  Vector3 at{}, out{0.0f, 1.0f, 0.0f};
+};
+
 // One person's figure: the shape of his body and face with the clothes, the
 // hair and the beard, at the three levels. No GPU needed.
 struct Mold {
@@ -194,6 +199,9 @@ struct Mold {
   std::vector<Rooted> beard;
   // the lips (the middle of the mouth), the crown and the chin of his head
   Vector3 lips{}, crown{}, chin{};
+  // where the palm of his left hand rests on top of his head and behind it:
+  // on the skin, with his hair pressed down under it
+  Rest headTop, headBack;
   std::vector<Vector3> touch;  // where touchOf(outfit) are on him
   // from the middle of the body to his side above the hips and to the front
   // of the shirt at the breastbone (m)

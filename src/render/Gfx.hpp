@@ -118,7 +118,14 @@ Texture2D textureFromImage(Image& img, bool mipmaps, bool repeat, bool anisotrop
 Image noiseImage(int size, uint32_t seed, int baseCells, int octaves);
 
 // Small deterministic hash used for procedural variation.
-uint32_t hash32(uint32_t x);
-float hash01(uint32_t x);  // 0..1
+inline uint32_t hash32(uint32_t x) {
+  x ^= x >> 16;
+  x *= 0x7feb352dU;
+  x ^= x >> 15;
+  x *= 0x846ca68bU;
+  x ^= x >> 16;
+  return x;
+}
+inline float hash01(uint32_t x) { return static_cast<float>(hash32(x) & 0xFFFFFF) / static_cast<float>(0xFFFFFF); }  // 0..1
 
 }  // namespace rsf::gfx

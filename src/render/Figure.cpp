@@ -592,6 +592,32 @@ void shift(const Asset& a, Morph m, float w, const std::array<bool, kParts>& wor
 
 }  // namespace
 
+// Where a palm pressed on his head, `towards` there from its middle, comes to
+// rest: the hair gives way to it to half its depth.
+Rest underPalm(const Geometry& g, Vector3 towards) {
+  const Vector3 middle{0.0f, 1.690f, 0.025f};
+  Rest r;
+  r.out = Vector3Normalize(towards), r.at = Vector3Add(middle, Vector3Scale(r.out, 0.09f));
+  for (int it = 0; it < 4; ++it) {
+    // (the skin round there, and the way out of it)
+    Vector3 out{};
+    float skin = -1.0f, hair = -1.0f;
+    for (size_t v = 0; v < g.vertexCount(); ++v) {
+      const int slot = g.slotOf(v);
+      if (slot != kSlotFace && slot != kSlotHair) continue;
+      const Vector3 d = Vector3Subtract(g.at(v), r.at);
+      const float up = Vector3DotProduct(d, r.out), aside = Vector3Length(Vector3Subtract(d, Vector3Scale(r.out, up)));
+      if (up < -0.06f || aside > 0.045f) continue;
+      if (slot == kSlotFace) out = Vector3Add(out, {g.nrm[v * 3], g.nrm[v * 3 + 1], g.nrm[v * 3 + 2]});
+      if (aside < 0.025f) (slot == kSlotFace ? skin : hair) = std::max(slot == kSlotFace ? skin : hair, up);
+    }
+    if (skin <= -1.0f) break;
+    r.at = Vector3Add(r.at, Vector3Scale(r.out, skin + 0.5f * std::max(0.0f, hair - skin)));
+    if (it < 3) r.at = Vector3Subtract(r.at, Vector3Scale(r.out, 0.5f * std::max(0.0f, hair - skin))), r.out = Vector3Normalize(out);
+  }
+  return r;
+}
+
 bool buildMold(const Physique& body, const Appearance& look, Outfit outfit, uint32_t seed, Mold& out, int levels) {
   out = Mold{};
   const Asset* file = asset();
@@ -693,6 +719,7 @@ bool buildMold(const Physique& body, const Appearance& look, Outfit outfit, uint
     const float d = Vector3Distance(b, mouth);
     if (d < best) best = d, out.lips = p;
   }
+  out.headTop = underPalm(out.level[0], {0.85f, 0.52f, 0.0f}), out.headBack = underPalm(out.level[0], {0.35f, 0.20f, -0.90f});
   // ... and of his body
   for (uint16_t k : touchOf(outfit).vertex) out.touch.push_back(s.pos[k]);
   const Asset::Range c = a.piece(outfit == Outfit::Player ? Part::Shirt : Part::Top).vertices;

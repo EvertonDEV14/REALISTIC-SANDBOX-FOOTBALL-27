@@ -36,9 +36,14 @@ float beardDepth(const Asset& a, Vector2 uv);
 // place on the base head.
 float beardStyleDepth(const Asset& a, BeardStyle s, Vector3 p, float full);
 
-// The hairline of a person against the usual one: how far inside it starts
-// (m) at a place of the base head; and whether his sides are cut short.
-float hairlineShift(uint32_t seed, int age, Vector3 p);
+// The hairline of a person against the usual one (high foreheads, temples
+// that have thinned out): how far inside it starts (m) at a place of the base
+// head; and whether his sides are cut short.
+struct Hairline {
+  float high = 0.0f, temples = 0.0f, peak = 0.0f;
+  float at(Vector3 p) const;
+};
+Hairline hairlineOf(uint32_t seed, int age);
 bool fadedSides(uint32_t seed, HairStyle s);
 
 inline float ease(float a, float b, float x) {  // 0 at a .. 1 at b

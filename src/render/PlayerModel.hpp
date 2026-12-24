@@ -46,7 +46,10 @@ struct Lengths {
   float chest = 0.150f;  // from the spine to the front of the shirt at the breastbone
   float lap = 0.155f;    // from the hips to the front of the shirt over the thighs
   float seat = 0.110f;   // and to the back of it
-  Vector3 lips{0.0f, 1.600f, 0.142f};  // the middle of his mouth, in the model
+  // of his head, in the model: the middle of his mouth, and where the palm of
+  // his left hand rests on top of it and behind it
+  Vector3 lips{0.0f, 1.600f, 0.142f};
+  figure::Rest headTop{{0.070f, 1.734f, 0.025f}, {0.94f, 0.34f, -0.03f}}, headBack{{0.033f, 1.709f, -0.061f}, {0.40f, 0.14f, -0.91f}};
 };
 
 // The body of one person on the GPU, a mesh for each level of detail (see

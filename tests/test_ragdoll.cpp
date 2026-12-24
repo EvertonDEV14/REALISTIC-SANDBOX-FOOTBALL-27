@@ -918,10 +918,9 @@ TEST_CASE("ragdoll: todas as quedas de partidas inteiras — a figura fica onde 
   CHECK(worstGap < 0.9f);
   CHECK(worstLying < 0.7f);
   CHECK(lowest > -0.006f);
-  CHECK(worstLift < 0.04f);
-  // (one hand or foot stopped by the grass on landing, in one of them; the
-  // others stay under about 0.11)
-  CHECK(worstJump < 0.16f);
+  CHECK(worstLift < 0.03f);
+  // (a hand or an elbow stopped by the grass on landing: about 0.10)
+  CHECK(worstJump < 0.13f);
 }
 
 // The get-up on its own (from the moment the fall's bones have been taken

@@ -1366,10 +1366,10 @@ Matrix boneScale(int bone, const Lengths& len) {
   }
 }
 
-// What a joint between two bones that share its bend holds: turned halfway
-// from the one to the other, about the joint (`at`, figure space).
-Matrix halfway(const Matrix& a, const Matrix& b, Vector3 pivot, Vector3 at) {
-  const Matrix r = QuaternionToMatrix(QuaternionSlerp(QuaternionFromMatrix(a), QuaternionFromMatrix(b), 0.5f));
+// What a joint between two bones that share its bend holds: turned part of
+// the way (half) from the one to the other, about the joint (`at`, figure space).
+Matrix halfway(const Matrix& a, const Matrix& b, Vector3 pivot, Vector3 at, float part = 0.5f) {
+  const Matrix r = QuaternionToMatrix(QuaternionSlerp(QuaternionFromMatrix(a), QuaternionFromMatrix(b), part));
   return mul(T(at), mul(r, T(Vector3Negate(pivot))));
 }
 
@@ -1449,12 +1449,13 @@ void bodyMesh(const std::array<Matrix, kBoneCount>& W, const Lengths& len, const
     legMesh(W, side, M);
     armMesh(W, len, side, hands[static_cast<size_t>(side)], M);
     if (!a) continue;
-    // the shoulder: it comes up and in as the arm is raised
+    // the shoulder: as the arm is raised over it, it comes up towards the ear
+    // (and turns little: the arm turns in it)
     const size_t upper = side == 0 ? kUpperArmL : kUpperArmR, shoulder = static_cast<size_t>(figure::kShoulderHalfL + side);
     const Vector3 hangs = dirIn(W[kSpine], dirOut(W[upper], {0.0f, -1.0f, 0.0f}));
     const float up = std::acos(std::clamp(-hangs.y, -1.0f, 1.0f)) * RAD2DEG, u = smooth01((up - 50.0f) / 110.0f);
-    const Vector3 at = Vector3Add(origin(W[upper]), dirOut(W[kSpine], {(side == 0 ? -0.015f : 0.015f) * u, 0.055f * u, 0.0f}));
-    M[shoulder] = halfway(mul(W[kSpine], in[kSpine]), mul(W[upper], in[upper]), a->bones[shoulder].pivot, at);
+    const Vector3 at = Vector3Add(origin(W[upper]), dirOut(W[kSpine], {0.0f, 0.12f * u, 0.0f}));
+    M[shoulder] = halfway(mul(W[kSpine], in[kSpine]), mul(W[upper], in[upper]), a->bones[shoulder].pivot, at, 0.5f - 0.38f * u);
   }
 }
 
@@ -2608,7 +2609,7 @@ const HandShape kRelaxedHand = fingers(25, 30, 18, 22, 8, 10), kRunningHand = fi
                 kOpenHand = fingers(8, 10, 5, 8, 0, 2), kFlatHand = fingers(3, 3, 3, 3, 0, 0), kFist = fingers(80, 95, 78, 95, 25, 40),
                 kPointing = fingers(80, 95, 4, 4, 30, 35), kGrip = fingers(68, 78, 62, 74, 20, 32), kPinch = fingers(52, 62, 25, 88, -5, 30),
                 kBallHand = fingers(20, 24, 17, 20, 4, 6), kCupped = fingers(18, 24, 14, 20, 6, 10),
-                kRestingHand = fingers(8, 12, 6, 10, 2, 4);
+                kRestingHand = fingers(8, 12, 6, 10, 2, 4), kHeadHand = fingers(18, 16, 22, 30, -14, -8), kNapeHand = fingers(5, 12, 22, 15, 5, 0);
 
 // The wrist bent (rad): `flex` the palm towards the forearm (< 0: the back of
 // the hand), `side` towards the thumb, `turn` the palm to the back (the arm
@@ -2825,11 +2826,13 @@ void getUpHands(const UpFrom& u, float t, const FigureStyle& st, Skeleton& sk, s
 }
 
 // An arm of a body falling, lying or getting up that comes into the grass (its
-// forearm or hand) goes over it: the hand raised and the arm solved to there,
-// the elbow kept the way it points. Only the difference that makes is put on
-// the arm as it is (one from the physics of a fall is turned at the elbow as
-// well as bent): with little of it in the grass it moves little, so that it
-// never jumps from one frame to the next.
+// forearm or hand) goes over it, the elbow kept the way it points. Stretched
+// out from the shoulder it is turned up there as it is: with only the hand
+// raised, an almost straight arm would fold at the elbow and its fingers dip
+// the deeper. Under the shoulder the hand comes up and the elbow folds. Only
+// the difference that makes is put on the arm as it is (one from the physics
+// of a fall is turned at the elbow as well as bent): with little of it in the
+// grass it moves little, so that it never jumps from one frame to the next.
 // (`holding`: the hands stay on the ball they have: the elbow is swung up
 // out of the grass first, and the hand only goes up with it if that is not
 // enough)
@@ -2841,7 +2844,10 @@ void armsOverGrass(Skeleton& sk, const Lengths& len, const TouchPoints& pts, con
     float low = lowestOfArm(sk.W, len, i, hand, pts);
     if (low >= -kHandSink) continue;
     Vector3 target = Vector3Transform(handOffset(left, len), sk.W[fore]);
-    const Vector3 pole = dirIn(sk.W[kSpine], Vector3Subtract(origin(sk.W[fore]), origin(sk.W[upper])));
+    // (with a little of the way its hinge opens to: a straight arm's elbow
+    // points nowhere)
+    const Vector3 joined = origin(sk.W[upper]), back = dirOut(sk.W[upper], {0.0f, 0.0f, -0.1f});
+    const Vector3 pole = dirIn(sk.W[kSpine], Vector3Add(Vector3Subtract(origin(sk.W[fore]), joined), back));
     const Matrix shoulder = mul(sk.W[kSpine], T(boneOffset(upper, kSpine, len))), elbow = T(elbowOffset(left, len));
     const Matrix arm = mul(MatrixInvert(shoulder), sk.W[upper]), joint = mul(MatrixInvert(mul(sk.W[upper], elbow)), sk.W[fore]);
     Matrix rot0 = MatrixIdentity();
@@ -2860,8 +2866,18 @@ void armsOverGrass(Skeleton& sk, const Lengths& len, const TouchPoints& pts, con
       const Vector3 up = dirIn(sk.W[kSpine], {0.0f, 1.0f, 0.0f}), side = Vector3Normalize(pole);
       for (float k = 0.25f; k <= 3.0f && low < -kHandSink; k *= 1.6f) put(to = Vector3Add(side, Vector3Scale(up, k)));
     }
-    for (int it = 0; it < 4 && low < -kHandSink; ++it) {
-      target.y += -kHandSink - low;
+    for (int it = 0; it < 8 && low < -kHandSink - 3e-4f; ++it) {
+      const float need = -kHandSink - low;
+      const Vector3 r = Vector3Subtract(target, joined);
+      const float out = std::hypot(r.x, r.z), rl = std::max(Vector3Length(r), 1e-3f);
+      const Vector3 raised = Vector3Add(target, {0.0f, need, 0.0f});
+      Vector3 turned = raised;
+      if (out > 1e-3f && !holding) {
+        // (about the level line across it: `need` higher at the hand)
+        const float a = std::atan2(r.y, out) + need / std::max(out, 0.1f);
+        turned = Vector3Add(joined, {r.x / out * rl * std::cos(a), rl * std::sin(a), r.z / out * rl * std::cos(a)});
+      }
+      target = lerp3(raised, turned, smooth01((out / rl - 0.35f) / 0.35f));
       put(to);
     }
   }
@@ -2928,7 +2944,11 @@ const HandPart kIndexSide{{-0.050f, -0.156f, 0.052f}, {-0.42f, -0.90f, 0.13f}, {
     kIndexPad{{-0.060f, -0.168f, 0.047f}, {-0.42f, -0.90f, 0.13f}, {-0.907f, 0.423f, 0.0f}},
     kWhistleEnd{Vector3Add({-kWhistleGrip.x, kWhistleGrip.y, kWhistleGrip.z},
                            Vector3Scale(Vector3Normalize({-kWhistleOut.x, kWhistleOut.y, kWhistleOut.z}), kWhistleReach)),
-                {-kWhistleOut.x, kWhistleOut.y, kWhistleOut.z}, kFingersAlong};
+                {-kWhistleOut.x, kWhistleOut.y, kWhistleOut.z}, kFingersAlong},
+    // the palm round the side of a head up to its top (kHeadHand), and across
+    // the back of it (kNapeHand)
+    kSkullPalm{{-0.0309f, -0.0769f, -0.0117f}, {-0.159f, -0.969f, -0.189f}, {-0.981f, 0.176f, -0.079f}},
+    kNapePalm{{-0.0290f, -0.0915f, -0.0098f}, {-0.007f, -1.000f, 0.026f}, {-0.997f, 0.005f, -0.079f}};
 // the flat hand (kFlatHand) this far from the wrist, as it lies on something
 HandPart palmAt(float from) {
   return {Vector3Add(Vector3Scale(kPalmOut, kWristOver), Vector3Scale(kFingersAlong, from)), kFingersAlong, kPalmOut};
@@ -3032,6 +3052,16 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, const Lengths& len,
     place(1, kWhistleEnd, byLips({0.0f, 0.0f, 0.001f}), kHead, {0.0f, 0.12f, -1.0f}, {-0.77f, 0.64f, 0.0f}, {0.6f, -0.8f, 0.3f});
     return h;
   }
+  // the palms on his head, the fingers along it towards `along`; how far the
+  // hollow of each stays off it (the right hand may lie over the left)
+  auto onHead = [&](const figure::Rest& r, const HandPart& palm, Vector3 along, Vector3 pole, float left, float right) {
+    const Vector3 fingers = Vector3Subtract(along, Vector3Scale(r.out, Vector3DotProduct(along, r.out)));
+    for (size_t i = 0; i < 2; ++i) {
+      Vector3 to = Vector3Add(r.at, Vector3Scale(r.out, i == 0 ? left : right));
+      if (i == 1) to.x = -to.x;
+      place(i, palm, Vector3Transform(Vector3Subtract(to, kJ[kHead]), head), kHead, fingers, Vector3Negate(r.out), pole);
+    }
+  };
   auto at = [&](int bone, Vector3 p) { return Vector3Transform(p, W[bone]); };
   auto both = [&](Vector3 local, int bone, Vector3 pole) {
     for (size_t i = 0; i < 2; ++i) {
@@ -3045,8 +3075,8 @@ GestureHands gestureHands(const Body& b, const Skeleton& sk, const Lengths& len,
     case Gesture::HandsOnHips: both({len.waist + 0.035f, 0.07f, 0.0f}, kPelvis, {1.0f, 0.0f, -0.6f}); break;
     case Gesture::HandsOnHead:
     case Gesture::Crouch:
-    case Gesture::KneelHead: both({0.055f, 0.29f, -0.02f}, kHead, {1.0f, 0.3f, 0.5f}); break;
-    case Gesture::LookUp: both({0.045f, 0.17f, -0.12f}, kHead, {1.0f, 0.4f, 0.2f}); break;
+    case Gesture::KneelHead: onHead(len.headTop, kSkullPalm, {-0.35f, 0.80f, -0.50f}, {1.0f, 0.1f, 0.5f}, 0.008f, 0.008f); break;
+    case Gesture::LookUp: onHead(len.headBack, kNapePalm, {-0.90f, 0.20f, -0.30f}, {1.0f, 0.3f, 0.1f}, 0.005f, 0.035f); break;
     case Gesture::Applaud: {
       // the fingers of the right hand on the palm of the left in front of
       // the breastbone; actSpeed 0..1: higher, up to over the head
@@ -3677,7 +3707,7 @@ void dressFigure(FigureStyle& s, const Appearance& look, int headSide, const std
     if (l > 0) g = figure::Geometry{};
   }
   s.len.waist = body->mold.waist, s.len.chest = body->mold.chest, s.len.lap = body->mold.lap, s.len.seat = body->mold.seat;
-  s.len.lips = body->mold.lips;
+  s.len.lips = body->mold.lips, s.len.headTop = body->mold.headTop, s.len.headBack = body->mold.headBack;
   Image head = figure::paintHead(look, s.body, s.seed, headSide, savesRoot);
   if (head.data) {
     s.headTexture = gfx::textureFromImage(head, true, false, false);
@@ -3798,8 +3828,9 @@ std::array<HandShape, 2> handsFor(const Body& b, const FigureStyle& st, Act show
         case Gesture::Applaud: both(kFlatHand); break;
         case Gesture::HandsOnHips: bothBent(kCupped, -0.75f, -0.1f, 0.0f); break;
         case Gesture::HandsOnHead:
-        case Gesture::KneelHead:
-        case Gesture::LookUp: bothBent(kBallHand, 0.35f, 0.0f, 0.0f); break;
+        case Gesture::Crouch:
+        case Gesture::KneelHead: both(kHeadHand); break;
+        case Gesture::LookUp: both(kNapeHand); break;
         case Gesture::Protest: bothBent(kOpenHand, -0.2f, 0.0f, -0.6f); break;
         case Gesture::HeadDown: both(kRelaxedHand); break;
         case Gesture::Calm: bothBent(kOpenHand, -0.6f, 0.0f, 0.9f); break;
@@ -3809,7 +3840,6 @@ std::array<HandShape, 2> handsFor(const Body& b, const FigureStyle& st, Act show
         case Gesture::SkyPoint: both(kPointing); break;
         case Gesture::Trophy: both(mix(kBallHand, kGrip, 0.35f)); break;
         case Gesture::Present: both(kPinch); break;
-        case Gesture::Crouch:
         case Gesture::Anticipate:
         case Gesture::Winded:
         case Gesture::PhotoKneel: bothBent(kCupped, -0.5f, 0.0f, 0.9f); break;
@@ -4191,6 +4221,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
       sk.W[static_cast<size_t>(i)].m13 += sk.lift;
     }
     blendSkeleton(rag, sk.W, g);
+    handsOnGrass(sk, len, touch, 1.0f - g, hands);  // (as they lay in the fall)
     armsOverGrass(sk, len, touch, hands);
     legsOverGrass(sk, touch);
     sk.lift = 0.0f;

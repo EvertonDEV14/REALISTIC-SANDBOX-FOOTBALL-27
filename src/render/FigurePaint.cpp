@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/Parallel.hpp"
 #include "core/Paths.hpp"
 #include "render/FigureParts.hpp"
 #include "render/Gfx.hpp"
@@ -171,6 +172,7 @@ Image paintHead(const Appearance& look, const Physique& body, uint32_t seed, int
   if (look.hair == HairStyle::Buzz) hairDense = 0.80f;
   if (look.hair == HairStyle::Bald) hairDense = std::max(0.0f, 0.34f * evenOf(seed, 417) - 0.06f) * (1.0f - ease(0.3f, 0.7f, bright(hair)));
   const bool faded = fadedSides(seed, look.hair);
+  const Hairline hairline = hairlineOf(seed, body.age);
   const std::vector<Color> face = photo(look, savesRoot, side);
 
   std::vector<const HairLayer*> layers;
@@ -179,9 +181,11 @@ Image paintHead(const Appearance& look, const Physique& body, uint32_t seed, int
 
   const float inv = 1.0f / static_cast<float>(side);
   const float mapScale = static_cast<float>(a.mapSide) * inv;
-  for (int h = 0; h < 2; ++h) {
-    const std::vector<Vector3>& where = h ? a.headPos : a.facePos;
-    for (int y = 0; y < side; ++y)
+  // (the rows of the window of the face, then those of the whole head)
+  inParallel(2 * side, [&](int first, int last) {
+    for (int row = first; row < last; ++row) {
+      const int h = row / side, y = row % side;
+      const std::vector<Vector3>& where = h ? a.headPos : a.facePos;
       for (int x = 0; x < side; ++x) {
         const float fx = (static_cast<float>(x) + 0.5f) * inv, fy = (static_cast<float>(y) + 0.5f) * inv;
         // u, v of the head and the place in the window of the face
@@ -247,7 +251,7 @@ Image paintHead(const Appearance& look, const Physique& body, uint32_t seed, int
             }
           }
           // the hair of the head
-          float into = (headField(a, 0, uv) - 0.5f) * 0.048f - hairlineShift(seed, body.age, p);
+          float into = (headField(a, 0, uv) - 0.5f) * 0.048f - hairline.at(p);
           if (hairDense > 0.0f && into > -0.006f && ear < 0.5f) {
             const float around = std::atan2(p.x, p.z - 0.01f), down = std::sqrt(p.x * p.x + p.z * p.z);
             float dense = hairDense, cropped = look.hair == HairStyle::Buzz || look.hair == HairStyle::Bald ? 1.0f : 0.0f;  // (to a few millimetres)
@@ -291,7 +295,8 @@ Image paintHead(const Appearance& look, const Physique& body, uint32_t seed, int
         px[static_cast<size_t>(y) * static_cast<size_t>(2 * side) + static_cast<size_t>(x + h * side)] = {
             byte(c.x), byte(c.y), byte(c.z), byte(1.0f - std::clamp(hairy, 0.0f, 1.0f))};
       }
-  }
+    }
+  });
   return img;
 }
 

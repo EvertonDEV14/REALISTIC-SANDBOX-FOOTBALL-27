@@ -287,14 +287,17 @@ void addLock(Geometry& g, const std::vector<Vector3>& path, const std::vector<fl
 
 }  // namespace
 
-// The hairline of a person against the usual one: how far inside it starts
-// (m; high foreheads, temples that have thinned out) at a place of the head.
-float hairlineShift(uint32_t seed, int age, Vector3 p) {
-  const float front = ease(0.045f, 0.085f, p.z), x = std::fabs(p.x);
+Hairline hairlineOf(uint32_t seed, int age) {
   const float years = ease(24.0f, 58.0f, static_cast<float>(age));
-  const float high = 0.0030f * normalOf(seed, 301) + 0.006f * years;
-  const float temples = std::max(0.0f, 0.0035f * normalOf(seed, 302) + 0.003f + 0.022f * years * evenOf(seed, 303));
-  const float peak = 0.004f * std::max(0.0f, normalOf(seed, 304));
+  Hairline h;
+  h.high = 0.0030f * normalOf(seed, 301) + 0.006f * years;
+  h.temples = std::max(0.0f, 0.0035f * normalOf(seed, 302) + 0.003f + 0.022f * years * evenOf(seed, 303));
+  h.peak = 0.004f * std::max(0.0f, normalOf(seed, 304));
+  return h;
+}
+
+float Hairline::at(Vector3 p) const {
+  const float front = ease(0.045f, 0.085f, p.z), x = std::fabs(p.x);
   return front * (high + temples * ease(0.022f, 0.050f, x) - peak * (1.0f - ease(0.0f, 0.016f, x)));
 }
 
@@ -316,6 +319,7 @@ void addHair(const Shape& s, const Appearance& look, uint32_t seed, int age, int
   const Net& net = netFor(s.asset, tilt);
   const int stride = level == 0 ? 1 : level == 1 ? 2 : 4, rows = level == 0 ? 17 : level == 1 ? 9 : 5;
   const bool faded = fadedSides(seed, look.hair), longHair = look.hair == HairStyle::Long;
+  const Hairline hairline = hairlineOf(seed, age);
 
   // where the hair ends, down each column: at the hairline of his own, and
   // past it where it falls over the forehead or the ears
@@ -326,10 +330,10 @@ void addHair(const Shape& s, const Appearance& look, uint32_t seed, int age, int
       const Node& n = net.at(c, k);
       if (n.tri < 0) break;
       const uint16_t* v = &s.asset.index[static_cast<size_t>(n.tri)];
-      const float in = n.scalp - hairlineShift(seed, age, s.asset.pos[v[0]]);
+      const float in = n.scalp - hairline.at(s.asset.pos[v[0]]);
       if (in <= 0.0f) {
         const Node& m = net.at(c, k - 1);
-        const float before = std::max(1e-4f, m.scalp - hairlineShift(seed, age, s.asset.pos[s.asset.index[static_cast<size_t>(m.tri)]]));
+        const float before = std::max(1e-4f, m.scalp - hairline.at(s.asset.pos[s.asset.index[static_cast<size_t>(m.tri)]]));
         at = static_cast<float>(k - 1) + before / (before - in);
         break;
       }

@@ -349,17 +349,6 @@ Texture2D textureFromImage(Image& img, bool mipmaps, bool repeat, bool anisotrop
   return t;
 }
 
-uint32_t hash32(uint32_t x) {
-  x ^= x >> 16;
-  x *= 0x7feb352dU;
-  x ^= x >> 15;
-  x *= 0x846ca68bU;
-  x ^= x >> 16;
-  return x;
-}
-
-float hash01(uint32_t x) { return static_cast<float>(hash32(x) & 0xFFFFFF) / static_cast<float>(0xFFFFFF); }
-
 Image noiseImage(int size, uint32_t seed, int baseCells, int octaves) {
   Image img = GenImageColor(size, size, BLACK);
   auto* px = static_cast<Color*>(img.data);

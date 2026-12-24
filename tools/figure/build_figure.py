@@ -941,13 +941,33 @@ class Piece:
 
 def over_the_hips(W, P, arm):
     """the lower edge of a shirt goes to the bones that slide over the thighs
-    and the seat; at the sides it stays with the body"""
+    and the seat; at the sides, and in front between the thighs, it stays with
+    the body"""
     low = 0.9 * (1 - sstep(0.96, 1.08, P[:, 1])) * (arm < 0.3)
     front, back, left = low * sstep(0.02, 0.09, P[:, 2]), low * sstep(0.0, 0.06, -P[:, 2]), sstep(-0.05, 0.05, P[:, 0])
+    front = front * sstep(0.005, 0.065, np.abs(P[:, 0]))
     W = W * (1 - front - back)[:, None]
     for bone, k in (('lap', front), ('seat', back)):
         W[:, BI[bone + 'L']] += k * left
         W[:, BI[bone + 'R']] += k * (1 - left)
+    return W
+
+
+def between_the_legs(W, P):
+    """where the legs of the shorts meet the cloth is held by the pelvis and by
+    both thighs, and goes over to its own thigh a hand's breadth down it"""
+    pelvis, spine = [BI['pelvis']], [BI['spine']]
+    low = (1 - sstep(0.88, 0.95, P[:, 1]))[:, None]
+    W = W.copy()  # (the bent back does not pull at the seat)
+    W[:, pelvis] += W[:, spine] * low
+    W[:, spine] *= 1 - low
+    seam = P[(np.abs(P[:, 0]) < 1e-4) & (P[:, 1] < 0.87) & (P[:, 2] > -0.04)]
+    d = np.sqrt(((P[:, None] - seam[None]) ** 2).sum(2).min(1))
+    k, left = 1 - sstep(0.0, 0.075, d), sstep(-0.012, 0.012, P[:, 0])
+    W *= (1 - k)[:, None]
+    W[:, BI['pelvis']] += 0.60 * k
+    W[:, BI['thighL']] += 0.40 * k * left
+    W[:, BI['thighR']] += 0.40 * k * (1 - left)
     return W
 
 
@@ -962,6 +982,8 @@ def cloth_piece(kit, name, slot, V0):
     if name in ('shirt', 'top'):  # round the armholes cloth gives over a wider stretch than skin
         W += (smooth(W, p.nb, 10, 0.5) - W) * (1 - sstep(0.035, 0.075, np.abs(kit.seam(Q0))))[:, None]
         W = over_the_hips(W, B0, p.at(kit.arm))
+    elif name != 'socks':
+        W = between_the_legs(W, Q0)
     arm, T, extra = p.at(kit.arm), [p.T], []  # extra: (loop, kind)
     first, source = n, [np.arange(n)]
     for l in p.loops:
@@ -1289,7 +1311,7 @@ def legs_piece(kit, O):
     knee does not come through them"""
     p, f = kit.parts['legs'], kit.f
     t = f.along(p.at(O), 'shin', 'shin')
-    W, k, under = p.at(f.W), sstep(-0.06, 0.03, t)[:, None], 0.007 * sstep(0.104, 0.126, t)[:, None]
+    W, k, under = p.at(f.W), sstep(-0.06, 0.03, t)[:, None], 0.007 * sstep(0.086, 0.118, t)[:, None]
     return Piece('legs', p.T, lambda V: p.at(V) - normals(p.at(V), p.T) * under, W + (p.at(kit.W) - W) * k, LEG)
 
 
@@ -1371,7 +1393,7 @@ def assemble(human):
     for name in ('shirt', 'top', 'shorts', 'trousers', 'socks'):
         p = pieces[name]
         P = p.points(O)[:p.cloth]
-        trim = 1 - np.clip(edge_distance(p, P) / 0.06, 0, 1)
+        trim = 1 - np.clip(edge_distance(p, P) / 0.30, 0, 1)  # (far enough in for the wide triangles of the farther levels)
         if name in ('shirt', 'top'):
             p.uv[:p.cloth], p.aux[:p.cloth] = shirt_coordinates(kit, p, O)
             p.color[:p.cloth, 2] = np.clip(0.5 + kit.armhole(P) / 0.16, 0, 1)
@@ -1561,9 +1583,12 @@ def posed(table, local, curl):
     for s in 'LR':
         for h, a, b in (('shHalf', 'spine', 'up' + s), ('elHalf', 'up' + s, 'fore' + s), ('knHalf', 'thigh' + s, 'shin' + s)):
             D = M[a][0].T @ M[b][0]
-            t = np.arccos(np.clip((np.trace(D) - 1) / 2, -1, 1))
-            H = M[a][0] @ rotv((D[2, 1] - D[1, 2], D[0, 2] - D[2, 0], D[1, 0] - D[0, 1]), t / 2) if t > 1e-5 else M[a][0]
-            M[h + s] = (H, M[b][0] @ pivot[h + s] + M[b][1] - H @ pivot[h + s])
+            t, part, lift = np.arccos(np.clip((np.trace(D) - 1) / 2, -1, 1)), 0.5, 0.0
+            if h == 'shHalf':  # (the shoulder comes up as the arm is raised over it)
+                u = sstep(50, 160, np.degrees(np.arccos(np.clip((G['spine'].T @ G[b])[1, 1], -1, 1))))
+                part, lift = 0.5 - 0.38 * u, 0.12 * u
+            H = M[a][0] @ rotv((D[2, 1] - D[1, 2], D[0, 2] - D[2, 0], D[1, 0] - D[0, 1]), t * part) if t > 1e-5 else M[a][0]
+            M[h + s] = (H, M[b][0] @ pivot[h + s] + M[b][1] + G['spine'] @ [0, lift, 0] - H @ pivot[h + s])
     # the lower edge of the shirt (hemMesh)
     leg = {s: G['pelvis'].T @ G['thigh' + s] @ [0, -1.0, 0] for s in 'LR'}
     ride = 0.045 * sstep(0, 0.8, min(np.arctan2(d[2], -d[1]) for d in leg.values()))
@@ -1589,7 +1614,7 @@ FALLS = dict(spine=((-0.45, -0.55, -0.45), (1.0, 0.55, 0.45)), head=((-0.75, -1.
              shin=((0.0, -0.35, -0.1), (2.5, 0.35, 0.1)), foot=((-0.75, -0.3, -0.4), (0.95, 0.3, 0.4)))
 
 
-def touching(table, parts, P, B, w, shifts, poses=6000, ways=300, near=0.001):
+def touching(table, parts, P, B, w, shifts, poses=18000, ways=300, near=0.001):
     """the points that can touch the ground: enough of them that in every
     direction of every one of many poses of many bodies one is no further than
     `near` (m) from the outermost point of the body. A third of the poses such
