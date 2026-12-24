@@ -3,6 +3,7 @@
 // the body. Everything here runs on the CPU (PlayerModel::computePose), no
 // window needed.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -404,6 +405,97 @@ TEST_CASE("animação: cada jogador corre do seu jeito — braços, cotovelos e 
     CHECK(r.worstIk < 0.03f);
     CHECK(r.lowestSole > -0.005f);
   }
+}
+
+TEST_CASE("animação: correndo com o corpo virado para a bola — os joelhos vão à frente, sem saltos, e o quadril segue a corrida") {
+  // Most of the running of a match is done turned some 15 to 30 degrees off
+  // the way he goes, to the ball. The heel then comes up outside the hip, and
+  // the knee must go on past it, ahead of the leg: it was thrown out to the
+  // side, back and forward again within three pictures (up to 0.8 m).
+  struct Case {
+    std::string name;
+    float speed;
+    std::function<float(float t)> off;  // the way he goes against his facing (rad)
+  };
+  std::vector<Case> cases;
+  char label[64];
+  for (float v : {3.5f, 5.0f, 6.5f, 8.0f})
+    for (float off : {-0.75f, -0.5f, -0.35f, -0.2f, 0.0f, 0.2f, 0.35f, 0.5f, 0.75f}) {
+      if (std::fabs(off) > (v < 5.5f ? 1.0f : v < 7.0f ? 0.55f : 0.4f)) continue;  // (as Match lets him: maxFacingOffset)
+      std::snprintf(label, sizeof label, "%.1f m/s, %+.0f graus", v, off * RAD2DEG);
+      cases.push_back({label, v, [off](float) { return off; }});
+    }
+  // the ball going across in front of him, from one side to the other
+  cases.push_back({"5.0 m/s, de um lado ao outro", 5.0f, [](float t) { return 0.7f * std::sin(1.6f * t); }});
+  cases.push_back({"7.0 m/s, de um lado ao outro", 7.0f, [](float t) { return 0.45f * std::sin(1.6f * t); }});
+  // going back watching the play
+  cases.push_back({"2.5 m/s, para trás de lado", 2.5f, [](float) { return 2.5f; }});
+  float worst = 0.0f, straightOn = 0.0f;
+  for (const Case& c : cases) {
+    float jolt = 0.0f, knee = 1.0f, twist = 0.0f, slip = 0.0f;
+    int n = 0;
+    for (float turnedTo : {0.0f, 0.12f}) {  // running straight on, and in a curve
+      FigureStyle st;
+      st.seed = 7;
+      match::Body b;
+      AnimState s;
+      Pose pose;
+      std::array<Vector3, 4> last{}, last2{};
+      std::array<Vector2, 2> at{};
+      std::array<Vector3, 2> toes{};
+      std::array<bool, 2> down{};
+      float way = 0.4f;
+      for (int f = 0; f < 60 * 6; ++f) {
+        const float t = f * kDt;
+        way += turnedTo * kDt * 5.0f;
+        const float facing = way - c.off(t);
+        b.turn = f ? std::remainder(facing - b.facing, 2.0f * PI) / kDt : 0.0f;
+        b.facing = facing;
+        b.vel = {c.speed * std::cos(way), c.speed * std::sin(way)};
+        b.pos = {b.pos.x + b.vel.x * kDt, b.pos.y + b.vel.y * kDt};
+        PlayerModel::computePose(b, st, t, kDt, s, pose);
+        auto joint = [&](int bone, Vector3 v) { return Vector3Transform(Vector3Transform(v, pose.skin[static_cast<size_t>(bone)]), pose.model); };
+        const std::array<Vector3, 4> now{joint(kShinL, {0.10f, 0.52f, 0.0f}), joint(kShinR, {-0.10f, 0.52f, 0.0f}), ankleOf(pose, 0), ankleOf(pose, 1)};
+        const std::array<Vector3, 2> hip{joint(kPelvis, {0.095f, 0.94f, 0.0f}), joint(kPelvis, {-0.095f, 0.94f, 0.0f})};
+        // the way the hips face
+        const Vector3 front = Vector3Subtract(joint(kPelvis, {0.0f, 0.97f, 0.2f}), joint(kPelvis, {0.0f, 0.97f, 0.0f}));
+        if (t >= 1.0f) {
+          for (size_t k = 0; k < now.size(); ++k)
+            jolt = std::max(jolt, Vector3Length(Vector3Add(Vector3Subtract(now[k], Vector3Scale(last[k], 2.0f)), last2[k])));
+          for (size_t k = 0; k < 2; ++k) {
+            // a bent knee is ahead of the line from the hip to the ankle
+            const Vector3 leg = Vector3Subtract(now[k + 2], hip[k]), to = Vector3Subtract(now[k], hip[k]);
+            const Vector3 off = Vector3Subtract(to, Vector3Scale(leg, Vector3DotProduct(to, leg) / std::max(1e-4f, Vector3LengthSqr(leg))));
+            if (Vector3Length(off) > 0.12f) knee = std::min(knee, Vector3DotProduct(Vector3Normalize(off), Vector3Normalize(front)));
+            const gait::Foot& ft = s.gait.feet[k];
+            const Vector3 toe = toeOf(pose, static_cast<int>(k));
+            if (ft.planted && down[k] && ft.at.x == at[k].x && ft.at.y == at[k].y && toe.y < 0.01f)
+              slip = std::max(slip, std::hypot(toe.x - toes[k].x, toe.z - toes[k].z) / kDt);
+          }
+          const float hips = std::remainder(way - std::atan2(front.z, front.x), PI);  // (backwards: along the way he goes all the same)
+          twist += std::fabs(hips);
+          ++n;
+        }
+        for (size_t k = 0; k < 2; ++k) {
+          down[k] = s.gait.feet[k].planted;
+          at[k] = s.gait.feet[k].at;
+          toes[k] = toeOf(pose, static_cast<int>(k));
+        }
+        last2 = last;
+        last = now;
+      }
+    }
+    twist /= static_cast<float>(std::max(1, n));
+    std::printf("    %-30s maior tranco de joelho ou pé %.3f m; joelho à frente %.2f; quadril a %.0f° da corrida; pé apoiado %.2f m/s\n", c.name.c_str(),
+                jolt, knee, twist * RAD2DEG, slip);
+    if (c.name.find("+0 graus") != std::string::npos || c.name.find("-0 graus") != std::string::npos) straightOn = std::max(straightOn, jolt);
+    worst = std::max(worst, jolt);
+    CHECK(knee > 0.35f);
+    CHECK(twist < 0.26f);
+    CHECK(slip < 0.2f);
+  }
+  std::printf("    maior tranco: %.3f m correndo reto, %.3f m em todas\n", straightOn, worst);
+  CHECK(worst < 0.12f);
 }
 
 TEST_CASE("animação: passos laterais não cruzam as pernas; parado não dá passos; teletransporte recomeça em pé") {

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,6 +32,7 @@ inline bool shape(rsf::render::FigureStyle& st, const rsf::Appearance& look, int
   if (!rsf::render::figure::buildMold(st.body, look, st.outfit, st.seed, body->mold, levels)) return false;
   st.len.waist = body->mold.waist, st.len.chest = body->mold.chest, st.len.lap = body->mold.lap, st.len.seat = body->mold.seat;
   st.len.lips = body->mold.lips, st.len.headTop = body->mold.headTop, st.len.headBack = body->mold.headBack;
+  st.len.backHigh = body->mold.backHigh, st.len.backLow = body->mold.backLow;
   st.mesh = std::move(body);
   return true;
 }
@@ -42,6 +44,59 @@ inline rsf::render::FigureStyle person(const Who& who = {}, int levels = 1) {
   shape(st, look, levels);
   return st;
 }
+
+// A part of a body as a pose has it (world): how far something is from the
+// very surface, negative behind it.
+class Surface {
+ public:
+  struct Triangle {
+    std::array<Vector3, 3> at{};
+    std::array<bool, 3> open{};  // from each corner to the next: nothing beyond that side
+    Vector3 out{}, middle{};
+    float reach = 0.0f;
+  };
+  void add(Triangle t) {
+    t.out = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(t.at[1], t.at[0]), Vector3Subtract(t.at[2], t.at[0])));
+    t.middle = Vector3Scale(Vector3Add(t.at[0], Vector3Add(t.at[1], t.at[2])), 1.0f / 3.0f);
+    for (const Vector3& p : t.at) t.reach = std::max(t.reach, Vector3Distance(p, t.middle));
+    all_.push_back(t);
+  }
+  bool empty() const { return all_.empty(); }
+  float distance(Vector3 p) const {
+    float best = 1e9f, side = 1.0f;
+    for (const Triangle& t : all_) {
+      if (Vector3Distance(p, t.middle) - t.reach > best + 1e-5f) continue;
+      bool edge = false;
+      const Vector3 d = Vector3Subtract(p, nearest(t, p, edge));
+      const float l = Vector3Length(d), up = Vector3DotProduct(d, t.out);
+      // (at a corner, or a side, two of them share: the one that faces it more;
+      // past the end of the surface it is not behind it)
+      const float s = edge ? 1.0f : up;
+      if (l < best - 1e-6f) best = l, side = s;
+      else if (l < best + 1e-6f && std::fabs(s) > std::fabs(side)) best = std::min(best, l), side = s;
+    }
+    return side < 0.0f ? -best : best;
+  }
+
+ private:
+  static Vector3 nearest(const Triangle& t, Vector3 p, bool& edge) {
+    const Vector3 a = t.at[0], b = t.at[1], c = t.at[2];
+    const Vector3 ab = Vector3Subtract(b, a), ac = Vector3Subtract(c, a), ap = Vector3Subtract(p, a), bp = Vector3Subtract(p, b), cp = Vector3Subtract(p, c);
+    const float d1 = Vector3DotProduct(ab, ap), d2 = Vector3DotProduct(ac, ap), d3 = Vector3DotProduct(ab, bp), d4 = Vector3DotProduct(ac, bp);
+    const float d5 = Vector3DotProduct(ab, cp), d6 = Vector3DotProduct(ac, cp);
+    const float va = d3 * d6 - d5 * d4, vb = d5 * d2 - d1 * d6, vc = d1 * d4 - d3 * d2;
+    if (d1 <= 0.0f && d2 <= 0.0f) return edge = t.open[0] || t.open[2], a;
+    if (d3 >= 0.0f && d4 <= d3) return edge = t.open[0] || t.open[1], b;
+    if (d6 >= 0.0f && d5 <= d6) return edge = t.open[1] || t.open[2], c;
+    if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) return edge = t.open[0], Vector3Add(a, Vector3Scale(ab, d1 / (d1 - d3)));
+    if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) return edge = t.open[2], Vector3Add(a, Vector3Scale(ac, d2 / (d2 - d6)));
+    if (va <= 0.0f && d4 - d3 >= 0.0f && d5 - d6 >= 0.0f)
+      return edge = t.open[1], Vector3Add(b, Vector3Scale(Vector3Subtract(c, b), (d4 - d3) / (d4 - d3 + d5 - d6)));
+    const float k = 1.0f / (va + vb + vc);
+    return Vector3Add(a, Vector3Add(Vector3Scale(ab, vb * k), Vector3Scale(ac, vc * k)));
+  }
+  std::vector<Triangle> all_;
+};
 
 // The points of his body and of his clothes at the closest level, with the
 // bones that hold each.
@@ -91,6 +146,34 @@ class BodyPoints {
     for (const std::array<size_t, 3>& t : triangles_)
       if (points_[t[0]].slot == slot) of.push_back(t);
     return of;
+  }
+  // The surface of the points `which` says (by their number), as a pose has it.
+  template <class Which>
+  Surface surface(const rsf::render::Pose& pose, Which takes) const {
+    // (a point drawn twice, along a seam of the picture, is one place)
+    std::map<std::array<long, 4>, size_t> place;
+    std::vector<size_t> where(points_.size(), 0);
+    std::vector<Vector3> now(points_.size());
+    for (size_t i = 0; i < points_.size(); ++i) {
+      if (!takes(i)) continue;
+      const Vector3 p = points_[i].at;
+      where[i] = place.try_emplace({std::lround(p.x * 2e4f), std::lround(p.y * 2e4f), std::lround(p.z * 2e4f), points_[i].slot}, place.size()).first->second;
+      now[i] = at(pose, i);
+    }
+    std::map<std::pair<size_t, size_t>, int> sides;
+    std::vector<const std::array<size_t, 3>*> taken;
+    for (const std::array<size_t, 3>& t : triangles_) {
+      if (!takes(t[0]) || !takes(t[1]) || !takes(t[2])) continue;
+      taken.push_back(&t);
+      for (size_t k = 0; k < 3; ++k) ++sides[std::minmax(where[t[k]], where[t[(k + 1) % 3]])];
+    }
+    Surface s;
+    for (const std::array<size_t, 3>* t : taken) {
+      Surface::Triangle q;
+      for (size_t k = 0; k < 3; ++k) q.at[k] = now[(*t)[k]], q.open[k] = sides[std::minmax(where[(*t)[k]], where[(*t)[(k + 1) % 3]])] < 2;
+      s.add(q);
+    }
+    return s;
   }
   // How far `p` (world) is from the nearest point of the body that `take`s
   // part (by its material slot), negative inside the body: behind the skin

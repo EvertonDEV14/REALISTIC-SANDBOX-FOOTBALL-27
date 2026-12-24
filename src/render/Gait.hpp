@@ -33,11 +33,20 @@ struct Foot {
   Vector2 at{0.0f, 0.0f};      // ground point (world XZ)
   float yaw = 0.0f;            // heading of the foot (world)
   Vector3 liftAnkle{};         // ankle when it left the ground (world)
+  Vector3 liftHip{};           // the hip of its leg then
   float liftYaw = 0.0f;
   float liftPitch = 0.0f;
   float liftPhase = 0.0f;      // its phase in the stride when it left
+  // how much the leg swings from the hip, against the foot going across the
+  // ground (0..1; < 0: it has just left)
+  float swings = -1.0f;
   Vector3 ankleNow{};          // ankle this frame (world)
   float pitchNow = 0.0f;
+  // Standing: on its way to its place by a short step (0..1; 0: it stands)
+  // of this length, from here (world).
+  float shift = 0.0f, shiftFar = 0.0f;
+  Vector2 shiftFrom{0.0f, 0.0f};
+  float shiftYaw = 0.0f;
   // the landing spot, fixed once the foot is over it and only comes down
   bool landFixed = false;
   bool landSet = false;  // `landAt` chosen since it lifted
@@ -46,7 +55,7 @@ struct Foot {
 
 struct State {
   bool init = false;
-  bool stepping = false;       // walking/running/turning (else standing: the feet follow the body)
+  bool stepping = false;       // walking/running/turning (else standing)
   float phase = 0.0f;          // strides; the left foot lands at whole numbers, the right one half a stride later
   std::array<Foot, 2> feet{};  // 0 left, 1 right
   Vector2 lastPos{0.0f, 0.0f};
@@ -55,6 +64,7 @@ struct State {
   Vector2 way{0.0f, 0.0f};     // the way he was last going (a unit vector; stepping)
   float back = 0.0f;           // how much of it backwards (0..1) ...
   float along = 1.0f;          // ... and along the feet, not across them (0..1), as the feet roll to it
+  float hips = 0.0f;           // Options::hips of the last frame
 };
 
 // What changes the stance of a figure (from its role and what it does).
@@ -67,9 +77,15 @@ struct Options {
   // him when he brakes, outside when he turns, in line with the lean of the
   // body; and they land where he will be, going faster or slower by then.
   Vector2 accel{0.0f, 0.0f};
-  // How far the pelvis sinks over the foot that takes the weight (figure
-  // metres): more for a heavy body.
-  float sink = 0.03f;
+  // How far the pelvis sinks over the foot that takes the weight running,
+  // against what the flight before it asks for: more for a heavy body.
+  float sink = 1.0f;
+  // How far the hips are turned from the facing towards the way he goes
+  // (rad, + to his left): the legs go, and the feet land and point, by them.
+  float hips = 0.0f;
+  // The lean of the body to the side (rad, + to his left): into a turn the
+  // hip outside it is the higher one, and that leg has less to spare.
+  float roll = 0.0f;
 };
 
 // The legs this frame.
@@ -80,10 +96,13 @@ struct Plan {
   std::array<bool, 2> planted{};
   std::array<float, 2> stance{};   // 0..1 through the time on the ground (planted feet)
   std::array<float, 2> swing{};    // 0..1 through the swing (feet in the air; 1 for a foot that is down)
-  // how firmly the pitch and heading of each foot are kept: 1 near the
-  // ground, less in the middle of the swing, where the foot just follows
-  // the shin
+  // how firmly the pitch of each foot is kept: 1 near the ground, less in the
+  // middle of the swing, where the foot just follows the shin
   std::array<float, 2> hold{};
+  // how much the leg stands over its foot, the knee over the toes, pointing
+  // where they do: 1 on the ground; in the swing it lets go little by little
+  // (0: the leg hangs from the hip)
+  std::array<float, 2> stands{1.0f, 1.0f};
   // lowest the sole of a swinging foot may come to the ground (figure
   // metres; < 0 for a planted foot)
   std::array<float, 2> clear{};

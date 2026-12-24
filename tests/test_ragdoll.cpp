@@ -59,6 +59,23 @@ rd::Start standing(Matrix turn = MatrixIdentity()) {
   return st;
 }
 
+// The rest skeleton with some of its joints turned (rad about x, y and z).
+rd::Start posed(std::initializer_list<std::pair<int, Vector3>> joints) {
+  static constexpr int kOn[rd::kParts] = {-1,      kPelvis, kSpine,  kSpine, kUpperArmL, kSpine, kUpperArmR,
+                                          kPelvis, kThighL, kShinL, kPelvis, kThighR,    kShinR};
+  rd::Start st;
+  for (int i = 0; i < rd::kParts; ++i) {
+    const int on = kOn[i];
+    Vector3 j = restJoint(i), r{};
+    if (on >= 0) j = Vector3Subtract(j, restJoint(on));
+    for (const auto& [bone, turn] : joints)
+      if (bone == i) r = turn;
+    const Matrix own = MatrixMultiply(MatrixRotateXYZ(r), MatrixTranslate(j.x, j.y, j.z));
+    st.bones[static_cast<size_t>(i)] = on < 0 ? own : MatrixMultiply(own, st.bones[static_cast<size_t>(on)]);
+  }
+  return st;
+}
+
 bool finite(const Matrix& m) {
   float16 f = MatrixToFloatV(m);
   for (float v : f.v)
@@ -93,6 +110,7 @@ struct FallRun {
   float restAt = -1.0f;  // when the body came to rest (s; < 0 never)
   float landed = -1.0f;
   float pelvisY = 0.0f, headY = 0.0f;  // over the grass at the end
+  float thrownUp = 0.0f;  // fastest the hips, the waist or the neck went up once he was down (figure units / s)
 };
 
 FallRun runFall(const rd::Start& st, float seconds, const std::vector<rd::Obstacle>& people = {}) {
@@ -103,12 +121,18 @@ FallRun runFall(const rd::Start& st, float seconds, const std::vector<rd::Obstac
   FallRun r;
   r.com0 = rd::centreOfMass(s);
   std::array<Matrix, rd::kParts> w;
+  std::array<float, 3> was{};
   const int frames = static_cast<int>(std::lround(seconds / kFrame));
   for (int f = 1; f <= frames; ++f) {
     const float t = static_cast<float>(f) * kFrame;
     rd::advance(s, t);
     rd::bones(s, t, w);
     for (const Matrix& m : w) r.finite = r.finite && finite(m);
+    static_assert(kPelvis == 0 && kSpine == 1 && kHead == 2);
+    for (size_t i = 0; i < was.size(); ++i) {
+      if (f > 1 && s.landed >= 0.0f) r.thrownUp = std::max(r.thrownUp, (w[i].m13 - was[i]) / kFrame);
+      was[i] = w[i].m13;
+    }
     eachSphere(s, w, [&](int, Vector3 c, float rad) {
       for (int o = 0; o < s.obstacleCount; ++o) {
         const rd::Obstacle& ob = s.obstacles[static_cast<size_t>(o)];
@@ -172,6 +196,50 @@ TEST_CASE("ragdoll: a queda começa exatamente na pose em que o corpo estava (os
   CHECK(worst < 2e-4f);
 }
 
+// The run of the match crosses the legs closer than flesh allows, and bends a
+// joint past what the body of the fall has: that is no contact, and throws
+// nobody. (Nothing touches these bodies: whatever moves, the pose moved.)
+TEST_CASE("ragdoll: pernas cruzadas e juntas no fim do curso na hora do contato voltam aos poucos, sem lançar ninguém") {
+  struct Case {
+    const char* name;
+    rd::Start start;
+  };
+  const Case cases[] = {
+      {"de pé", posed({})},
+      {"coxas uma na outra", posed({{kThighL, {-0.1f, 0.0f, -0.24f}}, {kThighR, {0.1f, 0.0f, 0.24f}}})},
+      {"pernas cruzadas, joelho dobrado", posed({{kThighL, {-0.5f, 0.0f, -0.3f}}, {kShinL, {0.9f, 0.0f, 0.0f}}, {kThighR, {-0.3f, 0.0f, 0.25f}}, {kShinR, {0.5f, 0.0f, 0.0f}}})},
+      {"coxa atrás do curso", posed({{kThighL, {0.80f, 0.0f, 0.0f}}, {kShinL, {0.6f, 0.0f, 0.0f}}})},
+      {"coxa no peito", posed({{kThighR, {-2.4f, 0.8f, 0.0f}}, {kShinR, {2.0f, 0.0f, 0.0f}}})},
+      {"cabeça virada para trás", posed({{kHead, {0.0f, 1.5f, 0.0f}}})},
+  };
+  float upright = 0.0f;
+  for (const Case& c : cases) {
+    rd::Start st = c.start;
+    st.vel = {3.8f, 0.0f, 0.0f};
+    st.push = {0.0f, 0.0f, 0.0f};
+    rd::State s;
+    rd::begin(s, st);
+    std::array<Matrix, rd::kParts> w, was = st.bones;
+    float fastest = 0.0f, later = 0.0f;
+    int bone = 0;
+    for (int f = 1; f <= 18; ++f) {
+      const float t = static_cast<float>(f) * kFrame;
+      rd::advance(s, t);
+      rd::bones(s, t, w);
+      for (size_t i = 0; i < w.size(); ++i) {
+        const Vector3 v = Vector3Scale(Vector3Subtract({w[i].m12, w[i].m13, w[i].m14}, {was[i].m12, was[i].m13, was[i].m14}), 1.0f / kFrame);
+        const float gone = Vector3Length(Vector3Subtract(v, st.vel));
+        if (f <= 3 && gone > fastest) fastest = gone, bone = static_cast<int>(i);
+        if (f > 3) later = std::max(later, gone);
+      }
+      was = w;
+    }
+    if (upright == 0.0f) upright = fastest;
+    std::printf("    %s: nos três primeiros quadros nada anda a mais de %.2f m/s (osso %d); depois, %.2f m/s\n", c.name, fastest, bone, later);
+    CHECK(fastest < upright + 2.0f);
+  }
+}
+
 TEST_CASE("ragdoll: derrubado correndo cai de bruços à frente; empurrado no peito, de costas; de lado, para o lado") {
   {
     rd::Start st = standing();
@@ -209,7 +277,7 @@ TEST_CASE("ragdoll: derrubado correndo cai de bruços à frente; empurrado no pe
 TEST_CASE("ragdoll: em quedas de todo tipo nada entra no gramado, as juntas ficam no limite humano e o corpo para deitado") {
   Lcg g{0x5eed};
   int cases = 0, finiteCases = 0, rested = 0, lying = 0;
-  float deepest = 0.0f, worstJoint = 0.0f, latest = 0.0f, highest = 0.0f;
+  float deepest = 0.0f, worstJoint = 0.0f, latest = 0.0f, highest = 0.0f, thrown = 0.0f;
   for (int c = 0; c < 160; ++c) {
     rd::Start st = standing(MatrixRotateY(g.in(-3.1f, 3.1f)));
     const float hs = g.in(0.92f, 1.08f);
@@ -228,6 +296,7 @@ TEST_CASE("ragdoll: em quedas de todo tipo nada entra no gramado, as juntas fica
     finiteCases += r.finite ? 1 : 0;
     deepest = std::max(deepest, r.deepest);
     worstJoint = std::max(worstJoint, r.worstJoint);
+    thrown = std::max(thrown, r.thrownUp * hs);
     if (r.restAt > 0.0f) {
       ++rested;
       latest = std::max(latest, r.restAt);
@@ -240,8 +309,8 @@ TEST_CASE("ragdoll: em quedas de todo tipo nada entra no gramado, as juntas fica
                   st.pushHeight, r.pelvisY, r.headY, r.restAt);
   }
   std::printf("    %d quedas: %d com valores finitos, %d paradas (a última em %.2f s), %d deitadas (cabeça até %.2f); "
-              "no gramado até %.4f, junta além do limite até %.3f rad\n",
-              cases, finiteCases, rested, latest, lying, highest, deepest, worstJoint);
+              "no gramado até %.4f, junta além do limite até %.3f rad; depois de tocar o chão o tronco sobe a no máximo %.2f m/s\n",
+              cases, finiteCases, rested, latest, lying, highest, deepest, worstJoint, thrown);
   CHECK_EQ(finiteCases, cases);
   CHECK(deepest < 0.006f);
   // (at a hard landing a limb caught between the trunk and the grass can be
@@ -251,6 +320,9 @@ TEST_CASE("ragdoll: em quedas de todo tipo nada entra no gramado, as juntas fica
   CHECK_EQ(rested, cases);
   CHECK(latest < 4.0f);
   CHECK_EQ(lying, cases);
+  // (flesh does not bounce: one end of him may swing up as the other comes
+  // down, but the grass does not throw him back)
+  CHECK(thrown < 3.5f);
 }
 
 TEST_CASE("ragdoll: a mesma queda dá os mesmos ossos em qualquer ritmo de quadros, e voltar no tempo a recomeça") {
@@ -315,7 +387,7 @@ TEST_CASE("ragdoll: quem cai não atravessa um jogador de pé ao lado") {
     worst = std::max(worst, r.intoPeople);
     CHECK(r.finite);
   }
-  CHECK(worst < 0.02f);
+  CHECK(worst < 0.005f);
 }
 
 // People around him wherever they may be — against him as he goes down,
@@ -549,6 +621,31 @@ std::array<Vector3, kBoneCount> joints(const Pose& p) {
   return j;
 }
 
+// How much the move of a joint changed from one frame to the next, at most
+// (m). In the air it is a pop of the pose; of a limb coming down on the grass
+// it is the grass that stops it (`landing`: a foot at the end of a leg
+// swinging down comes at up to 9 m/s, 0.15 m a frame).
+struct Jolts {
+  static constexpr float kAir = 0.12f, kLanding = 0.19f;  // what is allowed of each
+  float air = 0.0f, landing = 0.0f;
+  int airBone = -1;
+  const char* airWhen = "";
+  std::array<Vector3, kBoneCount> last{}, last2{};
+  int frames = 0;
+
+  void feel(const std::array<Vector3, kBoneCount>& j, bool count, const char* when) {
+    for (size_t k = 0; k < j.size() && count && frames >= 2; ++k) {
+      const float d = Vector3Length(Vector3Add(Vector3Subtract(j[k], Vector3Scale(last[k], 2.0f)), last2[k]));
+      const bool lands = std::min(j[k].y, last[k].y) < 0.22f && last[k].y < last2[k].y - 0.01f;
+      if (lands) landing = std::max(landing, d);
+      else if (d > air) air = d, airBone = static_cast<int>(k), airWhen = when;
+    }
+    last2 = last;
+    last = j;
+    ++frames;
+  }
+};
+
 // Where the fall began, as the renderer works it out (fall::distance).
 Vector2 fallAnchor(const match::Body& b) {
   const float sp = Vector2Length(b.fallVel);
@@ -561,8 +658,7 @@ struct KnockRun {
   bool knocked = false, fromRag = false, onBack = false, stood = false;
   int fallFrames = 0, upFrames = 0;
   float lowest = 1.0f, maxLift = 0.0f;
-  float jump = 0.0f;         // most a joint's move changed from a frame to the next (m): a pop
-  const char* jumpWhen = "";
+  Jolts jolts;
   float anchorStep = 0.0f;   // most where the fall began moved in a frame (m)
   float lieGap = 0.0f;       // lying, how far the pelvis is from where the match has him (m)
   float headUp = 0.0f;       // up again: the head over the grass (m)
@@ -576,8 +672,6 @@ KnockRun watchFall(match::Match& m, int vic) {
   Pose pose;
   KnockRun r;
   const rsftest::BodyPoints pts(st);
-  std::array<Vector3, kBoneCount> last{}, last2{};
-  int have = 0;
   Act lastAct = Act::None;
   Vector2 lastFrom{};
   bool haveFrom = false;
@@ -609,10 +703,10 @@ KnockRun watchFall(match::Match& m, int vic) {
     if (std::getenv("RAG_TRACE") && r.knocked) {
       float jm = 0.0f;
       int jb = -1;
-      if (have >= 2)
+      if (r.jolts.frames >= 2)
         for (int i = 0; i < kBoneCount; ++i) {
           const size_t k = static_cast<size_t>(i);
-          float d = Vector3Length(Vector3Add(Vector3Subtract(j[k], Vector3Scale(last[k], 2.0f)), last2[k]));
+          float d = Vector3Length(Vector3Add(Vector3Subtract(j[k], Vector3Scale(r.jolts.last[k], 2.0f)), r.jolts.last2[k]));
           if (d > jm) jm = d, jb = i;
         }
       Vector2 from = fallAnchor(b);
@@ -622,30 +716,19 @@ KnockRun watchFall(match::Match& m, int vic) {
                   f, static_cast<int>(b.act), b.actTime, knocked ? 1 : 0, pose.groundLift, lowBone, pts.lowest(pose), jm, jb, b.pos.x, b.pos.y,
                   b.vel.x, b.vel.y, from.x, from.y, j[kPelvis].x, j[kPelvis].y, j[kPelvis].z);
     }
-    if (r.knocked && (knocked || b.act == Act::GetUp || (upEnd > 0.0f && t < upEnd + 0.5f))) {
+    const bool after = r.knocked && (knocked || b.act == Act::GetUp || (upEnd > 0.0f && t < upEnd + 0.5f));
+    if (after) {
       r.lowest = std::min(r.lowest, pts.lowest(pose));
       r.maxLift = std::max(r.maxLift, pose.groundLift);
-      // (pops: through the fall, the get-up and the fade into the gait that
-      // follows; the gait's own steps are tested with it)
-      if (have >= 2 && (knocked || b.act == Act::GetUp || t < upEnd + 0.2f)) {
-        for (int i = 0; i < kBoneCount; ++i) {
-          const size_t k = static_cast<size_t>(i);
-          Vector3 pop = Vector3Add(Vector3Subtract(j[k], Vector3Scale(last[k], 2.0f)), last2[k]);
-          float d = Vector3Length(pop);
-          if (d > r.jump) {
-            r.jump = d;
-            r.jumpWhen = b.act == Act::Fall ? "caindo" : b.act == Act::GetUp ? "levantando" : "de pé";
-          }
-        }
-      }
     }
+    // (through the fall, the get-up and the fade into the gait that follows;
+    // the gait's own steps are tested with it)
+    r.jolts.feel(j, after && (knocked || b.act == Act::GetUp || t < upEnd + 0.2f),
+                 b.act == Act::Fall ? "caindo" : b.act == Act::GetUp ? "levantando" : "de pé");
     if (upEnd > 0.0f && t >= upEnd + 0.5f && !r.stood) {
       r.stood = true;
       r.headUp = pose.head.y;
     }
-    last2 = last;
-    last = j;
-    ++have;
     lastAct = b.act;
     if (r.stood) break;
   }
@@ -654,10 +737,10 @@ KnockRun watchFall(match::Match& m, int vic) {
 
 void reportKnock(const char* what, const KnockRun& r) {
   std::printf("    %s: %d quadros caindo pela física, %d levantando (%s, %s); corpo mais baixo %+.4f m (correção de chão até %.3f m); "
-              "maior tranco de uma junta %.3f m (%s); início da queda andou até %.4f m num quadro; deitado a %.2f m de onde o jogo o tem; "
+              "maior tranco de uma junta no ar %.3f m (%s), batendo no gramado %.3f m; início da queda andou até %.4f m num quadro; deitado a %.2f m de onde o jogo o tem; "
               "de pé, cabeça a %.2f m\n",
               what, r.fallFrames, r.upFrames, r.fromRag ? "de onde a queda o deixou" : "animação comum", r.onBack ? "de costas" : "de bruços",
-              r.lowest, r.maxLift, r.jump, r.jumpWhen, r.anchorStep, r.lieGap, r.headUp);
+              r.lowest, r.maxLift, r.jolts.air, r.jolts.airWhen, r.jolts.landing, r.anchorStep, r.lieGap, r.headUp);
 }
 
 }  // namespace
@@ -688,7 +771,8 @@ TEST_CASE("ragdoll: falta numa partida — cai pela física onde o jogo o tem e 
     CHECK(!r.onBack);
     CHECK(r.lowest > -0.006f);
     CHECK(r.maxLift < 0.03f);
-    CHECK(r.jump < 0.12f);
+    CHECK(r.jolts.air < Jolts::kAir);
+    CHECK(r.jolts.landing < Jolts::kLanding);
     CHECK(r.anchorStep < 0.02f);
     CHECK(r.lieGap < 0.7f);
     CHECK(r.stood);
@@ -717,7 +801,8 @@ TEST_CASE("ragdoll: falta numa partida — cai pela física onde o jogo o tem e 
     CHECK(r.onBack);
     CHECK(r.lowest > -0.006f);
     CHECK(r.maxLift < 0.03f);
-    CHECK(r.jump < 0.12f);
+    CHECK(r.jolts.air < Jolts::kAir);
+    CHECK(r.jolts.landing < Jolts::kLanding);
     CHECK(r.anchorStep < 0.02f);
     CHECK(r.lieGap < 0.7f);
     CHECK(r.stood);
@@ -814,7 +899,7 @@ TEST_CASE("ragdoll: todas as quedas de partidas inteiras — a figura fica onde 
   controls::ControlMap map = controls::defaultControls();
   controls::AimInfo aim;
   int falls = 0, stood = 0, backs = 0;
-  float worstGap = 0.0f, worstLying = 0.0f, lowest = 1.0f, worstLift = 0.0f, worstJump = 0.0f;
+  float worstGap = 0.0f, worstLying = 0.0f, lowest = 1.0f, worstLift = 0.0f, worstAir = 0.0f, worstLanding = 0.0f;
   double sumLying = 0.0;
   struct Rate {
     uint64_t seed;
@@ -830,12 +915,11 @@ TEST_CASE("ragdoll: todas as quedas de partidas inteiras — a figura fica onde 
     std::array<int, kScenePlayers> seen{};
     struct Now {
       bool down = false, rising = false;
-      float gap = 0.0f, lying = 0.0f, low = 1.0f, lift = 0.0f, jump = 0.0f;
+      float gap = 0.0f, lying = 0.0f, low = 1.0f, lift = 0.0f;
       int lowBone = -1;  // where and when he was lowest
       Act lowAct = Act::None;
       float lowT = 0.0f;
-      std::array<Vector3, kBoneCount> last{}, last2{};
-      int frames = 0;
+      Jolts jolts;
     };
     std::array<Now, kScenePlayers> now;
     for (int i = 0; i < kScenePlayers; ++i) {
@@ -878,12 +962,7 @@ TEST_CASE("ragdoll: todas as quedas de partidas inteiras — a figura fica onde 
           const float low = pts[k].lowest(pose, &bone);
           if (low < n.low) n.low = low, n.lowBone = bone, n.lowAct = b.act, n.lowT = b.actTime;
         }
-        if (rate.dt < 0.02f && n.frames >= 2 && ground)
-          for (size_t q = 0; q < j.size(); ++q)
-            n.jump = std::max(n.jump, Vector3Length(Vector3Add(Vector3Subtract(j[q], Vector3Scale(n.last[q], 2.0f)), n.last2[q])));
-        n.last2 = n.last;
-        n.last = j;
-        ++n.frames;
+        n.jolts.feel(j, rate.dt < 0.02f && ground, b.act == Act::Fall ? "caindo" : "levantando");
         if (b.act == Act::GetUp && !n.rising) {
           n.rising = true;
           if (anim[k].upFromRag && anim[k].upOnBack) ++backs;
@@ -897,12 +976,13 @@ TEST_CASE("ragdoll: todas as quedas de partidas inteiras — a figura fica onde 
           sumLying += n.lying;
           lowest = std::min(lowest, n.low);
           worstLift = std::max(worstLift, n.lift);
-          worstJump = std::max(worstJump, n.jump);
+          worstAir = std::max(worstAir, n.jolts.air);
+          worstLanding = std::max(worstLanding, n.jolts.landing);
           if (std::getenv("RSF_RAGDOLL_FALLS"))
             std::printf("      semente %d t %.2f jogador %d: até %.2f m do jogo, deitado %.2f m, mais baixo %+.4f m (osso %d, %s há %.2f s), "
-                        "correção %.3f m, tranco %.3f m\n",
+                        "correção %.3f m, tranco no ar %.3f m (osso %d, %s), no gramado %.3f m\n",
                         static_cast<int>(rate.seed), t, i, n.gap, n.lying, n.low, n.lowBone, n.lowAct == Act::Fall ? "caindo" : "levantando",
-                        n.lowT, n.lift, n.jump);
+                        n.lowT, n.lift, n.jolts.air, n.jolts.airBone, n.jolts.airWhen, n.jolts.landing);
         }
       }
     }
@@ -911,16 +991,16 @@ TEST_CASE("ragdoll: todas as quedas de partidas inteiras — a figura fica onde 
       if (n.down) --falls;
   }
   std::printf("    %d quedas, %d de pé de novo (%d de costas); figura a até %.2f m do jogador durante a queda, deitada a %.2f m em média (até %.2f m); "
-              "corpo mais baixo %+.4f m, correção de chão até %.3f m, maior tranco de uma junta %.3f m\n",
-              falls, stood, backs, worstGap, falls ? sumLying / falls : 0.0, worstLying, lowest, worstLift, worstJump);
+              "corpo mais baixo %+.4f m, correção de chão até %.3f m, maior tranco de uma junta no ar %.3f m, batendo no gramado %.3f m\n",
+              falls, stood, backs, worstGap, falls ? sumLying / falls : 0.0, worstLying, lowest, worstLift, worstAir, worstLanding);
   CHECK(falls >= 10);
   CHECK_EQ(stood, falls);
   CHECK(worstGap < 0.9f);
   CHECK(worstLying < 0.7f);
   CHECK(lowest > -0.006f);
   CHECK(worstLift < 0.03f);
-  // (a hand or an elbow stopped by the grass on landing: about 0.10)
-  CHECK(worstJump < 0.13f);
+  CHECK(worstAir < Jolts::kAir);
+  CHECK(worstLanding < Jolts::kLanding);
 }
 
 // The get-up on its own (from the moment the fall's bones have been taken

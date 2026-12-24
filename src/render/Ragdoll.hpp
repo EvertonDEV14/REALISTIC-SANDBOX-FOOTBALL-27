@@ -58,6 +58,11 @@ const Flesh& usualFlesh();
 // figure units tall and the grass is y = 0.
 struct Start {
   std::array<Matrix, kParts> bones{};  // the bone frames he had (rigid), feet on the grass
+  // The same a moment before (as if the body had stood still: `vel` and
+  // `spin` are apart), and how long before (s; 0: not known): the limbs go
+  // on into the fall moving as they were.
+  std::array<Matrix, kParts> earlier{};
+  float earlierBy = 0.0f;
   Vector3 vel{};    // how he was moving before the contact (figure units / s)
   float spin = 0;   // how fast he was turning (rad/s, about +Y)
   Vector3 push{};   // the change of velocity the contact gave him (figure units / s)
@@ -109,6 +114,10 @@ struct Part {
   Vector3 v{}, w{};  // velocity, angular velocity (rad/s)
 };
 
+// The limbs that meet one another (the legs; the forearms and the trunk or
+// the head): how many pairs of them.
+inline constexpr int kLimbPairs = 11;
+
 struct State {
   bool active = false;
   Start start{};
@@ -126,6 +135,11 @@ struct State {
   float trip = 0;          // how much the contact caught his legs on the run (0..1)
   float swept = 0;         // how much it took his feet from the grass he stood on (0..1)
   Vector3 com0{};          // the centre of mass as he went down
+  // What is left of what the pose he went down in had and this body has not:
+  // how deep one limb was in another (figure units) and how far a joint was
+  // past its range (rad).
+  std::array<float, kLimbPairs> crossed{};
+  std::array<float, kParts> bent{};
   int settleSide = -1;     // arranged to get up: 0 from his front, 1 from his back (-1 not yet)
   float settleYaw = 0;     // the way his head points along the grass then (rad about +Y, from +Z)
   std::array<Obstacle, kMaxObstacles> obstacles{};
@@ -153,7 +167,10 @@ Vector3 centreOfMass(const State& s);
 bool onBack(const State& s);
 // The lowest point of the body's spheres (figure units over the grass).
 float lowest(const State& s);
-// Furthest any joint is past its range now (rad).
+// Furthest any joint is past its range now (rad), besides what is left of how
+// it was when he went down.
 float jointExcess(const State& s);
+// Furthest apart any two parts are now at the joint between them (figure units).
+float jointGap(const State& s);
 
 }  // namespace rsf::render::ragdoll

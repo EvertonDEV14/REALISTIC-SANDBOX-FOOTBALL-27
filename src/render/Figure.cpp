@@ -199,6 +199,57 @@ bool unpack(Reader& r, Asset& a) {
   return r.done();
 }
 
+// Works out Asset::hold: over the triangles of the closest level, how each
+// bone's hold changes round every vertex. A place of a vertex no bone has
+// taken goes to one that begins next to it.
+void feelHold(Asset& a) {
+  constexpr size_t kBones = kMeshBones;
+  const size_t n = a.pos.size();
+  std::vector<Vector3> grows(n * kBones, Vector3{});
+  std::vector<float> area(n, 0.0f);
+  auto addTo = [](Vector3& s, Vector3 v, float k) { s.x += v.x * k, s.y += v.y * k, s.z += v.z * k; };
+  for (const Asset::Piece& piece : a.pieces) {
+    for (int i = piece.indices[0].first; i < piece.indices[0].first + piece.indices[0].count; i += 3) {
+      const uint16_t* t = &a.index[static_cast<size_t>(i)];
+      const Vector3 c = geometric(a.pos, t[0], t[1], t[2]);
+      const float twice = Vector3Length(c);  // (its area)
+      if (twice < 1e-10f) continue;
+      const Vector3 up = Vector3Scale(c, 1.0f / twice);
+      for (size_t k = 0; k < 3; ++k) {
+        // from nothing on the side opposite to all of it at this corner
+        const Vector3 side = Vector3Subtract(a.pos[t[(k + 2) % 3]], a.pos[t[(k + 1) % 3]]);
+        const Vector3 g = Vector3CrossProduct(up, side);  // (x area / area)
+        for (size_t b = 0; b < 4; ++b) {
+          const float w = static_cast<float>(a.weight[t[k]][b]) / 255.0f;
+          if (w <= 0.0f) continue;
+          for (size_t to = 0; to < 3; ++to) addTo(grows[a.weld[t[to]] * kBones + a.bone[t[k]][b]], g, w);
+        }
+        area[a.weld[t[k]]] += twice;
+      }
+    }
+  }
+  a.hold.assign(n, {});
+  for (size_t v = 0; v < n; ++v) {
+    const size_t w = a.weld[v];
+    if (area[w] <= 0.0f) continue;
+    std::array<uint8_t, 4>& bone = a.bone[v];
+    for (size_t k = 1; k < 4; ++k) {
+      if (a.weight[v][k] == 0) {
+        float most = 1e-6f;
+        int next = -1;
+        for (size_t b = 0; b < kBones; ++b) {
+          bool has = false;
+          for (size_t j = 0; j < 4; ++j) has = has || ((j < k || a.weight[v][j] > 0) && bone[j] == b);
+          if (const float g = Vector3LengthSqr(grows[w * kBones + b]); !has && g > most) most = g, next = static_cast<int>(b);
+        }
+        bone[k] = next >= 0 ? static_cast<uint8_t>(next) : bone[0];
+        if (next < 0) continue;
+      }
+      a.hold[v][k - 1] = Vector3Scale(grows[w * kBones + bone[k]], 1.0f / area[w]);
+    }
+  }
+}
+
 // Where each texel of the maps lies on the base head.
 void locate(Asset& a) {
   const Asset::Piece& head = a.piece(Part::Head);
@@ -292,6 +343,7 @@ std::unique_ptr<Asset> loadAsset(std::string& err) {
   std::array<bool, kParts> all;
   all.fill(true);
   a->own = normalsOf(*a, a->pos, all);
+  feelHold(*a);
   locate(*a);
   return a;
 }
@@ -392,8 +444,14 @@ float beardStyleDepth(const Asset& a, BeardStyle s, Vector3 p, float full) {
   return full;
 }
 
+Along along(Vector3 n, float way) {
+  if (way == 0.0f) way = n.z >= 0.0f ? 1.0f : -1.0f;
+  const float k = -1.0f / (way + n.z), m = n.x * n.y * k;
+  return {{1.0f + way * n.x * n.x * k, way * m, -way * n.x}, {m, way + n.y * n.y * k, -n.y}, way};
+}
+
 uint16_t put(Geometry& g, Vector3 p, Vector3 n, Vector2 uv, float aux, int slot, const std::array<uint8_t, 4>& color,
-             const std::array<uint8_t, 4>& bone, const std::array<uint8_t, 4>& weight) {
+             const std::array<uint8_t, 4>& bone, const std::array<uint8_t, 4>& weight, const std::array<Vector3, 3>& hold) {
   const auto at = static_cast<uint16_t>(g.vertexCount());
   g.pos.insert(g.pos.end(), {p.x, p.y, p.z});
   g.nrm.insert(g.nrm.end(), {n.x, n.y, n.z});
@@ -401,6 +459,12 @@ uint16_t put(Geometry& g, Vector3 p, Vector3 n, Vector2 uv, float aux, int slot,
   g.uv2.insert(g.uv2.end(), {aux, static_cast<float>(slot)});
   for (size_t k = 0; k < 4; ++k) g.skin.push_back(static_cast<float>(bone[k]) + static_cast<float>(weight[k]) / 255.0f * 0.998f);
   g.color.insert(g.color.end(), color.begin(), color.end());
+  const Along s = along(n);
+  auto fixed = [](float x) { return static_cast<int16_t>(std::lround(std::clamp(x * 256.0f, -32767.0f, 32767.0f))); };
+  for (size_t k = 0; k < 3; ++k) g.fold.push_back(fixed(Vector3DotProduct(hold[k], s.first)));
+  g.fold.push_back(s.way < 0.0f ? int16_t{-1} : int16_t{1});
+  for (size_t k = 0; k < 3; ++k) g.fold.push_back(fixed(Vector3DotProduct(hold[k], s.second)));
+  g.fold.push_back(0);
   return at;
 }
 
@@ -592,24 +656,24 @@ void shift(const Asset& a, Morph m, float w, const std::array<bool, kParts>& wor
 
 }  // namespace
 
-// Where a palm pressed on his head, `towards` there from its middle, comes to
-// rest: the hair gives way to it to half its depth.
-Rest underPalm(const Geometry& g, Vector3 towards) {
-  const Vector3 middle{0.0f, 1.690f, 0.025f};
+// Where a palm pressed on him, `towards` there from the `middle` of that part
+// of him, comes to rest: on the material `on`; what covers it (the hair of
+// his head) gives way to half its depth.
+Rest underPalm(const Geometry& g, Vector3 middle, Vector3 towards, int on = kSlotFace, int cover = kSlotHair) {
   Rest r;
-  r.out = Vector3Normalize(towards), r.at = Vector3Add(middle, Vector3Scale(r.out, 0.09f));
+  r.out = Vector3Normalize(towards), r.at = Vector3Add(middle, Vector3Scale(r.out, on == kSlotFace ? 0.09f : 0.12f));
   for (int it = 0; it < 4; ++it) {
     // (the skin round there, and the way out of it)
     Vector3 out{};
     float skin = -1.0f, hair = -1.0f;
     for (size_t v = 0; v < g.vertexCount(); ++v) {
       const int slot = g.slotOf(v);
-      if (slot != kSlotFace && slot != kSlotHair) continue;
+      if (slot != on && slot != cover) continue;
       const Vector3 d = Vector3Subtract(g.at(v), r.at);
       const float up = Vector3DotProduct(d, r.out), aside = Vector3Length(Vector3Subtract(d, Vector3Scale(r.out, up)));
       if (up < -0.06f || aside > 0.045f) continue;
-      if (slot == kSlotFace) out = Vector3Add(out, {g.nrm[v * 3], g.nrm[v * 3 + 1], g.nrm[v * 3 + 2]});
-      if (aside < 0.025f) (slot == kSlotFace ? skin : hair) = std::max(slot == kSlotFace ? skin : hair, up);
+      if (slot == on) out = Vector3Add(out, {g.nrm[v * 3], g.nrm[v * 3 + 1], g.nrm[v * 3 + 2]});
+      if (aside < 0.025f) (slot == on ? skin : hair) = std::max(slot == on ? skin : hair, up);
     }
     if (skin <= -1.0f) break;
     r.at = Vector3Add(r.at, Vector3Scale(r.out, skin + 0.5f * std::max(0.0f, hair - skin)));
@@ -662,7 +726,7 @@ bool buildMold(const Physique& body, const Appearance& look, Outfit outfit, uint
       for (int i = 0; i < used; ++i) {
         const size_t k = static_cast<size_t>(p.vertices.first + i);
         const int slot = part == Part::Hands && outfit == Outfit::Keeper ? static_cast<int>(kSlotGloves) : a.slot[k];
-        put(g, s.pos[k], s.nrm[k], a.uv[k], a.aux[k], slot, a.color[k], a.bone[k], a.weight[k]);
+        put(g, s.pos[k], s.nrm[k], a.uv[k], a.aux[k], slot, a.color[k], a.bone[k], a.weight[k], a.hold[k]);
       }
       const Asset::Range r = p.indices[static_cast<size_t>(l)];
       for (int i = r.first; i < r.first + r.count; i += 3) {
@@ -719,7 +783,10 @@ bool buildMold(const Physique& body, const Appearance& look, Outfit outfit, uint
     const float d = Vector3Distance(b, mouth);
     if (d < best) best = d, out.lips = p;
   }
-  out.headTop = underPalm(out.level[0], {0.85f, 0.52f, 0.0f}), out.headBack = underPalm(out.level[0], {0.35f, 0.20f, -0.90f});
+  constexpr Vector3 kSkull{0.0f, 1.690f, 0.025f};
+  out.headTop = underPalm(out.level[0], kSkull, {0.85f, 0.52f, 0.0f}), out.headBack = underPalm(out.level[0], kSkull, {0.35f, 0.20f, -0.90f});
+  out.backHigh = underPalm(out.level[0], {0.132f, 1.393f, 0.0f}, {0.0f, 0.0f, -1.0f}, kSlotShirt, -1);
+  out.backLow = underPalm(out.level[0], {0.041f, 1.129f, 0.0f}, {0.0f, 0.0f, -1.0f}, kSlotShirt, -1);
   // ... and of his body
   for (uint16_t k : touchOf(outfit).vertex) out.touch.push_back(s.pos[k]);
   const Asset::Range c = a.piece(outfit == Outfit::Player ? Part::Shirt : Part::Top).vertices;

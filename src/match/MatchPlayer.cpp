@@ -156,6 +156,18 @@ Vector2 change(Vector2 vel, Vector2 want, const Limits& l, float dt) {
   return t <= dt ? dv : Vector2{dv.x * dt / t, dv.y * dt / t};
 }
 
+float turning(float rate, float off, float most, float dt) {
+  const float up = kTurnUp * most * dt, down = kTurnDown * most * dt;
+  // the fastest he may go and still stop there (never past it in this step)
+  const float left = std::fabs(off);
+  const float want = std::copysign(std::min({most, left / dt, std::sqrt(2.0f * 0.8f * kTurnDown * most * left)}), off);
+  const bool faster = want * rate >= 0.0f && std::fabs(want) > std::fabs(rate);
+  if (faster) return rate + clampf(want - rate, -up, up);
+  // (turning the other way: he stops first)
+  if (want * rate < 0.0f && std::fabs(rate) > down) return rate - std::copysign(down, rate);
+  return rate + clampf(want - rate, -down, down);
+}
+
 }  // namespace motion
 
 namespace dive {

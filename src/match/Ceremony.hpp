@@ -90,7 +90,13 @@ struct Ceremony {
   int end = 0;                 // end of the goal scored in (+1 / -1)
   int mates[6] = {-1, -1, -1, -1, -1, -1};  // teammates who join the scorer, in ring order
   int mateCount = 0;
+  Vector2 ring[6] = {};        // where each of them gathers
   float ballOut = -1.0f;       // when the keeper sent the ball back to halfway
+  // The teammate who goes into the scorer's arms once he has had his moment
+  // (-1: nobody yet), when they turned to each other and how long it lasts.
+  int hugger = -1;
+  float hugAt = -1.0f;
+  float hugFor = 0.0f;
   // ---- miss ----
   MissReaction miss = MissReaction::HandsOnHead;
   bool decisive = false;       // late, one on one, the equaliser: the special reaction

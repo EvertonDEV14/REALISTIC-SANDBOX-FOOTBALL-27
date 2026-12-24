@@ -399,7 +399,7 @@ TEST_CASE("fim do tempo: gol depois do tempo esgotado encerra após a comemoraç
   Ending attack = playOut(m, 0.5f, [&](Match& mm) { giveBall(mm, st, spot); });
   REQUIRE(!attack.ended);
   MatchAccess::scoreGoal(m, st);
-  Ending r = playOut(m, 10.0f);
+  Ending r = playOut(m, 12.0f);  // (a run to the flag, the celebration and the hug: some 10 s)
   checkWhistle(m, r);
   CHECK(m.phase() == Phase::FullTime);
   CHECK(r.find(EventType::Kickoff) < 0);

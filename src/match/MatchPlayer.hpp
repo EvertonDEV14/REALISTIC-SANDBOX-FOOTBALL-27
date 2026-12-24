@@ -246,6 +246,9 @@ struct Body {
   float jostle = 0.0f;
   // Out of breath: 0 fresh .. 1 spent (MatchPlayer::breathe).
   float tired = 0.0f;
+  // Whoever he has in his arms (Gesture::Hug, match/Hug.hpp), by the place
+  // of that one among the people of the scene (the players first); -1: nobody.
+  int mate = -1;
   // His physique for the physics of contacts and falls, estimated from his
   // height, build and strength (setPhysique): mass (kg) and how firmly he
   // holds himself and keeps his balance (0..1). Internal values of the
@@ -336,6 +339,13 @@ struct Limits {
 // what he uses to slow down he does not have to turn (and the other way
 // round), so a sharp turn at speed is a brake, a cut and a new start.
 Vector2 change(Vector2 vel, Vector2 want, const Limits& l, float dt);
+// How fast he turns (rad/s) in the next step of `dt` s, turning at `rate` now
+// and with `off` still to go (rad), `most` the quickest he can: a body has
+// weight turning too. It takes him some hundredths of a second to get up to
+// speed, and he slows down in time to end up facing the way he wants.
+inline constexpr float kTurnUp = 14.0f;    // 1/s: speeding up, of the quickest he turns
+inline constexpr float kTurnDown = 24.0f;  // ... and slowing down
+float turning(float rate, float off, float most, float dt);
 }  // namespace motion
 
 // Speed a player loses per second while an action holds him where he is

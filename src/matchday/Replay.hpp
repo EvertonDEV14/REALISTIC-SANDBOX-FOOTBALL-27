@@ -14,9 +14,13 @@
 
 namespace rsf::matchday {
 
-// A body between two simulation steps: positions, facing and the clocks of
-// an action interpolated; a teleport (the positions of a restart) is not.
-match::Body lerpBody(const match::Body& a, const match::Body& b, float t);
+// A body between two simulation steps `dt` seconds apart: positions, facing
+// and the clocks of an action interpolated. An action the second step has as
+// a new one is there from the moment it began (its clock tells how long
+// before that step), and until then he goes on with what he did; the same
+// goes for a contact. A teleport (the positions of a restart) is not
+// interpolated.
+match::Body lerpBody(const match::Body& a, const match::Body& b, float t, float dt = match::kDt);
 
 // One simulation step as it was drawn.
 struct ReplayFrame {

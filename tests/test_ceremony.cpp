@@ -8,11 +8,13 @@
 // nobody frozen in a gesture. What happens comes from the moment of the
 // match, and the same seed plays the same.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 
 #include "TestFramework.hpp"
 #include "leagues/Database.hpp"
+#include "match/Hug.hpp"
 #include "match/Match.hpp"
 #include "match/MatchAccess.hpp"
 #include "match/Tactics.hpp"
@@ -256,15 +258,17 @@ TEST_CASE("cerimônia: gol — o autor corre para comemorar, os companheiros o c
     CHECK(m.phase() == Phase::GoalPause);
     const float start = d2(m.players[scorer].body.pos, c0.spot);
     float nearest = start, ringAt = -1.0f, minGap = 1e9f, kickoffAt = -1.0f;
+    float length = c0.length;
     bool held = false, sent = false, keeperReacted = false;
     int k = m.ceremony().keeper;
-    for (float t = 0.0f; t < 12.0f; t += kDt) {
+    for (float t = 0.0f; t < 14.0f; t += kDt) {
       m.step();
       if (m.phase() != Phase::GoalPause) {
         kickoffAt = t;
         break;
       }
       const Ceremony& c = m.ceremony();
+      length = c.length;  // (a little longer once he has somebody in his arms)
       nearest = std::min(nearest, d2(m.players[scorer].body.pos, c.spot));
       // teammates round him: all of those joining within 3.2 m
       if (ringAt < 0.0f && c.mateCount > 0) {
@@ -274,7 +278,8 @@ TEST_CASE("cerimônia: gol — o autor corre para comemorar, os companheiros o c
       }
       for (int a = 0; a < kPlayersPerTeam; ++a)
         for (int b = a + 1; b < kPlayersPerTeam; ++b)
-          if (m.players[a].active && m.players[b].active) minGap = std::min(minGap, d2(m.players[a].body.pos, m.players[b].body.pos));
+          if (m.players[a].active && m.players[b].active && !(std::min(a, b) == std::min(c.actor, c.hugger) && std::max(a, b) == std::max(c.actor, c.hugger)))
+            minGap = std::min(minGap, d2(m.players[a].body.pos, m.players[b].body.pos));
       if (k >= 0) {
         keeperReacted = keeperReacted || m.players[k].body.act == Act::React || m.players[k].body.act == Act::Fall;
         held = held || m.players[k].body.holdingBall;
@@ -292,8 +297,9 @@ TEST_CASE("cerimônia: gol — o autor corre para comemorar, os companheiros o c
     CHECK(keeperReacted);
     CHECK(held);
     CHECK(sent);
-    CHECK(kickoffAt >= c0.length - 0.1f);     // the celebration runs its course...
-    CHECK(kickoffAt < c0.length + 0.5f);      // ...and no longer
+    CHECK(kickoffAt >= length - 0.1f);        // the celebration runs its course...
+    CHECK(kickoffAt < length + 0.5f);         // ...and no longer
+    CHECK(length < c0.length + 2.0f);
     CHECK(m.phase() == Phase::Kickoff);
     CHECK(m.ceremony().kind == CeremonyKind::None);
     CHECK(!anyGesture(m));
@@ -580,6 +586,89 @@ TEST_CASE("comemoração do gol: os companheiros vêm até o autor, esteja ele o
     CHECK(mates >= 2);
     CHECK(close >= 2);
   }
+}
+
+// The scorer has his moment, then turns to the first of his teammates to be
+// with him and they fall into each other's arms: they walk up to each other
+// (nobody jumps there), chest to chest, face to face, long enough to be
+// seen; nobody else embraces the air, and everybody lets go at the end.
+TEST_CASE("comemoração do gol: o autor e um companheiro se abraçam de verdade — chegam andando, peito com peito, e se soltam") {
+  int hugs = 0, goals = 0;
+  for (int g = 0; g < 16; ++g) {
+    const bool human = g % 2 == 0;
+    Match m = humanMatch(static_cast<uint64_t>(101 + g), human);
+    REQUIRE(m.phase() == Phase::Play);
+    stepFor(m, 2.0f + 1.5f * static_cast<float>(g % 5));
+    if (m.phase() != Phase::Play) toPlay(m);
+    const int scorer = g % 4 < 2 ? furthestForward(m, 0) : midfielder(m, 0);
+    MatchAccess::scoreGoal(m, scorer);
+    REQUIRE(m.ceremony().kind == CeremonyKind::Goal);
+    ++goals;
+    float apart = 1e9f, away = 0.0f, together = 0.0f, jump = 0.0f, others = 1e9f, own = 0.0f, closing = 0.0f;
+    int air = 0, wrong = 0;
+    CelebrationStyle style = m.ceremony().style;
+    int with = -1;
+    std::array<Vector2, 2 * kPlayersPerTeam> last;
+    for (size_t i = 0; i < last.size(); ++i) last[i] = m.players[i].body.pos;
+    for (float t = 0.0f; t < 24.0f && m.phase() == Phase::GoalPause; t += kDt) {
+      PlayerCommand cmd;
+      cmd.celebrate = human && m.ceremony().time > 2.5f;
+      m.setHumanCommand(cmd);
+      m.step();
+      const Ceremony& c = m.ceremony();
+      if (c.kind != CeremonyKind::Goal) break;
+      style = c.style;
+      const Body& s = m.players[scorer].body;
+      for (size_t i = 0; i < last.size(); ++i) {
+        const Body& b = m.players[i].body;
+        const bool arms = b.act == Act::Celebrate && gestureOf(b.actParam) == match::Gesture::Hug;
+        air += arms && b.mate < 0;
+        wrong += b.mate >= 0 && (!arms || m.players[b.mate].body.mate != static_cast<int>(i));
+      }
+      if (c.hugger >= 0) {
+        if (with < 0) own = c.time - c.arrived;
+        with = c.hugger;
+        const Body& h = m.players[with].body;
+        for (int i : {scorer, with}) {
+          // (moving by their own steps: nothing shoves them together or apart)
+          const Body& b = m.players[i].body;
+          const Vector2 from = last[static_cast<size_t>(i)];
+          jump = std::max(jump, d2(b.pos, Vector2{from.x + b.vel.x * kDt, from.y + b.vel.y * kDt}));
+        }
+        const float d = d2(h.pos, s.pos), want = hug::gap(h, s);
+        if (h.mate >= 0 && std::fabs(d - want) < 0.03f) {
+          if (closing == 0.0f) closing = c.time - c.hugAt;
+          together += kDt;
+          apart = std::min(apart, d - want);
+          // (face to face, each looking past the other's shoulder)
+          if (together > 0.6f) away = std::max(away, std::fabs(wrapAngle(h.facing - s.facing + PI)));
+          for (int j = 0; j < 2 * kPlayersPerTeam; ++j)
+            if (j != scorer && j != with && m.players[j].active)
+              others = std::min({others, d2(m.players[j].body.pos, h.pos), d2(m.players[j].body.pos, s.pos)});
+        }
+      }
+      for (size_t i = 0; i < last.size(); ++i) last[i] = m.players[i].body.pos;
+    }
+    std::printf("    %s, %s: ", human ? "gol do jogador" : "gol do computador", celebrationName(style));
+    if (with < 0) {
+      std::printf("ninguém perto a tempo\n");
+      continue;
+    }
+    ++hugs;
+    std::printf("%.1f s só dele, abraço em mais %.2f s, por %.1f s; %.1f cm da distância certa, %.0f graus de frente um para o outro; "
+                "ninguém mais a menos de %.2f m; empurrados no máximo %.1f cm num passo\n",
+                own, closing, together, apart * 100.0f, away * RAD2DEG, others, jump * 100.0f);
+    CHECK(together > 1.2f);
+    CHECK(apart > -0.03f);
+    CHECK(away < 0.12f);
+    CHECK(others > 0.55f);
+    CHECK(jump < 0.03f);
+    CHECK_EQ(air, 0);
+    CHECK_EQ(wrong, 0);
+    for (const MatchPlayer& p : m.players) CHECK_EQ(p.body.mate, -1);
+  }
+  std::printf("    %d gols, %d abraços\n", goals, hugs);
+  CHECK(hugs * 4 >= goals * 3);
 }
 
 TEST_CASE("comemoração controlada: sem o botão ela começa sozinha; sem a cena (computador) o autor comemora sozinho") {

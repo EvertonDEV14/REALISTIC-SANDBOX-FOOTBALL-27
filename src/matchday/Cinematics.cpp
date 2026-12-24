@@ -191,6 +191,7 @@ constexpr float kCrowdShot = 3.0f, kCrowdShotLong = 4.2f;  // the fans
 // The teammates round the scorer are shown once the first of them is this
 // close to him (m), or this long into the celebration at the latest (s).
 constexpr float kMatesNear = 3.2f, kMatesWait = 5.0f;
+constexpr float kHugWait = 2.8f;         // ... and for one of them to go into his arms, this long into it at the latest
 constexpr float kMatesShot = 2.8f;       // ... and for this long
 constexpr float kBoxShot = 1.8f;         // a corner: the box waiting for it (the kick waits)
 constexpr float kGoalViewShot = 1.8f;    // a free kick at goal: the wall from the goal (the kick waits)
@@ -1118,7 +1119,9 @@ void CinematicDirector::updateGoal(Match& m, const render::SceneFrame& live) {
         if (j >= 0 && j < render::kScenePlayers)
           nearest = std::min(nearest, match::dist(live.players[static_cast<size_t>(j)].pos, live.players[static_cast<size_t>(s)].pos));
       }
-      const bool alone = nearest > kMatesNear && c.arrived >= 0.0f && c.time - c.arrived < kMatesWait;
+      // (... and the two of them in each other's arms, or nearly)
+      const bool alone = c.arrived >= 0.0f && ((nearest > kMatesNear && c.time - c.arrived < kMatesWait) ||
+                                               (c.hugger < 0 && c.time - c.arrived < kHugWait));
       if (c.mateCount <= 0) want = CineShot::GoalCrowd;
       else if (!alone) want = CineShot::GoalTeammates;
     } else if (shot_ == CineShot::GoalTeammates && shotT_ > kMatesShot) {
@@ -1212,54 +1215,68 @@ void CinematicDirector::updateGoal(Match& m, const render::SceneFrame& live) {
       break;
     }
     case CineShot::GoalTeammates: {
-      // round the group, the crowd behind them; turned as little as needed
-      // for nobody else (an opponent, the referee) to stand before the lens,
-      // nor for a teammate still on his way to him to run past it
-      constexpr float kRound = 6.5f, kTurn = 10.0f * DEG2RAD, kPast = 2.9f;
+      // The scorer and the teammate in his arms (or the nearest one, on his
+      // way there), the others round them: from where nobody stands before
+      // the two of them, no teammate still running up passes the lens and the
+      // others are seen from the front as far as it goes; turned a little.
+      constexpr float kRound = 6.2f, kTurn = 10.0f * DEG2RAD, kPast = 2.9f;
+      int with = c.hugger;
+      if (with < 0) {
+        float nearest = 1e9f;
+        for (int k = 0; k < c.mateCount && k < 6; ++k) {
+          const int j = c.mates[k];
+          if (j < 0 || j >= render::kScenePlayers || !live.active[static_cast<size_t>(j)]) continue;
+          const float d = match::dist(live.players[static_cast<size_t>(j)].pos, S);
+          if (d < nearest) nearest = d, with = j;
+        }
+        if (nearest > 4.0f) with = -1;
+      }
+      const Vector2 H = with >= 0 ? live.players[static_cast<size_t>(with)].pos : S;
+      const Vector2 centre = mid(S, H);
       if (cut_) {
-        orbitDir_ = spot.y >= 0.0f ? -1.0f : 1.0f;
-        std::array<Vector2, render::kScenePlayers + render::kSceneOfficials> others;
+        std::array<Vector2, render::kScenePlayers + render::kSceneOfficials> people;
         std::array<Vector2, render::kScenePlayers> coming;
         size_t n = 0, comers = 0;
+        float faces = 0.0f, heads = 0.0f;  // the way the others look
         for (int i = 0; i < render::kScenePlayers; ++i) {
-          if (i == s || !live.active[static_cast<size_t>(i)]) continue;
-          const Vector2 q = live.players[static_cast<size_t>(i)].pos;
-          bool with = false;
-          for (int k = 0; k < c.mateCount; ++k) with = with || c.mates[k] == i;
-          if (!with) others[n++] = q;
-          else if (match::dist(q, S) > kRound - kPast) coming[comers++] = q;
+          if (i == s || i == with || !live.active[static_cast<size_t>(i)]) continue;
+          Vector2 q = live.players[static_cast<size_t>(i)].pos;
+          for (int k = 0; k < c.mateCount && k < 6; ++k) {
+            if (c.mates[k] != i) continue;
+            if (match::dist(q, S) > kRound - kPast) coming[comers++] = q;
+            if (c.arrived >= 0.0f) q = c.ring[k];  // (where he will stand)
+            faces += S.x - q.x, heads += S.y - q.y;
+          }
+          people[n++] = q;
         }
         if (live.officialsVisible)
-          for (const Body& o : live.officials) others[n++] = o.pos;
-        int fewest = 1 << 20;
-        for (float off : {0.0f, 0.35f, -0.35f, 0.7f, -0.7f, 1.05f, -1.05f}) {
-          const float a = match::angleOf(Vector2{-spot.x, -spot.y}) + off;
-          int b = 0;
-          for (float t : {0.0f, 0.5f, 1.0f}) {
-            const Vector2 cp = insideBoards(add(S, mul(match::fromAngle(a + orbitDir_ * kTurn * kMatesShot * t), kRound)));
-            b += matchday::blockers(cp, S, std::span<const Vector2>(others.data(), n), 1.0f);
-            for (size_t k = 0; k < comers; ++k) b += segmentDistance(cp, coming[k], S) < kPast ? 1 : 0;
+          for (const Body& o : live.officials) people[n++] = o.pos;
+        const std::span<const Vector2> others(people.data(), n);
+        const Vector2 look = unit(Vector2{faces, heads}, Vector2{0.0f, 0.0f}), pair = unit(sub(H, S), Vector2{0.0f, 0.0f});
+        const Vector2 stands = unit(sub(match::dist(spot, S) < 0.1f ? S : spot, Vector2{0.0f, 0.0f}), Vector2{0.0f, 1.0f});
+        float least = 1e9f;
+        for (int k = 0; k < 48; ++k) {
+          const float a = static_cast<float>(k / 2) * 15.0f * DEG2RAD, way = k % 2 == 0 ? 1.0f : -1.0f;
+          float cost = 0.0f;
+          for (const float t : {0.0f, 0.5f, 1.0f}) {
+            const Vector2 cp = insideBoards(add(centre, mul(match::fromAngle(a + way * kTurn * kMatesShot * t), kRound)));
+            cost += 4.0f * static_cast<float>(matchday::blockers(cp, S, others, 0.7f) + matchday::blockers(cp, H, others, 0.7f));
+            for (size_t q = 0; q < comers; ++q) cost += segmentDistance(cp, coming[q], S) < kPast ? 4.0f : 0.0f;
+            if (inGoal(cp) || inGoal(mid(cp, centre))) cost += 8.0f;
+            cost += 2.0f * std::max(0.0f, kRound - 1.0f - match::dist(cp, centre));
           }
-          if (b < fewest) {
-            fewest = b;
-            orbit0_ = a;
-          }
+          // (the two from the side rather than one behind the other, the
+          // others' faces rather than their backs, the fans behind)
+          const Vector2 to = match::fromAngle(a);
+          const float across = to.x * pair.x + to.y * pair.y;
+          cost += 1.2f * across * across - 1.0f * (to.x * look.x + to.y * look.y) + 0.5f * (to.x * stands.x + to.y * stands.y);
+          if (cost < least) least = cost, orbit0_ = a, orbitDir_ = way;
         }
       }
-      Vector2 centre = S;
-      int n = 1;
-      for (int k = 0; k < c.mateCount && k < 6; ++k) {
-        int j = c.mates[k];
-        if (j < 0 || j >= render::kScenePlayers || !live.active[static_cast<size_t>(j)]) continue;
-        Vector2 q = live.players[static_cast<size_t>(j)].pos;
-        if (match::dist(q, S) > 4.0f) continue;
-        centre = add(centre, q);
-        ++n;
-      }
-      centre = mul(centre, 1.0f / static_cast<float>(n));
-      float a = orbit0_ + orbitDir_ * kTurn * shotT_;
-      Vector2 cp = insideBoards(add(centre, mul(match::fromAngle(a), kRound)));
-      aim(v3(cp, 2.0f), v3(centre, 1.2f), 34.0f, 8.0f);
+      const float a = orbit0_ + orbitDir_ * kTurn * shotT_;
+      const Vector2 cp = insideBoards(add(centre, mul(match::fromAngle(a), kRound)));
+      const float d = std::max(2.0f, match::dist(cp, centre));
+      aim(v3(cp, 1.75f), v3(centre, 1.12f), fovForHeight(1.32f / clearHeight(), d, 18.0f, 44.0f), 5.0f);
       focusOn(v3(centre, 1.2f), 1.6f, 0.8f);
       break;
     }

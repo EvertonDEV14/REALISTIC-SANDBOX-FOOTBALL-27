@@ -568,9 +568,16 @@ TEST_CASE("formação (3.2): jogador levado ao gol troca com o goleiro — ele v
   std::printf("  novo goleiro: %.0f m -> %.0f m do gol; antigo goleiro: %.0f m -> %.0f m\n", keeperFrom, keeperTo, outFrom, outTo);
   CHECK(keeperTo < 18.0f);
   CHECK(outTo > outFrom + 15.0f);
-  // and back again (as soon as the ball is not in his hands)
+  // and back again (as soon as the ball is not in his hands: he is the
+  // user's, and plays it when told to)
   for (int k = 0; k < 60 * 20 && !m.swapKeeper(0, 9); ++k) {
     CHECK(m.players[st].body.holdingBall || m.phase() != Phase::Play);
+    PlayerCommand c;
+    if (m.players[st].body.holdingBall && m.controlled() == st) {
+      c.kick = true;
+      c.order = KickOrder{KickType::Pass, Vector2{25.0f, 0.0f}, 0.5f, -1, -1.0f};
+    }
+    m.setHumanCommand(c);
     m.step();
   }
   CHECK_EQ(m.keeperOf(0), gk);

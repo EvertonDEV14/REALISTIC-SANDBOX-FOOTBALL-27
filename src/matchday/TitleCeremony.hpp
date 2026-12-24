@@ -150,7 +150,7 @@ class TitleCeremony {
     match::Gesture due = match::Gesture::Count;  // the next gesture, whatever the mood (Count: by the mood)
     float dueFor = 0.0f;                         // how long it lasts
     Vector2 lookAt{0.0f, 0.0f};
-    bool inner = false;    // the inner ring of a huddle (hugs)
+    int partner = -1;      // the one he runs into the arms of (match::hug)
   };
 
   void enter(CeremonyStep s);
@@ -179,6 +179,13 @@ class TitleCeremony {
   void toFans(bool snap);
   void toPhoto();
   void afterwards(int i, match::Gesture g, float dur, float wait);
+  // The champions together: who goes where and into whose arms, and the
+  // side it is filmed from.
+  void gather();
+  Vector2 joyLens(float angle, float t) const;
+  void openArms();     // the two of a pair near each other: into each other's arms
+  void letGo(int i);   // out of them, both
+  void stepBack(int i);
   // The first moments happen wherever the match ended: the side to film
   // them from is chosen at the cut, with nobody in front of the lens.
   std::vector<Vector2> bystanders(const std::function<bool(int)>& counts) const;
@@ -190,7 +197,6 @@ class TitleCeremony {
   Side openSide(Vector2 now, Vector2 subject, float facing, const std::vector<Vector2>& people, std::initializer_list<float> angles,
                 float near, float far, float drift) const;
   void filmSorrow();
-  void filmJoy();
   int others() const { return static_cast<int>(procession_.size()) - (captain_ >= 0 ? 1 : 0); }
   // The trophy and the captain's hands on it, by the step and its time, in
   // his frame: x forward, y up from the floor under him, z to his left (m).

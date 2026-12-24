@@ -1560,6 +1560,71 @@ TEST_CASE("cinemáticas: gol num contra-ataque — a cena dos companheiros esper
   CHECK_EQ(cases, 9);
 }
 
+TEST_CASE("cinemáticas: gol — o abraço aparece inteiro, sem ninguém na frente dos dois") {
+  int hugs = 0;
+  for (uint32_t seed = 1; seed <= 12; ++seed) {
+    const bool human = seed % 2 == 0;
+    Rig r(seed, prefsOf(CinematicLevel::Essential, ReplayLevel::Off), 45.0f, human ? 0 : -1);
+    if (human) {
+      r.m().setControlledCelebration(true);
+      runToPlayHuman(r);
+    } else {
+      runToPlay(r);
+    }
+    run(r, 2.0f + 0.4f * static_cast<float>(seed % 5));
+    Match& m = r.m();
+    if (m.phase() != Phase::Play) continue;
+    const int scorer = midfielder(m, static_cast<int>(seed / 2) % 2 == 0 || human ? 0 : 1);
+    MatchAccess::scoreGoal(m, scorer);
+    deliver(r);
+    REQUIRE(m.ceremony().kind == CeremonyKind::Goal);
+    int frames = 0, whole = 0, hidden = 0, held = 0;
+    bool asked = false;
+    float t = 0.0f;
+    for (int q = 0; q < 60 * 30; ++q, t += 1.0f / 60.0f) {
+      tick(r);
+      if (t > 1.0f && r.cine.scene() != SceneKind::Goal) break;
+      if (human && !asked && t >= 2.0f) {
+        r.session.human().celebrate();
+        asked = true;
+      }
+      const Ceremony& c = m.ceremony();
+      if (r.cine.view().shot != CineShot::GoalTeammates || c.hugger < 0) continue;
+      const Vector2 a = r.frame.players[static_cast<size_t>(c.actor)].pos, b = r.frame.players[static_cast<size_t>(c.hugger)].pos;
+      const float since = c.time - c.hugAt;
+      if (since > c.hugFor) continue;  // (over: they let go)
+      ++frames;
+      held += match::dist(a, b) < 0.6f ? 1 : 0;
+      whole += betweenBars(r, Vector3{a.x, 1.78f, a.y}) && betweenBars(r, Vector3{a.x, 0.03f, a.y}) && betweenBars(r, Vector3{b.x, 1.78f, b.y}) &&
+                       betweenBars(r, Vector3{b.x, 0.03f, b.y})
+                   ? 1
+                   : 0;
+      // somebody nearer to the lens than the two of them, over one of them
+      const Vector3 cam = r.cam.camera().position;
+      const Vector2 lens{cam.x, cam.z}, middle{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
+      const float far = match::dist(lens, middle);
+      bool over = false;
+      auto before = [&](Vector2 p) {
+        const Vector2 d{(middle.x - lens.x) / far, (middle.y - lens.y) / far};
+        const float along = (p.x - lens.x) * d.x + (p.y - lens.y) * d.y, off = std::fabs((p.x - lens.x) * d.y - (p.y - lens.y) * d.x);
+        return along > 0.0f && along < far - 0.45f && off < 0.32f;
+      };
+      for (int i = 0; i < render::kScenePlayers; ++i)
+        over = over || (i != c.actor && i != c.hugger && r.frame.active[static_cast<size_t>(i)] && before(r.frame.players[static_cast<size_t>(i)].pos));
+      for (const Body& o : r.frame.officials) over = over || (r.frame.officialsVisible && before(o.pos));
+      hidden += over ? 1 : 0;
+    }
+    std::printf("  semente %u%s: abraço em cena por %.1f s (%.1f s já juntos), inteiro em %d de %d quadros, alguém na frente em %d\n", seed,
+                human ? " (gol do jogador)" : "", static_cast<float>(frames) / 60.0f, static_cast<float>(held) / 60.0f, whole, frames, hidden);
+    if (frames == 0) continue;
+    ++hugs;
+    CHECK(held > 60);
+    CHECK_EQ(whole, frames);
+    CHECK(hidden * 10 <= frames);  // (one passing for a moment, at most)
+  }
+  CHECK(hugs >= 9);
+}
+
 TEST_CASE("cinemáticas: escanteio e tiro de meta — a preparação segue o cobrador e devolve a câmera da partida suavemente") {
   // a corner the seed presents
   bool cornerDone = false;

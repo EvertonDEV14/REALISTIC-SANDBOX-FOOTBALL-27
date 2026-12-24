@@ -7,28 +7,50 @@ namespace rsf::matchday {
 
 using namespace rsf::match;
 
-Body lerpBody(const Body& a, const Body& b, float t) {
-  Body o = b;
+Body lerpBody(const Body& a, const Body& b, float t, float dt) {
+  if (dist2(a.pos, b.pos) > 4.0f) return b;  // a teleport (restart positions)
+  const float left = (1.0f - t) * dt;  // how long before the second one
+  // Another action: it began as long before the second step as its clock
+  // says (one that just ended, or took the clock over, changed at that step).
+  const bool another = a.act != b.act || b.actTime < a.actTime;
+  const float since = (b.act != Act::None && b.actTime < 1.5f * dt ? b.actTime : 0.0f) - left;
+  const bool still = another && since < 0.0f;  // (still at what he did)
+  Body o = still ? a : b;
   o.pos = {lerpf(a.pos.x, b.pos.x, t), lerpf(a.pos.y, b.pos.y, t)};
-  // a teleport (restart positions) is not interpolated
-  if (dist2(a.pos, b.pos) > 4.0f) o.pos = b.pos;
   o.vel = {lerpf(a.vel.x, b.vel.x, t), lerpf(a.vel.y, b.vel.y, t)};
   o.facing = wrapAngle(a.facing + wrapAngle(b.facing - a.facing) * t);
   if (std::fabs(b.stride - a.stride) < 2.0f) o.stride = lerpf(a.stride, b.stride, t);
   o.turn = lerpf(a.turn, b.turn, t);
-  if (a.act == b.act) o.actTime = lerpf(a.actTime, b.actTime, t);
-  if (a.act == b.act && a.actEta >= 0.0f && b.actEta >= 0.0f) o.actEta = lerpf(a.actEta, b.actEta, t);
+  if (!another) {
+    o.actTime = lerpf(a.actTime, b.actTime, t);
+    if (a.actEta >= 0.0f && b.actEta >= 0.0f) o.actEta = lerpf(a.actEta, b.actEta, t);
+  } else if (still) {
+    o.actTime = a.actTime + t * dt;
+    if (a.actEta >= 0.0f) o.actEta = std::max(0.0f, a.actEta - t * dt);
+  } else {
+    if (b.act != Act::None && b.actTime < 1.5f * dt) o.actTime = since;
+    if (b.actEta >= 0.0f) o.actEta = b.actEta + left;
+  }
   if (a.holdingBall && b.holdingBall) o.holdTime = lerpf(a.holdTime, b.holdTime, t);
   o.jostle = lerpf(a.jostle, b.jostle, t);
+  // The contact he felt last: a new one from the moment it came (with the
+  // fall it is the start of).
+  const Body& felt = b.hitAge < a.hitAge && b.hitAge < left && (still || !another) ? a : b;
+  o.hitPush = felt.hitPush;
+  o.hitHeight = felt.hitHeight;
+  o.stumble = felt.stumble;
+  o.fallVel = felt.fallVel;
+  o.hitAge = &felt == &a ? a.hitAge + t * dt : std::max(0.0f, b.hitAge - left);
   return o;
 }
 
 namespace {
 
-// The two frames around t and how far between them (0 at the first).
+// The two frames around t, how far between them (0 at the first) and how far
+// apart they are (s).
 struct Span {
   size_t a = 0, b = 0;
-  float f = 0.0f;
+  float f = 0.0f, dt = kDt;
 };
 
 Span spanAt(const std::vector<ReplayFrame>& frames, float t) {
@@ -42,8 +64,8 @@ Span spanAt(const std::vector<ReplayFrame>& frames, float t) {
   auto it = std::upper_bound(frames.begin(), frames.end(), t, [](float v, const ReplayFrame& f) { return v < f.time; });
   s.b = static_cast<size_t>(it - frames.begin());
   s.a = s.b - 1;
-  float dt = frames[s.b].time - frames[s.a].time;
-  s.f = dt > 1e-6f ? std::clamp((t - frames[s.a].time) / dt, 0.0f, 1.0f) : 0.0f;
+  s.dt = std::max(0.0f, frames[s.b].time - frames[s.a].time);
+  s.f = s.dt > 1e-6f ? std::clamp((t - frames[s.a].time) / s.dt, 0.0f, 1.0f) : 0.0f;
   return s;
 }
 
@@ -60,10 +82,10 @@ void ReplayClip::sample(float t, render::SceneFrame& out) const {
   const ReplayFrame& A = frames[s.a];
   const ReplayFrame& B = frames[s.b];
   for (size_t i = 0; i < out.players.size(); ++i) {
-    out.players[i] = lerpBody(A.players[i], B.players[i], s.f);
+    out.players[i] = lerpBody(A.players[i], B.players[i], s.f, s.dt);
     out.active[i] = s.f < 0.5f ? A.active[i] : B.active[i];
   }
-  for (size_t k = 0; k < out.officials.size(); ++k) out.officials[k] = lerpBody(A.officials[k], B.officials[k], s.f);
+  for (size_t k = 0; k < out.officials.size(); ++k) out.officials[k] = lerpBody(A.officials[k], B.officials[k], s.f, s.dt);
   out.officialsVisible = true;
   out.ball = s.f < 0.5f ? A.ball : B.ball;
   out.ball.pos = lerpBall(A.ball, B.ball, s.f);
@@ -89,7 +111,7 @@ Vector3 ReplayClip::ballAt(float t) const {
 Body ReplayClip::playerBody(int i, float t) const {
   if (frames.empty() || i < 0 || i >= render::kScenePlayers) return Body{};
   Span s = spanAt(frames, t);
-  return lerpBody(frames[s.a].players[static_cast<size_t>(i)], frames[s.b].players[static_cast<size_t>(i)], s.f);
+  return lerpBody(frames[s.a].players[static_cast<size_t>(i)], frames[s.b].players[static_cast<size_t>(i)], s.f, s.dt);
 }
 
 Vector2 ReplayClip::playerAt(int i, float t) const { return playerBody(i, t).pos; }

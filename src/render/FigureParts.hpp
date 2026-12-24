@@ -62,8 +62,9 @@ struct Shape {
 // roots (one per vertex added).
 void addHair(const Shape& s, const Appearance& look, uint32_t seed, int age, int level, Geometry& g);
 std::vector<Rooted> addBeard(const Shape& s, const Appearance& look, int level, Geometry& g);
-// Adds a vertex to a level.
+// Adds a vertex to a level. `hold`: see Asset::hold (none: the bones hold all
+// that is round it alike).
 uint16_t put(Geometry& g, Vector3 p, Vector3 n, Vector2 uv, float aux, int slot, const std::array<uint8_t, 4>& color,
-             const std::array<uint8_t, 4>& bone, const std::array<uint8_t, 4>& weight);
+             const std::array<uint8_t, 4>& bone, const std::array<uint8_t, 4>& weight, const std::array<Vector3, 3>& hold = {});
 
 }  // namespace rsf::render::figure

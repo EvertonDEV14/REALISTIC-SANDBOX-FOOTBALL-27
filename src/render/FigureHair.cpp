@@ -550,7 +550,7 @@ std::vector<Rooted> addBeard(const Shape& s, const Appearance& look, int level, 
     r.off = off;
     auto byte = [](float x) { return static_cast<uint8_t>(std::lround(std::clamp(x, 0.0f, 1.0f) * 255.0f)); };
     at[i] = put(g, Vector3Add(s.pos[v], off), s.nrm[v], a.uv[v], (std::fabs(b.x) - b.z) * 80.0f, kSlotBeard,
-                {byte(std::min(1.0f, static_cast<float>(a.color[v][0]) / 255.0f * 0.85f + 0.25f * rise)), byte(1.0f - rise), byte(1.0f - up / 0.0016f), 0}, a.bone[v], a.weight[v]);
+                {byte(std::min(1.0f, static_cast<float>(a.color[v][0]) / 255.0f * 0.85f + 0.25f * rise)), byte(1.0f - rise), byte(1.0f - up / 0.0016f), 0}, a.bone[v], a.weight[v], a.hold[v]);
     roots.push_back(r);
     return static_cast<uint16_t>(at[i]);
   };

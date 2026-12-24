@@ -50,6 +50,8 @@ struct Lengths {
   // his left hand rests on top of it and behind it
   Vector3 lips{0.0f, 1.600f, 0.142f};
   figure::Rest headTop{{0.070f, 1.734f, 0.025f}, {0.94f, 0.34f, -0.03f}}, headBack{{0.033f, 1.709f, -0.061f}, {0.40f, 0.14f, -0.91f}};
+  // ... and on his back, where whoever hugs him has a hand
+  figure::Rest backHigh{{0.05f, 1.36f, -0.125f}, {0.0f, 0.0f, -1.0f}}, backLow{{0.06f, 1.17f, -0.110f}, {0.0f, 0.0f, -1.0f}};
 };
 
 // The body of one person on the GPU, a mesh for each level of detail (see
@@ -58,6 +60,10 @@ struct FigureMesh {
   std::array<Mesh, figure::kLevels> level{};
   figure::Mold mold;
   figure::Expression shown{};  // what the closest level shows now
+  // figure::Geometry::fold of each level, a buffer of our own beside those of
+  // raylib, and the attributes of the shader it is tied to so far
+  std::array<unsigned int, figure::kLevels> fold{};
+  std::array<int, figure::kLevels> tiedA{}, tiedB{};
   FigureMesh() = default;
   FigureMesh(const FigureMesh&) = delete;
   FigureMesh& operator=(const FigureMesh&) = delete;
@@ -118,6 +124,7 @@ struct HandShape {
 };
 
 // Per-figure animation memory (smoothing between frames).
+struct Pose;
 struct AnimState {
   bool init = false;
   float kickLeg = 1.0f;  // +1 right foot, -1 left foot
@@ -138,6 +145,7 @@ struct AnimState {
   Vector2 swayVel{};
   float contactAge = 1.0e3f;  // Body::hitAge of the last pose (a new contact starts it again)
   float breath = 0.0f;   // how far his breathing has run ahead of a rested man's (rad)
+  float guard = 0.0f;    // a keeper: how far down in his ready stance (0..1), eased
   // Walking and running: feet planted in the world while on the ground (the
   // legs are solved to them), see render/Gait.hpp; the plan of this frame.
   gait::State gait;
@@ -180,6 +188,7 @@ struct AnimState {
   // ... and of its wrist, when a gesture places the hand by a part of it
   std::array<bool, 2> ikHand{};
   std::array<Quaternion, 2> ikWrist{};
+  float bend = 0.0f;  // how far he is bent down to a low ball (0..1): he straightens up gradually
   // Ball caught in a dive: where it was in the hands (figure space), the
   // keeper gets up with it from there.
   bool diveBallSet = false;
@@ -190,6 +199,16 @@ struct AnimState {
   // the ankles (world) as a dive began: the feet push off from there
   std::array<Vector3, 2> diveFeet{};
   bool diveFeetSet = false;
+  // Who was drawn last (what he was doing), and the bones of the last two
+  // poses (figure space, the last one first), the way he faced and how long
+  // after the one before each came (s; 0: none before it): the physics of a
+  // fall takes over from them, moving as they did.
+  match::Body body;
+  struct Drawn {
+    std::array<Matrix, kBoneCount> bones{};
+    float facing = 0.0f, dt = 0.0f;
+  };
+  std::array<Drawn, 2> drawn{};
   // A slide tackle: where the body comes to rest (world, from how the match
   // slows it down); the player gets up onto his feet there. `upSlide` while
   // he gets up from one.
@@ -212,6 +231,14 @@ struct AnimState {
   bool upFromRag = false, upOnBack = false;
   Vector3 upShift{};
   float upYaw = 0.0f;
+  // a leg the fall left far round from where he gets up (under his chest, up
+  // past his head): how long it takes to come round his side (s; 0: it goes
+  // with the rest of the body)
+  std::array<float, 2> legRound{};
+  // ... and the turn each bone goes through on the way there, as it was the
+  // frame before (it goes on the way round it began: see blendSkeleton)
+  std::array<Quaternion, kBoneCount> upTurn{};
+  bool upTurnSet = false;
   // People standing near this one (where they are and how they move, world
   // XZ), set by the scene before each pose: a falling body does not go
   // through them.
@@ -220,6 +247,15 @@ struct AnimState {
   };
   std::array<Near, ragdoll::kMaxObstacles> near{};
   int nearCount = 0;
+  // Whoever he has in his arms (match::Body::mate), set by the scene before
+  // each pose: that one's body now, his figure, and his last pose (null: not
+  // drawn yet). Nobody: his arms are open for someone.
+  struct Mate {
+    const match::Body* body = nullptr;
+    const FigureStyle* style = nullptr;
+    const Pose* pose = nullptr;
+  };
+  Mate mate;
   // Looking at a point of the world whatever the pose (a ceremony: see
   // CeremonyFrame::gaze), set by the scene before each pose: how much of the
   // turn of the head goes to it (0: as the pose has it), and where the head is
@@ -286,6 +322,9 @@ inline constexpr int kPropStyles = 4;  // 0 none, 1 assistant flag, 2 card, 3 wh
 // Where a pose puts a vertex of the model (figure space, before pose.model):
 // the bones that hold it, by their weights, as the player shader does.
 Vector3 skinPoint(const Pose& pose, const figure::Geometry& g, size_t vertex);
+// ... and which way the surface faces there, bent as the pose bends it (as
+// the shader of the figures has it).
+Vector3 skinNormal(const Pose& pose, const figure::Geometry& g, size_t vertex);
 
 // Height in pixels of something `heightM` tall seen at `distance` metres.
 float projectedHeightPx(const Camera3D& cam, float heightM, float distance, int viewportHeight);

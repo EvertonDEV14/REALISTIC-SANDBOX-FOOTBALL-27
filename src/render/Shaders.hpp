@@ -49,6 +49,7 @@ class ShaderLib {
     LightLocs l;
     int bones = -1, slotColors = -1, pattern = -1, shirt2 = -1, shirt3 = -1, sleeve = -1, number = -1, numberColor = -1,
         kitTex = -1, headTex = -1, shadowPass = -1, rim = -1, tint = -1;
+    int foldA = -1, foldB = -1;  // attributes of the figures' own (figure::Geometry::fold)
   } playerU;
   struct {
     LightLocs l;

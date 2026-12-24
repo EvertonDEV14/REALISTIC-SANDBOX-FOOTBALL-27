@@ -17,8 +17,10 @@
 #include "competitions/Competition.hpp"
 #include "core/Paths.hpp"
 #include "leagues/Database.hpp"
+#include "match/Hug.hpp"
 #include "match/Match.hpp"
 #include "match/TeamSheetBuilder.hpp"
+#include "matchday/ClearShot.hpp"
 #include "matchday/MatchBuilder.hpp"
 #include "matchday/TitleCeremony.hpp"
 #include "quickmatch/MatchSetup.hpp"
@@ -117,6 +119,31 @@ matchday::CeremonyCast castOf(const match::Match& m, int champion, int trophy, u
   return c;
 }
 
+// Finals ended by the referee every 12 seconds of play of one match, won by
+// one side and the other in turn: where everybody really was.
+struct Ending {
+  render::SceneFrame frame;
+  matchday::CeremonyCast cast;
+  int second = 0;
+};
+const std::vector<Ending>& endings() {
+  static std::vector<Ending> all;
+  if (!all.empty()) return all;
+  match::Match m = playMatch(7);
+  if (m.players.size() < static_cast<size_t>(render::kScenePlayers)) return all;
+  for (int s = 0; s < 60 * 60 * 9 && m.phase() != match::Phase::FullTime; ++s) {
+    m.step();
+    if (m.phase() != match::Phase::Play || s < 600 || s % (60 * 12) != 0) continue;
+    const int champion = static_cast<int>(all.size() & 1), show = static_cast<int>(all.size()) + 1;
+    Ending e{frameOf(m), castOf(m, champion, show % 3, 31u * static_cast<uint32_t>(show)), s / 60};
+    // (now and then the referee following the play backwards)
+    match::Body& ref = e.frame.officials[0];
+    if (show % 3 == 0) ref.vel = Vector2Scale(Vector2{std::cos(ref.facing), std::sin(ref.facing)}, -1.4f);
+    all.push_back(std::move(e));
+  }
+  return all;
+}
+
 bool inPicture(const Camera3D& c, Vector3 p, float margin = 0.0f) {
   const Vector3 s = render::screenPoint(c, p, 16.0f / 9.0f);
   return s.z > 0.0f && s.x > margin && s.x < 1.0f - margin && s.y > margin && s.y < 1.0f - margin;
@@ -207,21 +234,13 @@ TEST_CASE("finais: do apito à tristeza dos vencidos, de posições reais de uma
   render::StadiumModel st;
   render::StadiumSpec spec;
   REQUIRE(st.init(spec, render::BoardContent{}, 0, font, nullptr));
-  match::Match m = playMatch(7);
-  REQUIRE(m.players.size() >= static_cast<size_t>(render::kScenePlayers));
   const float dt = 1.0f / 30.0f;
   int shows = 0, crowded = 0, hidden = 0, faceless = 0, outside = 0, aside = 0;
   float nearest = 1e9f;
-  for (int s = 0; s < 60 * 60 * 9 && m.phase() != match::Phase::FullTime; ++s) {
-    m.step();
-    // every 12 seconds of play, as if the referee ended it there
-    if (m.phase() != match::Phase::Play || s < 600 || s % (60 * 12) != 0) continue;
-    const int champion = shows++ & 1;
+  for (const Ending& e : endings()) {
+    ++shows;
     TitleCeremony c;
-    render::SceneFrame f = frameOf(m);
-    // (now and then the referee following the play backwards)
-    if (shows % 3 == 0) f.officials[0].vel = Vector2Scale(Vector2{std::cos(f.officials[0].facing), std::sin(f.officials[0].facing)}, -1.4f);
-    c.start(f, castOf(m, champion, shows % 3, 31u * static_cast<uint32_t>(shows)), st);
+    c.start(e.frame, e.cast, st);
     render::CrowdMoodTracker crowd;
     render::MatchCamera cam;
     std::map<CeremonyStep, std::array<int, 3>> count;  // frames, somebody at the lens, the subject hidden
@@ -272,7 +291,7 @@ TEST_CASE("finais: do apito à tristeza dos vencidos, de posições reais de uma
     }
     for (const auto& [step, n] : count) {
       if (n[1] > 6 || n[2] > n[0] / 5)
-        std::printf("    partida aos %d s, %s: alguém na lente em %d e assunto tapado em %d de %d quadros\n", s / 60, matchday::ceremonyStepKey(step),
+        std::printf("    partida aos %d s, %s: alguém na lente em %d e assunto tapado em %d de %d quadros\n", e.second, matchday::ceremonyStepKey(step),
                     n[1], n[2], n[0]);
       crowded += n[1] > 6;           // (a fifth of a second)
       hidden += n[2] > n[0] / 5;
@@ -287,6 +306,93 @@ TEST_CASE("finais: do apito à tristeza dos vencidos, de posições reais de uma
   CHECK_EQ(hidden, 0);
   CHECK_EQ(outside, 0);
   CHECK(faceless * 8 <= shows);  // (all round him somebody stands in the way of his face now and then)
+  st.shutdown();
+}
+
+TEST_CASE("finais: os campeões correm para os braços uns dos outros — um abraço no meio do quadro, ninguém na frente nem através de ninguém") {
+  if (!rsftest::glWindow()) return;
+  REQUIRE(world().loaded);
+  render::SceneFont font;
+  render::StadiumModel st;
+  render::StadiumSpec spec;
+  REQUIRE(st.init(spec, render::BoardContent{}, 0, font, nullptr));
+  const float dt = 1.0f / 30.0f;
+  int shows = 0, embraces = 0, alone = 0, loose = 0, out = 0, covered = 0, framesTogether = 0, endOn = 0;
+  float shortest = 1e9f, sum = 0.0f, late = 0.0f, nearest = 1e9f, off = 0.0f, turned = 0.0f;
+  for (const Ending& e : endings()) {
+    ++shows;
+    TitleCeremony c;
+    c.start(e.frame, e.cast, st);
+    render::CrowdMoodTracker crowd;
+    render::MatchCamera cam;
+    std::array<float, render::kSceneCast> together{};
+    int first = -1;
+    float seen = 0.0f, began = -1.0f, t = 0.0f;
+    while (c.step() <= CeremonyStep::Joy && !c.done()) {
+      c.update(dt, crowd);
+      if (c.step() != CeremonyStep::Joy) continue;
+      c.driveCamera(cam, dt);
+      const Camera3D& cc = cam.camera();
+      t += dt;
+      for (int i = 0; i < render::kSceneCast; ++i) {
+        if (!c.visible(i)) continue;
+        const match::Body& b = c.body(i);
+        const bool hugging = b.act == match::Act::Celebrate && match::gestureOf(b.actParam) == match::Gesture::Hug;
+        // nobody's arms open to nobody
+        if (hugging && (b.mate < 0 || c.body(b.mate).mate != i)) ++alone;
+        for (int j = i + 1; j < render::kSceneCast; ++j) {
+          if (!c.visible(j) || b.mate == j) continue;
+          // (the way out of the arms of one: they are still near each other)
+          const float d = Vector2Distance(b.pos, c.body(j).pos);
+          if (together[static_cast<size_t>(i)] > 0.0f && together[static_cast<size_t>(j)] > 0.0f && d < 1.3f) continue;
+          if (std::min(Vector2Length(b.vel), 9.0f) + Vector2Length(c.body(j).vel) > 0.0f) nearest = std::min(nearest, d);
+        }
+        if (!hugging || b.mate < i || c.body(b.mate).mate != i) continue;
+        const match::Body& m = c.body(b.mate);
+        const float gap = match::hug::gap(b, m), L = Vector2Distance(b.pos, m.pos);
+        float& so = together[static_cast<size_t>(i)];
+        if (so <= 0.0f && L > gap + 0.10f) continue;
+        so += dt, together[static_cast<size_t>(b.mate)] = so;
+        if (first < 0) first = i, began = t;
+        if (so > 0.6f) {
+          off = std::max(off, std::fabs(L - gap));
+          turned = std::max({turned, std::fabs(match::wrapAngle(match::hug::facing(b, m) - b.facing)), std::fabs(match::wrapAngle(match::hug::facing(m, b) - m.facing))});
+          loose += std::fabs(L - gap) > 0.04f;
+        }
+        if (i != first) continue;
+        // the first two: whole in the picture, seen from the side
+        seen += dt;
+        ++framesTogether;
+        for (const match::Body* q : {&b, &m})
+          for (const float y : {0.0f, q->height + 0.05f})
+            if (!inPicture(cc, {q->pos.x, y, q->pos.y}, 0.02f)) ++out;
+        const Vector2 lens{cc.position.x, cc.position.z}, centre = Vector2Scale(Vector2Add(b.pos, m.pos), 0.5f);
+        endOn += std::fabs(Vector2DotProduct(Vector2Normalize(Vector2Subtract(m.pos, b.pos)), Vector2Normalize(Vector2Subtract(lens, centre)))) > 0.85f;
+        std::vector<Vector2> others;
+        for (int j = 0; j < render::kSceneCast; ++j)
+          if (c.visible(j) && j != i && j != b.mate) others.push_back(c.body(j).pos);
+        covered += matchday::blockers(lens, centre, others, 0.45f, 0.5f) > 0;
+      }
+    }
+    int pairs = 0;
+    for (int i = 0; i < render::kSceneCast; ++i) pairs += together[static_cast<size_t>(i)] > 0.0f;
+    embraces += pairs / 2;
+    shortest = std::min(shortest, seen), sum += seen, late = std::max(late, began);
+  }
+  std::printf("    %d finais, %d abraços na cena; o primeiro dura no quadro %.1f s em média, no mínimo %.1f s, e começa no máximo aos %.1f s\n", shows, embraces,
+              sum / std::max(1, shows), shortest, late);
+  std::printf("    distância errada em até %.1f cm e %.1f graus; os outros a %.2f m no mínimo; alguém na frente dos dois em %d e de ponta em %d de %d quadros\n",
+              off * 100, turned * RAD2DEG, nearest, covered, endOn, framesTogether);
+  CHECK(shows >= 15);
+  CHECK(embraces * 2 >= 3 * shows);
+  CHECK(shortest > 1.5f);
+  CHECK_EQ(alone, 0);
+  CHECK_EQ(loose, 0);
+  CHECK_EQ(out, 0);
+  CHECK(turned < 0.12f);
+  CHECK(nearest > 0.40f);  // (their shoulders brush at most)
+  CHECK(covered * 20 <= framesTogether);
+  CHECK(endOn * 10 <= framesTogether);
   st.shutdown();
 }
 

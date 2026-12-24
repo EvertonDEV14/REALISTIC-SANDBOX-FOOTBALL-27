@@ -295,6 +295,11 @@ void MatchScene::update(const SceneFrame& f, const CrowdMood& mood, float dt) {
     }
     anim_[k].gazeAt = f.ceremony.gaze[k].at;
     anim_[k].gazeWeight = f.ceremony.gaze[k].weight;
+    // whoever he has in his arms, as that one was posed last
+    const int m = bodyOf(f, i).mate;
+    const auto j = static_cast<size_t>(std::clamp(m, 0, kSceneCast - 1));
+    anim_[k].mate = {};
+    if (m >= 0 && m < kSceneCast && m != i) anim_[k].mate = {&bodyOf(f, m), &styles_[j], drawn_[j] ? &poses_[j] : nullptr};
   }
   for (int i = 0; i < kScenePlayers; ++i) {
     auto k = static_cast<size_t>(i);

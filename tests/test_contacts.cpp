@@ -464,7 +464,9 @@ TEST_CASE("fôlego: na bola parada quem está ofegante se apoia nos joelhos, e e
           const bool knees = p.body.act == Act::React && match::gestureOf(p.body.actParam) == Gesture::Winded;
           if (knees) ++bent;
           // never the keeper, the one who takes it or the one with the ball
-          if (p.keeper || static_cast<int>(i) == m.restart.taker || p.body.holdingBall || p.body.tired < match::MatchPlayer::kRestTired)
+          // (nor anybody fresh; in the step it is decided he gets a little
+          // of his breath back)
+          if (p.keeper || static_cast<int>(i) == m.restart.taker || p.body.holdingBall || p.body.tired < match::MatchPlayer::kRestTired - 0.01f)
             ++wrong;
         }
         was[i] = p.resting;

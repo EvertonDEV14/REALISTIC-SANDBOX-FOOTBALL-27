@@ -103,6 +103,10 @@ struct Asset {
   std::vector<uint16_t> touch;         // the points furthest out, whatever he does: those that can touch the ground
   std::array<std::vector<Shift>, kMorphs> morphs;
   std::vector<Vector3> own;            // the normals of the base shape as the game works them out
+  // How the hold of its second, third and fourth bones grows along the
+  // surface at each vertex (1/m, a direction; the first bone has what they
+  // leave): where a joint bends, that is what turns the surface.
+  std::vector<std::array<Vector3, 3>> hold;
   // the head
   Vector3 eye{};                       // the middle of his left eye
   float eyeRadius = 0.0f;
@@ -166,6 +170,10 @@ struct Geometry {
   std::vector<float> pos, nrm, uv, uv2;  // uv2: aux, material slot
   std::vector<float> skin;               // 4 x (bone + 0.998 weight)
   std::vector<uint8_t> color;
+  // 8 a vertex, for the light where the surface bends: Asset::hold in the two
+  // directions `along` gives (x 256), the first three; which of its two ways,
+  // the fourth; the other three, the eighth free.
+  std::vector<int16_t> fold;
   std::vector<uint16_t> idx;
 
   size_t vertexCount() const { return pos.size() / 3; }
@@ -175,6 +183,16 @@ struct Geometry {
   // The bones a vertex follows: how many (at most 4), which, how much.
   int bonesOf(size_t v, std::array<int, 4>& bone, std::array<float, 4>& weight) const;
 };
+
+// Two directions along a surface with the normal `n`, square to each other
+// (the first cross the second: the normal). `way`: 1 or -1, by the side n.z is
+// on (0: by n itself); it is kept with the vertex, as the normal of a face
+// that moves may change sides.
+struct Along {
+  Vector3 first, second;
+  float way;
+};
+Along along(Vector3 n, float way = 0.0f);
 
 // A vertex of the hair or of the beard hangs on a triangle of the head.
 struct Rooted {
@@ -202,6 +220,9 @@ struct Mold {
   // where the palm of his left hand rests on top of his head and behind it:
   // on the skin, with his hair pressed down under it
   Rest headTop, headBack;
+  // where the palm of someone who hugs him rests on his back, on his left
+  // side: high, behind the shoulder, and low, above the waist
+  Rest backHigh, backLow;
   std::vector<Vector3> touch;  // where touchOf(outfit) are on him
   // from the middle of the body to his side above the hips and to the front
   // of the shirt at the breastbone (m)

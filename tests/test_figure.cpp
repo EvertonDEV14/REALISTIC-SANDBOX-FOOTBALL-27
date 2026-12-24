@@ -7,12 +7,14 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "TestFigure.hpp"
 #include "TestFramework.hpp"
 #include "core/Parallel.hpp"
+#include "match/Hug.hpp"
 #include "match/MatchPlayer.hpp"
 #include "raymath.h"
 #include "render/PlayerModel.hpp"
@@ -23,6 +25,7 @@ using match::Act;
 using match::Gesture;
 using match::gestureParam;
 using rsftest::BodyPoints;
+using rsftest::Surface;
 using rsftest::Who;
 
 namespace {
@@ -391,6 +394,181 @@ TEST_CASE("boneco: as mãos na cabeça pousam nela, com o cabelo de cada pessoa,
       CHECK(on[1] < 0.020f);
       CHECK(deep > -0.010f);
       CHECK(across > -0.013f);
+    }
+  }
+}
+
+TEST_CASE("boneco: a luz segue as dobras — a superfície dobrada vira como a forma, sentado, agachado, correndo ou de braços erguidos") {
+  const FigureStyle st = rsftest::person({180, FigureRole::Outfield, "luz"});
+  REQUIRE(st.mesh != nullptr);
+  const figure::Geometry& g = st.mesh->mold.level[0];
+  const size_t n = g.vertexCount();
+  REQUIRE(g.fold.size() == n * 8);
+  // one normal for the points of one place that face the same way
+  std::vector<size_t> one(n);
+  std::map<std::array<long, 4>, std::vector<size_t>> at;
+  for (size_t v = 0; v < n; ++v) {
+    const Vector3 p = g.at(v), up{g.nrm[v * 3], g.nrm[v * 3 + 1], g.nrm[v * 3 + 2]};
+    std::vector<size_t>& here = at[{std::lround(p.x * 2e4f), std::lround(p.y * 2e4f), std::lround(p.z * 2e4f), g.slotOf(v)}];
+    one[v] = v;
+    for (size_t u : here)
+      if (up.x * g.nrm[u * 3] + up.y * g.nrm[u * 3 + 1] + up.z * g.nrm[u * 3 + 2] > 0.9f) one[v] = one[u];
+    here.push_back(v);
+  }
+  // the points whose normal is more than 25 degrees off the shape as it is
+  // bent (%), of one material: as the figure is lit, and as the bones alone
+  // would turn it
+  auto off = [&](const Pose& pose, int slot, float& plainly) {
+    std::vector<Vector3> now(n), up(n);
+    for (size_t v = 0; v < n; ++v) now[v] = skinPoint(pose, g, v);
+    for (size_t t = 0; t + 2 < g.idx.size(); t += 3) {
+      const size_t k[3] = {g.idx[t], g.idx[t + 1], g.idx[t + 2]};
+      const Vector3 c = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(now[k[1]], now[k[0]]), Vector3Subtract(now[k[2]], now[k[0]])));
+      for (size_t j = 0; j < 3; ++j) {
+        const Vector3 e = Vector3Normalize(Vector3Subtract(now[k[(j + 1) % 3]], now[k[j]])), f = Vector3Normalize(Vector3Subtract(now[k[(j + 2) % 3]], now[k[j]]));
+        up[one[k[j]]] = Vector3Add(up[one[k[j]]], Vector3Scale(c, std::acos(std::clamp(Vector3DotProduct(e, f), -1.0f, 1.0f))));
+      }
+    }
+    int of = 0, wrong = 0, wrongPlainly = 0;
+    const float far = std::cos(25.0f * DEG2RAD);
+    for (size_t v = 0; v < n; ++v) {
+      if (g.slotOf(v) != slot) continue;
+      ++of;
+      const Vector3 real = Vector3Normalize(up[one[v]]);
+      wrong += Vector3DotProduct(skinNormal(pose, g, v), real) < far ? 1 : 0;
+      std::array<int, 4> bone{};
+      std::array<float, 4> weight{};
+      const int bones = g.bonesOf(v, bone, weight);
+      Vector3 plain{};
+      for (size_t k = 0; k < static_cast<size_t>(bones); ++k) {
+        const Matrix& m = pose.mesh[static_cast<size_t>(bone[k])];
+        const Vector3 q{g.nrm[v * 3], g.nrm[v * 3 + 1], g.nrm[v * 3 + 2]};
+        plain = Vector3Add(plain, Vector3Scale(Vector3Subtract(Vector3Transform(q, m), Vector3Transform(Vector3{}, m)), weight[k]));
+      }
+      wrongPlainly += Vector3DotProduct(Vector3Normalize(plain), real) < far ? 1 : 0;
+    }
+    plainly = 100.0f * static_cast<float>(wrongPlainly) / static_cast<float>(std::max(1, of));
+    return 100.0f * static_cast<float>(wrong) / static_cast<float>(std::max(1, of));
+  };
+  struct Bend {
+    const char* name;
+    int slot;
+    Pose pose;
+  };
+  match::Body runner;
+  runner.height = 1.8f, runner.vel = {8.8f, 0.0f};
+  AnimState s;
+  Pose sprint;
+  for (int f = 0; f < 118; ++f) {
+    runner.pos.x += runner.vel.x * kDt;
+    PlayerModel::computePose(runner, st, static_cast<float>(f) * kDt, kDt, s, sprint);
+  }
+  const std::vector<Bend> bends = {
+      {"sentado, calção", kSlotShorts, during(st, Act::React, gestureParam(Gesture::Sit), 2.0f, 1.4f)},
+      {"agachado, calção", kSlotShorts, during(st, Act::React, gestureParam(Gesture::Crouch), 2.0f, 1.4f)},
+      {"agachado, pernas", kSlotLeg, during(st, Act::React, gestureParam(Gesture::Crouch), 2.0f, 1.4f)},
+      {"no arranque, calção", kSlotShorts, sprint},
+      {"braços erguidos, camisa", kSlotShirt, during(st, Act::Celebrate, gestureParam(Gesture::ArmsUp), 2.0f, 1.2f)},
+  };
+  // (standing: what the smoothing of the hems and seams is worth)
+  const Pose still = during(st, Act::None, 0.0f, 0.0f, 0.0f);
+  for (const Bend& b : bends) {
+    float plainStill = 0.0f, plain = 0.0f;
+    const float base = off(still, b.slot, plainStill), bent = off(b.pose, b.slot, plain);
+    std::printf("    %s: %.1f%% dos pontos a mais de 25 graus da forma (de pé %.1f%%); só com os ossos seriam %.1f%%\n", b.name, bent, base, plain);
+    CHECK(bent < base + 4.0f);
+    CHECK(bent < 0.55f * plain);
+  }
+}
+
+TEST_CASE("boneco: o abraço — as mãos espalmadas nas costas do outro, peito com peito, as cabeças lado a lado, ninguém dentro de ninguém") {
+  struct Pair {
+    Who a, b;
+    float deep;  // how far an arm may press into him (m)
+  };
+  // (a very short and a very tall one: there is less room between his arm and
+  // the flank of the other)
+  const Pair pairs[] = {
+      {{180, FigureRole::Outfield, "a"}, {180, FigureRole::Outfield, "b"}, 0.025f},
+      {{175, FigureRole::Outfield, "c", 0.95f}, {186, FigureRole::Outfield, "d", 1.05f}, 0.025f},
+      {{170, FigureRole::Outfield, "e", 1.1f}, {174, FigureRole::Outfield, "f", 0.9f}, 0.025f},
+      {{178, FigureRole::Outfield, "m", 1.18f}, {178, FigureRole::Outfield, "n", 1.18f}, 0.025f},
+      {{178, FigureRole::Outfield, "o", 0.85f}, {178, FigureRole::Outfield, "p", 0.85f}, 0.025f},
+      {{168, FigureRole::Outfield, "k"}, {190, FigureRole::Outfield, "l", 1.05f}, 0.025f},
+      {{162, FigureRole::Outfield, "q", 0.9f}, {203, FigureRole::Outfield, "r", 1.1f}, 0.050f},
+  };
+  for (const Pair& pair : pairs) {
+    std::array<FigureStyle, 2> st = {rsftest::person(pair.a), rsftest::person(pair.b)};
+    std::array<match::Body, 2> b;
+    std::array<AnimState, 2> s;
+    std::array<Pose, 2> pose;
+    for (size_t k = 0; k < 2; ++k) {
+      b[k].height = static_cast<float>(k == 0 ? pair.a.heightCm : pair.b.heightCm) / 100.0f;
+      b[k].pos = {k == 0 ? -0.5f : 0.5f, 0.0f};
+      s[k].mate = {&b[1 - k], &st[1 - k], &pose[1 - k]};
+    }
+    // the first waits, the other walks into his arms, as after a goal
+    float t = 0.0f;
+    for (int f = 0; f < 150; ++f, t += kDt) {
+      if (f == 30)
+        for (match::Body& q : b) q.act = Act::Celebrate, q.actParam = gestureParam(Gesture::Hug), q.actDur = match::hug::kLength, q.actTime = 0.0f;
+      if (f >= 30) {
+        b[1].vel = match::hug::approach(b[1], b[0], 2.0f);
+        b[1].pos = Vector2Add(b[1].pos, Vector2Scale(b[1].vel, kDt));
+      }
+      for (size_t k = 0; k < 2; ++k) {
+        b[k].facing = match::hug::facing(b[k], b[1 - k]);
+        PlayerModel::computePose(b[k], st[k], t, kDt, s[k], pose[k]);
+        if (f >= 30) b[k].actTime += kDt;
+      }
+    }
+    const std::array<BodyPoints, 2> body = {BodyPoints(st[0]), BodyPoints(st[1])};
+    for (size_t k = 0; k < 2; ++k) {
+      const BodyPoints &me = body[k], &him = body[1 - k];
+      auto armOf = [](const BodyPoints& p, size_t i) {
+        const int bone = p.bone(i);
+        if (const int hand = handOf(p, i); hand >= 0) return hand;
+        if (bone == kUpperArmL || bone == kForearmL || bone == figure::kElbowHalfL) return 0;
+        return bone == kUpperArmR || bone == kForearmR || bone == figure::kElbowHalfR ? 1 : -1;
+      };
+      const Surface his = him.surface(pose[1 - k], [&](size_t i) { return armOf(him, i) < 0 && (him.slot(i) == kSlotShirt || him.slot(i) == kSlotShorts || him.slot(i) == kSlotFace); });
+      const Surface trunk = him.surface(pose[1 - k], [&](size_t i) { return armOf(him, i) < 0 && him.slot(i) == kSlotShirt; });
+      const Surface head = him.surface(pose[1 - k], [&](size_t i) { return him.slot(i) == kSlotFace; });
+      const Matrix toHim = MatrixInvert(pose[1 - k].model);
+      std::array<float, 2> palm{1.0f, 1.0f}, hand{1.0f, 1.0f}, arm{1.0f, 1.0f}, behind{1.0f, 1.0f};
+      float chest = 1.0f, heads = 1.0f;
+      for (size_t i = 0; i < me.size(); ++i) {
+        const int a = armOf(me, i), slot = me.slot(i);
+        const Vector3 p = me.at(pose[k], i);
+        if (a >= 0) {
+          const size_t side = static_cast<size_t>(a);
+          const bool isHand = handOf(me, i) >= 0;
+          const float d = his.distance(p);
+          (isHand ? hand : arm)[side] = std::min((isHand ? hand : arm)[side], d);
+          if ((me.bone(i) == figure::kHandL || me.bone(i) == figure::kHandR) && me.palm(i) > 0.9f) {
+            palm[side] = std::min(palm[side], trunk.distance(p));
+            behind[side] = std::min(behind[side], Vector3Transform(p, toHim).z);
+          }
+        } else if (slot == kSlotShirt) {
+          chest = std::min(chest, trunk.distance(p));
+        } else if (slot == kSlotFace) {
+          heads = std::min(heads, head.distance(p));
+        }
+      }
+      const Who& who = k == 0 ? pair.a : pair.b;
+      std::printf("    %d cm com %d cm: palmas a %.1f e %.1f cm das costas, mãos %.1f e %.1f cm, braços %.1f e %.1f cm (negativo: dentro), peito a %.1f cm, cabeças a %.1f cm\n",
+                  who.heightCm, k == 0 ? pair.b.heightCm : pair.a.heightCm, palm[0] * 100, palm[1] * 100, hand[0] * 100, hand[1] * 100, arm[0] * 100, arm[1] * 100,
+                  chest * 100, heads * 100);
+      for (size_t side = 0; side < 2; ++side) {
+        CHECK(palm[side] > -0.012f);
+        CHECK(palm[side] < 0.028f);
+        CHECK(behind[side] < -0.03f);  // (on his back, not on his side)
+        CHECK(hand[side] > -0.028f);
+        CHECK(arm[side] > -pair.deep);
+      }
+      CHECK(chest > 0.0f);
+      CHECK(chest < 0.065f);
+      CHECK(heads > 0.005f);
     }
   }
 }

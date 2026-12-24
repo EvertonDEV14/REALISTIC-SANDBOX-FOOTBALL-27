@@ -203,6 +203,83 @@ TEST_CASE("bola nas mãos: defesa rasteira — a bola rola para as mãos do gole
   }
 }
 
+TEST_CASE("bola nas mãos: a bola sobe do gramado ao peito e volta ao gramado — o corpo se curva aos poucos, sem um tranco") {
+  // The body bends as far as the hands need to reach the ball, and no
+  // further: a ball just out of reach at the height of the waist does not
+  // fold him in two for a moment. The hips go down over the feet, which stay
+  // where he had them on the grass (or go somewhere else by a step, not
+  // sliding over it).
+  auto joint = [](const Pose& pose, int bone) {
+    return Vector3Transform(render::restJoint(bone), MatrixMultiply(pose.skin[static_cast<size_t>(bone)], pose.model));
+  };
+  float worst = 0.0f, slid = 0.0f;
+  auto play = [&](const char* what, bool keeper, float h, Body b, float seconds, auto at) {
+    const FigureStyle st = figure(h, 1.0f, keeper);
+    b.height = h;
+    b.pos = Vector2{-46.0f, 4.0f};
+    b.facing = 0.4f;
+    b.holdingBall = true;
+    AnimState anim;
+    Pose pose;
+    Vector3 last{}, before{};
+    std::array<Vector3, 2> stood{};
+    std::array<float, 2> grass{};
+    float most = 0.0f, when = 0.0f, low = 9.0f;
+    for (int k = 0; k < static_cast<int>(seconds * 60.0f); ++k) {
+      const float t = k / 60.0f;
+      at(b, t);
+      PlayerModel::computePose(b, st, t, 1.0f / 60.0f, anim, pose);
+      const Vector3 now = joint(pose, render::kHead);
+      for (size_t i = 0; i < 2; ++i) {
+        const Vector3 foot = joint(pose, i == 0 ? render::kFootL : render::kFootR);
+        if (k == 0) grass[i] = foot.y;
+        const bool up = foot.y > grass[i] + 0.002f;
+        if (k > 0 && anim.bend > 0.01f && !up) slid = std::max(slid, Vector3Distance(foot, stood[i]));
+        else stood[i] = foot;
+      }
+      if (k >= 2) {
+        const float jolt = Vector3Length(Vector3Add(Vector3Subtract(now, Vector3Scale(last, 2.0f)), before));
+        if (jolt > most) most = jolt, when = t;
+      }
+      low = std::min(low, now.y);
+      before = last, last = now;
+    }
+    if (most > worst || most > 0.05f) std::printf("    %s, %.2f m: tranco %.3f m em %.2f s, pescoço até %.2f m\n", what, h, most, when, low);
+    worst = std::max(worst, most);
+  };
+  for (float h : {1.62f, 1.80f, 1.96f}) {
+    const float gy = (kBallRadius + 0.005f) / hold::bodyScale(h);
+    for (Vector3 from : {Vector3{0.70f, gy, 0.0f}, Vector3{0.45f, gy, 0.25f}, Vector3{0.60f, 0.45f, -0.20f}, Vector3{0.60f, 0.75f, 0.10f}}) {
+      Body b;
+      b.holdFrom = from;
+      for (bool keeper : {true, false}) {
+        b.act = keeper ? Act::GkHold : Act::None;
+        play(keeper ? "goleiro recolhe" : "lateral pega", keeper, h, b, 1.6f, [](Body& x, float t) { x.holdTime = t; });
+      }
+    }
+    for (float x : {0.0f, 0.24f, 0.60f}) {
+      Body b;
+      b.act = Act::None;
+      b.placeOnSpot = x > 0.0f;
+      const Vector3 spot = hold::toWorld([&] { Body on = b; on.pos = Vector2{-46.0f, 4.0f}; on.facing = 0.4f; return on; }(), {x, 0.0f, 0.1f}, hold::bodyScale(h));
+      b.placeSpot = Vector2{spot.x, spot.z};
+      b.holdFrom = hold::kChest;
+      play("põe a bola", true, h, b, 1.9f, [](Body& q, float t) {
+        q.holdTime = 2.0f + t;
+        q.act = t < 0.5f || t >= 0.5f + 1.05f ? Act::None : Act::PlaceBall;
+        q.actDur = 1.05f;
+        q.actTime = q.act == Act::PlaceBall ? t - 0.5f : 0.0f;
+        q.holdingBall = t < 0.5f + 1.05f * hold::kPlaceRelease;
+      });
+    }
+  }
+  std::printf("    maior tranco do pescoço: %.3f m; pés, no máximo %.3f m fora do lugar\n", worst, slid);
+  // (a keeper has 0.11 s to put his hands on a ball half a metre up in front
+  // of him: that bend is the quickest)
+  CHECK(worst < 0.10f);
+  CHECK(slid < 0.02f);
+}
+
 TEST_CASE("bola nas mãos: goleiro andando e virando com a bola, as mãos a acompanham") {
   FigureStyle st = figure(1.88f, 1.0f, true);
   Body b;

@@ -141,6 +141,58 @@ TEST_CASE("replay: o trecho mostra exatamente o que aconteceu em cada passo, e e
   CHECK(!frame->showAim);
 }
 
+// The pictures come at any moment between two steps of the match. An action
+// (a kick, a tackle, a fall) and a contact are there from the moment they
+// began, not from the step that found them, and their clocks go on evenly
+// from picture to picture: one that stood still and then jumped would have
+// the leg do the same.
+TEST_CASE("replay: ações e contatos aparecem no instante em que começaram, com o relógio andando por igual entre os passos") {
+  Match m(repConfig(11));
+  constexpr int kParts = 8;  // pictures between two steps
+  constexpr float kPart = kDt / static_cast<float>(kParts);
+  std::array<Body, 22> was{};
+  for (size_t i = 0; i < 22; ++i) was[i] = m.players[i].body;
+  int begun = 0, contacts = 0;
+  float worstClock = 0.0f, worstStart = 0.0f, worstHit = 0.0f;
+  for (int k = 0; k < 60 * 240; ++k) {
+    m.step();
+    for (size_t i = 0; i < 22; ++i) {
+      const Body& now = m.players[i].body;
+      if (std::hypot(now.pos.x - was[i].pos.x, now.pos.y - was[i].pos.y) < 1.9f) {
+        // (the picture at the step itself, and those up to the next one)
+        Body last = was[i];
+        for (int q = 0; q <= kParts; ++q) {
+          const float passed = q == 0 ? 0.0f : kPart;  // since the last picture
+          const Body b = matchday::lerpBody(was[i], now, static_cast<float>(q) / static_cast<float>(kParts));
+          if (b.act != Act::None) {
+            if (b.act == last.act && b.actTime >= last.actTime) {
+              worstClock = std::max(worstClock, std::fabs(b.actTime - last.actTime - passed));
+            } else if (now.actTime < 1.5f * kDt) {
+              worstStart = std::max(worstStart, b.actTime);
+              ++begun;
+            }
+          }
+          if (now.hitAge < 1.0f && b.hitAge < last.hitAge - 0.5f * kPart) {
+            worstHit = std::max(worstHit, b.hitAge);
+            ++contacts;
+          } else if (now.hitAge < 1.0f) {
+            worstHit = std::max(worstHit, std::fabs(b.hitAge - last.hitAge - passed));
+          }
+          last = b;
+        }
+      }
+      was[i] = now;
+    }
+  }
+  std::printf("    %d ações e %d contatos: relógio da ação fora do ritmo em até %.6f s, começo visto até %.6f s depois, contato até %.6f s (uma imagem: %.6f s)\n",
+              begun, contacts, worstClock, worstStart, worstHit, kPart);
+  CHECK(begun > 100);
+  CHECK(contacts > 20);
+  CHECK(worstClock < 1e-4f);
+  CHECK(worstStart < kPart + 1e-4f);
+  CHECK(worstHit < kPart + 1e-4f);
+}
+
 TEST_CASE("replay: um gol de verdade fica no trecho — o chute do autor antes, a bola atrás da linha no gol") {
   bool found = false;
   for (uint64_t seed = 8; seed <= 24 && !found; ++seed) {

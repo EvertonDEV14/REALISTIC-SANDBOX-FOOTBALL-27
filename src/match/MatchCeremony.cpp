@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "match/BallHold.hpp"
+#include "match/Hug.hpp"
 #include "match/Match.hpp"
 
 namespace rsf::match {
@@ -106,6 +107,13 @@ float celebrationTail(CelebrationStyle s) {
   }
 }
 
+// The scorer has the celebration to himself this long; then he turns to the
+// first of his teammates to be with him and takes him in his arms (with the
+// whole group round him, the "Group" celebration, at once).
+constexpr float kOwnMoment = 1.6f;
+constexpr float kHugFrom = 2.6f;  // (as near as that)
+constexpr float kHugLeft = 1.6f;  // (with this much left of the pause)
+
 // Towards the nearest stand from a point of the pitch (where a scorer turns to).
 Vector2 towardStands(Vector2 p) {
   if (std::fabs(p.y) / kHalfWidth >= std::fabs(p.x) / kHalfLength)
@@ -146,6 +154,7 @@ void Match::gesture(int i, Gesture g, float dur, Vector2 dir) {
   b.actDur = dur;
   b.actDir = len(dir) > 0.01f ? norm(dir) : Vector2{1.0f, 0.0f};
   b.actSpeed = 0.0f;  // (a keeper's last dive left its speed here)
+  b.mate = -1;
   players[i].kickPending = false;
 }
 
@@ -174,6 +183,65 @@ bool Match::celebrateNow() {
   c.spot = s.body.pos;  // the teammates come to him where he is
   beginCelebration();
   return true;
+}
+
+bool Match::hugging(int i, int j) const {
+  const Ceremony& c = ceremony_;
+  return c.kind == CeremonyKind::Goal && c.hugger >= 0 && ((c.actor == i && c.hugger == j) || (c.actor == j && c.hugger == i));
+}
+
+void Match::updateHug() {
+  Ceremony& c = ceremony_;
+  if (c.hugger >= 0 || c.arrived < 0.0f || !c.celebrated) return;
+  Body& s = players[c.actor].body;
+  if (!players[c.actor].active || s.holdingBall) return;
+  // (up from his knees first)
+  const bool gesturing = s.act == Act::Celebrate || s.act == Act::React;
+  if (s.act != Act::None && !(gesturing && !groundGesture(gestureOf(s.actParam)))) return;
+  if (c.style != CelebrationStyle::Group && c.time < c.arrived + kOwnMoment) return;
+  // (the player's aeroplane runs on, the arms up after it)
+  if (c.human && c.style == CelebrationStyle::ArmsOpen && !c.followed) return;
+  const float left = c.length - c.time;
+  if (left < kHugLeft) return;
+  float best = kHugFrom;
+  for (int k = 0; k < c.mateCount; ++k) {
+    const int j = c.mates[k];
+    if (j < 0 || !players[j].active || players[j].body.holdingBall) continue;
+    const Body& m = players[j].body;
+    if (m.act != Act::None && m.act != Act::Celebrate && m.act != Act::React) continue;
+    const float d = dist(m.pos, s.pos);
+    if (d < best) best = d, c.hugger = j;
+  }
+  if (c.hugger < 0) return;
+  c.hugAt = c.time;
+  c.hugFor = clampf(left + 0.4f, hug::kShortest, hug::kLength);
+  c.followed = true;
+  // (the pause goes on until their arms are down again)
+  c.length = std::max(c.length, c.hugAt + c.hugFor + 0.4f);
+  gesture(c.actor, Gesture::Hug, c.hugFor);
+  gesture(c.hugger, Gesture::Hug, c.hugFor);
+  s.mate = c.hugger;
+  players[c.hugger].body.mate = c.actor;
+}
+
+void Match::hugCommands() {
+  const Ceremony& c = ceremony_;
+  if (c.hugger < 0 || c.time > c.hugAt + c.hugFor) return;
+  // the scorer turns to him and waits, the other walks into his arms
+  for (int k = 0; k < 2; ++k) {
+    const int i = k == 0 ? c.actor : c.hugger;
+    const Body &me = players[i].body, &mate = players[k == 0 ? c.hugger : c.actor].body;
+    PlayerCommand cmd;
+    if (k == 1) {
+      const Vector2 v = hug::approach(me, mate, 2.4f);
+      const float jog = std::max(1.0f, players[i].maxSpeed()) * MatchPlayer::kJog;
+      cmd.move = Vector2{v.x / jog, v.y / jog};
+    }
+    const Vector2 way = fromAngle(hug::facing(me, mate));
+    cmd.hasFace = true;
+    cmd.face = Vector2{me.pos.x + 5.0f * way.x, me.pos.y + 5.0f * way.y};
+    commands[i] = cmd;
+  }
 }
 
 void Match::beginCelebration() {
@@ -285,6 +353,7 @@ bool Match::skipCeremony() {
       b.act = Act::None;
       b.actTime = 0.0f;
     }
+    b.mate = -1;
     players[i].recover = 0.0f;
   };
   // everybody's gestures stop: nobody is left frozen in one
@@ -809,8 +878,10 @@ void Match::ceremonyCommands() {
     if (j < 0 || !players[j].active) continue;
     float a = base + (static_cast<float>(k) - 0.5f * static_cast<float>(c.mateCount - 1)) * (following ? 0.55f : 0.75f);
     Vector2 at{centre.x + std::cos(a) * ringR, centre.y + std::sin(a) * ringR};
-    goTo(commands[j], players[j], celebrationBounds(at), kRun, c.time > c.react, s.body.pos);
+    c.ring[k] = celebrationBounds(at);
+    goTo(commands[j], players[j], c.ring[k], kRun, c.time > c.react, s.body.pos);
   }
+  hugCommands();
   // the others of the team jog back towards halfway, the losers walk
   for (int t = 0; t < 2; ++t) {
     for (int k = 0; k < kPlayersPerTeam; ++k) {
@@ -1046,7 +1117,7 @@ void Match::updateCeremony() {
         // the player's aeroplane runs on first (ceremonyCommands); the computer's ran to the spot
         gesture(c.actor, c.human ? Gesture::ArmsOpen : Gesture::ArmsUp, c.human ? 2.6f : 2.2f);
         break;
-      case CelebrationStyle::Group: gesture(c.actor, Gesture::Hug, 3.0f); break;
+      case CelebrationStyle::Group: gesture(c.actor, Gesture::ArmsOpen, 1.6f); break;  // (for the first of them: updateHug)
       case CelebrationStyle::ArmsUp: gesture(c.actor, Gesture::ArmsUp, 2.6f); break;
       case CelebrationStyle::BadgeKiss: gesture(c.actor, Gesture::BadgeKiss, 2.8f, toStands); break;
       case CelebrationStyle::CupEar: gesture(c.actor, Gesture::CupEar, 2.5f, toStands); break;
@@ -1064,12 +1135,14 @@ void Match::updateCeremony() {
     c.followed = true;
     gesture(c.actor, Gesture::ArmsUp, 2.0f);
   }
-  // teammates who reach him join in (once his celebration started)
+  updateHug();
+  // teammates who reach him join in (once his celebration started): arms up,
+  // clapping, jumping
   for (int k = 0; k < c.mateCount; ++k) {
     int j = c.mates[k];
-    if (j < 0 || !players[j].active || players[j].body.act != Act::None || c.arrived < 0.0f) continue;
+    if (j < 0 || j == c.hugger || !players[j].active || players[j].body.act != Act::None || c.arrived < 0.0f) continue;
     if (dist(players[j].body.pos, s.body.pos) < 2.2f && c.time < c.length - 1.5f)
-      gesture(j, (c.style == CelebrationStyle::Group || k % 2 == 0) ? Gesture::Hug : Gesture::ArmsUp, 2.4f,
+      gesture(j, k % 3 == 0 ? Gesture::ArmsUp : k % 3 == 1 ? Gesture::Jump : Gesture::Applaud, k % 3 == 1 ? 1.1f : 2.4f,
               Vector2{s.body.pos.x - players[j].body.pos.x, s.body.pos.y - players[j].body.pos.y});
   }
   // the losers: hands on hips, on heads

@@ -552,6 +552,11 @@ class Match {
   void updateCeremony();
   void watchShot();
   void gesture(int i, Gesture g, float dur, Vector2 dir = Vector2{1.0f, 0.0f});
+  // The scorer and the teammate who goes into his arms (Ceremony::hugger):
+  // when it is time, who, and the commands that bring them together.
+  void updateHug();
+  void hugCommands();
+  bool hugging(int i, int j) const;  // these two (nothing keeps them apart)
   float goalPauseLength() const;
   // How the scorer celebrates, from the moment of the match, never one of the
   // last three seen in this match unless the moment asks for nothing else.

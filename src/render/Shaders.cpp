@@ -258,7 +258,8 @@ void main() {
 // atlas and the picture of the head. vertexColor: r how open to the light a
 // place is; g, b, a by the piece (see figure::Asset and tools/figure): the
 // edges of the clothes, the armhole of the shirt or the palm of a hand, the
-// collar or the ears.
+// collar or the ears. vertexFoldA, B: how the hold of its bones changes along
+// the surface (figure::Geometry::fold; a mesh without them: not at all).
 // ---------------------------------------------------------------------------
 const char* kPlayerVs = R"(
 ATTR vec3 vertexPosition;
@@ -267,6 +268,8 @@ ATTR vec2 vertexTexCoord2;
 ATTR vec3 vertexNormal;
 ATTR vec4 vertexColor;
 ATTR vec4 vertexTangent;
+ATTR vec4 vertexFoldA;
+ATTR vec4 vertexFoldB;
 uniform mat4 mvp;
 uniform mat4 matModel;
 uniform vec4 uBones[111];
@@ -277,6 +280,7 @@ VARY vec2 vUv;
 VARY vec3 vColor;
 VARY vec2 vAux;
 VARY vec4 vMark;
+VARY float vEdge;
 void main() {
   vec4 bone = floor(vertexTangent);
   vec4 hold = (vertexTangent - bone) / 0.998;
@@ -288,9 +292,27 @@ void main() {
   vec4 r0 = uBones[a] * hold.x + uBones[b] * hold.y + uBones[c] * hold.z + uBones[d] * hold.w;
   vec4 r1 = uBones[a + 1] * hold.x + uBones[b + 1] * hold.y + uBones[c + 1] * hold.z + uBones[d + 1] * hold.w;
   vec4 r2 = uBones[a + 2] * hold.x + uBones[b + 2] * hold.y + uBones[c + 2] * hold.z + uBones[d + 2] * hold.w;
+  // where each of its bones would have it, from where the first has it
   vec4 p = vec4(vertexPosition, 1.0);
-  vec3 lp = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
-  vec3 ln = vec3(dot(r0.xyz, vertexNormal), dot(r1.xyz, vertexNormal), dot(r2.xyz, vertexNormal));
+  vec3 at = vec3(dot(uBones[a], p), dot(uBones[a + 1], p), dot(uBones[a + 2], p));
+  vec3 toB = vec3(dot(uBones[b], p), dot(uBones[b + 1], p), dot(uBones[b + 2], p)) - at;
+  vec3 toC = vec3(dot(uBones[c], p), dot(uBones[c + 1], p), dot(uBones[c + 2], p)) - at;
+  vec3 toD = vec3(dot(uBones[d], p), dot(uBones[d + 1], p), dot(uBones[d + 2], p)) - at;
+  vec3 lp = at + toB * hold.y + toC * hold.z + toD * hold.w;
+  // The normal of the surface as it is bent: two directions along it
+  // (figure::along) go with the bones, and lean where one bone's hold gives
+  // way to another's.
+  vec3 n = vertexNormal;
+  float way = vertexFoldA.w < 0.0 ? -1.0 : 1.0;
+  if (way * n.z < -0.5) way = -way;
+  float k = -1.0 / (way + n.z);
+  float m = n.x * n.y * k;
+  vec3 u = vec3(1.0 + way * n.x * n.x * k, way * m, -way * n.x);
+  vec3 v = vec3(m, way + n.y * n.y * k, -n.y);
+  u = vec3(dot(r0.xyz, u), dot(r1.xyz, u), dot(r2.xyz, u)) + (toB * vertexFoldA.x + toC * vertexFoldA.y + toD * vertexFoldA.z) / 256.0;
+  v = vec3(dot(r0.xyz, v), dot(r1.xyz, v), dot(r2.xyz, v)) + (toB * vertexFoldB.x + toC * vertexFoldB.y + toD * vertexFoldB.z) / 256.0;
+  vec3 ln = cross(u, v);
+  if (dot(ln, ln) < 0.0001) ln = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
   int s = int(vertexTexCoord2.y + 0.5);
   if (s == 7 && uSlotColors[7].a < 0.5) lp = vec3(0.0, -60.0, 0.0);  // imported boots replace the built-in ones
   vPos = (matModel * vec4(lp, 1.0)).xyz;
@@ -306,6 +328,8 @@ void main() {
   vec3 stands = vec3(uBones[3].y, uBones[4].y, uBones[5].y);
   float up = 0.5 - 0.5 * dot(normalize(hangs), normalize(stands));
   float by = smoothstep(0.09, 0.15, abs(vertexPosition.x)) * smoothstep(0.80, 1.0, vertexPosition.y);
+  // (the light along an edge does not follow: there it runs along the creases)
+  vEdge = vMark.r * vMark.r;
   vMark.r = 0.15 + 0.85 * mix(vMark.r, 1.0, 0.8 * by * smoothstep(0.03, 0.40, up));
   gl_Position = mvp * vec4(lp, 1.0);
 }
@@ -318,6 +342,7 @@ VARY vec2 vUv;
 VARY vec3 vColor;
 VARY vec2 vAux;
 VARY vec4 vMark;
+VARY float vEdge;
 uniform sampler2D texture0;
 uniform sampler2D texture1;
 uniform sampler2D texture2;
@@ -363,7 +388,7 @@ vec4 headAt(vec2 uv) {
   return mix(whole, face, smoothstep(0.0, 0.06, min(min(w.x, 1.0 - w.x), min(w.y, 1.0 - w.y))));
 }
 float hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-float noise2(vec2 p) {
+float patchy(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -450,8 +475,8 @@ void main() {
       // it: how far from the whorl, which way)
       float way = vAux.x * 0.1428;
       vec2 q = (1.0 - vMark.g) * (vMark.a > 0.75 ? 44.0 : 27.0) * vec2(cos(way), sin(way));
-      float a = 1.0 - abs(2.0 * noise2(q) - 1.0);
-      float b = 1.0 - abs(2.0 * noise2(q * 1.7 + 19.0) - 1.0);
+      float a = 1.0 - abs(2.0 * patchy(q) - 1.0);
+      float b = 1.0 - abs(2.0 * patchy(q * 1.7 + 19.0) - 1.0);
       strand = mix(0.62, max(a, 0.85 * b), near);
       if (vMark.b > 1.0 - near * fray || dot(normalize(vNrm), normalize(uViewPos - vPos)) < near * 0.42 * (1.0 - strand)) discard;
       base *= 0.42 + 0.80 * smoothstep(0.15, 1.0, strand);
@@ -459,7 +484,7 @@ void main() {
     } else {
       float at = vAux.x * 9.0;
       float side = abs(fract(at) * 2.0 - 1.0);  // (0 in the middle of a strand)
-      float lock = noise2(vec2(vAux.x * 1.7, 0.5));
+      float lock = patchy(vec2(vAux.x * 1.7, 0.5));
       strand = hash21(vec2(floor(at), 3.0));
       if (vMark.b > 1.0 - near * (slot < 6.5 ? (0.20 + 0.50 * strand) * side + 0.28 * hash21(vec2(floor(at), 7.0)) : fray)) discard;
       base *= (0.90 + 0.18 * lock) * (1.0 + near * (0.20 * strand - 0.10) * (1.0 - 0.6 * side));
@@ -491,6 +516,10 @@ void main() {
     open *= 0.45;
   }
   vec3 v = normalize(uViewPos - vPos);
+  // (what is seen faces the one who sees it: deep in a fold of the cloth the
+  // normals between two corners can point away)
+  float facing = dot(n, v);
+  if (facing < 0.0) n -= 2.0 * facing * v;
   float ndl = dot(n, -uSunDir);
   float lam = max(ndl, 0.0);
   vec3 amb = mix(uGroundAmb, uSkyAmb, n.y * 0.5 + 0.5) * open;
@@ -521,12 +550,12 @@ void main() {
     } else if (slot < 3.5 || (slot > 7.5 && slot < 8.5) || (slot > 11.5 && slot < 12.5)) {
       // cloth (kit, a keeper's gloves, the flag): a sheen where it turns
       // away in the sun, a weak broad highlight of the synthetic fibres
-      float sheen = pow(1.0 - max(dot(n, v), 0.0), 3.0) * lam;
+      float sheen = pow(1.0 - max(dot(n, v), 0.0), 3.0) * lam * vEdge;
       c += uSunColor * (mix(base, vec3(1.0), 0.4) * sheen * 0.3 + vec3(specTerm(n, vPos, 10.0) * 0.04 * lam)) * sun;
     }
   }
   float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * uRim;
-  c += uSunColor * rim * 0.30 * open;
+  c += uSunColor * rim * 0.30 * open * vEdge;
   // (what is brighter than the picture can show keeps its colour, and goes up
   // to white slowly)
   float most = max(c.r, max(c.g, c.b));
@@ -1030,6 +1059,8 @@ bool ShaderLib::init(std::string* warning) {
   playerU.shadowPass = gfx::uniform(player, "uShadowPass");
   playerU.rim = gfx::uniform(player, "uRim");
   playerU.tint = gfx::uniform(player, "uTint");
+  playerU.foldA = rlGetLocationAttrib(player.id, "vertexFoldA");
+  playerU.foldB = rlGetLocationAttrib(player.id, "vertexFoldB");
   if (player.id && player.id != rlGetShaderIdDefault() && player.locs) {
     player.locs[SHADER_LOC_MAP_SPECULAR] = gfx::uniform(player, "texture1");
     player.locs[SHADER_LOC_MAP_NORMAL] = gfx::uniform(player, "texture2");

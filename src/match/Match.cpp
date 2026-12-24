@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "match/BallHold.hpp"
+#include "match/Hug.hpp"
 #include "match/Traffic.hpp"
 
 namespace rsf::match {
@@ -686,7 +687,7 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
       target = angleOf(b.vel);
     }
     if (b.act == Act::Kick || b.act == Act::ThrowIn) target = angleOf(b.actDir);
-    b.facing = approachAngle(b.facing, target, turnRate(i, len(b.vel)) * kDt);
+    b.facing = wrapAngle(b.facing + kDt * motion::turning(b.turn, wrapAngle(target - b.facing), turnRate(i, len(b.vel)), kDt));
   }
   b.turn = wrapAngle(b.facing - oldFacing) / kDt;
   // head and shoulders: towards what it watches (straight ahead otherwise)
@@ -789,7 +790,7 @@ void Match::updateActions(int i) {
     case Act::Whistle:
     case Act::Celebrate:
     case Act::React:
-      if (b.actTime >= b.actDur) b.act = Act::None;
+      if (b.actTime >= b.actDur) b.act = Act::None, b.mate = -1;
       break;
     case Act::PlaceBall:
       // the ball is on the grass where the hands put it: the spot of the restart
@@ -862,7 +863,8 @@ float Match::strikeEta(int i) const {
       physics.step(at0, kDt, nullptr);
       const Vector2 dv = motion::change(run.vel, want, p.limits(len(run.vel), grip()), kDt);
       run.vel = Vector2{run.vel.x + dv.x, run.vel.y + dv.y};
-      run.facing = approachAngle(run.facing, angleOf(run.actDir), turnRate(i, len(run.vel)) * kDt);
+      run.turn = motion::turning(run.turn, wrapAngle(angleOf(run.actDir) - run.facing), turnRate(i, len(run.vel)), kDt);
+      run.facing = wrapAngle(run.facing + run.turn * kDt);
       run.pos = Vector2{run.pos.x + run.vel.x * kDt, run.pos.y + run.vel.y * kDt};
     }
     if (at < b.actDur) continue;
@@ -1682,6 +1684,7 @@ void Match::playerCollisions() {
       bool groundA = a.body.act == Act::Fall || a.body.act == Act::Slide;
       bool groundB = b.body.act == Act::Fall || b.body.act == Act::Slide;
       if (groundA || groundB) minD = 0.5f;
+      if (hugging(i, j)) minD = hug::gap(a.body, b.body) - 0.02f;  // (in each other's arms)
       if (dl >= minD || dl < 1e-5f) continue;
       Vector2 nrm{d.x / dl, d.y / dl};
       float pen = minD - dl;

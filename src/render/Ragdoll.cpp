@@ -27,9 +27,15 @@ constexpr float kLimbMu = 0.6f;       // one limb on another (cloth and skin): f
 constexpr float kSweptTime = 0.30f;   // s: how long feet taken from the grass find no hold on it
 constexpr float kGiveWay = 0.45f;     // s: a body still up that long after the contact: the legs give way
 constexpr float kGiveWayIn = 0.20f;   // s they take to
-constexpr float kApart = 0.5f;        // m/s: how fast he and a person against him come apart
+constexpr float kApart = 0.5f;        // m/s: how fast he and a person against him come apart, and one limb of his and another
+constexpr float kUnbend = 3.0f;       // rad/s: how fast a joint past its range as he went down comes back to it
+constexpr float kJointBrake = 400.0f;  // rad/s2: how hard what crosses a joint slows it down before the end of its range
 constexpr float kNearPast = 0.25f;    // s: how long before now the people around him are followed back
-constexpr int kPasses = 80;           // of the constraints in a step, at most (two do for nearly all of them)
+constexpr int kPasses = 80;           // of the constraints in a step, at most (two or three do for nearly all of them)
+constexpr float kLooseJoint = 0.02f;  // rad past its range a joint may be left at after a step
+constexpr float kLooseGap = 0.001f;   // figure units two parts may be left apart at the joint between them
+constexpr float kReact = 0.12f;       // s: the contact comes as a surprise, the muscles brace only after a moment
+constexpr float kSlack = 0.15f;       // how much of them holds the limbs until then
 constexpr float kActiveAfterLanding = 0.12f;  // s the muscles still brace once he is down
 constexpr float kLetGo = 0.35f;               // s they take to let go then
 // Steering the centre of mass along the way the match takes him (1/s^2,
@@ -327,7 +333,7 @@ std::array<Quaternion, kParts> targets(const Brace& b) {
 struct Contacts {
   std::array<std::array<float, kMaxSpheres>, kParts> lambda{};  // summed over the passes of a step
   // one limb on another (kSelfPairs, sphere of the first, of the second): the same
-  std::array<std::array<std::array<float, kMaxSpheres>, kMaxSpheres>, 11> limbs{};
+  std::array<std::array<std::array<float, kMaxSpheres>, kMaxSpheres>, kLimbPairs> limbs{};
 };
 
 // The way he is going down (body frame: x his left, z his front): where his
@@ -368,9 +374,11 @@ Brace braceNow(const State& s) {
 // joints; muscles still pulling towards a pose would press a limb the grass
 // holds back on and on, and it would creep over the grass and never be still).
 float effort(const State& s) {
-  if (s.landed < 0.0f) return 1.0f;
+  const float w = std::clamp(s.t / kReact, 0.0f, 1.0f);
+  const float awake = kSlack + (1.0f - kSlack) * w * w * (3.0f - 2.0f * w);
+  if (s.landed < 0.0f) return awake;
   float u = (s.t - s.landed - kActiveAfterLanding) / kLetGo;
-  return 1.0f - std::clamp(u, 0.0f, 1.0f);
+  return std::min(awake, 1.0f - std::clamp(u, 0.0f, 1.0f));
 }
 
 // Where on the body a contact comes (figure units over the grass).
@@ -431,13 +439,22 @@ Vector3 inRange(const PartDef& d, Vector3 r) {
   return l > kMaxJointTurn ? scl(rc, kMaxJointTurn / l) : rc;
 }
 
+// How far a joint is past its range (rad).
+float pastRange(const State& s, int c) {
+  const Vector3 r = jointRotation(s, c);
+  return len(sub(r, inRange(s.def[static_cast<size_t>(c)], r)));
+}
+
 void limit(State& s, int c) {
   const PartDef& dc = s.def[static_cast<size_t>(c)];
   Part& a = s.now[static_cast<size_t>(dc.parent)];
   Part& b = s.now[static_cast<size_t>(c)];
   Vector3 r = logq(qmul(conj(a.q), b.q));
   Vector3 rc = inRange(dc, r);
-  if (len(sub(r, rc)) < 1e-6f) return;
+  const Vector3 past = sub(r, rc);
+  const float far = len(past), left = s.bent[static_cast<size_t>(c)];
+  if (far < left + 1e-6f) return;
+  rc = add(rc, scl(past, left / far));
   Quaternion want = qmul(a.q, expq(rc));
   turnApart(a, s.def[static_cast<size_t>(dc.parent)], b, dc, logq(qmul(want, conj(b.q))), 0.0f);
 }
@@ -503,10 +520,15 @@ void ground(State& s, const std::array<Part, kParts>& prev, Contacts& out) {
       const Sphere& sp = d.spheres[static_cast<size_t>(k)];
       Vector3 rc = rot(p.q, sub(sp.c, d.com));
       float pen = sp.r - (p.x.y + rc.y);
-      if (pen <= 0.0f) continue;
+      // (what an earlier pass pushed too far up comes back down to the
+      // grass: the grass pushes, it does not throw him up)
+      float& pushed = out.lambda[static_cast<size_t>(i)][static_cast<size_t>(k)];
+      if (pen <= 0.0f && pushed <= 0.0f) continue;
       Vector3 r = add(rc, {0.0f, -sp.r, 0.0f});
-      float ln = pen / weightAt(p, d, r, up);
+      const float ln = std::max(pen / weightAt(p, d, r, up), -pushed);
       moveAt(p, d, r, scl(up, ln));
+      pushed += ln;
+      if (ln <= 0.0f) continue;
       // static friction: the point of the body that touches does not slide
       // over the grass this step (as long as the grass can hold it). The
       // same point of the body where it was as the step began: a limb rolling
@@ -524,7 +546,6 @@ void ground(State& s, const std::array<Part, kParts>& prev, Contacts& out) {
         float lt = tl / weightAt(p, d, r2, t);
         if (lt < d.muStatic * grip * ln) moveAt(p, d, r2, scl(t, -lt));
       }
-      out.lambda[static_cast<size_t>(i)][static_cast<size_t>(k)] += ln;
       if (s.landed < 0.0f && landingPart(i)) s.landed = s.t;
     }
   }
@@ -542,10 +563,11 @@ bool personAt(const State& s, const Obstacle& ob, float to, float h, Vector2& at
 // He does not go through the people standing around him: what a step takes
 // into one of them is taken back. A part that was in him already as the step
 // began — the contact that brought the one down has the two against each
-// other, or the other walked into him where he lies — is left to comeApart:
-// taken back in one step, a hand's breadth would throw the body away at tens
-// of metres a second, and a person over a knee would have the thigh and the
-// shin pushed apart against the joint, harder with every step.
+// other, or the other walked into him where he lies — goes no further in,
+// and out again is left to comeApart: taken back in one step, a hand's
+// breadth would throw the body away at tens of metres a second, and a person
+// over a knee would have the thigh and the shin pushed apart against the
+// joint, harder with every step.
 void obstacles(State& s, const std::array<Part, kParts>& prev, float to, float h) {
   for (int o = 0; o < s.obstacleCount; ++o) {
     const Obstacle& ob = s.obstacles[static_cast<size_t>(o)];
@@ -561,10 +583,10 @@ void obstacles(State& s, const std::array<Part, kParts>& prev, float to, float h
         if (c.y > ob.height + sp.r) continue;
         float dx = c.x - at.x, dz = c.z - at.y;
         float dl = std::sqrt(dx * dx + dz * dz);
-        float over = ob.radius + sp.r - dl;
-        if (over <= 0.0f || dl < 1e-6f) continue;
+        if (ob.radius + sp.r <= dl || dl < 1e-6f) continue;
         const Vector3 c0 = sphereCentre(prev[static_cast<size_t>(i)], d, sp);
-        if (std::hypot(c0.x - at.x, c0.z - at.y) < ob.radius + sp.r) continue;
+        const float over = std::min(ob.radius + sp.r, std::hypot(c0.x - at.x, c0.z - at.y)) - dl;
+        if (over <= 0.0f) continue;
         Vector3 n{dx / dl, 0.0f, dz / dl};
         Vector3 r = sub(rc, scl(n, sp.r));
         moveAt(p, d, r, scl(n, over / weightAt(p, d, r, n)));
@@ -603,10 +625,53 @@ void comeApart(State& s, float to, float h) {
 }
 
 // one limb through another: the legs, and the forearms through the trunk or the head
-constexpr std::array<std::pair<int, int>, 11> kSelfPairs{{{kThighL, kThighR}, {kShinL, kShinR}, {kFootL, kFootR},
+constexpr std::array<std::pair<int, int>, kLimbPairs> kSelfPairs{{{kThighL, kThighR}, {kShinL, kShinR}, {kFootL, kFootR},
                                                           {kShinL, kFootR}, {kFootL, kShinR}, {kThighL, kShinR},
                                                           {kShinL, kThighR}, {kForearmL, kSpine}, {kForearmR, kSpine},
                                                           {kForearmL, kHead}, {kForearmR, kHead}}};
+
+// The distance that two spheres of two limbs keep. (Flesh and cloth that
+// touch when he stands upright give way to each other: only what presses
+// closer than that is held apart.)
+float keptApart(const PartDef& da, const Sphere& sa, const PartDef& db, const Sphere& sb) {
+  return std::min(sa.r + sb.r, len(sub(add(da.rest, sa.c), add(db.rest, sb.c))));
+}
+
+// How deep the limbs of a pair are in each other (figure units).
+float crossing(const State& s, size_t q) {
+  const Part& a = s.now[static_cast<size_t>(kSelfPairs[q].first)];
+  const Part& b = s.now[static_cast<size_t>(kSelfPairs[q].second)];
+  const PartDef& da = s.def[static_cast<size_t>(kSelfPairs[q].first)];
+  const PartDef& db = s.def[static_cast<size_t>(kSelfPairs[q].second)];
+  float deep = 0.0f;
+  for (int i = 0; i < da.sphereCount; ++i) {
+    for (int k = 0; k < db.sphereCount; ++k) {
+      const Sphere& sa = da.spheres[static_cast<size_t>(i)];
+      const Sphere& sb = db.spheres[static_cast<size_t>(k)];
+      deep = std::max(deep, keptApart(da, sa, db, sb) - len(sub(sphereCentre(a, da, sa), sphereCentre(b, db, sb))));
+    }
+  }
+  return deep;
+}
+
+// The run crosses the legs closer than flesh allows, and a pose of the match
+// may bend a joint further than this body does. Put right at once, that
+// would throw the limbs like a blow (a thigh 10 cm in the other: 14 m/s): it
+// goes back little by little, and never again once it has.
+void keepPose(State& s) {
+  for (size_t q = 0; q < kSelfPairs.size(); ++q) s.crossed[q] = crossing(s, q);
+  for (int c = 0; c < kParts; ++c)
+    if (s.def[static_cast<size_t>(c)].parent >= 0) s.bent[static_cast<size_t>(c)] = pastRange(s, c);
+}
+
+void easePose(State& s, float h) {
+  for (size_t q = 0; q < kSelfPairs.size(); ++q)
+    if (s.crossed[q] > 0.0f) s.crossed[q] = std::max(0.0f, std::min(s.crossed[q] - kApart * h, crossing(s, q)));
+  for (int c = 0; c < kParts; ++c) {
+    float& left = s.bent[static_cast<size_t>(c)];
+    if (left > 0.0f) left = std::max(0.0f, std::min(left - kUnbend * h, pastRange(s, c)));
+  }
+}
 
 void selfCollisions(State& s, Contacts& out) {
   for (size_t q = 0; q < kSelfPairs.size(); ++q) {
@@ -622,10 +687,7 @@ void selfCollisions(State& s, Contacts& out) {
         Vector3 ca = sphereCentre(a, da, sa), cb = sphereCentre(b, db, sb);
         Vector3 d = sub(ca, cb);
         float dl = len(d);
-        // (flesh and cloth that touch when he stands upright give way to each
-        // other: only what presses closer than that is held apart)
-        const float apart = std::min(sa.r + sb.r, len(sub(add(da.rest, sa.c), add(db.rest, sb.c))));
-        const float over = apart - dl;
+        const float over = keptApart(da, sa, db, sb) - s.crossed[q] - dl;
         if (over <= 0.0f || dl < 1e-6f) continue;
         Vector3 n = scl(d, 1.0f / dl);
         Vector3 ra = sub(sub(ca, scl(n, sa.r)), a.x), rb = sub(add(cb, scl(n, sb.r)), b.x);
@@ -754,6 +816,32 @@ void damp(State& s, float h) {
   }
 }
 
+// Nobody runs a joint into the end of its range at full speed: the muscles
+// and tendons on the other side take the way out of it before (a knee swung
+// straight by a kick, a thigh thrown up). Each turn of a joint goes no
+// faster towards its end than kJointBrake can still stop it there.
+void brake(State& s) {
+  for (int c = 0; c < kParts; ++c) {
+    const PartDef& dc = s.def[static_cast<size_t>(c)];
+    if (dc.parent < 0) continue;
+    Part& a = s.now[static_cast<size_t>(dc.parent)];
+    Part& b = s.now[static_cast<size_t>(c)];
+    const PartDef& da = s.def[static_cast<size_t>(dc.parent)];
+    const Vector3 r = jointRotation(s, c), dw = rot(conj(a.q), sub(b.w, a.w));
+    const float at[3] = {r.x, r.y, r.z}, by[3] = {dw.x, dw.y, dw.z};
+    const float lo[3] = {dc.lo.x, dc.lo.y, dc.lo.z}, hi[3] = {dc.hi.x, dc.hi.y, dc.hi.z};
+    for (int k = 0; k < 3; ++k) {
+      const float left = by[k] > 0.0f ? hi[k] - at[k] : at[k] - lo[k];
+      const float over = std::fabs(by[k]) - std::sqrt(2.0f * kJointBrake * std::max(0.0f, left));
+      if (over <= 0.0f) continue;
+      const Vector3 n = scl(rot(a.q, {k == 0 ? 1.0f : 0.0f, k == 1 ? 1.0f : 0.0f, k == 2 ? 1.0f : 0.0f}), by[k] > 0.0f ? 1.0f : -1.0f);
+      const Vector3 j = scl(n, over / (weightTurn(a, da, n) + weightTurn(b, dc, n)));
+      b.w = sub(b.w, invInertia(b, dc, j));
+      a.w = add(a.w, invInertia(a, da, j));
+    }
+  }
+}
+
 Vector3 comVelocity(const State& s) {
   Vector3 v{};
   float m = 0.0f;
@@ -841,7 +929,9 @@ void step(State& s, float to) {
   // through anything (twice over: the last word is the grass's)
   // (a hard landing throws the limbs far out, or catches one between the
   // trunk and the grass: more passes then, until the joints are back within
-  // their range)
+  // their range and the parts together there. What is left of a gap would be
+  // closed by the next step, and at the speed that takes: a centimetre in
+  // one step is 2.4 m/s, and the grass would throw him back up)
   Contacts cs;
   for (int pass = 0; pass < kPasses; ++pass) {
     for (int c = 0; c < kParts; ++c)
@@ -851,7 +941,7 @@ void step(State& s, float to) {
     selfCollisions(s, cs);
     obstacles(s, prev, to, h);
     ground(s, prev, cs);
-    if (pass >= 1 && jointExcess(s) < 0.02f) break;
+    if (pass >= 1 && jointExcess(s) < kLooseJoint && jointGap(s) < kLooseGap) break;
   }
   // (a part held up at one end goes down a little at the other)
   for (int k = 0; k < 3 && lowest(s) < -0.003f; ++k) ground(s, prev, cs);
@@ -863,12 +953,15 @@ void step(State& s, float to) {
     Vector3 w = scl(Vector3{dq.x, dq.y, dq.z}, 2.0f / h);
     p.w = dq.w < 0.0f ? scl(w, -1.0f) : w;
   }
+  // (the muscles first: what he touches has the last word)
+  brake(s);
   friction(s, cs, h);
   limbFriction(s, cs, h);
   comeApart(s, to, h);
   damp(s, h);
   s.before = prev;
   s.t += h;
+  easePose(s, h);
   // for the tests: the worst so far
   s.deepest = std::max(s.deepest, -lowest(s));
   s.worstJoint = std::max(s.worstJoint, jointExcess(s));
@@ -976,15 +1069,24 @@ void begin(State& s, const Start& from) {
     p.q = fromMatrix(m);
     p.x = add(Vector3{m.m12, m.m13, m.m14}, rot(p.q, s.def[static_cast<size_t>(i)].com));
   }
-  // moving as the body did, turning as it turned
+  // moving as the body did, turning as it turned, each limb with its own
+  // swing on top of it
   const Vector3 c = centreOfMass(s);
   s.com0 = c;
   const Vector3 spin{0.0f, start.spin, 0.0f};
-  for (auto& p : s.now) {
+  for (int i = 0; i < kParts; ++i) {
+    Part& p = s.now[static_cast<size_t>(i)];
     p.v = add(start.vel, cross(spin, sub(p.x, c)));
     p.w = spin;
+    if (start.earlierBy <= 0.0f) continue;
+    const Matrix& m = start.earlier[static_cast<size_t>(i)];
+    const Quaternion was = fromMatrix(m);
+    const Vector3 at = add(Vector3{m.m12, m.m13, m.m14}, rot(was, s.def[static_cast<size_t>(i)].com));
+    p.v = add(p.v, scl(sub(p.x, at), 1.0f / start.earlierBy));
+    p.w = add(p.w, scl(logq(qmul(p.q, conj(was))), 1.0f / start.earlierBy));
   }
   s.before = s.now;
+  keepPose(s);
   // A low contact on a body on the move catches the legs it reaches: they
   // lose the speed of the run (he trips over it, the run carrying the rest
   // of him on over them). Unless it comes from behind much faster than he
@@ -1002,8 +1104,9 @@ void begin(State& s, const Start& from) {
     for (auto& p : s.now) {
       float d = (p.x.y - y) / kHitSpread;
       float k = s.trip * std::exp(-d * d);
-      p.v.x -= k * start.vel.x;
-      p.v.z -= k * start.vel.z;
+      p.v.x -= k * p.v.x;
+      p.v.z -= k * p.v.z;
+      p.w = scl(p.w, 1.0f - k);
     }
   }
   // the way he will go down, as far as it can be told yet: with the run,
@@ -1072,13 +1175,24 @@ float lowest(const State& s) {
   return low;
 }
 
-float jointExcess(const State& s) {
+float jointGap(const State& s) {
   float worst = 0.0f;
   for (int c = 0; c < kParts; ++c) {
     const PartDef& dc = s.def[static_cast<size_t>(c)];
     if (dc.parent < 0) continue;
-    Vector3 r = jointRotation(s, c);
-    worst = std::max(worst, len(sub(r, inRange(dc, r))));
+    const Part& a = s.now[static_cast<size_t>(dc.parent)];
+    const Part& b = s.now[static_cast<size_t>(c)];
+    const Vector3 at = add(a.x, rot(a.q, sub(dc.joint, s.def[static_cast<size_t>(dc.parent)].com)));
+    const Vector3 gap = sub(at, sub(b.x, rot(b.q, dc.com)));
+    worst = std::max(worst, dot(gap, gap));
+  }
+  return std::sqrt(worst);
+}
+
+float jointExcess(const State& s) {
+  float worst = 0.0f;
+  for (int c = 0; c < kParts; ++c) {
+    if (s.def[static_cast<size_t>(c)].parent >= 0) worst = std::max(worst, pastRange(s, c) - s.bent[static_cast<size_t>(c)]);
   }
   return worst;
 }
