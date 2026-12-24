@@ -1,14 +1,15 @@
 // Kicks, standing tackles and headers of the procedural footballer: the
 // supporting foot stays where it is put down, nothing goes into the grass,
-// the leg goes through the ball the moment the ball is struck (however long
-// the ball took to come) and the walking/running goes on from the feet the
-// action leaves.
+// the boot is at the ball and the leg goes through it the moment the ball is
+// struck (however long the ball took to come) and the walking/running goes on
+// from the feet the action leaves.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
 
+#include "TestFigure.hpp"
 #include "TestFramework.hpp"
 #include "match/BallHold.hpp"
 #include "match/MatchPlayer.hpp"
@@ -23,6 +24,7 @@ using match::KickType;
 namespace {
 
 constexpr float kDt = 1.0f / 60.0f;
+constexpr float kBallAhead = 0.38f;  // m: how far ahead of his body the ball is as he strikes it
 
 Vector3 solePoint(const Pose& p, int foot, float z) {
   float x = foot == 0 ? 0.10f : -0.10f;
@@ -39,7 +41,9 @@ struct ActionRun {
   float lowestSole = 1;             // below 0: into the grass
   // at the frame the boot meets the ball (the step before the match strikes
   // it: in that step the ball goes, and that is where the renderer draws it)
+  float gap = 1e9f;                 // the kicking boot from the ball (m; below 0: in it)
   float kickAhead = 0;              // kicking ankle ahead of the supporting one, along the kick
+  float plantBeside = 0;            // the supporting ankle to its own side of the ball
   float kickToe = 1;                // height of the tip of the kicking boot
   float kickSpeed = 0;              // forward speed of the kicking ankle (m/s)
   float bodySpeed = 0;
@@ -63,9 +67,10 @@ struct ActionRun {
 // match lets a player brake) while kicking or heading.
 ActionRun runAction(Act act, KickType kt, float v, float dur, float param, bool rightFooted = true, float hitDelay = 0.0f,
                     float etaLate = 0.0f, bool shaped = false, Vector2 contact = {0.0f, 0.0f}) {
-  FigureStyle st;
+  FigureStyle st = rsftest::person();
   st.seed = 11;
   st.rightFooted = rightFooted;
+  const rsftest::BodyPoints points(st);
   match::Body b;
   b.height = 1.8f;
   b.vel = {v, 0.0f};
@@ -94,6 +99,8 @@ ActionRun runAction(Act act, KickType kt, float v, float dur, float param, bool 
       b.actHit = -1.0f;
       b.actShaped = shaped;
       b.actContact = contact;
+      b.actMeets = act == Act::Kick;
+      b.actBall = {kBallAhead, match::kBallRadius, 0.0f};
     }
     if (b.act != Act::None) {
       b.actTime += kDt;
@@ -142,10 +149,15 @@ ActionRun runAction(Act act, KickType kt, float v, float dur, float param, bool 
       lastHe[k] = he;
       lastTo[k] = to;
     }
-    int kick = s.plantFoot == 0 ? 1 : 0;
+    int kick = s.strike.plant == 0 ? 1 : 0;
     Vector3 ka = ankleOf(pose, kick);
     if (f == metFrame && act == Act::Kick) {
-      r.kickAhead = ka.x - ankleOf(pose, s.plantFoot).x;
+      const Vector3 ball{b.pos.x + kBallAhead, match::kBallRadius, b.pos.y}, stands = ankleOf(pose, s.strike.plant);
+      for (size_t i = 0; i < points.size(); ++i)
+        if (points.slot(i) == kSlotBoots && points.bone(i) == (kick == 0 ? kFootL : kFootR))
+          r.gap = std::min(r.gap, Vector3Distance(points.at(pose, i), ball) - match::kBallRadius);
+      r.kickAhead = ka.x - stands.x;
+      r.plantBeside = (kick == 1 ? -1.0f : 1.0f) * (stands.z - ball.z);
       r.kickToe = solePoint(pose, kick, 0.205f).y;
       r.kickSpeed = (ka.x - lastKickAnkle.x) / kDt;
       r.bodySpeed = b.vel.x;
@@ -205,17 +217,23 @@ TEST_CASE("animação: chutes e carrinho em pé — pé de apoio fixo, nada entr
     std::printf("    %-36s pé no chão: média %.3f m/s, máx %.3f m/s (%d quadros); sola mais baixa %+.4f m", c.name, r.meanSlip, r.maxSlip,
                 r.groundFrames, r.lowestSole);
     if (c.act == Act::Kick)
-      std::printf("; no toque: pé %.2f m à frente do apoio, ponta a %.3f m, %.1f m/s (corpo %.1f)", r.kickAhead, r.kickToe, r.kickSpeed,
-                  r.bodySpeed);
+      std::printf("; no toque: chuteira a %+.3f m da bola, pé %.2f m à frente do apoio (a %.2f m do lado da bola), ponta a %.3f m, %.1f m/s (corpo %.1f)",
+                  r.gap, r.kickAhead, r.plantBeside, r.kickToe, r.kickSpeed, r.bodySpeed);
     std::printf("\n");
     CHECK(r.groundFrames > 20);
     CHECK(r.meanSlip < 0.05f);
     CHECK(r.maxSlip < 0.5f);  // less than 8 mm in any frame (the old kick slid with the body)
     CHECK(r.lowestSole > -0.005f);
     if (c.act == Act::Kick) {
-      // when the ball is struck the boot is in front of the supporting foot,
-      // down at the ball and going through it faster than the body
-      CHECK(r.kickAhead > 0.08f);
+      // when the ball is struck the boot is at it, low, and going through it
+      // faster than the body; the other foot stands beside the ball. The
+      // instep meets it in front of that foot; the inside of the foot, turned
+      // to it, about level with it. (Told wrongly when the ball would come,
+      // much more so than the match ever does, it is still nearly there.)
+      CHECK(std::fabs(r.gap) < (c.etaLate > 0.0f ? 0.07f : 0.03f));
+      CHECK(r.plantBeside > 0.08f);
+      CHECK(r.plantBeside < 0.40f);
+      CHECK(r.kickAhead > (c.kt == KickType::Pass ? -0.12f : 0.08f));
       CHECK(r.kickToe < 0.06f);
       CHECK(r.kickSpeed > r.bodySpeed + 1.0f);
     }
@@ -244,11 +262,12 @@ TEST_CASE("animação: falta pelo ponto de contato — parte interna com o pé a
   for (const Case& c : cases) {
     ActionRun r = runAction(Act::Kick, KickType::Shot, 5.0f, 0.26f, 0.75f, c.right, 0.0f, 0.0f, true, c.contact);
     got[k++] = r;
-    std::printf("    %-46s sola mais baixa %+.4f m; no toque: pé %.2f m à frente, ponta a %.3f m, %.1f m/s; pé aberto %+.2f; "
-                "cabeça %+.2f m à frente da bacia; no alto do movimento o pé está %+.2f m para dentro, a %.2f m de altura\n",
-                c.name, r.lowestSole, r.kickAhead, r.kickToe, r.kickSpeed, r.kickTurn, r.trunkLean, r.followAcross, r.followHigh);
+    std::printf("    %-46s sola mais baixa %+.4f m; no toque: chuteira a %+.3f m da bola, pé %.2f m à frente, ponta a %.3f m, %.1f m/s; "
+                "pé aberto %+.2f; cabeça %+.2f m à frente da bacia; no alto do movimento o pé está %+.2f m para dentro, a %.2f m de altura\n",
+                c.name, r.lowestSole, r.gap, r.kickAhead, r.kickToe, r.kickSpeed, r.kickTurn, r.trunkLean, r.followAcross, r.followHigh);
     CHECK(r.lowestSole > -0.005f);
     CHECK(r.meanSlip < 0.05f);
+    CHECK(std::fabs(r.gap) < 0.03f);
     CHECK(r.kickAhead > 0.08f);
     CHECK(r.kickToe < 0.07f);
     CHECK(r.kickSpeed > r.bodySpeed + 1.0f);

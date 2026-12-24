@@ -516,7 +516,19 @@ class Match {
   void stepBallPhysics();  // gravity, bounces, posts, net, boards (with their events)
   void ballInteractions();
   bool tryKickContact(int i);
-  float strikeEta(int i) const;
+  // When a kick or a header waiting for the ball will strike it (s), and how
+  // he has the ball then (Body::actMeets, actBall, actOff).
+  struct Strike {
+    float in = -1.0f;
+    bool meets = false;
+    Vector3 ball{0.0f, 0.0f, 0.0f};
+    float off = 0.0f;
+  };
+  Strike strikeAhead(int i) const;
+  static Strike strikeFrom(const Body& b, Vector3 ball, float in);
+  // How far off the way of his action (rad, Body::actOff) he will still be
+  // turned in `in` s.
+  float offWay(int i, float in) const;
   void executeKick(int i, const KickOrder& o);
   void collectOrDeflect();
   void bodyBlocks();

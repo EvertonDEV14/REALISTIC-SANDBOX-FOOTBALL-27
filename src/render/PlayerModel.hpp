@@ -11,6 +11,7 @@
 #include "render/Gfx.hpp"
 #include "render/Ragdoll.hpp"
 #include "render/Shaders.hpp"
+#include "render/Strike.hpp"
 #include "teams/Kit.hpp"
 
 namespace rsf::render {
@@ -127,7 +128,6 @@ struct HandShape {
 struct Pose;
 struct AnimState {
   bool init = false;
-  float kickLeg = 1.0f;  // +1 right foot, -1 left foot
   match::Act lastAct = match::Act::None;
   float lastGesture = -1.0f;  // the match::Gesture of the last Celebrate / React pose
   float idlePhase = 0.0f;
@@ -150,24 +150,13 @@ struct AnimState {
   // legs are solved to them), see render/Gait.hpp; the plan of this frame.
   gait::State gait;
   gait::Plan plan;
-  // A kick or a standing tackle: the supporting foot (0 left, 1 right) goes
-  // down at `plantAt` (ground point, world) turned to `plantYaw` and stays
-  // there; the other leg swings along a path of the body from where it was.
-  // Once the ball is struck the gait goes on from those feet.
-  int plantFoot = 0;
-  Vector2 plantAt{};
-  float plantYaw = 0.0f;
-  float plantPhase = 0.5f;  // when it is down (through the wind-up, 0..1)
-  Vector3 plantFrom{};      // the supporting ankle when the action began (world)
-  Vector3 swingFrom{};      // the other ankle then (figure space)
-  // that other foot was on the grass then: it rolls onto the tip of the
-  // boot where it stands (`swingAt`, `swingYaw`, from pitch `swingPitch`)
-  // and leaves the grass from there at phase `liftPh`
-  bool swingGrounded = false;
-  Vector2 swingAt{};
-  float swingYaw = 0.0f, swingPitch = 0.0f;
-  float swingPh0 = 0.0f, liftPh = 0.0f;
-  bool handedOver = false;
+  std::array<float, 2> liftTurn{};     // how far the leg of a foot in the air was turned out at the hip as it left the grass
+  std::array<bool, 2> inAir{};
+  // A kick or a standing tackle: the foot that carries the body and the one
+  // that goes through the ball, see render/Strike.hpp. Once the ball is
+  // struck the gait goes on from those feet.
+  strike::State strike;
+  float sunk = 0.0f;  // the pelvis lower for the foot that carries him to be within reach (figure metres)
   // the cross-fade from the last pose takes the feet along too (not when the
   // new action starts from the feet of the gait, nor when the one that ended
   // had handed them back to it)
@@ -177,6 +166,7 @@ struct AnimState {
   float fade = 0.0f;
   std::array<float, 64> from{};
   std::array<float, 64> last{};
+  float lastWeight = 0.0f;  // of the action in it (0: walking, running or standing alone)
   // the last pose had its legs by their angles on the ground (lying,
   // sliding, diving, getting up), and so does the one faded from
   bool lastGround = false, fadeGround = false;
@@ -200,13 +190,18 @@ struct AnimState {
   std::array<Vector3, 2> diveFeet{};
   bool diveFeetSet = false;
   // Who was drawn last (what he was doing), and the bones of the last two
-  // poses (figure space, the last one first), the way he faced and how long
-  // after the one before each came (s; 0: none before it): the physics of a
-  // fall takes over from them, moving as they did.
+  // poses (figure space, the last one first), where he was, the way he faced
+  // and how long after the one before each came (s; 0: none before it): the
+  // physics of a fall, or the legs of a kick, take over from them, moving as
+  // they did.
   match::Body body;
   struct Drawn {
     std::array<Matrix, kBoneCount> bones{};
+    Vector2 pos{};
     float facing = 0.0f, dt = 0.0f;
+    // the feet (0 left, 1 right) as the legs were asked for: heading, pitch (+
+    // toes down), and how far the leg is turned out at the hip
+    std::array<float, 2> yaw{}, pitch{}, turn{};
   };
   std::array<Drawn, 2> drawn{};
   // A slide tackle: where the body comes to rest (world, from how the match

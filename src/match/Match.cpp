@@ -526,6 +526,7 @@ void Match::applyCommand(int i, const PlayerCommand& c) {
     b.actShaped = o.shaped && (o.type == KickType::Shot || o.type == KickType::Finesse || o.type == KickType::LowShot);
     b.actContact = b.actShaped ? kickContact(o) : Vector2{0.0f, 0.0f};
     b.actHit = -1.0f;
+    b.actMeets = false;
     if (b.holdingBall && p.keeper) {
       // a throw, or a kick from the hands (the ball is dropped and kicked as it falls)
       bool thrown = o.type == KickType::ThrowShort || o.type == KickType::ThrowLong;
@@ -552,9 +553,7 @@ void Match::applyCommand(int i, const PlayerCommand& c) {
     p.kickReleased = false;
     Vector2 dir = len(c.move) > 0.1f ? norm(c.move) : fromAngle(b.facing);
     b.actDir = dir;
-    b.facing = angleOf(dir);
-    float sp = std::max(len(b.vel), 5.0f) + 1.5f;
-    b.vel = Vector2{dir.x * sp, dir.y * sp};
+    b.actSpeed = std::max(len(b.vel), 5.0f) + 1.5f;  // (reached, and the way of it, as he throws himself into it: movePlayer)
     emit(EventType::Tackle, p.team, i, 1.0f);
     stats.team[p.team].tackles++;
     return;
@@ -562,15 +561,12 @@ void Match::applyCommand(int i, const PlayerCommand& c) {
   if (c.tackle && canStartAction(p) && owner != i && !b.holdingBall) {
     b.act = Act::Tackle;
     b.actTime = 0.0f;
-    b.actDur = 0.42f;
+    b.actDur = tackle::kDuration;
     p.kickReleased = false;
     b.actDir = fromAngle(b.facing);
     if (c.hasFace) {
       Vector2 f{c.face.x - b.pos.x, c.face.y - b.pos.y};
-      if (len(f) > 0.1f) {
-        b.actDir = norm(f);
-        b.facing = angleOf(f);
-      }
+      if (len(f) > 0.1f) b.actDir = norm(f);  // (he turns to it on the way: movePlayer)
     }
     emit(EventType::Tackle, p.team, i, 0.0f);
     stats.team[p.team].tackles++;
@@ -630,7 +626,14 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
     b.vel = Vector2{b.vel.x * k, b.vel.y * k};
   } else if (b.act == Act::Slide) {
     float k = std::max(0.0f, 1.0f - slide::kDrag * kDt);
-    b.vel = Vector2{b.vel.x * k, b.vel.y * k};
+    if (b.actTime < slide::kPushOff) {
+      // thrown into it off his feet: evenly from how he ran to how he slides
+      b.actSpeed *= k;
+      const float steps = std::max(1.0f, std::ceil((slide::kPushOff - b.actTime) / kDt - 1e-3f));
+      b.vel = Vector2{b.vel.x + (b.actDir.x * b.actSpeed - b.vel.x) / steps, b.vel.y + (b.actDir.y * b.actSpeed - b.vel.y) / steps};
+    } else {
+      b.vel = Vector2{b.vel.x * k, b.vel.y * k};
+    }
   } else if (b.act == Act::GkDive) {
     if (b.actTime < dive::kPushOff) {
       // push-off: the keeper drives off his feet, the speed builds up (a
@@ -667,9 +670,12 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
   float oldFacing = b.facing;
   bool looking = false;
   float lookYaw = b.facing;
-  if (!locked && b.act != Act::Tackle) {
+  const bool lunges = b.act == Act::Tackle || b.act == Act::Slide;
+  if (!locked || lunges) {
     float target = b.facing;
-    if (c.hasFace) {
+    if (lunges) {
+      target = angleOf(b.actDir);
+    } else if (c.hasFace) {
       Vector2 f{c.face.x - b.pos.x, c.face.y - b.pos.y};
       if (len(f) > 0.05f) {
         lookYaw = angleOf(f);
@@ -728,19 +734,34 @@ void Match::updateActions(int i) {
     case Act::GkThrow:
     case Act::GkVolley:
       if (p.kickPending && b.actTime >= b.actDur) {
+        const bool hands = b.holdingBall;
+        const Vector3 at = ball.pos;
         if (tryKickContact(i)) {
           p.kickPending = false;
           p.kickReleased = true;
           b.actHit = b.actTime;
+          // (he and the ball as they were when this step began: it is there
+          // that they are seen to meet)
+          Body was = b;
+          was.pos = Vector2{b.pos.x - b.vel.x * kDt, b.pos.y - b.vel.y * kDt};
+          was.facing = b.facing - b.turn * kDt;
+          const Strike s = strikeFrom(was, at, 0.0f);
+          b.actMeets = !hands, b.actBall = s.ball, b.actOff = s.off;
         } else {
           p.kickBuffer -= kDt;
           if (p.kickBuffer <= 0.0f) {
             p.kickPending = false;
             b.actHit = b.actTime;  // the swing goes through without the ball
+            b.actMeets = false;
           }
         }
       }
-      b.actEta = p.kickPending ? strikeEta(i) : -1.0f;
+      b.actEta = -1.0f;
+      if (p.kickPending) {
+        const Strike s = strikeAhead(i);
+        b.actEta = s.in, b.actMeets = s.meets;
+        if (s.meets) b.actBall = s.ball, b.actOff = s.off;
+      }
       // the follow-through: as long after the ball was struck however long
       // it took to come
       if (!p.kickPending && b.actTime >= (b.actHit >= 0.0f ? b.actHit : b.actDur) + hold::kFollow) {
@@ -750,6 +771,7 @@ void Match::updateActions(int i) {
       }
       break;
     case Act::Tackle:
+      if (b.actTime < tackle::kFootIn * b.actDur) b.actOff = offWay(i, tackle::kFootIn * b.actDur - b.actTime);
       tackleContacts(i);
       if (b.actTime >= b.actDur) b.act = Act::None;
       break;
@@ -836,7 +858,7 @@ bool Match::tryKickContact(int i) {
 // steps and its touches as movePlayer and dribble will have them. One
 // someone else has is not struck. Worked out again every step, so a ball
 // that changes its path changes it too.
-float Match::strikeEta(int i) const {
+Match::Strike Match::strikeAhead(int i) const {
   const MatchPlayer& p = players[i];
   const Body& b = p.body;
   bool restartPhase = phase_ == Phase::Restart || phase_ == Phase::Kickoff;
@@ -849,39 +871,57 @@ float Match::strikeEta(int i) const {
   Vector3 path[kMax];
   bool free = !blocked && !sure && !own;
   if (free) physics.predict(ball, kDt, kMax, path);
-  Body run;
+  Body run = b, was = b;
   BallState at0;
   Vector2 want{0.0f, 0.0f};
-  if (own) run = b, at0 = ball, want = wantedVel(i, commands[i]);
+  if (own) at0 = ball, want = wantedVel(i, commands[i]);
   float at = b.actTime, cooldown = p.touchCooldown, buffer = p.kickBuffer;
   for (int m = 1; m <= kMax; ++m) {
     if (cooldown > 0.0f) cooldown -= kDt;
     at += kDt;
+    was = run;
     if (own) {
       // (this step's touch, then he goes on)
       dribble(i, run, at0);
       physics.step(at0, kDt, nullptr);
       const Vector2 dv = motion::change(run.vel, want, p.limits(len(run.vel), grip()), kDt);
       run.vel = Vector2{run.vel.x + dv.x, run.vel.y + dv.y};
+    }
+    if (!header) {
       run.turn = motion::turning(run.turn, wrapAngle(angleOf(run.actDir) - run.facing), turnRate(i, len(run.vel)), kDt);
       run.facing = wrapAngle(run.facing + run.turn * kDt);
-      run.pos = Vector2{run.pos.x + run.vel.x * kDt, run.pos.y + run.vel.y * kDt};
     }
+    run.pos = Vector2{run.pos.x + run.vel.x * kDt, run.pos.y + run.vel.y * kDt};
     if (at < b.actDur) continue;
     float t = static_cast<float>(m) * kDt;
     bool reach = sure;
     if (own || (free && cooldown <= 0.0f)) {
       // (by the check of that step both have moved m times more)
       const Vector3& q = own ? at0.pos : path[m - 1];
-      Vector2 body = own ? run.pos : Vector2{b.pos.x + b.vel.x * t, b.pos.y + b.vel.y * t};
-      float d = dist(body, ground(q));
+      float d = dist(run.pos, ground(q));
       reach = header ? (d < 0.85f && q.y > 1.0f && q.y < top) : (d < 1.05f && q.y < 1.15f);
+      if (reach) return strikeFrom(was, q, t);
     }
-    if (reach) return t;
+    if (reach) return {t};
     buffer -= kDt;
-    if (buffer <= 0.0f) return t;
+    if (buffer <= 0.0f) return {t};
   }
-  return static_cast<float>(kMax) * kDt;
+  return {static_cast<float>(kMax) * kDt};
+}
+
+float Match::offWay(int i, float in) const {
+  const Body& b = players[i].body;
+  const float to = angleOf(b.actDir), most = turnRate(i, len(b.vel));
+  float facing = b.facing, turn = b.turn;
+  for (float t = 0.5f * kDt; t < in; t += kDt) {
+    turn = motion::turning(turn, wrapAngle(to - facing), most, kDt);
+    facing = wrapAngle(facing + turn * kDt);
+  }
+  return wrapAngle(to - facing);
+}
+
+Match::Strike Match::strikeFrom(const Body& b, Vector3 ball, float in) {
+  return {in, true, hold::toLocal(b, ball, hold::bodyScale(b.height)), wrapAngle(angleOf(b.actDir) - b.facing)};
 }
 
 std::vector<Vector3> Match::previewKick(int i, const KickOrder& o) const {

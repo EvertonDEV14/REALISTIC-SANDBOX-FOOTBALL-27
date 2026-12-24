@@ -25,6 +25,11 @@ float swingHeight(float speed);  // highest rise of the ankle while the foot swi
 // Metres of the world for a figure scaled by `scale`.
 Vector3 rollAnkle(Vector2 at, float yaw, float pitch, float scale);
 
+// The pitch of that foot, `pitch` if the ankle lets it: it bends only so far,
+// and with the shin leaning further than that over the foot, the hip (`hip`,
+// world) low or well ahead of it, the heel comes up.
+float heelUp(Vector3 hip, Vector2 at, float yaw, float pitch, float scale);
+
 // One foot. `at` and `yaw` stay fixed in the world while it is on the ground,
 // so it cannot slide; in the air it goes from where it left the ground to
 // where it will land, predicted from the body's motion every frame.
@@ -36,7 +41,8 @@ struct Foot {
   Vector3 liftHip{};           // the hip of its leg then
   float liftYaw = 0.0f;
   float liftPitch = 0.0f;
-  float liftPhase = 0.0f;      // its phase in the stride when it left
+  float air = 0.0f;            // how long it has been in the air (s) ...
+  float through = 0.0f;        // ... and how much of its way it has done (0..1)
   // how much the leg swings from the hip, against the foot going across the
   // ground (0..1; < 0: it has just left)
   float swings = -1.0f;
@@ -51,6 +57,12 @@ struct Foot {
   bool landFixed = false;
   bool landSet = false;  // `landAt` chosen since it lifted
   Vector2 landAt{0.0f, 0.0f};
+  // Handed over by an action (resume): how much longer it takes to come down
+  // at the soonest (s); how much it is pitched off the way the gait has it,
+  // and turned further from the way of the body than a foot stays (it goes
+  // over to that).
+  float needs = 0.0f;
+  float pitchOff = 0.0f, yawOff = 0.0f;
 };
 
 struct State {
@@ -106,6 +118,11 @@ struct Plan {
   // lowest the sole of a swinging foot may come to the ground (figure
   // metres; < 0 for a planted foot)
   std::array<float, 2> clear{};
+  // a foot in the air: how long until it comes down (s), and how it is then:
+  // its ankle (world), heading and pitch
+  std::array<float, 2> landsIn{};
+  std::array<Vector3, 2> lands{};
+  std::array<float, 2> landYaw{}, landPitch{};
   float pelvis = 0.0f;             // pelvis height against the upright stance (figure metres)
   float run = 0.0f;                // 0 walking .. 1 running
   float speed = 0.0f;              // figure speed (m/s of the 1.80 m figure)
@@ -116,12 +133,18 @@ struct Plan {
 // is the figure's height scale (1 = 1.80 m).
 Plan update(State& s, const match::Body& b, float scale, float dt, const Options& opt);
 
-// The feet as an action (a kick, a tackle) leaves them: foot `planted` (0
-// left, 1 right) on the ground at `at` turned to `yaw`, as far through its
-// time on the ground as the body has gone past it; the other one in the air
-// at `ankle` (world), on its way to its next step. The gait goes on from
-// there.
-void resume(State& s, const match::Body& b, float scale, int planted, Vector2 at, float yaw, Vector3 ankle, float ankleYaw);
+// The feet as an action (a kick, a tackle) leaves them: one on the ground, as
+// far through its time there as the body has gone past it; the other one in
+// the air, on its way to its next step. The gait goes on from there.
+struct Handed {
+  int planted = 0;  // the one on the ground (0 left, 1 right) ...
+  Vector2 at{};     // ... its ground point, heading (world) and pitch
+  float yaw = 0.0f, pitch = 0.0f;
+  Vector3 ankle{};  // the other one: its ankle and heading (world) ...
+  float ankleYaw = 0.0f;
+  float needs = 0.15f;  // ... and how long it takes to come down at the soonest (s), however quick the pace
+};
+void resume(State& s, const match::Body& b, float scale, const Handed& feet);
 
 // Where the feet of a figure standing still at `pos` facing `facing` are:
 // ground points and headings (world; 0 left, 1 right).

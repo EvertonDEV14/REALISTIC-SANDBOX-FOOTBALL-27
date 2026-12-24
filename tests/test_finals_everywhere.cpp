@@ -129,17 +129,19 @@ struct Ending {
 const std::vector<Ending>& endings() {
   static std::vector<Ending> all;
   if (!all.empty()) return all;
-  match::Match m = playMatch(7);
-  if (m.players.size() < static_cast<size_t>(render::kScenePlayers)) return all;
-  for (int s = 0; s < 60 * 60 * 9 && m.phase() != match::Phase::FullTime; ++s) {
-    m.step();
-    if (m.phase() != match::Phase::Play || s < 600 || s % (60 * 12) != 0) continue;
-    const int champion = static_cast<int>(all.size() & 1), show = static_cast<int>(all.size()) + 1;
-    Ending e{frameOf(m), castOf(m, champion, show % 3, 31u * static_cast<uint32_t>(show)), s / 60};
-    // (now and then the referee following the play backwards)
-    match::Body& ref = e.frame.officials[0];
-    if (show % 3 == 0) ref.vel = Vector2Scale(Vector2{std::cos(ref.facing), std::sin(ref.facing)}, -1.4f);
-    all.push_back(std::move(e));
+  for (const uint64_t seed : {7, 102}) {
+    match::Match m = playMatch(seed);
+    if (m.players.size() < static_cast<size_t>(render::kScenePlayers)) return all;
+    for (int s = 0; s < 60 * 60 * 9 && m.phase() != match::Phase::FullTime; ++s) {
+      m.step();
+      if (m.phase() != match::Phase::Play || s < 600 || s % (60 * 12) != 0) continue;
+      const int champion = static_cast<int>(all.size() & 1), show = static_cast<int>(all.size()) + 1;
+      Ending e{frameOf(m), castOf(m, champion, show % 3, 31u * static_cast<uint32_t>(show)), s / 60};
+      // (now and then the referee following the play backwards)
+      match::Body& ref = e.frame.officials[0];
+      if (show % 3 == 0) ref.vel = Vector2Scale(Vector2{std::cos(ref.facing), std::sin(ref.facing)}, -1.4f);
+      all.push_back(std::move(e));
+    }
   }
   return all;
 }
@@ -391,7 +393,7 @@ TEST_CASE("finais: os campeões correm para os braços uns dos outros — um abr
   CHECK_EQ(out, 0);
   CHECK(turned < 0.12f);
   CHECK(nearest > 0.40f);  // (their shoulders brush at most)
-  CHECK(covered * 20 <= framesTogether);
+  CHECK(covered * 40 <= framesTogether);
   CHECK(endOn * 10 <= framesTogether);
   st.shutdown();
 }

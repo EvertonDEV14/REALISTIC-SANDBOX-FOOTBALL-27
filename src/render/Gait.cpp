@@ -42,8 +42,8 @@ constexpr float kHipX = 0.095f, kHipY = 0.94f;
 constexpr float kLegReach = 0.838f;
 constexpr float kLandsReach = 0.848f;  // ... putting the foot down at a jog, the knee straighter
 constexpr float kToeOut = 0.07f;
-constexpr float kComesRound = 0.15f;  // s: a foot out of a kick, until it comes down at the soonest
 constexpr float kRollMost = 14.0f;  // rad/s: the foot rolls over its toes no quicker
+constexpr float kPivots = 0.65f;    // a foot on the ground turned further than this from the way of the body goes round with it
 // standing, a foot this far out of its place (figure metres; a radian of its
 // heading counts as so much) takes a short step to it
 constexpr float kOutOfPlace = 0.025f, kYawAsFar = 0.08f;
@@ -171,6 +171,19 @@ Vector3 rollAnkle(Vector2 at, float yaw, float pitch, float scale) {
   return {at.x + std::cos(yaw) * fwd * scale, up * scale, at.y + std::sin(yaw) * fwd * scale};
 }
 
+float heelUp(Vector3 hip, Vector2 at, float yaw, float pitch, float scale) {
+  for (int pass = 0; pass < 3; ++pass) {
+    const Vector3 ankle = rollAnkle(at, yaw, pitch, scale);
+    const float ahead = ((hip.x - ankle.x) * std::cos(yaw) + (hip.z - ankle.z) * std::sin(yaw)) / scale;
+    const float up = (hip.y - ankle.y) / scale, leg = std::hypot(ahead, up);
+    const float knee = (kShin * kShin + leg * leg - kThigh * kThigh) / (2.0f * kShin * std::max(0.1f, leg));
+    const float needs = std::min(1.0f, std::atan2(ahead, up) + std::acos(std::clamp(knee, -1.0f, 1.0f)) - kAnkleBends);
+    if (needs <= pitch + 1e-3f) break;
+    pitch = needs;
+  }
+  return pitch;
+}
+
 Plan update(State& s, const match::Body& b, float scale, float dt, const Options& opt) {
   Plan out;
   const float hs = std::max(0.5f, scale);
@@ -226,7 +239,7 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
       const Vector2 hip = add(b.pos, scl(left, side(i) * kHipX * hs));
       f.liftAnkle = f.ankleNow;
       f.liftHip = {hip.x, (kHipY + s.pelvis) * hs, hip.y};
-      f.liftYaw = f.yaw, f.liftPitch = f.pitchNow, f.liftPhase = d;
+      f.liftYaw = f.yaw, f.liftPitch = f.pitchNow, f.air = f.through = 0.0f;
       f.landFixed = f.landSet = false;
       f.swings = -1.0f;
     }
@@ -317,7 +330,15 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
   // short and quick (a shuffle)
   rate = std::max(rate, shuffle * std::fabs(b.vel.x * left.x + b.vel.y * left.y) / hs / kShuffle);
   rate = std::min(rate, 2.6f);
-  const float step = vf / (2.0f * rate);
+  const float pace = rate;
+  // (a foot out of a kick has a way to come before it is down: the stride
+  // waits for it)
+  for (int i = 0; i < 2; ++i) {
+    Foot& f = s.feet[static_cast<size_t>(i)];
+    if (!f.planted && f.needs > 1e-3f) rate = std::min(rate, std::max(0.05f, 1.0f - frac(s.phase + (i == 0 ? 0.0f : 0.5f))) / f.needs);
+    f.needs = std::max(0.0f, f.needs - dt);
+  }
+  const float step = vf / (2.0f * pace);
   const float d = duty(vf);
   const float stanceLen = 2.0f * step * d;                        // body travel while a foot is down
   const float ahead = landsAhead(run) * stanceLen;  // a foot lands this far ahead of the body
@@ -334,7 +355,7 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
   // steps out further than the other one closes up, so they never pass each
   // other (with the same reach for both they would cross as soon as the body
   // went more than a few centimetres sideways per stride).
-  const float sideways = shuffle * std::fabs(vdir.x * left.x + vdir.y * left.y) * vf / rate;  // per stride, figure metres
+  const float sideways = shuffle * std::fabs(vdir.x * left.x + vdir.y * left.y) * vf / pace;  // per stride, figure metres
   // the feet push the way he does not go (Options::accel)
   Vector2 push = scl(opt.accel, -kPushShare * kHipY / kGravity);
   if (float l = std::hypot(push.x, push.y); l > kPushMax) push = scl(push, kPushMax / l);
@@ -387,8 +408,10 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
       continue;
     }
     if (f.planted && !wrapped) {
+      // (while a foot out of a kick keeps the stride waiting the body goes on)
+      const bool waits = s.feet[static_cast<size_t>(1 - i)].needs > 0.0f;
       bool over = false;
-      if (psi > 0.5f * d) {
+      if (psi > 0.5f * d || waits) {
         const Vector2 hip = hipOf(i, 0.0f), gone{f.at.x - b.pos.x, f.at.y - b.pos.y};
         const Vector3 now = rollAnkle(f.at, f.yaw, stancePitch(std::min(1.0f, psi / d), run, back, along), hs);
         const float reach = std::hypot(dist(hip, {now.x, now.z}) / hs, hipHigh(i) - now.y / hs);
@@ -411,12 +434,29 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
         }
         const Vector2 hip = hipOf(i, -std::min(ago, dt));
         f.liftHip = {hip.x, hipHigh(i) * hs, hip.y};
-        f.liftPhase = std::min(psi - ago * rate, 0.97f);
+        f.through = 0.0f;
+        f.air = ago - dt;
         f.liftAnkle = f.ankleNow;
         f.liftYaw = f.yaw;
         f.liftPitch = f.pitchNow;
       }
     }
+  }
+
+  // How long until a foot in the air comes down (while the stride waits for
+  // the other one it goes on more slowly, after that at its own pace), and how
+  // much of its way it has done.
+  std::array<float, 2> downIn{};
+  for (int i = 0; i < 2; ++i) {
+    Foot& f = s.feet[static_cast<size_t>(i)];
+    if (f.planted) continue;
+    const Foot& o = s.feet[static_cast<size_t>(1 - i)];
+    float& t = downIn[static_cast<size_t>(i)];
+    const float left = 1.0f - psiOf(i), waits = !o.planted && o.needs > 0.0f && f.needs <= 0.0f ? std::min(left, 1.0f - psiOf(1 - i)) : 0.0f;
+    t = waits / rate + (left - waits) / (waits > 0.0f ? pace : rate);
+    f.air += dt;
+    const float gone = std::min(dt, f.air);
+    f.through += (1.0f - f.through) * gone / std::max(1e-5f, gone + t);
   }
 
   // A foot in the air goes round with the body as he turns (more and more of
@@ -426,7 +466,7 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
     for (int i = 0; i < 2; ++i) {
       Foot& f = s.feet[static_cast<size_t>(i)];
       if (f.planted) continue;
-      const float round = turned * smooth01((psiOf(i) - f.liftPhase) / std::max(0.03f, 0.45f * (1.0f - f.liftPhase)));
+      const float round = turned * smooth01(f.through / 0.45f);
       const float c = std::cos(round), sn = std::sin(round);
       for (Vector3* p : {&f.liftAnkle, &f.liftHip}) {
         const float x = p->x - s.lastPos.x, z = p->z - s.lastPos.y;
@@ -451,33 +491,24 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
     float psi = psiOf(i);
     if (f.planted) {
       // a body turning far away from a planted foot turns it with it (a pivot)
-      float rel = wrap(f.yaw - heading);
-      if (std::fabs(rel) > 0.65f) f.yaw = heading + std::copysign(0.65f, rel);
+      const float rel = wrap(f.yaw - heading), most = kPivots + f.yawOff;
+      if (std::fabs(rel) > most) f.yaw = heading + std::copysign(most, rel);
+      f.yawOff *= 1.0f - approach(14.0f, dt);
       float u = std::clamp(psi / d, 0.0f, 1.0f);
-      f.pitchNow = stancePitch(u, run, back, along);
-      f.ankleNow = rollAnkle(f.at, f.yaw, f.pitchNow, hs);
-      // (the ankle bends only so far: with the shin leaning further than that
-      // over the foot, the hips low, the heel comes up)
+      f.pitchOff *= 1.0f - approach(14.0f, dt);
+      f.pitchNow = stancePitch(u, run, back, along) + f.pitchOff;
       const Vector2 hip = hipOf(i, 0.0f);
-      for (int pass = 0; pass < 3; ++pass) {
-        const float ahead = ((hip.x - f.ankleNow.x) * std::cos(f.yaw) + (hip.y - f.ankleNow.z) * std::sin(f.yaw)) / hs;
-        const float up = hipHigh(i) - f.ankleNow.y / hs, leg = std::hypot(ahead, up);
-        const float knee = (kShin * kShin + leg * leg - kThigh * kThigh) / (2.0f * kShin * std::max(0.1f, leg));
-        const float needs = std::min(1.0f, std::atan2(ahead, up) + std::acos(std::clamp(knee, -1.0f, 1.0f)) - kAnkleBends);
-        if (needs <= f.pitchNow + 1e-3f) break;
-        f.pitchNow = needs;
-        f.ankleNow = rollAnkle(f.at, f.yaw, f.pitchNow, hs);
-      }
+      f.pitchNow = heelUp({hip.x, hipHigh(i) * hs, hip.y}, f.at, f.yaw, f.pitchNow, hs);
+      f.ankleNow = rollAnkle(f.at, f.yaw, f.pitchNow, hs);
       out.stance[k] = u;
       out.swing[k] = 1.0f;
       out.hold[k] = 1.0f;
       out.clear[k] = -1.0f;
       bound = std::min(bound, reachTop(i, f.ankleNow, 0.0f));
     } else {
-      float sigma = std::clamp((psi - f.liftPhase) / std::max(0.03f, 1.0f - f.liftPhase), 0.0f, 1.0f);
+      const float sigma = std::clamp(f.through, 0.0f, 1.0f), tRem = downIn[k];
       out.swing[k] = sigma;
-      float tRem = (1.0f - psi) / rate;
-      float swingT = std::max(0.05f, (1.0f - f.liftPhase) / rate);
+      const float swingT = std::max(0.05f, f.air + tRem);
       float landYaw = neutralYaw(i);
       float landPitch = stancePitch(0.0f, run, back, along);
       // the spot it lands on follows the body until the foot is about to
@@ -492,6 +523,10 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
       }
       if (sigma >= 0.88f) f.landFixed = true;
       Vector3 land = rollAnkle(f.landAt, landYaw, landPitch, hs);
+      out.landsIn[k] = tRem;
+      out.lands[k] = land;
+      out.landYaw[k] = landYaw;
+      out.landPitch[k] = landPitch;
       // Across the ground a cubic from where it left to where it lands: it
       // leaves going a little forward and lands without moving, so it
       // neither scrapes nor skids. Up and down: quickly off the ground,
@@ -568,7 +603,7 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
   bound = std::max(bound, standY - 0.22f);
   float walkY = std::min(standY, bound);
   float runBase = -0.029f - 0.0065f * vf - opt.crouch;
-  const float inAir = std::max(0.0f, 0.5f - d) / rate, onGround = d / rate;  // s, of a step
+  const float inAir = std::max(0.0f, 0.5f - d) / pace, onGround = d / pace;  // s, of a step
   float runY = runBase;
   int down = -1;
   for (int i = 0; i < 2; ++i)
@@ -616,12 +651,13 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
   return out;
 }
 
-void resume(State& s, const match::Body& b, float scale, int planted, Vector2 at, float yaw, Vector3 ankle, float ankleYaw) {
+void resume(State& s, const match::Body& b, float scale, const Handed& feet) {
   const float hs = std::max(0.5f, scale);
   const float v = std::hypot(b.vel.x, b.vel.y);
   const float vf = v / hs;
   const float d = duty(vf);
-  int other = 1 - planted;
+  const int planted = feet.planted, other = 1 - planted;
+  const Vector2 at = feet.at;
   // how far through its time on the ground the planted foot is, from how far
   // the body has gone past it (a foot lands `ahead` of the body and is left
   // behind as the body goes on)
@@ -635,8 +671,7 @@ void resume(State& s, const match::Body& b, float scale, int planted, Vector2 at
   }
   // (the other one is in the air, half a stride on: it needs the time to get
   // to where it comes down)
-  psiP = std::max(0.0f, std::min(psiP, 0.5f - kComesRound * rate));
-  float psiO = psiP + 0.5f;
+  psiP = std::max(0.0f, std::min(psiP, 0.5f - feet.needs * rate));
   s.phase = std::floor(s.phase) + (planted == 0 ? psiP : psiP + 0.5f);
   s.init = true;
   s.stepping = true;
@@ -648,18 +683,21 @@ void resume(State& s, const match::Body& b, float scale, int planted, Vector2 at
   p = Foot{};
   p.planted = true;
   p.at = at;
-  p.yaw = yaw;
-  p.ankleNow = rollAnkle(at, yaw, 0.0f, hs);
+  p.yaw = feet.yaw;
+  p.pitchNow = feet.pitch;
+  p.pitchOff = feet.pitch - stancePitch(std::min(1.0f, psiP / d), runAmount(vf), s.back, s.along);
+  p.yawOff = std::max(0.0f, std::fabs(wrap(feet.yaw - heading)) - kPivots);
+  p.ankleNow = rollAnkle(at, feet.yaw, feet.pitch, hs);
   Foot& o = s.feet[static_cast<size_t>(other)];
   o = Foot{};
   o.planted = false;
-  o.liftAnkle = ankle;
+  o.needs = feet.needs;
+  o.liftAnkle = feet.ankle;
   const float out = (other == 0 ? 1.0f : -1.0f) * kHipX * hs;
   o.liftHip = {b.pos.x + std::sin(heading) * out, (kHipY + s.pelvis) * hs, b.pos.y - std::cos(heading) * out};
-  o.ankleNow = ankle;
-  o.liftYaw = ankleYaw;
-  o.yaw = ankleYaw;
-  o.liftPhase = std::min(psiO, 0.97f);
+  o.ankleNow = feet.ankle;
+  o.liftYaw = feet.ankleYaw;
+  o.yaw = feet.ankleYaw;
   s.lastPos = b.pos;
   s.lastFacing = b.facing;
 }

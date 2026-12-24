@@ -35,6 +35,9 @@ constexpr float kInArms = 3.3f;       // how long they stay in them (s)
 constexpr float kEasing = 2.3f;       // how each slows down on the way into them (m/s2)
 constexpr float kIntoArms = 7.0f;     // ... and turns to the other, slowing down (m/s2)
 constexpr float kHuddleRoom = 4.4f;   // the others go round it this far off
+constexpr float kLastStep = 0.5f;     // the two of a pair this near: towards each other, wherever they were to meet
+constexpr float kPassing = 0.72f;     // from the one he goes round
+constexpr int kWaysRound = 10;        // looked at to either side of his way
 constexpr float kPastLens = 1.4f;     // the nearest a champion on his way runs past that lens
 constexpr float kNoFace = 7.0f;       // (Actor::face above it: none)
 constexpr int kExtras = render::kSceneFigures;  // the first extra's scene index
@@ -316,39 +319,77 @@ void TitleCeremony::afterwards(int i, Gesture g, float dur, float wait) {
 }
 
 // Walking on the grass, out of each other's way: behind whoever goes the
-// same way, round whoever stands there or comes. (`left`: how far it still
-// is to where he goes. The ways over the stage cross nobody.)
+// same way, round whoever stands there or comes, by the way that turns him
+// the least and leaves them all room (between two people only where there is
+// room for it). (`left`: how far it still is to where he goes. The ways over
+// the stage cross nobody.)
 Vector2 TitleCeremony::steerClear(int i, Vector2 want, float left) const {
   const float sp = len(want);
   if (sp < 0.05f) return want;
-  const Vector2 p = bodies_[static_cast<size_t>(i)].pos, dir = mul(want, 1.0f / sp), side{-dir.y, dir.x};
-  const float range = 1.0f + 0.45f * sp;
+  const Body& b = bodies_[static_cast<size_t>(i)];
+  const Vector2 p = b.pos, dir = mul(want, 1.0f / sp), side{-dir.y, dir.x};
+  const float range = 1.0f + 0.7f * sp;
   const Actor& me = actors_[static_cast<size_t>(i)];
   const Vector2* goal = me.pathAt < me.pathLen ? &me.path[static_cast<size_t>(me.pathLen - 1)] : nullptr;
-  float slow = 1.0f, aside = 0.0f;
+  float slow = 1.0f;
+  struct InWay {
+    Vector2 d, vel;
+    float room;
+  };
+  std::array<InWay, render::kSceneCast> near;
+  size_t n = 0;
+  bool comes = false;
   for (int j = 0; j < render::kSceneCast; ++j) {
     // (not round the one he goes to)
-    if (j == i || !actors_[static_cast<size_t>(j)].on || j == me.partner || j == bodies_[static_cast<size_t>(i)].mate) continue;
+    if (j == i || !actors_[static_cast<size_t>(j)].on || j == me.partner || j == b.mate) continue;
     const Body& o = bodies_[static_cast<size_t>(j)];
     const Vector2 d = sub(o.pos, p);
     const float dl = len(d), ahead = dot2(d, dir), lat = dot2(d, side), his = len(o.vel);
     if (dl > range || dl < 1e-3f || ahead < 0.0f) continue;
     const float along = dot2(o.vel, dir);
-    if (along > 0.8f * his && his > 0.3f) {
-      // (the one behind waits; side by side, the one further down the list)
+    if (along > 0.8f * his && his > 0.3f && his > 0.55f * sp) {
+      // (the one behind waits; side by side, the one further down the list;
+      // somebody much slower he goes round)
       const bool meAhead = dot2(mul(d, -1.0f), o.vel) > 0.0f;
       if ((!meAhead || j < i) && std::fabs(lat) < 0.6f) slow = std::min(slow, std::clamp((dl - 0.62f) / 0.35f, 0.0f, 1.0f));
     } else {
-      // (how far to one side he will be when they pass each other)
-      const Vector2 closing = sub(want, o.vel);
-      const float until = std::clamp(dot2(d, closing) / std::max(0.01f, dot2(closing, closing)), 0.0f, 1.5f), by = dot2(sub(d, mul(closing, until)), side);
       // (less over the last steps, to get there though he stands by it)
       const float room = std::min(1.0f, goal && len(sub(o.pos, *goal)) > 0.85f ? 4.0f * left : left);
-      if (std::fabs(by) < 0.7f) aside += room * (by > 0.0f ? -1.0f : 1.0f) * (0.7f - std::fabs(by)) * std::clamp((range - dl) / 0.6f, 0.0f, 1.0f);
+      near[n++] = {d, o.vel, room * std::clamp((range - dl) / 0.6f, 0.0f, 1.0f)};
+      comes = comes || along < -0.3f;
     }
   }
-  const Vector2 turned = add(dir, mul(side, 1.6f * std::clamp(aside, -0.7f, 0.7f)));
-  return mul(norm(turned), sp * slow);
+  if (n < 1) return mul(want, slow);
+  // how near he would pass to each of them on the way he would really go
+  // (turning takes him a step or two), at his pace or easing off
+  constexpr float kStep = 0.15f;
+  const float to = angleOf(dir), now = len(b.vel) > 0.5f ? angleOf(b.vel) : to;
+  float least = 1e9f;
+  Vector2 best = want;
+  for (const float pace : {1.0f, 0.55f})
+    for (int k = 0; k <= 2 * kWaysRound; ++k) {
+      const float off = (k % 2 == 0 ? 0.12f : -0.12f) * static_cast<float>((k + 1) / 2);
+      const Vector2 go = mul(fromAngle(to + off), sp * pace);
+      // (two who come towards each other both keep to the same hand)
+      float cost = 0.35f * std::fabs(off) + 0.1f * std::fabs(wrapAngle(to + off - now)) + 0.8f * (1.0f - pace) + (comes && off < 0.0f ? 0.1f : 0.0f);
+      std::array<float, render::kSceneCast> pass;
+      for (size_t q = 0; q < n; ++q) pass[q] = kPassing;
+      Vector2 at{0.0f, 0.0f}, v = b.vel;
+      float gone = 0.0f;
+      for (int m = 1; m <= 10 && gone < left; ++m) {
+        v = eased(v, go, kStep, b.mate >= 0);
+        const Vector2 was = at;
+        at = add(at, mul(v, kStep));
+        gone += len(v) * kStep;
+        for (size_t q = 0; q < n; ++q) {
+          const Vector2 him = add(near[q].d, mul(near[q].vel, kStep * static_cast<float>(m))), before = sub(him, mul(near[q].vel, kStep));
+          pass[q] = std::min(pass[q], segmentDistance({0.0f, 0.0f}, sub(before, was), sub(him, at)));
+        }
+      }
+      for (size_t q = 0; q < n; ++q) cost += 3.0f * near[q].room * (kPassing - pass[q]);
+      if (cost < least - 1e-4f) least = cost, best = go;
+    }
+  return mul(best, slow);
 }
 
 void TitleCeremony::move(int i, float dt) {
@@ -359,11 +400,15 @@ void TitleCeremony::move(int i, float dt) {
   bool last = false;
   float still = a.pathAt < a.pathLen ? 1e9f : 0.0f;  // (how far it still is to where he stops)
   if (b.mate >= 0) {
-    // into his arms: towards each other wherever they are, both easing off
-    // until they are chest to chest
+    // into his arms: where the two were to meet, clear of everybody else's
+    // place (the first one there waits for the other); the last step towards
+    // each other, both easing off until they are chest to chest
     const Body& mate = bodies_[static_cast<size_t>(b.mate)];
     const float left = std::max(0.0f, len(sub(mate.pos, b.pos)) - match::hug::gap(b, mate));
-    want = steerClear(i, match::hug::approach(b, mate, std::min(a.speed, std::sqrt(kEasing * left))), left);
+    const Vector2 there = a.pathLen > 0 ? sub(a.path[static_cast<size_t>(a.pathLen - 1)], b.pos) : Vector2{0.0f, 0.0f};
+    const float L = len(there);
+    if (left < kLastStep || a.pathLen < 1) want = steerClear(i, match::hug::approach(b, mate, std::min(a.speed, std::sqrt(kEasing * left))), left);
+    else if (L > 0.05f) want = steerClear(i, mul(there, lastPace(a.speed, L, true) / L), L);
   } else if (a.wait > 0.0f) {
     a.wait -= dt;
   } else if (a.pathAt < a.pathLen) {
@@ -1054,6 +1099,7 @@ void TitleCeremony::gather() {
       const Vector2 lens = joyLens(angle, kEvery * static_cast<float>(moment));
       if (len(sub(insideBoards(lens), lens)) > 0.01f || inGoal(lens)) bad += 1.0f;
       bad += static_cast<float>(blockers(lens, huddle_, others, 0.75f, 2.6f));
+      bad += 0.5f * static_cast<float>(blockers(lens, huddle_, others, 0.6f, 0.4f));  // (one who stands close by, before the two)
       for (const Vector2& q : others) bad += len(sub(q, lens)) < 1.9f ? 1.0f : 0.0f;  // (somebody else's way past the lens)
       if (moment > 5 && pairs.first >= 0) {
         // (one of the two before the other)
@@ -1107,6 +1153,10 @@ void TitleCeremony::gather() {
 // Two who run to each other open their arms to each other over the last
 // steps, and stay in them for a while.
 void TitleCeremony::openArms() {
+  auto toGo = [&](int k) {
+    const Actor& a = actors_[static_cast<size_t>(k)];
+    return a.pathLen > 0 ? len(sub(a.path[static_cast<size_t>(a.pathLen - 1)], bodies_[static_cast<size_t>(k)].pos)) : 0.0f;
+  };
   for (int i = 0; i < render::kSceneCast; ++i) {
     const int j = actors_[static_cast<size_t>(i)].partner;
     if (j < i || !actors_[static_cast<size_t>(i)].on || !actors_[static_cast<size_t>(j)].on || actors_[static_cast<size_t>(j)].partner != i) continue;
@@ -1114,14 +1164,15 @@ void TitleCeremony::openArms() {
     const Vector2 way = sub(m.pos, b.pos);
     const float L = len(way), closing = std::max(0.0f, dot2(sub(b.vel, m.vel), norm(way)));
     // (sooner at a run: as far as they need to slow down)
-    if (L > std::max(kOpenArms, match::hug::gap(b, m) + closing * closing / (4.0f * kEasing))) continue;
+    const float from = std::max(kOpenArms, match::hug::gap(b, m) + closing * closing / (4.0f * kEasing));
+    if (L > from || toGo(i) > 0.5f * from + 0.6f || toGo(j) > 0.5f * from + 0.6f) continue;
     if (actors_[static_cast<size_t>(i)].wait > 0.0f || actors_[static_cast<size_t>(j)].wait > 0.0f) continue;
     const float dur = kInArms + 0.5f * L + 0.5f * rnd();
     gesture(i, Gesture::Hug, dur);
     gesture(j, Gesture::Hug, dur);
     bodies_[static_cast<size_t>(i)].mate = j;
     bodies_[static_cast<size_t>(j)].mate = i;
-    for (int k : {i, j}) actors_[static_cast<size_t>(k)].partner = -1, actors_[static_cast<size_t>(k)].pathLen = actors_[static_cast<size_t>(k)].pathAt = 0;
+    for (int k : {i, j}) actors_[static_cast<size_t>(k)].partner = -1;
   }
 }
 

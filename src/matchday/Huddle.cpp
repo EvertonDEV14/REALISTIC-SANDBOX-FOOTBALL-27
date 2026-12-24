@@ -56,10 +56,14 @@ Pairs pairUp(const std::vector<Runner>& runners, const std::vector<Vector2>& the
   for (int p = 0; p < n; ++p)
     for (int q = p + 1; q < n; ++q) {
       if (!hugs(p) || !hugs(q)) continue;
-      const Vector2 meet = onPitch(Vector2Scale(Vector2Add(at(p), at(q)), 0.5f));
-      const float cost = std::max(Vector2Distance(at(p), meet), Vector2Distance(at(q), meet)) + 0.35f * Vector2Distance(meet, middle) +
-                         2.5f * std::max(0.0f, 1.4f - nearest(meet, there));
-      if (cost < best) best = cost, out.first = p, out.second = q, out.centre = meet;
+      // (halfway; or a step or two to one side, clear of who is there)
+      const Vector2 half = Vector2Scale(Vector2Add(at(p), at(q)), 0.5f), way = Vector2Normalize(Vector2Subtract(at(q), at(p)));
+      for (const float aside : {0.0f, 1.0f, -1.0f, 2.0f, -2.0f}) {
+        const Vector2 meet = onPitch(Vector2Add(half, Vector2Scale({-way.y, way.x}, aside)));
+        const float cost = std::max(Vector2Distance(at(p), meet), Vector2Distance(at(q), meet)) + 0.35f * Vector2Distance(meet, middle) +
+                           2.5f * std::max(0.0f, 1.6f - nearest(meet, there)) + 0.2f * std::fabs(aside);
+        if (cost < best) best = cost, out.first = p, out.second = q, out.centre = meet;
+      }
     }
   if (out.first < 0) return out;
   join(out.first, out.second);

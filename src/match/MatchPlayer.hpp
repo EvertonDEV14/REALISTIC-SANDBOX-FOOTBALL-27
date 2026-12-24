@@ -193,7 +193,7 @@ struct Body {
   float actDur = 0.0f;
   Vector2 actDir{1.0f, 0.0f};
   float actParam = 0.0f;
-  float actSpeed = 0.0f;     // keeper dive: speed reached at the end of the push-off
+  float actSpeed = 0.0f;     // keeper dive, slide: speed reached at the end of the push-off
   KickType actKick = KickType::Pass;  // Kick / Header: what kind (how the leg swings)
   // Kick: a shaped strike (a free kick) and the point of the ball the foot
   // meets (KickOrder::contact): the inside or the outside of the foot, the
@@ -205,9 +205,18 @@ struct Body {
   // through the ball at that moment, however long the ball took to come.
   float actHit = -1.0f;
   // Kick / Header still waiting for the ball: seconds until it is expected
-  // to be struck (Match::strikeEta); < 0 when not waiting. The renderer
+  // to be struck (Match::strikeAhead); < 0 when not waiting. The renderer
   // times the swing with it, so that the foot (the head) meets the ball.
   float actEta = -1.0f;
+  // Kick / Header: where he has the ball as it is struck (in the body frame,
+  // as holdFrom) and how far the way it is to go is off the way he faces
+  // then (rad, + to his right, as Body::facing); expected until it is, and
+  // as it was from then on. `actMeets` false: nothing says where (a ball
+  // that will not come, a kick from the hands, a body outside a match).
+  // Tackle: `actOff` as the foot is in (tackle::kFootIn).
+  bool actMeets = false;
+  Vector3 actBall{0.0f, 0.0f, 0.0f};
+  float actOff = 0.0f;
   bool hasBall = false;      // dribbling
   bool holdingBall = false;  // hands (keeper, throw-in)
   // Ball in the hands (see match/BallHold.hpp): time since it was taken, and
@@ -418,14 +427,22 @@ float now(const Body& b);
 // Slide tackle: the player goes down and slides on, his speed dying away
 // (the tackle reaches for the ball meanwhile), then gets up where the body
 // comes to rest, the movement still locked.
+namespace tackle {
+inline constexpr float kDuration = 0.42f;
+inline constexpr float kFootIn = 0.35f;  // share of it when the foot is at the ball
+}  // namespace tackle
+
 namespace slide {
 inline constexpr float kDuration = 1.15f;  // s on the ground
+inline constexpr float kPushOff = 0.10f;   // s of them throwing himself into it: up to its speed, its way
 inline constexpr float kDrag = 2.1f;       // 1/s: speed lost while sliding
 inline constexpr float kGetUp = 0.55f;     // s getting up
 // How much further the body goes until it is up from the slide, from the
 // speed `speed` (m/s) at `t` s on the ground (kDuration + the time getting
 // up once getting up).
 float restDistance(float speed, float t);
+// ... and where that is.
+Vector2 restPlace(const Body& b);
 }  // namespace slide
 
 struct MatchPlayer {

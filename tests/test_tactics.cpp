@@ -224,8 +224,10 @@ TEST_CASE("táticas: a função muda onde ele joga e o que faz com a bola") {
     CHECK(m.tuningOf(i).shoot < 0.0f);
   }
   // in a match: the attacking midfielder plays higher up than the volante
-  auto average = [](PlayerRole role) {
-    Match m(tacConfig(21, -1));
+  // (over several matches: in two minutes of one, much depends on where the
+  // ball happened to be)
+  auto average = [](PlayerRole role, uint64_t seed) {
+    Match m(tacConfig(seed, -1));
     m.setSlotRole(0, 5, role);
     toPlay(m);
     int i = slotPlayer(m, 0, 5);
@@ -241,10 +243,17 @@ TEST_CASE("táticas: a função muda onde ele joga e o que faz com a bola") {
     }
     return n > 0 ? static_cast<float>(sum / n) : 0.0f;
   };
-  float vol = average(PlayerRole::DefensiveMidfielder);
-  float mo = average(PlayerRole::AttackingMidfielder);
-  std::printf("  average x with the ball: volante %.1f, meia ofensivo %.1f\n", vol, mo);
+  constexpr int kMatches = 8;
+  float vol = 0.0f, mo = 0.0f;
+  int higher = 0;
+  for (int k = 0; k < kMatches; ++k) {
+    const float deep = average(PlayerRole::DefensiveMidfielder, 21 + static_cast<uint64_t>(k)), high = average(PlayerRole::AttackingMidfielder, 21 + static_cast<uint64_t>(k));
+    vol += deep / kMatches, mo += high / kMatches;
+    higher += high > deep;
+  }
+  std::printf("  average x with the ball in %d matches: volante %.1f, meia ofensivo %.1f (higher in %d)\n", kMatches, vol, mo, higher);
   CHECK(mo > vol + 4.0f);
+  CHECK(higher >= kMatches - 1);
   // with the ball at the edge of the box: an atacante de área shoots more than a falso 9
   auto shots = [](PlayerRole role) {
     Match m(tacConfig(31, -1));

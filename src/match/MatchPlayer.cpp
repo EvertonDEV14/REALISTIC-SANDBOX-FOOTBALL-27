@@ -319,6 +319,15 @@ float restDistance(float speed, float t) {
   return speed * kDt * (run(q1, n1) + std::pow(q1, static_cast<float>(n1)) * run(q2, n2));
 }
 
+Vector2 restPlace(const Body& b) {
+  // (throwing himself into it: by the speed and the way he will have)
+  const bool pushes = b.act == Act::Slide && b.actTime < kPushOff && b.actSpeed > 0.0f;
+  const float speed = pushes ? b.actSpeed : len(b.vel);
+  const Vector2 way = pushes ? b.actDir : speed > 1e-3f ? Vector2{b.vel.x / speed, b.vel.y / speed} : Vector2{0.0f, 0.0f};
+  const float d = restDistance(speed, b.act == Act::Slide ? b.actTime : kDuration + b.actTime);
+  return Vector2{b.pos.x + way.x * d, b.pos.y + way.y * d};
+}
+
 }  // namespace slide
 
 }  // namespace rsf::match

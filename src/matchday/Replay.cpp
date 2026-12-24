@@ -24,6 +24,8 @@ Body lerpBody(const Body& a, const Body& b, float t, float dt) {
   if (!another) {
     o.actTime = lerpf(a.actTime, b.actTime, t);
     if (a.actEta >= 0.0f && b.actEta >= 0.0f) o.actEta = lerpf(a.actEta, b.actEta, t);
+    if (a.actMeets && b.actMeets) o.actBall = Vector3Lerp(a.actBall, b.actBall, t);
+    if ((a.actMeets && b.actMeets) || b.act == Act::Tackle) o.actOff = a.actOff + wrapAngle(b.actOff - a.actOff) * t;
   } else if (still) {
     o.actTime = a.actTime + t * dt;
     if (a.actEta >= 0.0f) o.actEta = std::max(0.0f, a.actEta - t * dt);
