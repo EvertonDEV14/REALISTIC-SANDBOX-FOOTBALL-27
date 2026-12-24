@@ -493,11 +493,14 @@ void mixSolvedLegs(const Body& b, float hs, Angles& a) {
 // foot best may be another one from a picture to the next (a foot let go of,
 // a leg folded up that turns over it). The knee goes over there like a limb
 // with its weight; the hip and the foot stay where they are, and the shin
-// turns about its length for the foot to go on pointing as it does.
+// turns about its length for the foot to go on pointing as it does. (Over a
+// foot on the ground it stays behind no further than the ankle gives way with
+// the sole flat on the grass.)
 void steadyKnees(float dt, AnimState& s, Angles& a) {
   constexpr float kMost = 160.0f;     // m/s^2, at the knee
   constexpr float kSettles = 28.0f;   // 1/s: how fast it gets there
   constexpr float kFootGoes = 0.5f;   // rad: how far the shin turns for the foot
+  constexpr float kThere = 0.002f;    // rad
   for (size_t i = 0; i < 2; ++i) {
     // (the right leg as the mirror image of a left one)
     Vector3& hip = i == 0 ? a.hipL : a.hipR;
@@ -527,28 +530,55 @@ void steadyKnees(float dt, AnimState& s, Angles& a) {
     const float most = kMost * dt * dt / std::max(0.02f, Vector3Length(out));
     const float goesOn = knee.at + knee.rate * dt;
     float now = want;
-    if (std::fabs(wrapPi(want - goesOn)) > most) {
-      // (critically damped towards the way asked for, which goes on turning)
+    if (std::fabs(wrapPi(knee.at - knee.want)) > kThere || std::fabs(wrapPi(want - goesOn)) > most) {
+      // (critically damped towards the way asked for, which goes on turning;
+      // taken as soon as it was within reach, it went past it)
       const float asked = std::clamp(wrapPi(want - knee.want) / dt, -12.0f, 12.0f);
       const float off = wrapPi(knee.at - want + asked * dt), rate = knee.rate - asked, x = kSettles * dt;
       const float left = (off + (rate + kSettles * off) * dt) / (1.0f + x + 0.48f * x * x + 0.235f * x * x * x);
       now = goesOn + std::clamp(wrapPi(want + left - goesOn), -most, most);
     }
+    // the leg with the knee so far over from where the pose has it, and
+    // whether shin and ankle turn as far as the foot asks of them then
+    const Matrix foot = mul(mul(mul(shin, MatrixRotateY(tu)), MatrixRotateX(an)), MatrixRotateZ(ar));
+    struct Swung {
+      Vector3 hip;
+      float tu, an, ar;
+      bool holds;
+    };
+    auto swung = [&](float over) {
+      const Matrix turned = mul(MatrixRotate(line, over), thigh);
+      Swung l{hipAngles(turned, hip.y), tu, an, ar, true};
+      Matrix rest = mul(MatrixTranspose(mul(turned, MatrixRotateX(kn))), foot);
+      auto within = [&](float to, float low, float high) {
+        l.holds = l.holds && to > low - kThere && to < high + kThere;
+        return std::clamp(to, low, high);
+      };
+      const Vector3 toes = dirOut(rest, {0.0f, 0.0f, 1.0f});
+      if (std::hypot(toes.x, toes.z) > 0.1f) l.tu = within(std::atan2(toes.x, toes.z), tu - kFootGoes, tu + kFootGoes);
+      rest = mul(MatrixRotateY(-l.tu), rest);
+      const Vector3 z = dirOut(rest, {0.0f, 0.0f, 1.0f}), y = dirOut(rest, {0.0f, 1.0f, 0.0f});
+      l.an = within(std::atan2(-z.y, z.z), -0.7f, 1.2f);
+      l.ar = within(std::atan2(-y.x, std::hypot(y.y, y.z)), -0.5f, 0.5f);
+      return l;
+    };
+    float over = wrapPi(now - want);
+    if (std::fabs(over) >= 1e-4f) {
+      Swung l = swung(over);
+      const Angles::Foot& on = i == 0 ? a.footL : a.footR;
+      if (!l.holds && a.ik >= 1.0f && on.hold >= 0.999f && on.clear < 0.0f) {
+        float good = 0.0f, bad = over;
+        for (int half = 0; half < 8; ++half) {
+          const float mid = 0.5f * (good + bad);
+          (swung(mid).holds ? good : bad) = mid;
+        }
+        over = good, now = want + over, l = swung(over);
+      }
+      hip = l.hip, tu = l.tu, an = l.an, ar = l.ar;
+    }
     knee.rate = wrapPi(now - knee.at) / dt;
     knee.at = wrapPi(now);
     knee.want = want;
-    const float over = wrapPi(now - want);
-    if (std::fabs(over) < 1e-4f) continue;
-    const Matrix turned = mul(MatrixRotate(line, over), thigh);
-    const Matrix foot = mul(mul(mul(shin, MatrixRotateY(tu)), MatrixRotateX(an)), MatrixRotateZ(ar));
-    hip = hipAngles(turned, hip.y);
-    Matrix rest = mul(MatrixTranspose(mul(turned, MatrixRotateX(kn))), foot);
-    const Vector3 toes = dirOut(rest, {0.0f, 0.0f, 1.0f});
-    if (std::hypot(toes.x, toes.z) > 0.1f) tu = std::clamp(std::atan2(toes.x, toes.z), tu - kFootGoes, tu + kFootGoes);
-    rest = mul(MatrixRotateY(-tu), rest);
-    const Vector3 z = dirOut(rest, {0.0f, 0.0f, 1.0f}), y = dirOut(rest, {0.0f, 1.0f, 0.0f});
-    an = std::clamp(std::atan2(-z.y, z.z), -0.7f, 1.2f);
-    ar = std::clamp(std::atan2(-y.x, std::hypot(y.y, y.z)), -0.5f, 0.5f);
   }
 }
 
@@ -716,11 +746,14 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   a.head.z = 0.5f * a.body.z;
   // Arms swing against the legs, bent more and swung harder when running,
   // held a little away from the body for balance.
-  // (the hands come up to the chest at a jog, to the chin in a sprint; short
-  // of breath they hang lower and swing less)
-  float armAmp = std::min(1.0f, 0.3f + 0.10f * run + 0.078f * speed) * moving * own.swing * (1.0f - 0.18f * spent);
-  a.shL.x = 0.05f + 0.08f * run - armAmp * swing;
-  a.shR.x = 0.05f + 0.08f * run + armAmp * swing;
+  // (running the elbow goes further behind him than ahead: the hands come up
+  // to the chest at a jog, to the chin in a sprint; short of breath they hang
+  // lower and swing less)
+  const float quick = std::clamp((speed - 2.5f) / 6.5f, 0.0f, 1.0f), ahead = Lerp(0.35f, 0.95f, quick), behind = Lerp(0.60f, 0.95f, quick);
+  const float armMid = Lerp(0.05f, 0.5f * (ahead - behind), run);
+  const float armAmp = Lerp(0.3f + 0.078f * speed, 0.5f * (ahead + behind), run) * moving * own.swing * (1.0f - 0.18f * spent);
+  a.shL.x = armMid - armAmp * swing;
+  a.shR.x = armMid + armAmp * swing;
   a.shL.z = a.shR.z = 0.10f + 0.05f * run + 0.06f * std::clamp(speed / 8.0f, 0.0f, 1.0f) + own.out * run;
   const float bent = 0.22f + (1.15f + own.elbow - 0.3f * spent) * run;
   a.elL = bent + 0.35f * run * std::max(0.0f, -swing);

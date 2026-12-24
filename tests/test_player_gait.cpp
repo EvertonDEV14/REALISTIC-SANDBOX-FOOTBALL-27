@@ -92,9 +92,10 @@ Run simulate(const Path& path, float seconds, float heightScale = 1.0f, FigureRo
         r.worstContactHeight = std::max(r.worstContactHeight, std::min(he.y, to.y));
       }
       if (measure && same) {
-        // the point that carries the foot: the toes once the heel is up,
-        // the heel while the toes are still up, else either (both down)
-        bool toePivot = to.y <= he.y;
+        // the point that carries the foot from one picture to the next: the
+        // toes while the heel is up, or only now coming down; the heel while
+        // the toes are; else either (both down)
+        bool toePivot = std::max(to.y, lastToe[k].y) <= std::max(he.y, lastHeel[k].y);
         Vector3 now = toePivot ? to : he, before = toePivot ? lastToe[k] : lastHeel[k];
         r.plantedSlip.push_back(std::hypot(now.x - before.x, now.z - before.z) / kDt);
       }
@@ -542,5 +543,76 @@ TEST_CASE("animação: passos laterais não cruzam as pernas; parado não dá pa
     Vector3 a = ankleOf(pose, k);
     CHECK(std::hypot(a.x - b.pos.x, a.z - b.pos.y) < 0.3f);
     CHECK(std::min(heelOf(pose, k).y, toeOf(pose, k).y) < 0.01f);
+  }
+}
+
+TEST_CASE("animação: quem arranca ou anda rápido — o calcanhar de trás sobe aos poucos e o quadril não cai nem treme de um quadro para o outro") {
+  // Setting off, or walking fast, the body leaves the foot on the ground
+  // behind: he pushes off over his toes, the heel coming up as far as the leg
+  // needs, and the pelvis stays where it was. (It fell by up to 20 cm in a
+  // frame for that leg to reach, the low hip raised the heel, the raised heel
+  // let the pelvis up again, and so on in every frame.)
+  struct Case {
+    const char* name;
+    float from, to, accel;  // m/s, m/s, m/s^2: at `from` for 1.4 s, then up to `to`
+    float off, turn;        // the way he goes from the way he faces (rad); rad/s
+  };
+  constexpr Case kCases[] = {
+      {"arranca de 1,2 a 4,5 m/s", 1.2f, 4.5f, 6.6f, 0.0f, 0.0f},  {"arranca de 0 a 6 m/s", 0.0f, 6.0f, 7.5f, 0.0f, 0.0f},
+      {"arranca de 2 a 7 m/s", 2.0f, 7.0f, 5.0f, 0.0f, 0.0f},      {"arranca de lado, 0,6 rad", 1.0f, 5.0f, 6.0f, 0.6f, 0.0f},
+      {"arranca virando", 1.0f, 5.0f, 6.0f, 0.3f, 2.0f},           {"aperta o passo", 1.2f, 2.4f, 2.0f, 0.0f, 0.0f},
+      {"anda a 1,9 m/s", 1.9f, 1.9f, 0.0f, 0.0f, 0.0f},            {"anda a 2,2 m/s", 2.2f, 2.2f, 0.0f, 0.0f, 0.0f},
+      {"anda a 2,5 m/s", 2.5f, 2.5f, 0.0f, 0.0f, 0.0f},            {"anda a 2,2 m/s, 0,5 rad", 2.2f, 2.2f, 0.0f, 0.5f, 0.0f},
+      {"de lado a 2 m/s", 2.0f, 2.0f, 0.0f, 1.45f, 0.0f},          {"de costas a 2,2 m/s", 2.2f, 2.2f, 0.0f, 3.0f, 0.0f},
+      {"corre a 5 m/s", 5.0f, 5.0f, 0.0f, 0.0f, 0.0f},
+  };
+  for (const Case& c : kCases) {
+    // (from different moments of the stride)
+    float heel = 0.0f, drop = 0.0f, jolt = 0.0f, lowest = 1.0f;
+    int trembles = 0;
+    for (int run = 0; run < 12; ++run) {
+      const float hs = run % 3 == 0 ? 0.92f : run % 3 == 1 ? 1.0f : 1.1f, sets = 1.4f + 0.087f * static_cast<float>(run);
+      FigureStyle st;
+      st.seed = 7, st.heightScale = hs;
+      match::Body b;
+      b.height = 1.8f * hs;
+      AnimState s;
+      Pose pose;
+      std::array<bool, 2> down{};
+      std::array<float, 2> pitch{}, went{};
+      float pelvis = 0.0f, moved = 0.0f;
+      bool on = false;
+      for (int f = 0; f < 240; ++f) {
+        const float t = f * kDt, v = std::min(c.to, c.from + c.accel * std::max(0.0f, t - sets));
+        b.turn = c.turn * std::clamp((t - sets) / 0.3f, 0.0f, 1.0f);
+        b.facing += b.turn * kDt;
+        b.vel = {v * std::cos(b.facing + c.off), v * std::sin(b.facing + c.off)};
+        b.pos = {b.pos.x + b.vel.x * kDt, b.pos.y + b.vel.y * kDt};
+        PlayerModel::computePose(b, st, t, kDt, s, pose);
+        const gait::Plan& p = s.plan;
+        if (on && p.stepping && t > 0.8f) {
+          for (size_t i = 0; i < 2; ++i) {
+            const float d = p.planted[i] && down[i] ? p.pitch[i] - pitch[i] : 0.0f;
+            heel = std::max(heel, std::fabs(d));
+            trembles += d * went[i] < 0.0f && std::min(std::fabs(d), std::fabs(went[i])) > 0.05f;
+            went[i] = d;
+          }
+          const float d = p.pelvis - pelvis;
+          drop = std::max(drop, std::fabs(d)), jolt = std::max(jolt, std::fabs(d - moved));
+          trembles += d * moved < 0.0f && std::min(std::fabs(d), std::fabs(moved)) > 0.01f;
+          moved = d;
+          lowest = std::min(lowest, p.pelvis);
+        } else {
+          moved = 0.0f, went = {};
+        }
+        on = p.stepping, down = p.planted, pitch = p.pitch, pelvis = p.pelvis;
+      }
+    }
+    std::printf("    %-26s calcanhar até %.2f rad num quadro; quadril até %.3f m num quadro (tranco %.3f), no mínimo %+.3f m; tremidas %d\n", c.name, heel, drop, jolt,
+                lowest, trembles);
+    CHECK(heel < 0.25f);
+    CHECK(drop < 0.035f);
+    CHECK(jolt < 0.03f);
+    CHECK_EQ(trembles, 0);
   }
 }

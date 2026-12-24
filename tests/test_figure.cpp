@@ -484,17 +484,17 @@ TEST_CASE("boneco: a luz segue as dobras — a superfície dobrada vira como a f
 TEST_CASE("boneco: o abraço — as mãos espalmadas nas costas do outro, peito com peito, as cabeças lado a lado, ninguém dentro de ninguém") {
   struct Pair {
     Who a, b;
-    float deep;  // how far an arm may press into him (m)
+    float deep;  // how far an arm may press into him (m; the chest turns a little with the way his feet stand)
   };
   // (a very short and a very tall one: there is less room between his arm and
   // the flank of the other)
   const Pair pairs[] = {
-      {{180, FigureRole::Outfield, "a"}, {180, FigureRole::Outfield, "b"}, 0.025f},
-      {{175, FigureRole::Outfield, "c", 0.95f}, {186, FigureRole::Outfield, "d", 1.05f}, 0.025f},
-      {{170, FigureRole::Outfield, "e", 1.1f}, {174, FigureRole::Outfield, "f", 0.9f}, 0.025f},
-      {{178, FigureRole::Outfield, "m", 1.18f}, {178, FigureRole::Outfield, "n", 1.18f}, 0.025f},
-      {{178, FigureRole::Outfield, "o", 0.85f}, {178, FigureRole::Outfield, "p", 0.85f}, 0.025f},
-      {{168, FigureRole::Outfield, "k"}, {190, FigureRole::Outfield, "l", 1.05f}, 0.025f},
+      {{180, FigureRole::Outfield, "a"}, {180, FigureRole::Outfield, "b"}, 0.028f},
+      {{175, FigureRole::Outfield, "c", 0.95f}, {186, FigureRole::Outfield, "d", 1.05f}, 0.028f},
+      {{170, FigureRole::Outfield, "e", 1.1f}, {174, FigureRole::Outfield, "f", 0.9f}, 0.028f},
+      {{178, FigureRole::Outfield, "m", 1.18f}, {178, FigureRole::Outfield, "n", 1.18f}, 0.028f},
+      {{178, FigureRole::Outfield, "o", 0.85f}, {178, FigureRole::Outfield, "p", 0.85f}, 0.028f},
+      {{168, FigureRole::Outfield, "k"}, {190, FigureRole::Outfield, "l", 1.05f}, 0.028f},
       {{162, FigureRole::Outfield, "q", 0.9f}, {203, FigureRole::Outfield, "r", 1.1f}, 0.050f},
   };
   for (const Pair& pair : pairs) {

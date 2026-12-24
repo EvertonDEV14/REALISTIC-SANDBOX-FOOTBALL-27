@@ -73,6 +73,7 @@ struct State {
   Vector2 lastPos{0.0f, 0.0f};
   float lastFacing = 0.0f;
   float pelvis = 0.0f;         // height of the pelvis against the upright stance (figure metres)
+  float rising = 0.0f;         // how fast it goes up (figure metres a second)
   Vector2 way{0.0f, 0.0f};     // the way he was last going (a unit vector; stepping)
   float back = 0.0f;           // how much of it backwards (0..1) ...
   float along = 1.0f;          // ... and along the feet, not across them (0..1), as the feet roll to it
