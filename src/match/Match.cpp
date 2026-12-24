@@ -601,6 +601,7 @@ float Match::turnTime(int i, float to) const {
 Vector2 Match::wantedVel(int i, const PlayerCommand& c) const {
   const MatchPlayer& p = players[i];
   const Body& b = p.body;
+  if (hold::liftsBall(b)) return Vector2{0.0f, 0.0f};  // (up from the grass first)
   const float maxV = p.maxSpeed();
   Vector2 mv = c.move;
   const float m = len(mv);
@@ -624,6 +625,7 @@ float Match::turnRate(int i, float speed) const {
   float rate = 7.0f + 6.0f * p.sk.agility;
   if (owner == i) rate *= 0.75f + 0.25f * p.sk.dribbling;
   if (speed > 6.0f) rate *= 0.7f;
+  if (p.body.holdingBall && p.body.act == Act::None && phase_ != Phase::Play) rate *= 0.6f;
   return rate;
 }
 
@@ -689,7 +691,9 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
     b.vel = Vector2{b.vel.x * k, b.vel.y * k};
   } else {
     desired = wantedVel(i, c);
-    const Vector2 dv = motion::change(b.vel, desired, p.limits(len(b.vel), grip()), kDt);
+    motion::Limits lim = p.limits(len(b.vel), grip());
+    if (b.holdingBall && phase_ != Phase::Play) lim.drive *= 0.45f;  // (in no hurry with the ball in his hands)
+    const Vector2 dv = motion::change(b.vel, desired, lim, kDt);
     b.vel = Vector2{b.vel.x + dv.x, b.vel.y + dv.y};
   }
 
@@ -703,6 +707,8 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
     float target = b.facing;
     if (aims) {
       target = angleOf(b.actDir);
+    } else if (hold::liftsBall(b)) {
+      target = b.facing;  // bent down over the ball
     } else if (c.hasFace) {
       Vector2 f{c.face.x - b.pos.x, c.face.y - b.pos.y};
       if (len(f) > 0.05f) {
@@ -1110,8 +1116,8 @@ void Match::updateBall() {
   }
   // carried in the taker's hands before it is put on the spot (MatchPrep.cpp)
   if (phase_ == Phase::Restart && !restart.placed && restart.taker >= 0 && players[restart.taker].body.holdingBall) {
-    const MatchPlayer& tk = players[restart.taker];
-    ball.pos = hold::ballPoint(tk.body, tk.keeper);
+    MatchPlayer& tk = players[restart.taker];
+    ball.pos = hold::carried(tk.body, tk.keeper, ball.pos);
     ball.vel = ball.spin = Vector3{0, 0, 0};
     ball.inGoal = 0;
     ball.onGround = false;
@@ -1121,7 +1127,7 @@ void Match::updateBall() {
     int tk = restart.taker;
     if (tk >= 0 && players[tk].body.holdingBall) {
       // in the taker's hands (picked up, held, thrown): see match/BallHold
-      ball.pos = hold::ballPoint(players[tk].body, players[tk].keeper);
+      ball.pos = hold::carried(players[tk].body, players[tk].keeper, ball.pos);
     } else {
       ball.pos = at(restart.spot, kBallRadius);
     }
@@ -1135,8 +1141,8 @@ void Match::updateBall() {
   // hands (from where it was caught to the chest, carried, thrown or dropped
   // for a kick: match/BallHold).
   if (owner >= 0 && players[owner].body.holdingBall) {
-    const Body& b = players[owner].body;
-    ball.pos = hold::ballPoint(b, players[owner].keeper);
+    Body& b = players[owner].body;
+    ball.pos = hold::carried(b, players[owner].keeper, ball.pos);
     ball.vel = Vector3{b.vel.x, 0.0f, b.vel.y};
     ball.spin = Vector3{0, 0, 0};
     ball.onGround = false;
@@ -1459,6 +1465,7 @@ void Match::keeperHands(int i) {
     touch(i, shot ? TouchKind::Save : TouchKind::Catch);
     b.holdingBall = true;
     // the hands take the ball where it is and bring it to the chest
+    b.pickedUp = false;
     b.holdTime = 0.0f;
     b.holdFrom = hold::toLocal(b, ball.pos, hold::bodyScale(b.height));
     if (b.act != Act::GkDive) {

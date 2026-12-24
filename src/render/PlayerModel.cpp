@@ -735,9 +735,12 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   // Trunk: a little forward with the speed, the whole body into the lean
   // (driving off the chest goes ahead too; braking he sits back, the trunk
   // curled over the hips), the shoulders turning against the hips, the head
-  // held up, looking ahead and level.
-  a.body.x = 0.55f * drive - 0.34f * brake;
-  a.spine.x = 0.03f + 0.016f * speed * std::max(cf, 0.0f) + 0.22f * drive + 0.16f * brake + (own.lean + 0.07f * spent) * moving;
+  // held up, looking ahead and level. (With the ball in his hands in front
+  // of his chest he does not throw the trunk ahead, over it.)
+  const float upright = b.holdingBall ? smooth01((match::hold::path(b, st.role == FigureRole::Keeper, hs).local.y - 0.45f) / 0.55f) : 0.0f;
+  const float goes = drive * (1.0f - 0.85f * upright);
+  a.body.x = 0.55f * goes - 0.34f * brake;
+  a.spine.x = 0.03f + 0.016f * speed * std::max(cf, 0.0f) + 0.22f * goes + 0.16f * brake + (own.lean + 0.07f * spent) * moving;
   a.spine.y = -hips + 0.26f * swing * (0.6f + 0.4f * run) * own.twist;
   a.body.z = intoTurn;
   a.spine.z = 0.22f * a.body.z;  // (+ to his right: the chest a little less into the turn)
@@ -2673,9 +2676,11 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
   const match::hold::Point ball = match::hold::path(b, st.role == FigureRole::Keeper, st.heightScale);
   if ((b.holdingBall && ball.inHands) || b.act == Act::PlaceBall) {
     const float low = 1.0f - smooth01((ball.local.y - 0.45f) / 0.55f);
-    a.shL = lerp3({0.35f, 0.0f, 0.25f}, {0.60f, 0.0f, 0.12f}, low);
-    a.shR = a.shL;
-    a.elL = a.elR = Lerp(1.9f, 0.4f, low);
+    const Vector3 held = lerp3({0.35f, 0.0f, 0.25f}, {0.60f, 0.0f, 0.12f}, low);
+    // (they come to it from how they swung as he walked up)
+    const float comes = b.act == Act::None ? smooth01(b.holdTime / 0.30f) : 1.0f, elbow = Lerp(1.9f, 0.4f, low);
+    a.shL = lerp3(a.shL, held, comes), a.shR = lerp3(a.shR, held, comes);
+    a.elL = Lerp(a.elL, elbow, comes), a.elR = Lerp(a.elR, elbow, comes);
     const float down = match::hold::kPlaceRelease;
     return b.act == Act::PlaceBall ? 1.0f - smooth01((t - down) / (1.0f - down)) : 1.0f;
   }
@@ -3025,9 +3030,10 @@ void handsStraight(const std::array<Matrix, kBoneCount>& from, const std::array<
 // is (one from the physics of a fall is turned at the elbow as well as bent):
 // with little of it in the grass it moves little, so that it never jumps from
 // one frame to the next.
-// (`holding`: the hands stay on the ball they have: the elbow is swung up
-// out of the grass first, and the hand only goes up with it if that is not
-// enough)
+// (`holding`: the hands stay on the ball they have: fingers in the grass
+// beside a ball that lies on it go a little up its side; a forearm in it is
+// swung up out of it at the elbow, and the hand only goes up with it if that
+// is not enough)
 void armsOverGrass(Skeleton& sk, const Lengths& len, const TouchPoints& pts, const std::array<HandShape, 2>& hands, bool holding = false) {
   for (int i = 0; i < 2; ++i) {
     const bool left = i == 0;
@@ -3046,6 +3052,7 @@ void armsOverGrass(Skeleton& sk, const Lengths& len, const TouchPoints& pts, con
     Matrix rot0 = MatrixIdentity();
     float bend0 = 0.0f;
     solveArm(sk, left, len, target, pole, rot0, bend0);
+    const float target0 = target.y;
     Matrix swing = MatrixIdentity();  // the whole arm about the shoulder
     auto put = [&](Vector3 towards) {
       Matrix rot = MatrixIdentity();
@@ -3057,8 +3064,31 @@ void armsOverGrass(Skeleton& sk, const Lengths& len, const TouchPoints& pts, con
     };
     Vector3 to = pole;
     if (holding) {
-      const Vector3 up = dirIn(sk.W[kSpine], {0.0f, 1.0f, 0.0f}), side = Vector3Normalize(pole);
-      for (float k = 0.25f; k <= 3.0f && low < -kHandSink; k *= 1.6f) put(to = Vector3Add(side, Vector3Scale(up, k)));
+      constexpr float kUpTheBall = 0.03f, kElbowUp = 3.0f;
+      for (int it = 0; it < 4 && low < -kHandSink; ++it) {
+        const Vector3 hold = Vector3Transform(handOffset(left, len), sk.W[fore]);
+        if (Vector3DotProduct(Vector3Subtract(at, hold), Vector3Subtract(hold, origin(sk.W[fore]))) < -0.03f * Vector3Distance(hold, origin(sk.W[fore]))) break;
+        const float by = std::min(-kHandSink - low, target0 + kUpTheBall - target.y);
+        if (by < 1e-4f) break;
+        target.y += by;
+        put(to);
+      }
+      if (low < -kHandSink - 3e-4f) {
+        // the least the elbow has to go up for it (its most, where that is
+        // not enough)
+        const Vector3 up = dirIn(sk.W[kSpine], {0.0f, 1.0f, 0.0f}), side = Vector3Normalize(pole);
+        auto raised = [&](float k) { put(to = Vector3Add(side, Vector3Scale(up, k))); };
+        float under = 0.0f, over = kElbowUp;
+        raised(over);
+        if (low >= -kHandSink) {
+          for (int half = 0; half < 8; ++half) {
+            const float k = 0.5f * (under + over);
+            raised(k);
+            (low < -kHandSink ? under : over) = k;
+          }
+          raised(over);
+        }
+      }
     }
     for (int it = 0; it < 8 && low < -kHandSink - 3e-4f; ++it) {
       const float need = -kHandSink - low;

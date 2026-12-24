@@ -327,6 +327,7 @@ class CinematicDirector {
   Vector2 from_{0.0f, 0.0f};  // where the scorer ran from (his camera beyond his spot)
   float orbit0_ = 0.0f;       // where an orbit starts
   float orbitDir_ = 1.0f;
+  float roundHim_ = 0.0f;     // which way from the taker the camera stands, his ball in his hands
   bool humanTaker_ = false;
   float readyAt_ = -1.0f;     // a throw-in, a free kick played short: when it could be taken
   bool shootingFk_ = false;   // a free kick: a shot at goal (prepared, the wall; the kick waits for it)

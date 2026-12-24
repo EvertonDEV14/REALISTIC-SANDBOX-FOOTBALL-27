@@ -67,12 +67,12 @@ constexpr float kDespairLength = 5.4f;
 
 // Command towards a point at a pace (0..1, `sprint` for full speed), easing
 // off over the last metres; facing `face` once there.
-void goTo(PlayerCommand& c, const MatchPlayer& p, Vector2 target, float pace, bool sprint, Vector2 face) {
+void goTo(PlayerCommand& c, const MatchPlayer& p, Vector2 target, float pace, bool sprint, Vector2 face, float within = 0.25f) {
   c = PlayerCommand{};
   Vector2 d{target.x - p.body.pos.x, target.y - p.body.pos.y};
   float L = len(d);
-  if (L > 0.25f) {
-    float m = std::min(pace, std::max(0.15f, L * 0.45f));
+  if (L > within) {
+    float m = within < 0.25f ? pace : std::min(pace, std::max(0.15f, L * 0.45f));
     c.sprint = sprint && L > 4.0f;
     if (c.sprint) m = std::min(m, std::max(MatchPlayer::kJog, p.arriveSpeed(L - 1.0f) / std::max(1.0f, p.maxSpeed())));
     c.move = Vector2{d.x / L * m, d.y / L * m};
@@ -908,8 +908,12 @@ void Match::ceremonyCommands() {
       Vector2 look = c.keeperReaction == KeeperReaction::Complain && c.complainTo >= 0 ? players[c.complainTo].body.pos : bp;
       goTo(commands[c.keeper], k, k.body.pos, kWalk, false, look);
     } else if (!k.body.holdingBall && c.ballOut < 0.0f) {
-      // into the goal for the ball (the net does not stop him walking in)
-      goTo(commands[c.keeper], k, bp, kJog, false, bp);
+      // into the goal for the ball (the net does not stop him walking in),
+      // stopping with it in front of his feet
+      const Vector2 to{bp.x - k.body.pos.x, bp.y - k.body.pos.y};
+      const float l = len(to), off = hold::kPickAhead * hold::bodyScale(k.body.height);
+      const Vector2 stand = l > 0.05f ? Vector2{bp.x - to.x / l * off, bp.y - to.y / l * off} : k.body.pos;
+      goTo(commands[c.keeper], k, stand, std::min(kJog, k.lastSteps(dist(k.body.pos, stand)) / std::max(1.0f, MatchPlayer::kJog * k.maxSpeed())), false, bp, 0.01f);
     } else if (k.body.holdingBall) {
       // out of the goal with it, towards halfway
       Vector2 out{static_cast<float>(c.end) * (kHalfLength - 4.0f), clampf(k.body.pos.y, -6.0f, 6.0f)};
@@ -1181,13 +1185,11 @@ void Match::updateCeremony() {
     if (c.keeperReaction == KeeperReaction::Sit && kb.act == Act::None && c.time > 0.6f && c.time < 1.8f) gesture(c.keeper, Gesture::Sit, 2.0f);
     // the ball: picked up in the goal, then thrown (or, in a rout, kicked away) towards halfway
     if (c.time > keeperReactionEnd(c) && !kb.holdingBall && c.ballOut < 0.0f && canStartAction(k)) {
-      Vector2 bp = ballGround();
-      if (dist(kb.pos, bp) < 0.9f && ball.pos.y < 0.6f) {
-        // the hands take the ball where it lies and bring it to the chest
-        // (the same gather as a catch: the ball never jumps into them)
-        kb.holdingBall = true;
-        kb.holdTime = 0.0f;
-        kb.holdFrom = hold::toLocal(kb, ball.pos, hold::bodyScale(kb.height));
+      const float scale = hold::bodyScale(kb.height);
+      c.keeperByBall = dist(kb.pos, ballGround()) < 1.2f ? c.keeperByBall + kDt : 0.0f;
+      if (hold::overBall(kb, ball.pos, scale, c.keeperByBall)) {
+        // bent down over it, both hands take it where it lies
+        hold::pickUp(kb, ball.pos, scale);
         ball.vel = ball.spin = Vector3{0.0f, 0.0f, 0.0f};
         owner = c.keeper;
         ball.inGoal = 0;  // out of the net in his hands
@@ -1216,7 +1218,7 @@ void Match::updateCeremony() {
       // overarm to land near halfway, or (a rout) kicked long and high
       Vector2 f = norm(Vector2{-kb.pos.x, -kb.pos.y});
       float speed = c.rout ? 24.0f : 18.0f, up = c.rout ? 0.62f : 0.5f;
-      ball.pos = hold::ballPoint(kb, true);
+      ball.pos = hold::carried(kb, true, ball.pos);
       ball.vel = Vector3{f.x * speed * std::cos(up), speed * std::sin(up), f.y * speed * std::cos(up)};
       ball.spin = Vector3{0.0f, 0.0f, 0.0f};
       kb.holdingBall = false;

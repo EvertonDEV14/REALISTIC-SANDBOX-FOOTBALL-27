@@ -224,6 +224,9 @@ struct Body {
   // figure). The default is the chest (hold::kChest): nothing to gather.
   float holdTime = 0.0f;
   Vector3 holdFrom{0.29f, 1.15f, 0.0f};
+  // ... and how: picked up from where it lay, standing over it (hold::pickUp),
+  // not caught or gathered in play.
+  bool pickedUp = false;
   // Act::PlaceBall: the hands put the ball on this point of the grass (world
   // XZ) when it has to go on a given spot (a free kick, on the spot of the
   // foul), as far as they reach; otherwise in front of the feet.
@@ -508,6 +511,9 @@ struct MatchPlayer {
   // `share` of what he can.
   float stopDistance(float speed, float grip = 1.0f) const;
   float arriveSpeed(float distance, float share = 0.8f) const;
+  // ... and for the last steps up to something he is going to stop at (a ball
+  // to pick up), braked calmly and evenly.
+  float lastSteps(float distance) const { return arriveSpeed(distance, 0.2f); }
 };
 
 }  // namespace rsf::match

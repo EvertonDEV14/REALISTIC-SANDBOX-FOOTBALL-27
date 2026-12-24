@@ -152,6 +152,7 @@ struct RestartState {
   PrepStage stage = PrepStage::None;
   float stageTime = 0.0f;
   Vector2 fetchAt{0.0f, 0.0f};  // where he is going: the ball, or the spare balls by the boards
+  float byBall = 0.0f;          // how long he has been by it (hold::overBall)
   bool spare = false;           // a ball from beside the boards behind the goal (the one that went out is withdrawn)
   bool fetchOwn = false;        // the ball that went out stopped behind his goal: he picks that one up
   Vector2 kickDir{1.0f, 0.0f};  // the way the ball will be kicked
@@ -164,7 +165,7 @@ struct RestartState {
   // restart can be taken (the wall still forming): kept in runOrder, the
   // run-up starts as soon as it can.
   bool runQueued = false;
-  bool ballBack = false;        // a free kick, a corner, a penalty: the ball has been brought back (to the spot, by the flag, by the spot)
+  bool ballBack = false;        // a free kick, a corner, a penalty: the ball has been brought back (to the spot, by the flag, by the spot); a goal kick: the spare one is there
   // A penalty's run-up (PenaltyStyle, PenaltyRun): how long he has been in
   // the check of his stride before the ball (the stutter, the pause;
   // seconds, < 0 not yet), whether the keeper went early (-1 not decided

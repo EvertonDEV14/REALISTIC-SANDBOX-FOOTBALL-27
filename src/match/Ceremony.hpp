@@ -92,6 +92,7 @@ struct Ceremony {
   int mateCount = 0;
   Vector2 ring[6] = {};        // where each of them gathers
   float ballOut = -1.0f;       // when the keeper sent the ball back to halfway
+  float keeperByBall = 0.0f;   // how long he has been by the ball in his net (hold::overBall)
   // The teammate who goes into the scorer's arms once he has had his moment
   // (-1: nobody yet), when they turned to each other and how long it lasts.
   int hugger = -1;

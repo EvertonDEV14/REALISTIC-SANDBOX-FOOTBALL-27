@@ -176,6 +176,8 @@ constexpr float kCornerNear = 3.5f;
 constexpr float kSignalShot = 1.1f;   // a corner: the arm raised, on the screen at least this long
 constexpr float kPickUpShot = 1.1f;   // the ball picked up and carried
 constexpr float kAdjustShot = 1.0f;   // a penalty: him squaring up over the ball
+constexpr float kComesDown = 0.75f;   // m: the ball put down is in the shot of the spot from here on
+constexpr float kRoundFirst = 0.9f, kRoundHim = 0.75f;  // rad, rad/s: how the camera gets round him with the ball
 constexpr float kKeeperShot = 1.4f;   // a penalty: the keeper on his line
 constexpr float kTensionShot = 1.8f;  // a penalty: the taker and the keeper, the wait
 // a penalty contested (item 6.2): the award, the group round the referee,
@@ -1985,7 +1987,13 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
       switch (r.stage) {
         case PrepStage::Fetch: want = match::dist(T, ballAt) < 1.4f ? CineShot::PrepPickUp : CineShot::PrepTaker; break;
         case PrepStage::Carry: want = CineShot::PrepPickUp; break;
-        case PrepStage::Place: want = CineShot::PrepPlacing; break;
+        case PrepStage::Place: {
+          // (the shot of the ball on the grass comes when it is on its way
+          // down there, not with it still at his chest)
+          const bool up = tb.holdingBall && shot_ == CineShot::PrepPickUp && match::hold::ballPoint(tb, false).y > kComesDown;
+          want = up ? CineShot::PrepPickUp : CineShot::PrepPlacing;
+          break;
+        }
         case PrepStage::Adjust: want = CineShot::PrepAdjust; break;
         case PrepStage::StepBack: want = CineShot::PrepStepBack; break;
         default: want = atMark ? CineShot::PrepKeeper : CineShot::PrepTaker; break;
@@ -2033,9 +2041,21 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
         focusOn(v3(T, 1.2f), 1.2f, 0.9f);
       } else if (shot_ == CineShot::PrepPickUp) {
         // close, in front of him: the ball picked up off the grass, then in
-        // his hands to the spot (closer as it comes up to his chest)
-        const Vector2 f = facingDir(tb);
-        const Vector3 cp = v3(insideBoards(roomySide(add(T, mul(f, 3.4f)), f, 1.6f)), 1.2f);
+        // his hands to the spot (closer as it comes up to his chest). It is
+        // on the side he will go to with it as he bends down already, and
+        // when he turns it goes round him at a walk, at its distance.
+        const float before = std::atan2(1.6f, 3.4f), away = std::hypot(3.4f, 1.6f);  // (from him: a little aside)
+        if (cut_) {
+          const Vector2 go = sub(B, T);
+          const float turns = match::len(go) > 1.2f ? match::wrapAngle(std::atan2(go.y, go.x) - tb.facing) : 0.0f;
+          const float front = tb.facing + match::clampf(turns, -kRoundFirst, kRoundFirst);
+          const Vector2 f = match::fromAngle(front), at = sub(roomySide(add(T, mul(f, 3.4f)), f, 1.6f), T);
+          roundHim_ = std::atan2(at.y, at.x);
+        } else {
+          const float off = match::wrapAngle(tb.facing - roundHim_), over = std::max(0.0f, std::fabs(off) - before);
+          roundHim_ = match::wrapAngle(roundHim_ + std::copysign(std::min(over, kRoundHim * match::smooth01(over / 0.4f) * dt_), off));
+        }
+        const Vector3 cp = v3(insideBoards(add(T, mul(match::fromAngle(roundHim_), away))), 1.2f);
         const Framing fr = withBall(cp, tb, m.ball.pos, 18.0f, 44.0f);
         aim(cp, fr.target, fr.fov, 8.0f);
         focusOn(v3(T, 1.0f), 0.9f, 0.9f);

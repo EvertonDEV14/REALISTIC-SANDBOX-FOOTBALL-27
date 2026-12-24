@@ -475,6 +475,17 @@ Vector2 roundBall(Vector2 from, Vector2 stand, Vector2 spot, Vector2 d) {
   return Vector2{spot.x + side.x * s * 0.8f - d.x * 0.6f, spot.y + side.y * s * 0.8f - d.y * 0.6f};
 }
 
+// The last steps up to a ball he is going to pick up: braked evenly, to stop
+// at `stand` (instead of going ever slower and never quite getting there).
+void stepUp(PlayerCommand& c, const MatchPlayer& p, Vector2 stand) {
+  const Vector2 d{stand.x - p.body.pos.x, stand.y - p.body.pos.y};
+  const float l = len(d);
+  if (l > 1.2f || l < 0.005f) return;
+  const float v = p.lastSteps(l) / std::max(1.0f, MatchPlayer::kJog * p.maxSpeed());
+  c.sprint = false;
+  c.move = Vector2{d.x / l * v, d.y / l * v};
+}
+
 // The command scaled down to a walk (`k` of the jog).
 void walk(PlayerCommand& c, float k) {
   float l = len(c.move);
@@ -501,24 +512,28 @@ PlayerCommand restartPrepCommand(const Match& m) {
       }
       if (r.kind == RestartKind::FreeKick) {
         // up to the ball from behind it, turned the way it will be kicked
-        float scale = hold::bodyScale(b.height);
-        Vector2 stand{r.spot.x - d.x * hold::kPlaceAhead * scale, r.spot.y - d.y * hold::kPlaceAhead * scale};
+        const float ahead = hold::kPickAhead * hold::bodyScale(b.height);
+        Vector2 stand{r.spot.x - d.x * ahead, r.spot.y - d.y * ahead};
         const Vector2 go = roundBall(b.pos, stand, r.spot, d);
         float l = dist(b.pos, go);
         moveTo(c, p, roundGoal(b.pos, go, end), 0.45f, 0.08f);
         walk(c, l > 6.0f ? 1.0f : 0.6f);  // the specialist jogs over from wherever he was
+        if (len(Vector2{go.x - stand.x, go.y - stand.y}) < 0.01f) stepUp(c, p, stand);
         if (dist(b.pos, stand) < 1.4f) face(c, Vector2{r.spot.x + d.x * 6.0f, r.spot.y + d.y * 6.0f});
         else look(c, r.spot);
         break;
       }
-      // (a penalty: while the defenders are at the referee about it he waits
-      // a couple of metres from the ball)
-      const float off = r.kind == RestartKind::Penalty && m.ceremony().kind == CeremonyKind::Protest ? 2.4f : 0.42f;
+      // to the ball, stopping with it in front of his feet (a penalty: while
+      // the defenders are at the referee about it he waits a couple of metres
+      // from it)
+      const bool waits = r.kind == RestartKind::Penalty && m.ceremony().kind == CeremonyKind::Protest;
+      const float off = waits ? 2.4f : hold::kPickAhead * hold::bodyScale(b.height);
       Vector2 to{r.fetchAt.x - b.pos.x, r.fetchAt.y - b.pos.y};
       float l = len(to);
-      Vector2 stand = l > off + 0.08f ? Vector2{r.fetchAt.x - to.x / l * off, r.fetchAt.y - to.y / l * off} : b.pos;
+      Vector2 stand = l > (waits ? off : 0.05f) ? Vector2{r.fetchAt.x - to.x / l * off, r.fetchAt.y - to.y / l * off} : b.pos;
       moveTo(c, p, roundGoal(b.pos, stand, end), 0.45f, 0.1f);
       walk(c, l > 6.0f ? 0.85f : 0.6f);  // a jog, slowing down to the ball
+      stepUp(c, p, stand);
       if (l < 2.2f) face(c, r.fetchAt);
       else look(c, r.fetchAt);
       break;
@@ -528,7 +543,7 @@ PlayerCommand restartPrepCommand(const Match& m) {
       const Vector2 pd = r.placeDir;
       float scale = hold::bodyScale(b.height);
       Vector2 stand{r.spot.x - pd.x * hold::kPlaceAhead * scale, r.spot.y - pd.y * hold::kPlaceAhead * scale};
-      moveTo(c, p, roundGoal(b.pos, stand, end), 0.3f, 0.12f);
+      moveTo(c, p, roundGoal(b.pos, stand, end), 0.3f, 0.2f);
       walk(c, 0.48f);  // a brisk walk with the ball in his hands
       if (dist(b.pos, stand) < 1.6f) face(c, Vector2{r.spot.x + pd.x * 6.0f, r.spot.y + pd.y * 6.0f});
       else look(c, r.spot);

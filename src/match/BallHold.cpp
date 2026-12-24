@@ -77,20 +77,20 @@ Vector3 diveHold(const Body& b, float scale) {
 // How low the ball was taken: 0 at the waist and above, 1 down at the shins.
 float lowness(Vector3 from) { return std::clamp((0.75f - from.y) / 0.55f, 0.0f, 1.0f); }
 
-// A low ball waits while the hands go down to it (a keeper is quicker than
-// a throw-in taker bending down for the ball on the ground).
-float reachTime(Vector3 from, bool keeper) { return (keeper ? 0.20f : 0.38f) * lowness(from); }
+// A low ball waits while the hands go down to it (`quick`: a keeper gathering
+// it in play, against somebody who bends down to a ball lying still).
+float reachTime(Vector3 from, bool quick) { return (quick ? 0.20f : 0.38f) * lowness(from); }
 
 float liftTime(Vector3 from) { return std::clamp(0.16f + 0.38f * Vector3Distance(from, kChest), 0.16f, 0.55f); }
 
-// Where the hands meet a low ball: a keeper gathers it in front of him,
-// between his knees (the ball rolls on into his hands while he goes down); a
-// throw-in taker bends down to the ball where it lies. The lower the ball,
+// Where the hands meet a low ball: a keeper in play gathers it in front of
+// him, between his knees (the ball rolls on into his hands while he goes
+// down); one that lies still is picked up where it lies. The lower the ball,
 // the further in a keeper gathers it: one taken at the waist is lifted from
 // where his hands took it, not pulled across in the instant they need to
 // reach it.
-Vector3 meetPoint(Vector3 from, bool keeper) {
-  if (!keeper) return from;
+Vector3 meetPoint(Vector3 from, bool quick) {
+  if (!quick) return from;
   Vector3 knees{std::clamp(from.x, 0.36f, 0.45f), from.y, std::clamp(from.z, -0.06f, 0.06f)};
   return Vector3Lerp(from, knees, lowness(from));
 }
@@ -99,8 +99,9 @@ Vector3 meetPoint(Vector3 from, bool keeper) {
 // path starts exactly where the hands took it.
 Point settle(const Body& b, bool keeper, float time) {
   Vector3 from = b.holdFrom;
-  float r = reachTime(from, keeper);
-  Vector3 meet = meetPoint(from, keeper);
+  const bool quick = keeper && !b.pickedUp;
+  float r = reachTime(from, quick);
+  Vector3 meet = meetPoint(from, quick);
   Point p;
   p.inHands = true;
   if (time < r) {
@@ -130,7 +131,25 @@ float volleyFall(float scale) { return std::sqrt(2.0f * (kDrop.y - kKickedAt) * 
 
 float gatherTime(const Body& b, bool keeper) {
   Vector3 from = b.holdFrom;
-  return reachTime(from, keeper) + liftTime(meetPoint(from, keeper));
+  const bool quick = keeper && !b.pickedUp;
+  return reachTime(from, quick) + liftTime(meetPoint(from, quick));
+}
+
+bool overBall(const Body& b, Vector3 ball, float scale, float byIt) {
+  const Vector3 at = toLocal(b, ball, scale);
+  if (byIt > kHeldUp && at.x > 0.0f && std::hypot(at.x, at.z) < 0.8f && at.y < 0.6f && len(b.vel) < 2.4f) return true;
+  return std::fabs(at.x - kPickAhead) < 0.08f && std::fabs(at.z) < 0.12f && at.y < 0.2f && len(b.vel) < 0.45f && std::fabs(b.turn) < 2.0f;
+}
+
+void pickUp(Body& b, Vector3 ball, float scale) {
+  b.holdingBall = true;
+  b.holdTime = 0.0f;
+  b.holdFrom = toLocal(b, ball, scale);
+  b.pickedUp = true;
+}
+
+bool liftsBall(const Body& b) {
+  return b.holdingBall && b.pickedUp && b.holdTime < reachTime(b.holdFrom, false) + 0.65f * liftTime(b.holdFrom);
 }
 
 Point path(const Body& b, bool keeper, float scale) {
@@ -243,6 +262,12 @@ Vector3 toLocal(const Body& b, Vector3 world, float scale) {
   Vector2 l{f.y, -f.x};
   Vector2 d{world.x - b.pos.x, world.z - b.pos.y};
   return Vector3{(d.x * f.x + d.y * f.y) / scale, world.y / scale, (d.x * l.x + d.y * l.y) / scale};
+}
+
+Vector3 carried(Body& b, bool keeper, Vector3 ball) {
+  if (!b.pickedUp || b.holdTime >= reachTime(b.holdFrom, false)) return ballPoint(b, keeper);
+  b.holdFrom = toLocal(b, ball, bodyScale(b.height));
+  return ball;
 }
 
 Vector3 ballPoint(const Body& b, bool keeper) {

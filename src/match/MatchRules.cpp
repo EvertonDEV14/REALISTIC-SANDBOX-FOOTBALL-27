@@ -501,9 +501,7 @@ void Match::updateRestart() {
     }
     if (restart.kind == RestartKind::ThrowIn) {
       // he picks the ball up from the line with both hands (match/BallHold)
-      p.body.holdingBall = true;
-      p.body.holdTime = 0.0f;
-      p.body.holdFrom = hold::toLocal(p.body, at(restart.spot, kBallRadius), scale);
+      hold::pickUp(p.body, at(restart.spot, kBallRadius), scale);
     }
   }
 }

@@ -29,6 +29,22 @@ inline constexpr float kPlaceAhead = 0.40f;
 // of his toes, his last step included.
 inline constexpr float kPickAhead = 0.47f;
 
+// A ball lying still that somebody goes to pick up (a throw-in, a ball fetched
+// for a restart, out of the net after a goal). He stops with it in front of
+// his feet, at `kPickAhead`: whether he is there, all but standing and turned
+// to it (somebody who has been by it for `kHeldUp` s without getting there
+// takes it from where he is); he bends down to it and lifts it, and until it
+// is well past his knees he stays where he is (`liftsBall`).
+inline constexpr float kHeldUp = 3.0f;
+bool overBall(const Body& b, Vector3 ball, float scale, float byIt = 0.0f);
+void pickUp(Body& b, Vector3 ball, float scale);
+bool liftsBall(const Body& b);
+
+// Where the ball he holds is now (it was at `ball`): with his hands, or on
+// the grass where it lies until they have it (Body::holdFrom follows it while
+// he comes to a stop).
+Vector3 carried(Body& b, bool keeper, Vector3 ball);
+
 // Scale of a figure `heightM` tall relative to the 1.80 m skeleton (the
 // renderer uses the same limits).
 float bodyScale(float heightM);

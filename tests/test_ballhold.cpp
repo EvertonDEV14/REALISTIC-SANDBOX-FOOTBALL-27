@@ -626,6 +626,107 @@ TEST_CASE("bola nas mãos: o goleiro lança com a mão ou chuta das mãos — vi
     }
 }
 
+// A ball lying still (a goal kick, a corner, a penalty, a free kick, out of the
+// net after a goal): he walks up to it, stops with it in front of his feet,
+// bends down and lifts it, and only then goes on with it. It stays where it
+// lies until his hands have it, and he never dives over it.
+TEST_CASE("bola nas mãos: quem busca uma bola parada para diante dela, abaixa e a ergue antes de seguir — tiro de meta, escanteio, pênalti, falta e depois do gol") {
+  const Match base = makeMatch(37, -1);
+  REQUIRE(base.phase() == Phase::Play);
+  enum class From { GoalKick, Spare, Corner, Penalty, FreeKick, Net };
+  struct Case {
+    const char* name;
+    From from;
+  };
+  const Case cases[] = {{"tiro de meta", From::GoalKick}, {"tiro de meta, bola reserva", From::Spare}, {"escanteio", From::Corner},
+                        {"pênalti", From::Penalty},       {"falta", From::FreeKick},                   {"depois do gol", From::Net}};
+  for (const Case& c : cases) {
+    Match m = base;
+    const int gk = m.keeperOf(0);
+    const float mine = -static_cast<float>(m.attackDir(0));  // the end team 0 defends
+    m.owner = -1;
+    int who = -1;
+    // (team 1 attacking, spread over that half)
+    for (int i = 11; i < 22; ++i)
+      if (!m.players[static_cast<size_t>(i)].keeper) m.players[static_cast<size_t>(i)].body.pos = Vector2{mine * (20.0f + 3.0f * static_cast<float>(i % 5)), static_cast<float>(i % 11) * 5.0f - 27.0f};
+    switch (c.from) {
+      case From::GoalKick:
+      case From::Spare: {
+        // a shot of theirs wide of the goal: stops behind the line, or goes into the crowd
+        const bool own = c.from == From::GoalKick;
+        m.ball = BallState{};
+        m.ball.pos = own ? Vector3{mine * (kHalfLength - 1.5f), kBallRadius, 7.0f} : Vector3{mine * (kHalfLength - 20.0f), 0.6f, 1.0f};
+        m.ball.vel = own ? Vector3{mine * 4.5f, 0.0f, 0.3f} : Vector3{mine * 30.0f, 7.0f, 0.4f};
+        m.lastTouch = m.lastKicker = 20, m.lastTeam = 1, m.lastKickType = KickType::Shot;
+        for (int i = 0; i < 22; ++i)
+          if (i != gk) m.players[static_cast<size_t>(i)].body.pos.x = -mine * std::fabs(m.players[static_cast<size_t>(i)].body.pos.x) * 0.5f;
+        who = gk;
+        break;
+      }
+      case From::Corner: MatchAccess::startRestart(m, RestartKind::Corner, 1, Vector2{mine * (kHalfLength - 0.35f), kHalfWidth - 0.35f}); break;
+      case From::Penalty: MatchAccess::startRestart(m, RestartKind::Penalty, 1, Vector2{mine * (kHalfLength - 11.0f), 0.0f}); break;
+      case From::FreeKick: MatchAccess::startRestart(m, RestartKind::FreeKick, 1, Vector2{mine * (kHalfLength - 24.0f), 6.0f}); break;
+      case From::Net:
+        MatchAccess::scoreGoal(m, 20);
+        who = gk;
+        break;
+    }
+    AnimState anim;
+    Pose pose;
+    FigureStyle st;
+    Jolts jolts;
+    Worst w;
+    int taken = -1;
+    float ahead = 0.0f, aside = 0.0f, speed = 0.0f, slid = 0.0f, walked = 0.0f, low = 9.0f, upAt = 0.0f;
+    Vector2 lay{}, stood{};
+    for (int k = 0; k < 60 * 30 && (taken < 0 || k < taken + 90); ++k) {
+      m.setHumanCommand(PlayerCommand{});
+      m.step();
+      if (who < 0 && m.phase() == Phase::Restart) who = m.restart.taker;
+      if (who < 0) continue;
+      const Body& b = m.players[static_cast<size_t>(who)].body;
+      if (!st.mesh) st = figure(b.height, 1.0f, m.players[static_cast<size_t>(who)].keeper);
+      PlayerModel::computePose(b, st, static_cast<float>(k) * kDt, kDt, anim, pose);
+      const float scale = st.heightScale;
+      if (taken < 0 && b.holdingBall && b.act != Act::GkDive) {
+        taken = k;
+        const Vector3 l = hold::toLocal(b, m.ball.pos, scale);
+        ahead = l.x, aside = std::fabs(l.z), speed = len(b.vel);
+        lay = m.ballGround(), stood = b.pos;
+      }
+      jolts.add(pose, k - taken, taken >= 0);
+      if (taken < 0) continue;
+      if (!b.holdingBall || b.act == Act::PlaceBall) continue;
+      const hold::Point pt = hold::path(b, st.role == FigureRole::Keeper, scale);
+      // on the grass it does not move, and while it is down there neither does he
+      if (m.ball.pos.y < 0.2f) slid = std::max(slid, dist(m.ballGround(), lay));
+      if (m.ball.pos.y < 0.6f * scale) walked = std::max(walked, dist(b.pos, stood)), upAt = static_cast<float>(k - taken) * kDt;
+      const Vector3 neck = Vector3Transform(Vector3Transform(render::restJoint(render::kHead), pose.skin[render::kHead]), pose.model);
+      low = std::min(low, neck.y / scale);
+      w.add(grip(st, pose, pose.ball), Vector3Distance(pose.ball, m.ball.pos), pt.reach >= 1.0f && anim.ikWeight[0] >= 1.0f && anim.ikWeight[1] >= 1.0f);
+    }
+    std::printf("    %s: bola %.2f m à frente e %.2f ao lado, a %.2f m/s; desliza %.3f m na grama, ele anda %.2f m até ela passar dos joelhos (%.2f s); pescoço no mínimo a %.2f m; "
+                "tranco dos cotovelos %.3f m (quadro %d), das mãos %.3f m (%d), das pernas %.3f m (%d); mãos na bola %d/%d, corpo %.3f m, desenho x jogo %.4f m\n",
+                c.name, ahead, aside, speed, slid, walked, upAt, low, jolts.elbows, jolts.elbowsAt, jolts.hands, jolts.handsAt, jolts.legs, jolts.legsAt, w.framesOn, w.frames,
+                w.bodyDepth, w.drawnVsSim);
+    CHECK(taken > 0);
+    CHECK(ahead > 0.28f);
+    CHECK(ahead < 0.62f);
+    CHECK(aside < 0.16f);
+    CHECK(speed < 0.6f);
+    CHECK(slid < 0.01f);
+    CHECK(walked < 0.12f);
+    CHECK(low > 0.62f);
+    CHECK(jolts.elbows < 0.09f);
+    CHECK(jolts.hands < 0.10f);
+    CHECK(jolts.legs < 0.13f);
+    CHECK(w.frames > 20);
+    CHECK_EQ(w.framesOn, w.frames);
+    CHECK(w.bodyDepth < 0.02f);
+    CHECK(w.drawnVsSim < 0.005f);
+  }
+}
+
 TEST_CASE("bola nas mãos: no jogo o goleiro agarra, anda com a bola e a repõe; a física volta no ponto da soltura") {
   Match m = makeMatch(31, 1);
   REQUIRE(m.phase() == Phase::Play);

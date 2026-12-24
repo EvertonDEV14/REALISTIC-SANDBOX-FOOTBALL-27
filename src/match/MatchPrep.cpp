@@ -77,6 +77,12 @@ constexpr float kAdjustTime = 1.25f;     // a penalty: squaring up over the ball
 constexpr float kPenaltyLies = 16.0f;    // a penalty: a ball this close to the spot, in the area, is picked up where it lies
 constexpr float kFetchGiveUp = 18.0f;    // the ball put down for a taker who never got to it (held up)
 
+// The taker can pick up the ball lying at `ball`.
+bool canPickUp(RestartState& r, const Body& b, Vector2 ball, float scale) {
+  r.byBall = dist(b.pos, ball) < 1.2f && b.act == Act::None ? r.byBall + kDt : 0.0f;
+  return r.stageTime > 0.6f && b.act == Act::None && hold::overBall(b, at(ball, kBallRadius), scale, r.byBall);
+}
+
 // A corner: where the ball comes back (by a ball boy, not shown): just
 // beyond the touchline, a couple of metres along it from the flag.
 Vector2 cornerBallPoint(Vector2 spot) {
@@ -204,6 +210,7 @@ void Match::beginGoalKickFetch() {
   restart.stageTime = 0.0f;
   restart.spare = false;
   restart.fetchOwn = false;
+  restart.ballBack = false;
   // he heads for the spare balls on the side the ball went out
   float side = std::fabs(ball.pos.z) > 0.05f ? (ball.pos.z > 0.0f ? 1.0f : -1.0f) : (restart.spot.y >= 0.0f ? 1.0f : -1.0f);
   restart.fetchAt = spareStand(restart.spot.x > 0.0f ? 1 : -1, side);
@@ -211,7 +218,7 @@ void Match::beginGoalKickFetch() {
   restart.placeDir = restart.kickDir;
 }
 
-// He picks up a spare ball where they are kept (restart.fetchAt): the ball that
+// He comes to a spare ball where they are kept (restart.fetchAt): the ball that
 // went out is withdrawn, and that is the ball he lifts.
 void Match::takePrepSpare() {
   ball = BallState{};
@@ -265,14 +272,9 @@ void Match::updatePrep() {
         // (from behind it, turned to the goal: he puts it back down on the
         // spot without a step, see Carry)
         r.fetchAt = r.spot;
-        Vector2 d = r.kickDir;
-        Vector2 stand{r.spot.x - d.x * hold::kPlaceAhead * scale, r.spot.y - d.y * hold::kPlaceAhead * scale};
-        float turned = std::fabs(wrapAngle(b.facing - angleOf(d)));
-        if (r.ballBack && r.stageTime > 0.6f && dist(b.pos, stand) < 0.3f && turned < 0.6f && len(b.vel) < 1.6f &&
-            b.act == Act::None) {
-          b.holdingBall = true;
-          b.holdTime = 0.0f;
-          b.holdFrom = hold::toLocal(b, ball.pos, scale);
+        const float turned = std::fabs(wrapAngle(b.facing - angleOf(r.kickDir)));
+        if (r.ballBack && canPickUp(r, b, r.spot, scale) && (turned < 0.35f || r.byBall > hold::kHeldUp)) {
+          hold::pickUp(b, ball.pos, scale);
           ball.vel = ball.spin = Vector3{0.0f, 0.0f, 0.0f};
           r.stage = PrepStage::Carry;
           r.stageTime = 0.0f;
@@ -314,11 +316,8 @@ void Match::updatePrep() {
         // (a penalty: not while they are at the referee about it)
         const bool waiting = penalty && ceremony_.kind == CeremonyKind::Protest;
         const bool still = (r.ballBack || r.fetchOwn) && ball.groundSpeed() < 0.9f && ball.pos.y < 0.4f;
-        if (!waiting && still && r.stageTime > 0.6f && dist(b.pos, ballGround()) < 0.75f && len(b.vel) < 2.4f &&
-            b.act == Act::None) {
-          b.holdingBall = true;
-          b.holdTime = 0.0f;
-          b.holdFrom = hold::toLocal(b, ball.pos, scale);
+        if (!waiting && still && canPickUp(r, b, ballGround(), scale)) {
+          hold::pickUp(b, ball.pos, scale);
           ball.vel = ball.spin = Vector3{0.0f, 0.0f, 0.0f};
           r.stage = PrepStage::Carry;
           r.stageTime = 0.0f;
@@ -341,12 +340,13 @@ void Match::updatePrep() {
       if (r.fetchOwn) r.fetchAt = ballGround();
       // at the ball (the one that went out, at rest, or a spare): he picks it up
       Vector2 pick = r.fetchOwn ? ballGround() : r.fetchAt;
-      bool still = r.spare || (r.fetchOwn && ball.groundSpeed() < 0.9f && ball.pos.y < 0.4f);
-      if (r.stageTime > 0.6f && still && dist(b.pos, pick) < 0.75f && len(b.vel) < 2.4f && b.act == Act::None) {
-        if (r.spare) takePrepSpare();
-        b.holdingBall = true;
-        b.holdTime = 0.0f;
-        b.holdFrom = hold::toLocal(b, ball.pos, scale);
+      if (r.spare && !r.ballBack && dist(b.pos, pick) < 0.95f) {
+        takePrepSpare();
+        r.ballBack = true;
+      }
+      const bool still = (r.spare && r.ballBack) || (r.fetchOwn && ball.groundSpeed() < 0.9f && ball.pos.y < 0.4f);
+      if (still && canPickUp(r, b, pick, scale)) {
+        hold::pickUp(b, ball.pos, scale);
         ball.vel = ball.spin = Vector3{0.0f, 0.0f, 0.0f};
         r.stage = PrepStage::Carry;
         r.stageTime = 0.0f;
