@@ -45,6 +45,20 @@ int starOf(const match::TeamSheet& t) {
   return best;
 }
 
+// The hair and the beard of a grown man at his work (a referee, an authority,
+// one of a club's staff): cut short, none of the players' showy styles.
+void soberLook(Appearance& look) {
+  switch (look.hair) {
+    case HairStyle::Mohawk: look.hair = HairStyle::Buzz; break;
+    case HairStyle::Long:
+    case HairStyle::Ponytail:
+    case HairStyle::Bun: look.hair = HairStyle::Short; break;
+    case HairStyle::Afro: look.hair = HairStyle::Curly; break;
+    default: break;
+  }
+  if (look.beard == BeardStyle::Full || look.beard == BeardStyle::Goatee) look.beard = BeardStyle::Stubble;
+}
+
 // A figure of a title ceremony: an authority of the competition in a dark
 // suit (its tie in the competition's colour) or one of a club's staff in the
 // club's training top and dark trousers.
@@ -55,7 +69,7 @@ render::SceneFigure ceremonyFigure(const std::string& seedKey, bool authority, R
   f.look = generatedAppearance(seedKey);
   f.look.build = std::clamp(f.look.build + 0.05f, 0.95f, 1.14f);
   if (grey) f.look.hairColor = Rgb{148, 146, 142};
-  if (f.look.hair == HairStyle::Long) f.look.hair = HairStyle::Short;
+  soberLook(f.look);
   f.look.bootColor = authority ? Rgb{18, 18, 22} : Rgb{30, 32, 38};
   f.look.bootModel.clear();
   f.heightCm = heightCm;
@@ -327,7 +341,9 @@ MatchBundle buildMatch(const Database& db, const MatchSetup& setup, const Settin
     f.kit = refKit;
     f.seedKey = "official-" + std::to_string(cfg.seed % 997) + "-" + std::to_string(k);
     f.look = generatedAppearance(f.seedKey);
-    f.heightCm = 176 + static_cast<int>(cfg.seed % 9);
+    soberLook(f.look);
+    f.look.bootColor = Rgb{20, 20, 24};
+    f.heightCm = 174 + static_cast<int>((cfg.seed + static_cast<uint64_t>(k) * 5u) % 12);
     f.role = k == 0 ? render::FigureRole::Referee : render::FigureRole::Assistant;
   }
   const Stadium* st = db.stadium(setup.stadiumId);

@@ -723,8 +723,17 @@ class ScreenshotTour : public AppDriver {
            // with the ball back in play (the player's free kick taken), the foul
            matchScreenCommand(a.top(), "kick-off");
            if (matchScreenQuery(a.top(), "phase-play")) matchScreenCommand(a.top(), "foul-penalty");
-           return inTurn(a, kPenaltyShots, 0);
-         }},
+           // (a defender may bring him down on his own before that, and be
+           // booked: that foul has a card to show and no protest. Its scene is
+           // cut short, and the run at the box is set up again)
+           for (const char* card : {"cine:card-shown", "cine:card-reaction", "cine:card-walk", "cine:card-sentoff", "cine-replay-seg1"})
+             if (matchScreenQuery(a.top(), card)) {
+               matchScreenCommand(a.top(), "cine-stop");
+               return false;
+             }
+           return matchScreenQuery(a.top(), kPenaltyShots[0]);
+         },
+         60.0f},
         {"30-partida-penalti-cena-reclamacao-grupo", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 1); }},
         {"30-partida-penalti-cena-reclamacao-close", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 2); }},
         {"30-partida-penalti-cena-reclamacao-arbitro", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 3); }},
@@ -993,7 +1002,7 @@ class ScreenshotTour : public AppDriver {
     }
     if (app.navigating()) return true;
     wait_ += dt;
-    if (wait_ >= s.wait && (!s.until || s.until(app) || wait_ >= s.wait + kUntilLimit)) {
+    if (wait_ >= s.wait && (!s.until || s.until(app) || wait_ >= s.wait + s.limit)) {
       capture(app, s.name);
       ++index_;
       started_ = false;
@@ -1002,15 +1011,16 @@ class ScreenshotTour : public AppDriver {
   }
 
  private:
+  static constexpr float kUntilLimit = 25.0f;
   struct Step {
     std::string name;
     std::function<void(App&)> setup;
     float wait;
     // optional: after `wait`, the shot is taken once this holds (at most
-    // kUntilLimit seconds later, so the tour never hangs)
+    // `limit` seconds later, so the tour never hangs)
     std::function<bool(App&)> until = nullptr;
+    float limit = kUntilLimit;
   };
-  static constexpr float kUntilLimit = 25.0f;
   void restoreSettings(App& app) {
     app.settings().introLength = introBefore_;
     introSaved_ = false;

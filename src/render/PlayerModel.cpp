@@ -1870,6 +1870,7 @@ void smotherPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
   float t = b.actDur > 0.0f ? std::clamp(b.actTime / b.actDur, 0.0f, 1.0f) : 0.0f;
   float roll = keys(t, {{0.0f, 0.0f}, {0.25f, 1.0f}, {1.0f, 1.0f}});
   Angles down = a;
+  down.pelvis = down.spine = {0.0f, 0.0f, 0.0f};
   down.body = {1.35f, 0.0f, 0.0f};
   down.offset = {0.0f, -0.75f, 0.25f};
   down.shL = down.shR = {2.9f, 0.0f, 0.2f};  // (along the grass, face down)
@@ -1895,6 +1896,7 @@ void smotherPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
 
 // Face down on the grass, as a fall leaves him (the legs by their angles).
 void lyingFaceDown(Angles& a) {
+  a.pelvis = a.spine = {0.0f, 0.0f, 0.0f};
   a.body.x = 1.42f;
   a.offset = {0.0f, -0.80f, -0.25f};
   a.clamp = 0.0f;
@@ -1906,7 +1908,7 @@ void lyingFaceDown(Angles& a) {
   a.knL = 0.5f;
   a.knR = 0.8f;
   a.anL = a.anR = 0.6f;
-  a.head.x = -0.6f;
+  a.head = {-0.6f, 0.0f, 0.0f};
 }
 
 // Kneeling upright on both knees, the shins flat on the grass behind them,
@@ -2210,7 +2212,7 @@ float gesturePose(const Body& b, const FigureStyle& st, const AnimState& s, floa
       if (!e.on) return in;
       // (someone much shorter turns his cheek to that one's chest)
       const float small = e.near * std::clamp((e.size - 1.0f) / 0.22f, 0.0f, 1.0f), lean = e.lean * (1.0f - 0.15f * small);
-      a.pelvis.x = 0.45f * lean;
+      a.pelvis = {0.45f * lean, 0.0f, 0.0f};
       a.spine = {0.55f * lean, 0.0f, -0.05f * e.near};
       a.offset.z -= 0.04f * std::sin(lean);
       a.head = {-0.05f * (1.0f - e.near) - 0.55f * lean - 0.12f * small, 0.22f * e.near + 0.60f * small, -0.10f * e.near};

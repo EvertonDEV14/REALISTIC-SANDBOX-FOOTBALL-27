@@ -454,8 +454,9 @@ void main() {
     if (slot < 4.5) base = mix(base, base * vec3(1.10, 1.02, 0.98) + vec3(0.07, 0.035, 0.03), vMark.b * 0.55);
   } else if (slot < 5.5) {
     if (vUv.x > 1.5) {
-      // inside the mouth, the teeth
-      base = vUv.y > 0.5 ? vec3(0.84, 0.80, 0.73) : vec3(0.36, 0.11, 0.10);
+      // inside the mouth, the teeth: behind the lips, in their shade
+      base = vUv.y > 0.5 ? vec3(0.70, 0.65, 0.56) : vec3(0.30, 0.09, 0.08);
+      open *= 0.6;
     } else {
       skin = 1.0;
       if (uHeadTex > 0.5) { vec4 t = headAt(vUv); base = t.rgb; skin = t.a; hair = 1.0 - t.a; }
