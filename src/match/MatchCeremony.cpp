@@ -1203,17 +1203,13 @@ void Match::updateCeremony() {
         kb.act != Act::GkThrow && kb.act != Act::GkVolley) {
       // the same throw and kick from the hands as in play (BallHold.cpp
       // carries the ball through them); not a pass: nothing is counted
-      kb.act = c.rout ? Act::GkVolley : Act::GkThrow;
-      kb.actTime = 0.0f;
-      kb.actDur = c.rout ? 0.55f : 0.45f;
+      const Vector2 f{-kb.pos.x, -kb.pos.y};
+      kb.actDir = len(f) > 0.1f ? norm(f) : fromAngle(kb.facing);
       kb.actHit = -1.0f;
       kb.actKick = c.rout ? KickType::Clear : KickType::ThrowLong;
+      kb.actParam = 0.8f;
       k.kickPending = false;
-      Vector2 f{-kb.pos.x, -kb.pos.y};
-      if (len(f) > 0.1f) {
-        kb.facing = angleOf(f);
-        kb.actDir = norm(f);
-      }
+      startFromHands(c.keeper, c.rout ? Act::GkVolley : Act::GkThrow);
     }
     if (kb.holdingBall && (kb.act == Act::GkThrow || kb.act == Act::GkVolley) && kb.actTime >= kb.actDur) {
       // let go at the end of the swing, towards the centre circle: thrown

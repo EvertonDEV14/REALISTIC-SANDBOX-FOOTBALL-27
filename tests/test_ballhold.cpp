@@ -129,6 +129,29 @@ struct Worst {
   }
 };
 
+// How far the joints go off the way they went, from one picture to the next
+// (the second difference of where they are, m): the worst, and when.
+struct Jolts {
+  float elbows = 0.0f, hands = 0.0f, legs = 0.0f;
+  int elbowsAt = 0, handsAt = 0, legsAt = 0;
+  void add(const Pose& pose, int k, bool counts) {
+    auto joint = [&](int bone) { return Vector3Transform(Vector3Transform(render::restJoint(bone), pose.skin[static_cast<size_t>(bone)]), pose.model); };
+    const std::array<Vector3, 10> at{joint(render::kForearmL), joint(render::kForearmR), pose.handL,           pose.handR,           joint(render::kThighL),
+                                     joint(render::kThighR),   joint(render::kShinL),    joint(render::kShinR), joint(render::kFootL), joint(render::kFootR)};
+    ++seen_;
+    for (size_t i = 0; i < at.size() && counts && seen_ > 2; ++i) {
+      const float jolt = Vector3Length(Vector3Add(Vector3Subtract(at[i], Vector3Scale(was_[i], 2.0f)), before_[i]));
+      float& worst = i < 2 ? elbows : i < 4 ? hands : legs;
+      if (jolt > worst) worst = jolt, (i < 2 ? elbowsAt : i < 4 ? handsAt : legsAt) = k;
+    }
+    before_ = was_, was_ = at;
+  }
+
+ private:
+  std::array<Vector3, 10> was_{}, before_{};
+  int seen_ = 0;
+};
+
 }  // namespace
 
 TEST_CASE("bola nas mãos: goleiro segura a bola entre as mãos, sem atravessar mãos e corpo, em qualquer altura e físico") {
@@ -468,6 +491,139 @@ TEST_CASE("bola nas mãos: lateral — pega no chão, prepara atrás da cabeça 
       CHECK(maxStep < 0.15f);  // never teleported (the fastest part, the throw, is about 6-8 m/s)
     }
   }
+}
+
+TEST_CASE("bola nas mãos: lateral — do peito ao lançamento e de volta, os braços sem um tranco") {
+  for (float h : {1.76f, 1.90f, 2.02f}) {
+    const FigureStyle st = figure(h, 1.0f, false);
+    Body b;
+    b.height = h;
+    b.holdingBall = true;
+    b.holdFrom = hold::kChest;
+    b.holdTime = 1.0f;
+    AnimState anim;
+    Pose pose;
+    Jolts jolts;
+    Worst w;
+    const int from = 60, let = from + static_cast<int>(std::lround(hold::kThrowTime / kDt));
+    for (int k = 0; k < let + 40; ++k) {
+      if (k == from) b.act = Act::ThrowIn, b.actDur = hold::kThrowTime, b.actTime = 0.0f, b.actDir = Vector2{1.0f, 0.0f}, b.actParam = 0.5f;
+      if (k > from && b.act != Act::None) b.actTime += kDt;
+      if (k == let) b.holdingBall = false, b.actHit = b.actTime;
+      if (k > let + static_cast<int>(hold::kFollow / kDt)) b.act = Act::None;
+      b.holdTime += kDt;
+      PlayerModel::computePose(b, st, static_cast<float>(k) * kDt, kDt, anim, pose);
+      jolts.add(pose, k - from, k > from - 5);
+      if (b.holdingBall && k > 30) w.add(grip(st, pose, pose.ball), Vector3Distance(pose.ball, hold::ballPoint(b, false)), true);
+    }
+    std::printf("    %.2f m: tranco dos cotovelos %.3f m (quadro %d), das mãos %.3f m (quadro %d); mãos na bola %d/%d, corpo %.3f m\n", h, jolts.elbows,
+                jolts.elbowsAt, jolts.hands, jolts.handsAt, w.framesOn, w.frames, w.bodyDepth);
+    CHECK(jolts.elbows < 0.09f);
+    CHECK(jolts.hands < 0.09f);
+    CHECK_EQ(w.framesOn, w.frames);
+    CHECK(w.bodyDepth < 0.02f);
+    CHECK(w.drawnVsSim < 0.005f);
+  }
+}
+
+TEST_CASE("bola nas mãos: o goleiro lança com a mão ou chuta das mãos — vira para onde joga, leva a bola nas mãos e a chuteira a encontra, sem um tranco") {
+  const Match base = makeMatch(31, 0);
+  REQUIRE(base.phase() == Phase::Play);
+  struct Case {
+    const char* name;
+    KickType type;
+    float speed;  // walking with the ball until he is told to play it (m/s)
+  };
+  const Case cases[] = {{"parado lança", KickType::ThrowShort, 0.0f},
+                        {"andando lança", KickType::ThrowLong, 1.8f},
+                        {"parado chuta", KickType::Lofted, 0.0f},
+                        {"andando chuta", KickType::Lofted, 1.8f}};
+  for (const Case& c : cases)
+    for (float h : {1.76f, 1.90f, 2.02f}) {
+      Jolts jolts;
+      Worst w;
+      float off = 0.0f, gap = 0.0f, way = 0.0f, longest = 0.0f;
+      for (float to : {0.0f, 1.2f, -1.2f, 2.6f}) {
+        Match m = base;
+        const int gk = m.keeperOf(0);
+        REQUIRE(gk >= 0);
+        const float up = static_cast<float>(m.attackDir(0));
+        for (int i = 0; i < static_cast<int>(m.players.size()); ++i) {
+          m.players[static_cast<size_t>(i)].body.vel = Vector2{0.0f, 0.0f};
+          if (i != gk) m.players[static_cast<size_t>(i)].body.pos = Vector2{up * 30.0f, static_cast<float>(i % 11) * 3.0f - 15.0f};
+        }
+        MatchPlayer& p = m.players[static_cast<size_t>(gk)];
+        Body& kb = p.body;
+        kb.height = h;
+        kb.pos = Vector2{-up * (kHalfLength - 7.0f), 0.0f};
+        kb.facing = up > 0.0f ? 0.0f : PI;
+        kb.turn = 0.0f;
+        kb.act = Act::GkHold;
+        kb.actTime = 0.0f, kb.actDur = 0.0f;
+        kb.holdingBall = true;
+        kb.holdTime = 1.0f;
+        kb.holdFrom = hold::kChest;
+        m.owner = gk;
+        m.ball.pos = hold::ballPoint(kb, true);
+        m.ball.vel = m.ball.spin = Vector3{0.0f, 0.0f, 0.0f};
+        m.switchTo(gk);
+        REQUIRE(m.controlled() == gk);
+
+        const FigureStyle st = figure(h, 1.0f, true);
+        const rsftest::BodyPoints pts(st);
+        AnimState anim;
+        Pose pose;
+        const Vector2 dir = fromAngle(kb.facing + to);
+        const Vector2 target{kb.pos.x + dir.x * 26.0f, kb.pos.y + dir.y * 26.0f};
+        int let = -1;
+        float before = 1e9f;
+        for (int k = 0; k < 160 && (let < 0 || k < let + 40); ++k) {
+          PlayerCommand cmd;
+          cmd.move = Vector2{up * c.speed / (p.maxSpeed() * MatchPlayer::kJog), 0.0f};
+          if (k >= 60) cmd.move = Vector2{0.0f, 0.0f};
+          if (k == 60) cmd.kick = true, cmd.order = KickOrder{c.type, target, 0.6f, -1, -1.0f};
+          m.setHumanCommand(cmd);
+          const bool held = kb.holdingBall;
+          m.step();
+          if (held && !kb.holdingBall) {
+            let = k;
+            off = std::max(off, std::fabs(wrapAngle(angleOf(kb.actDir) - kb.facing)));
+            way = std::max(way, std::fabs(wrapAngle(angleOf(Vector2{m.ball.vel.x, m.ball.vel.z}) - angleOf(kb.actDir))));
+            longest = std::max(longest, kb.actTime);
+          }
+          PlayerModel::computePose(kb, st, static_cast<float>(k) * kDt, kDt, anim, pose);
+          jolts.add(pose, k - 60, k > 40);
+          if (kb.holdingBall && k > 30) {
+            const hold::Point pt = hold::path(kb, true, st.heightScale);
+            if (pt.inHands) w.add(grip(st, pose, pose.ball), Vector3Distance(pose.ball, m.ball.pos), true, pt.oneHand > 0.0f);
+            else w.drawnVsSim = std::max(w.drawnVsSim, Vector3Distance(pose.ball, m.ball.pos));
+          }
+          // the boot from the ball: the strike is seen in the picture before
+          // the step that has the ball go
+          if (k == let && kb.act == Act::GkVolley) gap = std::fabs(before) > std::fabs(gap) ? before : gap;
+          before = 1e9f;
+          if (kb.holdingBall && kb.act == Act::GkVolley) {
+            const int foot = anim.strike.plant == 0 ? render::kFootR : render::kFootL;
+            for (size_t v = 0; v < pts.size(); ++v)
+              if (pts.slot(v) == render::kSlotBoots && pts.bone(v) == foot) before = std::min(before, Vector3Distance(pts.at(pose, v), m.ball.pos) - kBallRadius);
+          }
+        }
+        CHECK(let > 60);
+      }
+      std::printf("    %s, %.2f m: solta em até %.2f s, no máximo %.2f rad fora da direção; chuteira a %+.3f m da bola no toque; tranco dos cotovelos %.3f m (quadro %d), "
+                  "das mãos %.3f m (%d), das pernas %.3f m (%d); mãos na bola %d/%d, corpo %.3f m, desenho x jogo %.3f m\n",
+                  c.name, h, longest, off, gap, jolts.elbows, jolts.elbowsAt, jolts.hands, jolts.handsAt, jolts.legs, jolts.legsAt, w.framesOn, w.frames, w.bodyDepth, w.drawnVsSim);
+      CHECK(off < 0.25f);
+      CHECK(way < 0.35f);
+      CHECK(longest < 0.95f);
+      CHECK(std::fabs(gap) < 0.04f);
+      CHECK(jolts.elbows < 0.09f);
+      CHECK(jolts.hands < 0.10f);
+      CHECK(jolts.legs < 0.13f);
+      CHECK_EQ(w.framesOn, w.frames);
+      CHECK(w.bodyDepth < 0.02f);
+      CHECK(w.drawnVsSim < 0.005f);
+    }
 }
 
 TEST_CASE("bola nas mãos: no jogo o goleiro agarra, anda com a bola e a repõe; a física volta no ponto da soltura") {

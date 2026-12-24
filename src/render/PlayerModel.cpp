@@ -2632,24 +2632,12 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
       mixSolvedLegs(b, st.heightScale, a);
       return 1.0f;
     }
-    case Act::GkVolley: {
-      // Kick from the hands: the ball is held out, let go (kVolleyDrop) and
-      // met by the right foot as it falls (actTime = actDur).
-      a.spine.x = keys(tf, {{0.0f, 0.05f}, {0.42f, 0.15f}, {0.75f, 0.10f}, {1.0f, -0.12f}, {1.4f, -0.08f}});
-      a.hipR = {keys(tf, {{0.0f, 0.0f}, {0.42f, -0.2f}, {0.72f, -0.6f}, {1.0f, 1.1f}, {1.4f, 1.45f}}), 0.0f, -0.08f};
-      a.knR = keys(tf, {{0.0f, 0.15f}, {0.42f, 0.45f}, {0.72f, 1.45f}, {1.0f, 0.25f}, {1.4f, 0.15f}});
-      a.anR = keys(tf, {{0.0f, 0.0f}, {0.72f, 0.5f}, {1.0f, 0.75f}, {1.4f, 0.4f}});
-      a.hipL = {0.18f, 0.0f, 0.04f};
-      a.knL = 0.32f;
-      a.anL = -0.12f;
-      // arms on the ball until it drops, then out to the sides for balance
-      float out = keys(tf, {{0.42f, 0.0f}, {0.7f, 1.0f}});
-      a.shL = {0.9f - 0.45f * out, 0.0f, 0.2f + 0.8f * out};
-      a.shR = {0.9f - 0.6f * out, 0.0f, 0.2f + 0.6f * out};
-      a.elL = a.elR = 1.5f - 1.0f * out;
-      a.clamp = 1.0f;
-      return 1.0f;
-    }
+    case Act::GkVolley:
+      // The ball held out, dropped (match/BallHold) and kicked as it falls.
+      // Until the leg swings he goes on as he was, the hands on it.
+      if (swingPhase(b) <= 0.0f) break;
+      a.ik = ik0;
+      return strikePose(b, st.heightScale, s, a);
     case Act::Signal: {
       if (std::fabs(lat) > 0.35f) {  // point with the arm on that side
         (lat > 0 ? a.shL : a.shR) = {0.2f, 0.0f, 1.55f};
@@ -2679,13 +2667,17 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
     case Act::React: return gesturePose(b, st, s, t, ik0, a);
     default: break;
   }
-  // the ball held at the chest (the hands are put on it in computePose), and
-  // until he has straightened up from putting it down
-  if (b.holdingBall || b.act == Act::PlaceBall) {
-    a.shL = {0.35f, 0.0f, 0.25f};
+  // the ball held at the chest (the hands are put on it in computePose), the
+  // arms hanging to one that is still low, or that goes down to the grass and
+  // until he has straightened up from putting it there
+  const match::hold::Point ball = match::hold::path(b, st.role == FigureRole::Keeper, st.heightScale);
+  if ((b.holdingBall && ball.inHands) || b.act == Act::PlaceBall) {
+    const float low = 1.0f - smooth01((ball.local.y - 0.45f) / 0.55f);
+    a.shL = lerp3({0.35f, 0.0f, 0.25f}, {0.60f, 0.0f, 0.12f}, low);
     a.shR = a.shL;
-    a.elL = a.elR = 1.9f;
-    return 1.0f;
+    a.elL = a.elR = Lerp(1.9f, 0.4f, low);
+    const float down = match::hold::kPlaceRelease;
+    return b.act == Act::PlaceBall ? 1.0f - smooth01((t - down) / (1.0f - down)) : 1.0f;
   }
   return 0.0f;
 }
@@ -2748,13 +2740,17 @@ void solveArm(const Skeleton& sk, bool left, const Lengths& len, Vector3 target,
 }
 
 // Elbow pole (chest frame): down and out with the ball in front of the
-// chest, forward and out above the head; out to the side for the overarm
-// throw.
-Vector3 armPole(bool left, Vector3 shoulderToTarget, bool oneHand) {
+// chest, forward and out above the head. For the overarm throw (`oneHand`
+// 0..1), `t` through it: out to the side with the ball over the shoulder,
+// going ahead of the hand over the top.
+Vector3 armPole(bool left, Vector3 shoulderToTarget, float oneHand, float t) {
   float side = left ? 1.0f : -1.0f;
-  if (oneHand) return {side * 1.0f, -0.3f, 0.0f};
   float up = smooth01((shoulderToTarget.y + 0.15f) / 0.45f);
-  return lerp3(Vector3{side * 0.6f, -1.0f, -0.3f}, Vector3{side * 0.75f, 0.15f, 0.65f}, up);
+  const Vector3 both = lerp3(Vector3{side * 0.6f, -1.0f, -0.3f}, Vector3{side * 0.75f, 0.15f, 0.65f}, up);
+  if (oneHand <= 0.0f) return both;
+  const Vector3 over{side * 0.9f, keys(t, {{0.62f, -0.55f}, {0.85f, -0.1f}, {1.0f, -0.1f}, {1.49f, -0.9f}}),
+                     keys(t, {{0.62f, -0.05f}, {0.85f, 0.4f}, {1.0f, 0.3f}, {1.49f, -0.2f}})};
+  return lerp3(Vector3Normalize(both), Vector3Normalize(over), oneHand);
 }
 
 // ---------------------------------------------------------------------------
@@ -3477,7 +3473,7 @@ Vector3 divePole(float side, bool left) {
 struct HandsPlan {
   bool active = false;     // the hands follow `point`
   bool ball = false;       // the ball is at `point` (in the hands, or dropped for a kick)
-  bool oneHand = false;    // right hand only
+  float oneHand = 0.0f;    // 0..1: gone over onto the right hand alone, the left one off it
   bool fromDive = false;   // `point` comes from the stretched arms (dive)
   bool fromChest = false;  // `point` stays in front of the chest (body not upright)
   bool fromDiveBall = false;  // getting up from a dive: starts where the dive held it
@@ -3538,26 +3534,20 @@ HandsPlan handsPlan(const Body& b, const FigureStyle& st, const AnimState& s) {
   h.active = p.inHands || released;
   h.oneHand = p.oneHand;
   h.reach = p.reach;
-  if (h.oneHand) {
+  if (h.oneHand > 0.0f) {
     // the ball sits on the palm: under it while carried back, behind it in the throw
-    float t = b.actDur > 0.0f ? b.actTime / b.actDur : 1.0f;
-    Vector3 n = t < 0.55f ? lerp3(Vector3{0.0f, 1.0f, 0.0f}, Vector3{0.55f, 0.8f, 0.0f}, smooth01((t - 0.2f) / 0.35f))
-                          : lerp3(Vector3{0.55f, 0.8f, 0.0f}, Vector3{0.85f, 0.45f, 0.0f}, smooth01((t - 0.55f) / 0.45f));
+    h.t = b.actDur > 0.0f ? b.actTime / b.actDur : 1.0f;
+    const Vector3 n{keys(h.t, {{0.30f, 0.0f}, {0.62f, 0.55f}, {1.0f, 0.85f}}), keys(h.t, {{0.30f, 1.0f}, {0.62f, 0.8f}, {1.0f, 0.45f}}), 0.0f};
     h.palm = Vector3Normalize(figurePoint(n));
   }
   return h;
 }
 
 // Where each hand goes (figure space, ground at y = 0): on the two sides of
-// the ball, a little behind and below its centre, or under/behind it for
-// the one-hand throw.
+// the ball, a little behind and below its centre; for the one-hand throw the
+// right one rolls round it from there until it is under/behind it.
 void handTargets(const HandsPlan& plan, const Skeleton& sk, float heightScale, Vector3& left, Vector3& right) {
   float rb = match::kBallRadius / heightScale;
-  if (plan.oneHand) {
-    right = Vector3Subtract(plan.point, Vector3Scale(plan.palm, rb + kPalm * 0.9f));
-    left = plan.point;
-    return;
-  }
   const Matrix& chest = sk.W[kSpine];
   Vector3 ax = Vector3Normalize(dirOut(chest, {1.0f, 0.0f, 0.0f}));
   Vector3 ay = Vector3Normalize(dirOut(chest, {0.0f, 1.0f, 0.0f}));
@@ -3565,6 +3555,13 @@ void handTargets(const HandsPlan& plan, const Skeleton& sk, float heightScale, V
   Vector3 base = Vector3Subtract(plan.point, Vector3Add(Vector3Scale(ay, 0.018f), Vector3Scale(az, 0.022f)));
   left = Vector3Add(base, Vector3Scale(ax, rb + kPalm));
   right = Vector3Subtract(base, Vector3Scale(ax, rb + kPalm));
+  if (plan.oneHand > 0.0f) {
+    const Vector3 beside = Vector3Subtract(plan.point, right);
+    const float l = Vector3Length(beside);
+    const Quaternion round = QuaternionFromVector3ToVector3(Vector3Scale(beside, 1.0f / l), plan.palm);
+    const Vector3 way = Vector3RotateByQuaternion(beside, QuaternionSlerp(QuaternionIdentity(), round, plan.oneHand));
+    right = Vector3Subtract(plan.point, Vector3Scale(way, Lerp(l, rb + kPalm * 0.9f, plan.oneHand) / l));
+  }
 }
 
 // The body of somebody bending down to a low ball: the hips low and back over
@@ -3623,7 +3620,7 @@ float reachExcess(const Angles& a, const HandsPlan& plan, const Lengths& len, fl
   handTargets(plan, sk, heightScale, tl, tr);
   float worst = -1.0f;
   for (bool left : {true, false}) {
-    if (left && plan.oneHand) continue;
+    if (left && plan.oneHand > 0.5f) continue;
     Vector3 sh = origin(sk.W[left ? kUpperArmL : kUpperArmR]);
     sh.y += lift;
     worst = std::max(worst, Vector3Distance(left ? tl : tr, sh) - armMax(len) * 0.93f);
@@ -4273,8 +4270,9 @@ void lookAtPoint(const Body& b, float hs, float dt, bool first, AnimState& s, An
 
 // How the hands are held for what he is doing: loose standing, closed a
 // little running, and what each action and gesture asks of them. `withBall`:
-// the ball is in the hands (or they go to it), `oneHand` only in the right.
-std::array<HandShape, 2> handsFor(const Body& b, const FigureStyle& st, Act shown, bool withBall, bool oneHand) {
+// the ball is in the hands (or they go to it), `oneHand` (0..1) in the right
+// one alone.
+std::array<HandShape, 2> handsFor(const Body& b, const FigureStyle& st, Act shown, bool withBall, float oneHand) {
   using match::Gesture;
   const float speed = std::hypot(b.vel.x, b.vel.y);
   // (everybody holds them a little more open or closed)
@@ -4290,8 +4288,8 @@ std::array<HandShape, 2> handsFor(const Body& b, const FigureStyle& st, Act show
     h[0] = bent(s, true, flex, side, turn), h[1] = bent(s, false, flex, side, turn);
   };
   if (withBall) {
-    h[1] = bent(kBallHand, false, oneHand ? -0.5f : 0.0f, 0.0f, 0.0f);
-    if (!oneHand) h[0] = kBallHand;
+    h[1] = bent(kBallHand, false, -0.5f * oneHand, 0.0f, 0.0f);
+    if (oneHand < 0.6f) h[0] = kBallHand;
     return h;
   }
   switch (shown) {
@@ -4300,6 +4298,7 @@ std::array<HandShape, 2> handsFor(const Body& b, const FigureStyle& st, Act show
     case Act::Fall:
     case Act::Tackle:
     case Act::Kick:
+    case Act::GkVolley:
     case Act::Header: both(mix(kRelaxedHand, kOpenHand, 0.6f)); break;
     case Act::Signal: h[0] = h[1] = kOpenHand; break;
     case Act::Card: h[1] = kPinch; break;
@@ -4358,6 +4357,7 @@ figure::Expression faceFor(const Body& b, const FigureStyle& st, Act shown, floa
   e[figure::mMouthOpen] = 0.28f * std::clamp((speed - 3.0f) / 4.0f, 0.0f, 1.0f);
   switch (shown) {
     case Act::Kick:
+    case Act::GkVolley:
     case Act::Header:
     case Act::Tackle: e[figure::mBrowsDown] = 0.45f, e[figure::mTeeth] = 0.2f; break;
     case Act::Slide:
@@ -4537,6 +4537,8 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   // have begun: the player runs on until it does.
   Act shown = b.act;
   if ((b.act == Act::Kick || b.act == Act::Header) && swingPhase(b) <= 0.0f) shown = Act::None;
+  if (b.act == Act::GkVolley && swingPhase(b) <= 0.0f) shown = Act::GkHold;  // (the ball still in his hands)
+  auto swings = [](Act a) { return a == Act::Kick || a == Act::GkVolley || a == Act::Tackle; };
   // (whatever he is doing: he goes on from it into his run)
   feelAccel(b, dt, s);
   feelContact(b, dt, s);
@@ -4552,7 +4554,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   if (gestureNow) s.lastGesture = b.actParam;
   if (shown != s.lastAct || newGesture) {
     const bool handed = s.strike.struck;  // (a kick or a tackle: the gait has the feet back)
-    if (shown == Act::Kick || shown == Act::Tackle)
+    if (swings(shown))
       strike::begin(s.strike, b, st.heightScale, st.rightFooted, feetNow(b, st.heightScale, first, s), first ? -1.0f : dt);
     else if (!handed)
       s.strike.on = false;
@@ -4594,7 +4596,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
       s.upTurnSet = false;
     }
     // (a kick comes in over the run by itself, and goes out again)
-    const bool strikes = shown == Act::Kick || shown == Act::Tackle || (shown == Act::None && handed);
+    const bool strikes = swings(shown) || (shown == Act::None && handed);
     const bool byItself = strikes && s.lastWeight < 0.02f && s.fade <= 0.0f;
     s.from = s.last;
     s.fadeGround = s.lastGround;
@@ -4604,8 +4606,8 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
     // (kicks, tackles and headers start from the feet of the gait; a kick or
     // tackle that handed the feet back leaves them to the gait, and so does
     // a header, whose feet are the gait's all through it)
-    bool fromGait = shown == Act::Kick || shown == Act::Tackle || shown == Act::Header;
-    bool toGait = ((s.lastAct == Act::Kick || s.lastAct == Act::Tackle) && handed) || s.lastAct == Act::Header;
+    bool fromGait = swings(shown) || shown == Act::Header;
+    bool toGait = (swings(s.lastAct) && handed) || s.lastAct == Act::Header;
     s.fadeFeet = !(fromGait || toGait);
     s.lastAct = shown;
   }
@@ -4624,8 +4626,8 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   Angles loco;
   locomotion(b, st, time, dt, s, loco);
   Angles act = loco;
-  float w = shown == b.act ? std::clamp(actionPose(b, st, s, act), 0.0f, 1.0f) : 0.0f;
-  s.lastWeight = w;
+  float w = shown == b.act || shown == Act::GkHold ? std::clamp(actionPose(b, st, s, act), 0.0f, 1.0f) : 0.0f;
+  s.lastWeight = shown == Act::GkHold ? 0.0f : w;  // (he walks with the ball: nothing but the arms)
   Angles a = blend(loco, act, w);
   // Lying, sliding, diving, getting up: the legs of the pose go by their
   // angles, and between it and another pose they reach ankles on the way
@@ -4789,6 +4791,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   // Arms on the ball: each arm solved towards its hand target and blended
   // in or out (a few frames) when the hands take or leave the ball. Without
   // the ball, the hands of a gesture (on the hips, the head...) as well.
+  constexpr float kLetsGo = 0.20f;  // s
   if (!knocked) {
     Vector3 tl{}, tr{};
     if (plan.active) handTargets(plan, sk, hs, tl, tr);
@@ -4797,10 +4800,20 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
     for (int i = 0; i < 2; ++i) {
       bool left = i == 0;
       bool gesture = !plan.active && gh.on[static_cast<size_t>(i)];
-      bool on = (plan.active && !(left && plan.oneHand)) || gesture;
-      float want = !on ? 0.0f : gesture ? w * gh.weight : plan.reach;
+      const float holds = left ? 1.0f - plan.oneHand : 1.0f;
+      bool on = (plan.active && holds > 0.0f) || gesture;
+      float want = !on ? 0.0f : gesture ? w * gh.weight : plan.reach * holds;
       float& wk = s.ikWeight[static_cast<size_t>(i)];
-      wk = first ? want : (want > wk ? std::min(want, wk + dt / 0.09f) : std::max(want, wk - dt / 0.12f));
+      if (on || first) {
+        wk = first ? want : (want > wk ? std::min(want, wk + dt / 0.09f) : std::max(want, wk - dt / 0.12f));
+        s.ikHeld[static_cast<size_t>(i)] = wk, s.ikGone[static_cast<size_t>(i)] = 0.0f;
+      } else {
+        // let go: the arm goes from where it was to where the pose has it
+        // without a jerk at either end
+        float& gone = s.ikGone[static_cast<size_t>(i)];
+        gone = std::min(1.0f, gone + dt / kLetsGo);
+        wk = s.ikHeld[static_cast<size_t>(i)] * (1.0f - smooth01(gone));
+      }
       if (wk <= 0.0f) continue;
       int upper = left ? kUpperArmL : kUpperArmR, fore = left ? kForearmL : kForearmR;
       if (on) {
@@ -4809,7 +4822,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
         Matrix rot;
         float bend;
         bool dive = plan.dive || plan.fromDive;
-        Vector3 pole = gesture ? gh.pole[static_cast<size_t>(i)] : dive ? divePole(diveSide(b), left) : armPole(left, toTarget, plan.oneHand);
+        Vector3 pole = gesture ? gh.pole[static_cast<size_t>(i)] : dive ? divePole(diveSide(b), left) : armPole(left, toTarget, plan.oneHand, plan.t);
         const bool placed = gesture && gh.placed[static_cast<size_t>(i)];
         if (placed) {
           // the wrist goes where the part of the hand is then at its target

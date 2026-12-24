@@ -15,10 +15,11 @@ namespace rsf::match::hold {
 
 // Ball held in front of the chest (Body::holdFrom starts here: no gather).
 inline constexpr Vector3 kChest{0.29f, 1.15f, 0.0f};
-// An action goes on this long after the release (Match::updateActions).
+// A throw, and a kick from the hands, of somebody who is turned to where it
+// goes already (s); it goes on this long after the release (Match::
+// updateActions).
+inline constexpr float kThrowTime = 0.45f, kVolleyTime = 0.55f;
 inline constexpr float kFollow = 0.22f;
-// Part of a kick from the hands at which the keeper lets the ball drop.
-inline constexpr float kVolleyDrop = 0.42f;
 // Part of Act::PlaceBall at which the ball is on the grass and let go; the
 // hands come back up for the rest of it.
 inline constexpr float kPlaceRelease = 0.62f;
@@ -41,13 +42,16 @@ float throwInFacing(Vector2 spot);
 struct Point {
   Vector3 local{};       // centre of the ball
   bool inHands = false;  // the hands are on it (false: dropped for the kick, or released)
-  bool oneHand = false;  // the right hand only (keeper's overarm throw)
+  float oneHand = 0.0f;  // 0..1: gone over onto the right hand alone (keeper's overarm throw)
   float reach = 1.0f;    // 0..1: hands still going down to a ball that waits low
 };
 
 // Where the held ball is for the body's action and time. After a release
 // (follow-through of a throw) it is where the hands go on without the ball.
 Point path(const Body& b, bool keeper, float scale);
+// A kick from the hands: how long the ball has been falling as the foot meets
+// it, low in front of him.
+float volleyFall(float scale);
 // Time from the moment the ball was taken until it rests at the chest.
 float gatherTime(const Body& b, bool keeper);
 

@@ -196,7 +196,28 @@ class BodyPoints {
     const Point& q = points_[which];
     const Matrix m = MatrixMultiply(pose.mesh[static_cast<size_t>(q.bone[0])], pose.model);
     const Vector3 n = Vector3Subtract(Vector3Transform(q.normal, m), Vector3Transform(Vector3{}, m));
-    return Vector3DotProduct(n, Vector3Subtract(p, at(pose, which))) < 0.0f ? -best : best;
+    if (Vector3DotProduct(n, Vector3Subtract(p, at(pose, which))) >= 0.0f) return best;
+    // (one point's way out tells little of a place further off, past a fold
+    // of the cloth or beside an edge: the body has to be all around it)
+    return best > 0.03f && around(pose, p, takes) < 0.5f ? best : -best;
+  }
+  // How far the parts `which` says close around `p`: 1 inside of them, 0 well
+  // outside (the share of all the ways from it that end at their inside).
+  template <class Which>
+  float around(const rsf::render::Pose& pose, Vector3 p, Which takes) const {
+    std::vector<Vector3> to(points_.size());
+    for (size_t i = 0; i < points_.size(); ++i)
+      if (takes(i)) to[i] = Vector3Subtract(at(pose, i), p);
+    double all = 0.0;
+    for (const std::array<size_t, 3>& t : triangles_) {
+      if (!takes(t[0]) || !takes(t[1]) || !takes(t[2])) continue;
+      const Vector3 a = to[t[0]], b = to[t[1]], c = to[t[2]];
+      const float la = Vector3Length(a), lb = Vector3Length(b), lc = Vector3Length(c);
+      const float turns = Vector3DotProduct(a, Vector3CrossProduct(b, c));
+      const float flat = la * lb * lc + Vector3DotProduct(a, b) * lc + Vector3DotProduct(b, c) * la + Vector3DotProduct(c, a) * lb;
+      all += 2.0 * std::atan2(static_cast<double>(turns), static_cast<double>(flat));
+    }
+    return static_cast<float>(all / (4.0 * 3.14159265358979));
   }
   // Where a pose puts the points `which` says, with the way out of the body
   // at each (to measure many of them against each other).

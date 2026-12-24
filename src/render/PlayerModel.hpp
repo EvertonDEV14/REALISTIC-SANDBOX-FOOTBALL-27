@@ -182,6 +182,7 @@ struct AnimState {
   // Hands on the ball (arms solved towards it): weight of each arm (0 left,
   // 1 right) and its last solution, faded out when the hands let go.
   std::array<float, 2> ikWeight{};
+  std::array<float, 2> ikHeld{}, ikGone{};  // letting go: the weight they had, how far gone it is (0..1)
   std::array<Quaternion, 2> ikRot{};
   std::array<float, 2> ikElbow{};
   // ... and of its wrist, when a gesture places the hand by a part of it

@@ -24,11 +24,17 @@ void startDive(Match& m, int i, Vector2 dir, float height, float speed) {
   b.actSpeed = speed;  // reached at the end of the push-off (Match::movePlayer)
 }
 
-void distribute(Match& m, int i) {
-  MatchPlayer& p = m.players[i];
-  PlayerCommand& c = m.commands[i];
+// Whom a keeper with the ball in his hands plays it to: a short throw to a
+// free defender, otherwise a long kick to the forwards.
+struct Outlet {
+  int to = -1;
+  KickType how = KickType::ThrowShort;
+  float power = 0.5f;
+};
+
+Outlet outlet(const Match& m, int i) {
+  const MatchPlayer& p = m.players[i];
   int t = p.team;
-  // short throw to a free defender, otherwise a long kick to the forwards
   int best = -1;
   float bestV = -1e9f;
   bool lng = false;
@@ -56,13 +62,22 @@ void distribute(Match& m, int i) {
       }
     }
   }
-  if (best < 0) return;
-  Vector2 rp = m.players[best].body.pos;
+  if (best < 0) return Outlet{};
+  if (lng) return Outlet{best, KickType::Lofted, 0.7f};
+  const bool close = dist(p.body.pos, m.players[best].body.pos) < 28.0f;
+  return Outlet{best, close ? KickType::ThrowShort : KickType::ThrowLong, close ? 0.5f : 0.6f};
+}
+
+// He looks for somebody, turns to him, and `ready`, plays it.
+void distribute(Match& m, int i, bool ready) {
+  const Outlet o = outlet(m, i);
+  if (o.to < 0) return;
+  PlayerCommand& c = m.commands[i];
+  const Vector2 at = m.players[o.to].body.pos;
+  face(c, at);
+  if (!ready) return;
   c.kick = true;
-  if (!lng && dist(p.body.pos, rp) < 28.0f) c.order = KickOrder{KickType::ThrowShort, rp, 0.5f, best, -1.0f};
-  else if (!lng) c.order = KickOrder{KickType::ThrowLong, rp, 0.6f, best, -1.0f};
-  else c.order = KickOrder{KickType::Lofted, rp, 0.7f, best, -1.0f};
-  face(c, rp);
+  c.order = KickOrder{o.how, at, o.power, o.to, -1.0f};
 }
 
 // Metres in front of the goal line at goalX (positive inside the pitch).
@@ -381,10 +396,10 @@ void keeperCommand(Match& m, int i) {
     // at a walk (about 1.8 m/s), not a jog, with the ball in his hands
     float ml = len(c.move);
     if (ml > 0.4f) c.move = Vector2{c.move.x * 0.4f / ml, c.move.y * 0.4f / ml};
-    if (p.aiThink > 1.3f + 1.2f * (1.0f - m.teams[t].brain.reaction)) {
-      distribute(m, i);
-      p.aiThink = 0.0f;
-    }
+    constexpr float kTurns = 0.5f;  // s before he plays it, turned to whom he means to
+    const float when = 1.3f + 1.2f * (1.0f - m.teams[t].brain.reaction);
+    if (p.aiThink > when - kTurns) distribute(m, i, p.aiThink > when);
+    if (p.aiThink > when) p.aiThink = 0.0f;
     return;
   }
 

@@ -40,6 +40,11 @@ Vector3 spline(const Key (&k)[N], float t) {
   return Vector3Add(r, Vector3Scale(m1, u3 - u2));
 }
 
+// Kicked from the hands: let go here, on ahead of him with a little toss
+// (m/s), and met by the foot at this height.
+constexpr Vector3 kDrop{0.46f, 1.05f, 0.0f};
+constexpr float kToss = 0.40f, kKickedAt = 0.31f;
+
 // Where a diving keeper holds the ball he took: in front of the body. A ball
 // taken level with the hips (or a little behind them, at full stretch) is
 // drawn forward over the first moments of the hold, not moved there in one
@@ -121,6 +126,8 @@ Vector2 throwInPlace(Vector2 spot, float scale) {
 
 float throwInFacing(Vector2 spot) { return spot.y > 0.0f ? -PI / 2 : PI / 2; }
 
+float volleyFall(float scale) { return std::sqrt(2.0f * (kDrop.y - kKickedAt) * scale / kGravity); }
+
 float gatherTime(const Body& b, bool keeper) {
   Vector3 from = b.holdFrom;
   return reachTime(from, keeper) + liftTime(meetPoint(from, keeper));
@@ -151,30 +158,34 @@ Point path(const Body& b, bool keeper, float scale) {
       return p;
     }
     case Act::GkThrow: {
-      // overarm: the right hand takes the ball back behind the shoulder and
-      // throws it over the top
+      // overarm: the right hand takes the ball up over his shoulder, back
+      // beside his head, and throws it over the top, the arm going on round
+      // stretched
       const Key k[] = {{0.0f, start(), true},
-                       {0.22f, {0.12f, 1.30f, -0.30f}},
-                       {0.55f, {-0.28f, 1.62f, -0.32f}, true},
-                       {1.0f, {0.30f, 1.95f, -0.22f}},
-                       {end, {0.50f, 1.10f, -0.14f}, true}};
+                       {0.25f, {0.24f, 1.44f, -0.20f}},
+                       {0.45f, {0.02f, 1.68f, -0.33f}},
+                       {0.62f, {-0.20f, 1.74f, -0.37f}, true},
+                       {1.0f, {0.36f, 1.99f, -0.22f}},
+                       {1.0f + 0.25f * (end - 1.0f), {0.72f, 1.82f, -0.18f}},
+                       {1.0f + 0.55f * (end - 1.0f), {0.84f, 1.46f, -0.12f}},
+                       {end, {0.72f, 1.12f, -0.02f}, true}};
       p.local = spline(k, t);
       p.inHands = b.holdingBall || t < 1.0f;
-      p.oneHand = t >= 0.16f;
+      p.oneHand = smooth01(t / 0.40f);
       return p;
     }
     case Act::GkVolley: {
       // held out in front, dropped, and kicked as it falls
-      const Vector3 drop{0.45f, 1.05f, -0.05f};
-      if (t < kVolleyDrop) {
-        const Key k[] = {{0.0f, start(), true}, {0.25f, {0.40f, 1.09f, -0.03f}}, {kVolleyDrop, drop, true}};
+      const float lets = std::max(0.2f, 1.0f - volleyFall(scale) / dur);
+      if (t < lets) {
+        const Key k[] = {{0.0f, start(), true}, {lets, kDrop, true}};
         p.local = spline(k, t);
         p.inHands = true;
         return p;
       }
-      float fall = (t - kVolleyDrop) * dur;
-      float y = std::max(drop.y * scale - 0.5f * kGravity * fall * fall, kBallRadius);
-      p.local = Vector3{drop.x, y / scale, drop.z};
+      const float fall = (t - lets) * dur;
+      const float y = std::max(kDrop.y * scale - 0.5f * kGravity * fall * fall, kBallRadius);
+      p.local = Vector3{kDrop.x + kToss * fall / scale, y / scale, kDrop.z};
       p.inHands = false;
       return p;
     }

@@ -505,9 +505,11 @@ class Match {
   void setupTeams();
   void updateClock();
   void applyCommand(int i, const PlayerCommand& c);
+  void startFromHands(int i, Act act);
   void movePlayer(int i, const PlayerCommand& c);
   Vector2 wantedVel(int i, const PlayerCommand& c) const;
   float turnRate(int i, float speed) const;
+  float turnTime(int i, float to) const;
   // What the studs hold on this pitch (motion::Limits): less when it is wet.
   float grip() const { return cfg_.wetPitch ? motion::kWetGrip : 1.0f; }
   void updateActions(int i);

@@ -42,8 +42,6 @@ float windup(KickType t, float power) {
     case KickType::Clear:
     case KickType::GoalKick: return 0.20f + 0.06f * power;
     case KickType::Header: return 0.16f;
-    case KickType::ThrowShort:
-    case KickType::ThrowLong: return 0.45f;
     case KickType::Penalty: return 0.32f;
     default: return 0.17f + 0.10f * power;  // shots
   }
@@ -529,12 +527,9 @@ void Match::applyCommand(int i, const PlayerCommand& c) {
     b.actMeets = false;
     if (b.holdingBall && p.keeper) {
       // a throw, or a kick from the hands (the ball is dropped and kicked as it falls)
-      bool thrown = o.type == KickType::ThrowShort || o.type == KickType::ThrowLong;
-      b.act = thrown ? Act::GkThrow : Act::GkVolley;
-      b.actDur = thrown ? 0.45f : 0.55f;
+      startFromHands(i, o.type == KickType::ThrowShort || o.type == KickType::ThrowLong ? Act::GkThrow : Act::GkVolley);
     } else if (o.type == KickType::ThrowShort || o.type == KickType::ThrowLong) {
-      b.act = Act::ThrowIn;
-      b.actDur = windup(o.type, o.power);
+      startFromHands(i, Act::ThrowIn);
     } else if (o.type == KickType::Header) {
       b.act = Act::Header;
       b.actDur = windup(o.type, o.power);
@@ -571,6 +566,33 @@ void Match::applyCommand(int i, const PlayerCommand& c) {
     emit(EventType::Tackle, p.team, i, 0.0f);
     stats.team[p.team].tackles++;
   }
+}
+
+// The ball leaves his hands: thrown, or dropped and kicked (`act`), towards
+// actDir. He turns to it as he winds up, so it takes him longer the further
+// round that is (a ball dropped for the kick falls where he drops it: he is
+// round by then).
+void Match::startFromHands(int i, Act act) {
+  Body& b = players[i].body;
+  b.act = act;
+  b.actTime = 0.0f;
+  const float scale = hold::bodyScale(b.height);
+  const float dur = act == Act::GkVolley ? hold::kVolleyTime : hold::kThrowTime;
+  const float turns = act == Act::GkVolley ? dur - hold::volleyFall(scale) : 0.5f * dur;
+  b.actDur = dur + std::max(0.0f, turnTime(i, angleOf(b.actDir)) - turns);
+}
+
+// How long he takes to turn to `to` (rad) from how he stands (or turns) now.
+float Match::turnTime(int i, float to) const {
+  const Body& b = players[i].body;
+  const float most = turnRate(i, len(b.vel));
+  float facing = b.facing, turn = b.turn, t = 0.0f;
+  while (t < 1.0f && std::fabs(wrapAngle(to - facing)) > 0.1f) {
+    turn = motion::turning(turn, wrapAngle(to - facing), most, kDt);
+    facing = wrapAngle(facing + turn * kDt);
+    t += kDt;
+  }
+  return t;
 }
 
 // How fast and which way a player on his feet goes for at a command: at the
@@ -657,6 +679,11 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
     const float s0 = len(b.fallVel);
     const float v = (fall::distance(s0, b.actTime + kDt) - fall::distance(s0, b.actTime)) / kDt;
     b.vel = s0 > 1e-4f ? Vector2{b.fallVel.x / s0 * v, b.fallVel.y / s0 * v} : Vector2{0.0f, 0.0f};
+  } else if (b.act == Act::GkVolley) {
+    // the ball dropped for the kick: on into it as he was walking that way
+    const float on = clampf(dot(b.vel, b.actDir), 0.0f, 0.55f * MatchPlayer::kJog * p.maxSpeed());
+    const Vector2 dv = motion::change(b.vel, Vector2{b.actDir.x * on, b.actDir.y * on}, p.limits(len(b.vel), grip()), kDt);
+    b.vel = Vector2{b.vel.x + dv.x, b.vel.y + dv.y};
   } else if (locked) {
     float k = std::max(0.0f, 1.0f - kLockedDrag * kDt);
     b.vel = Vector2{b.vel.x * k, b.vel.y * k};
@@ -670,10 +697,11 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
   float oldFacing = b.facing;
   bool looking = false;
   float lookYaw = b.facing;
-  const bool lunges = b.act == Act::Tackle || b.act == Act::Slide;
-  if (!locked || lunges) {
+  // (what he plays the ball with goes towards actDir, and he turns to it)
+  const bool aims = b.act == Act::Tackle || b.act == Act::Slide || b.act == Act::ThrowIn || b.act == Act::GkThrow || b.act == Act::GkVolley;
+  if (!locked || aims) {
     float target = b.facing;
-    if (lunges) {
+    if (aims) {
       target = angleOf(b.actDir);
     } else if (c.hasFace) {
       Vector2 f{c.face.x - b.pos.x, c.face.y - b.pos.y};
@@ -692,7 +720,7 @@ void Match::movePlayer(int i, const PlayerCommand& c) {
     } else if (len(b.vel) > 0.4f) {
       target = angleOf(b.vel);
     }
-    if (b.act == Act::Kick || b.act == Act::ThrowIn) target = angleOf(b.actDir);
+    if (b.act == Act::Kick) target = angleOf(b.actDir);
     b.facing = wrapAngle(b.facing + kDt * motion::turning(b.turn, wrapAngle(target - b.facing), turnRate(i, len(b.vel)), kDt));
   }
   b.turn = wrapAngle(b.facing - oldFacing) / kDt;
@@ -746,7 +774,7 @@ void Match::updateActions(int i) {
           was.pos = Vector2{b.pos.x - b.vel.x * kDt, b.pos.y - b.vel.y * kDt};
           was.facing = b.facing - b.turn * kDt;
           const Strike s = strikeFrom(was, at, 0.0f);
-          b.actMeets = !hands, b.actBall = s.ball, b.actOff = s.off;
+          b.actMeets = !hands || b.act == Act::GkVolley, b.actBall = s.ball, b.actOff = s.off;
         } else {
           p.kickBuffer -= kDt;
           if (p.kickBuffer <= 0.0f) {
@@ -757,7 +785,7 @@ void Match::updateActions(int i) {
         }
       }
       b.actEta = -1.0f;
-      if (p.kickPending) {
+      if (p.kickPending || b.holdingBall) {
         const Strike s = strikeAhead(i);
         b.actEta = s.in, b.actMeets = s.meets;
         if (s.meets) b.actBall = s.ball, b.actOff = s.off;
@@ -852,8 +880,9 @@ bool Match::tryKickContact(int i) {
 // with the wind-up over at which the ball (on its own path, players left
 // out; the body going on as it goes) is within the reach tryKickContact asks
 // for, at the latest the step the buffer runs out (the swing then goes
-// through without the ball). A ball in the hands is struck as soon as the
-// wind-up is over. One at his feet comes to them as he dribbles it into the
+// through without the ball). A ball in the hands goes as soon as the
+// wind-up is over, one dropped for the kick from where it has fallen to by
+// then. One at his feet comes to them as he dribbles it into the
 // kick, slowing down (sprinting he has it a long stride ahead of him): his
 // steps and its touches as movePlayer and dribble will have them. One
 // someone else has is not struck. Worked out again every step, so a ball
@@ -887,6 +916,7 @@ Match::Strike Match::strikeAhead(int i) const {
       const Vector2 dv = motion::change(run.vel, want, p.limits(len(run.vel), grip()), kDt);
       run.vel = Vector2{run.vel.x + dv.x, run.vel.y + dv.y};
     }
+    if (sure) was.actTime = std::max(b.actTime, at - kDt);
     if (!header) {
       run.turn = motion::turning(run.turn, wrapAngle(angleOf(run.actDir) - run.facing), turnRate(i, len(run.vel)), kDt);
       run.facing = wrapAngle(run.facing + run.turn * kDt);
@@ -902,7 +932,7 @@ Match::Strike Match::strikeAhead(int i) const {
       reach = header ? (d < 0.85f && q.y > 1.0f && q.y < top) : (d < 1.05f && q.y < 1.15f);
       if (reach) return strikeFrom(was, q, t);
     }
-    if (reach) return {t};
+    if (reach) return b.act == Act::GkVolley ? strikeFrom(was, hold::ballPoint(was, p.keeper), t) : Strike{t};
     buffer -= kDt;
     if (buffer <= 0.0f) return {t};
   }

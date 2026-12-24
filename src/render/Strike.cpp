@@ -26,6 +26,7 @@ constexpr float kLongLeg = 0.83f, kReachEasy = 0.832f, kReachLast = 0.02f;
 // A tackle: when the foot is in and when it is drawn back (shares of its time).
 constexpr float kTackleIn = match::tackle::kFootIn, kTackleOut = 0.65f;
 constexpr float kLandPitch = -0.10f;  // the supporting foot comes down on its heel
+constexpr float kPunt = 0.36f;        // s: the swing at a ball dropped from the hands
 constexpr float kHardest = 230.0f;    // m/s2: as hard as a leg is thrown at a ball
 constexpr float kTurnsMost = 900.0f;  // rad/s2, ...
 constexpr float kLongMost = 600.0f;   // ... m/s2: ... and at one that is somewhere else all of a sudden
@@ -59,6 +60,9 @@ Vector2 dirOf(float angle) { return {std::cos(angle), std::sin(angle)}; }
 Vector2 leftOf(Vector2 d) { return {d.y, -d.x}; }
 float dot(Vector2 a, Vector2 b) { return a.x * b.x + a.y * b.y; }
 Vector2 along2(Vector2 a, float x, Vector2 b, float y) { return {a.x * x + b.x * y, a.y * x + b.y * y}; }
+
+// How long the leg is wound up for a kick (a header).
+float windUp(const Body& b) { return b.act == Act::GkVolley ? std::min(b.actDur, kPunt) : b.actDur; }
 
 // Seconds until the ball is met (the foot of a tackle is in).
 float metIn(const Body& b) { return b.act == Act::Tackle ? std::max(0.0f, kTackleIn * b.actDur - b.actTime) : strikeIn(b); }
@@ -158,7 +162,7 @@ Vector3 bootOn(const Aim& m, float radius, float yaw, float pitch, float part, b
 // The moment the ball is met, as far as it does not hang on the leg.
 Aim meeting(const Body& b, float hs) {
   Aim m;
-  const bool kick = b.act == Act::Kick;
+  const bool kick = kicks(b);
   const float left = metIn(b), l = std::hypot(b.actDir.x, b.actDir.y);
   m.body = {b.pos.x + b.vel.x * left, b.pos.y + b.vel.y * left};
   m.way = l > 0.1f ? Vector2{b.actDir.x / l, b.actDir.y / l} : dirOf(b.facing);
@@ -223,7 +227,7 @@ Leg going(const State& s, const Body& b, float hs, Leg g, float hips) {
 // One way of doing it: `plant` the supporting foot. Returns what it costs
 // (m/s2: how hard the feet are pushed about for it, and what is awkward).
 float option(State& s, const Body& b, float hs, bool rightFooted, const std::array<FootNow, 2>& feet, float dt) {
-  const bool kick = b.act == Act::Kick, right = s.plant == 0;
+  const bool kick = kicks(b), right = s.plant == 0;
   const FootNow& kf = feet[static_cast<size_t>(1 - s.plant)];
   const FootNow& pf = feet[static_cast<size_t>(s.plant)];
   const float t = std::max(0.02f, metIn(b) + dt), k = right ? 1.0f : -1.0f;
@@ -314,6 +318,8 @@ void aimStep(State& s, float hs) {
 
 // ---------------------------------------------------------------------------
 
+bool kicks(const Body& b) { return b.act == Act::Kick || b.act == Act::GkVolley; }
+
 float struckAt(const Body& b) {
   if (b.actHit >= 0.0f) return b.actHit - kStep;
   if (b.actEta < 0.0f && b.actTime >= b.actDur) return b.actDur;
@@ -332,7 +338,7 @@ float swingPhase(const Body& b) {
     return std::clamp(1.0f + (b.actTime - hit) / follow, 1.0f, 2.0f);
   }
   if (b.actDur <= 0.0f) return 1.0f;
-  return std::min(1.0f, 1.0f - strikeIn(b) / b.actDur);
+  return std::min(1.0f, 1.0f - strikeIn(b) / windUp(b));
 }
 
 bool woundUp(const Body& b) {
@@ -427,7 +433,7 @@ void begin(State& s, const Body& b, float scale, bool rightFooted, const std::ar
   s.meets = going(s, b, hs, legOf(met, {0.0f, 0.0f, 0.0f}, {s.aim.hips, 0.0f}), s.aim.hips);
   if (!drawn) {
     // (seen for the first time in the middle of it: as if it had begun as such kicks do)
-    s.total = std::max(s.total, b.actDur);
+    s.total = std::max(s.total, windUp(b));
     s.leg = Leg{{-0.35f, 0.0f}, {0.72f, 0.0f}, {s.meets.side.at, 0.0f}};
     s.turn = {(right ? 1.0f : -1.0f) * wrap(s.aim.yaw - s.aim.hips), 0.0f}, s.pitch = {0.6f, 0.0f};
     s.hold = s.stands = 0.0f;
@@ -542,7 +548,7 @@ Foot swing(State& s, const Body& b, float scale, float dt, Vector3 hip, float hi
 
 void hit(State& s, const Body& b, float scale, float dt, gait::State& g) {
   const float hs = std::max(0.5f, scale);
-  const bool right = s.plant == 0, kick = b.act == Act::Kick;
+  const bool right = s.plant == 0, kick = kicks(b);
   const float ago = kick ? std::max(0.0f, b.actTime - struckAt(b)) : 0.0f;
   s.stepping = false;
   s.struck = true;

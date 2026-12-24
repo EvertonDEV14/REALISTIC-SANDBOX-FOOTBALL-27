@@ -62,6 +62,7 @@ constexpr float kStandHalfW = 0.105f;  // feet apart standing (half the width, f
 constexpr float kLiftSpeedWalk = 0.2f, kLiftSpeedRun = 0.35f;
 constexpr float kOverSpot = 0.94f;
 constexpr float kClearance = 0.025f;
+constexpr float kHangs = 0.35f;  // rad: heel up on the way of the first step, off a foot he stood on
 // sideways: at most this far per stride for each foot (a shuffle)
 constexpr float kShuffle = 0.4f;
 // The feet against the acceleration of the body: the force of the legs goes
@@ -258,7 +259,7 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
       f.liftAnkle = f.ankleNow;
       f.liftHip = {hip.x, (kHipY + s.pelvis) * hs, hip.y};
       f.liftYaw = f.yaw, f.liftPitch = f.pitchNow, f.air = f.through = 0.0f;
-      f.landFixed = f.landSet = false;
+      f.landFixed = f.landSet = f.rests = false;
       f.swings = -1.0f;
     }
     s.phase = std::floor(s.phase) + (lead == 0 ? d : d + 0.5f);
@@ -462,8 +463,9 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
         f.planted = false;
         f.landFixed = f.landSet = false;
         f.swings = -1.0f;
+        f.rests = started;
         const float ago = std::min(psi >= d ? psi - d : psi, rate * dt) / rate;
-        if (psi >= d) {
+        if (psi >= d && !started) {
           const float roll = kRollMost * dt;
           f.pitchNow = std::clamp(std::max(stancePitch(1.0f, run, back, along), std::min(heelMost, f.pitchNow)), f.pitchNow - roll, f.pitchNow + roll);
           f.ankleNow = rollAnkle(f.at, f.yaw, f.pitchNow, hs);
@@ -536,7 +538,8 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
       out.clear[k] = -1.0f;
       // (how it stands there goes with the height of the pelvis: below)
     } else {
-      const float sigma = std::clamp(f.through, 0.0f, 1.0f), tRem = downIn[k];
+      // (one he stood on is taken off the grass from rest)
+      const float done = std::clamp(f.through, 0.0f, 1.0f), sigma = f.rests ? done * done * (2.0f - done) : done, tRem = downIn[k];
       out.swing[k] = sigma;
       const float swingT = std::max(0.05f, f.air + tRem);
       float landYaw = neutralYaw(i);
@@ -613,6 +616,7 @@ Plan update(State& s, const match::Body& b, float scale, float dt, const Options
       f.ankleNow = a;
       float e = smooth01(sigma / 0.88f);
       f.pitchNow = lerpf(f.liftPitch, landPitch, e);
+      if (f.rests) f.pitchNow += kHangs * std::sin(kPi * smooth01(sigma / 0.8f));  // (the heel first)
       f.yaw = f.liftYaw + wrap(landYaw - f.liftYaw) * e;
       // walking the foot stays about level all through the swing; running
       // the heel comes up behind and the foot hangs from the shin

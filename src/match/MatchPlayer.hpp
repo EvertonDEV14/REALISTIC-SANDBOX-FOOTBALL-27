@@ -212,7 +212,7 @@ struct Body {
   // as holdFrom) and how far the way it is to go is off the way he faces
   // then (rad, + to his right, as Body::facing); expected until it is, and
   // as it was from then on. `actMeets` false: nothing says where (a ball
-  // that will not come, a kick from the hands, a body outside a match).
+  // that will not come, one thrown, a body outside a match).
   // Tackle: `actOff` as the foot is in (tackle::kFootIn).
   bool actMeets = false;
   Vector3 actBall{0.0f, 0.0f, 0.0f};

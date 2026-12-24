@@ -22,6 +22,10 @@ namespace rsf::render::strike {
 // "Figure metres" are metres of the 1.80 m figure; headings are as
 // Body::facing (+ towards the right).
 
+// A kick: of a ball on the grass or in the air, or of the one a keeper drops
+// from his hands (he has it in them until the leg begins to swing).
+bool kicks(const match::Body& b);
+
 // --- When --------------------------------------------------------------------
 
 // The match strikes the ball at a step and moves it on in that same step, so

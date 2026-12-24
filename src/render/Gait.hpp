@@ -43,6 +43,7 @@ struct Foot {
   float liftPitch = 0.0f;
   float air = 0.0f;            // how long it has been in the air (s) ...
   float through = 0.0f;        // ... and how much of its way it has done (0..1)
+  bool rests = false;          // it left from standing still (the first step)
   // how much the leg swings from the hip, against the foot going across the
   // ground (0..1; < 0: it has just left)
   float swings = -1.0f;
