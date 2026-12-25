@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 #include "match/BallHold.hpp"
 #include "matchday/ClearShot.hpp"
@@ -2273,8 +2274,27 @@ void CinematicDirector::updatePrep(Match& m, const render::SceneFrame& live) {
         aim(Vector3Add(cp, shake), fr.target, fr.fov, 4.0f);
         focusOn(v3(T, 1.3f), 1.6f, 0.8f);
       } else if (shot_ == CineShot::PrepPickUp) {
-        // closer, following him: the ball picked up, in his hands
-        const Vector3 cp = v3(insideBoards(add(add(T, mul(in, 4.2f)), mul(along, 1.3f))), 1.2f);
+        // closer, following him: he bends down to the ball looking out of the
+        // pitch, then turns to the flag with it. The camera is between the two
+        // ways he looks (never behind his back), where nobody hides him, nor
+        // the flag in the wind.
+        constexpr std::array<Vector2, 7> kPlaces{{{4.4f, 0.0f}, {4.1f, 1.5f}, {4.1f, -1.5f}, {3.7f, 2.4f}, {3.7f, -2.4f}, {3.1f, 3.1f}, {3.1f, -3.1f}}};
+        auto from = [&](int k, Vector2 him) { return insideBoards(placed(him, axis_, kPlaces[static_cast<size_t>(k)])); };
+        if (cut_) {
+          const Vector2 ball = m.ballGround(), first = unit(sub(ball, T), mul(in, -1.0f)), then = unit(sub(B, ball), first);
+          axis_ = unit(add(first, then), first);
+          const Vector2 there = sub(B, mul(then, match::hold::kPlaceAhead));  // (where he puts it down)
+          std::array<int, kPlaces.size()> order{};
+          std::iota(order.begin(), order.end(), 0);
+          std::stable_partition(order.begin(), order.end(), [&](int k) {
+            return std::min(match::segmentDistance(flag, from(k, T), T), match::segmentDistance(flag, from(k, there), there)) > 0.5f;
+          });
+          place_ = order[static_cast<size_t>(clearest(static_cast<int>(order.size()), [&](int k, float t) {
+            const Vector2 him = add(T, mul(sub(there, T), match::smooth01((t - 0.9f) / 1.0f)));
+            return Sight{from(order[static_cast<size_t>(k)], him), {him}, 1};
+          }, live, sceneBit(actor_), 1.9f))];
+        }
+        const Vector3 cp = v3(from(place_, T), 1.2f);
         const Framing fr = withBall(cp, tb, m.ball.pos, 18.0f, 40.0f);
         aim(Vector3Add(cp, Vector3Scale(shake, 0.7f)), fr.target, fr.fov, 5.0f);
         focusOn(v3(T, 1.0f), 0.9f, 0.9f);

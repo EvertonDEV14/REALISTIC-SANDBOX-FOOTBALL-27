@@ -172,6 +172,9 @@ Image paintHead(const Appearance& look, const Physique& body, uint32_t seed, int
   if (look.hair == HairStyle::Buzz) hairDense = 0.80f;
   if (look.hair == HairStyle::Bald) hairDense = std::max(0.0f, 0.34f * evenOf(seed, 417) - 0.06f) * (1.0f - ease(0.3f, 0.7f, bright(hair)));
   const bool faded = fadedSides(seed, look.hair);
+  // (between the ends of fair hair cut to millimetres the skin shows, in their shade)
+  const float fair = ease(0.24f, 0.56f, bright(hair));
+  const Vector3 croppedHair = mixc(hair, mixc(Vector3Scale(skin, 0.74f), Vector3Scale(hair, 0.90f), 0.50f), fair);
   const Hairline hairline = hairlineOf(seed, body.age);
   const std::vector<Color> face = photo(look, savesRoot, side);
 
@@ -266,10 +269,12 @@ Image paintHead(const Appearance& look, const Physique& body, uint32_t seed, int
             const float dots = 0.25f + 0.55f * grain(x + h * side, y, seed + 43u);
             const float lock = mixf(lines(around * 30.0f, (1.80f - p.y + down) / 0.030f, seed + 41), 0.5f, cropped);
             const float fine = mixf(lines(around * 95.0f, (1.80f - p.y + down) / 0.022f, seed + 42), dots, cropped);
-            const float some2 = ease(-0.0030f, mixf(0.0040f, 0.0070f, cropped), into + 0.0050f * (fine - 0.5f));
+            const float thin = fair * cropped;
+            const float some2 = ease(-0.0030f, mixf(0.0040f, 0.0070f, cropped) + 0.0060f * thin, into + 0.0050f * (fine - 0.5f));
             const float much = dense * some2;
             const float alpha = std::clamp(ease(1.0f - much - 0.45f, 1.0f - much + 0.30f, 0.25f + 0.75f * fine) * std::min(1.0f, much * 1.2f), 0.0f, 1.0f);
-            c = mixc(c, Vector3Scale(hair, (0.88f + 0.16f * lock) * (0.92f + 0.14f * fine)), alpha);
+            const float shade = (0.88f + 0.16f * lock) * mixf(0.92f + 0.14f * fine, 0.86f + 0.30f * fine, thin);
+            c = mixc(c, Vector3Scale(mixc(hair, croppedHair, cropped), shade), alpha);
             hairy = std::max(hairy, alpha * (look.hair == HairStyle::Bald ? 0.0f : 1.0f));
           }
         }

@@ -3047,3 +3047,52 @@ TEST_CASE("cinemáticas: lateral e falta — o cobrador inteiro na tela, também
     CHECK(static_cast<float>(s.lens) < 0.03f * n);
   }
 }
+
+// The corner's ball picked up and carried to the arc: he bends down to it
+// facing out of the pitch and turns to the flag with it, and the camera is
+// where the ball is seen all the time, never behind his back.
+TEST_CASE("cinemáticas: escanteio — a bola nas mãos à vista, nunca atrás das costas do cobrador, nos quatro cantos") {
+  Spoilt clear;
+  int corners = 0, held = 0, behind = 0, frames = 0, whole = 0, flagged = 0;
+  std::array<int, 4> each{};
+  for (int seed = 1; seed <= 48; ++seed) {
+    Rig r(static_cast<uint64_t>(seed), prefsOf(CinematicLevel::Full, ReplayLevel::Off), 10.0f);
+    playOn(r, seed);
+    Match& m = r.m();
+    REQUIRE(m.phase() == Phase::Play);
+    const int team = seed % 4 / 2;
+    const float end = static_cast<float>(m.attackDir(team)), side = seed % 2 == 0 ? 1.0f : -1.0f;
+    MatchAccess::startRestart(m, RestartKind::Corner, team, Vector2{end * (kHalfLength - 0.35f), side * (kHalfWidth - 0.35f)});
+    for (int k = 0; k < 60 * 20 && !r.cine.active() && m.phase() == Phase::Restart; ++k) tick(r);
+    if (r.cine.scene() != SceneKind::CornerPrep) continue;
+    ++corners, ++each[static_cast<size_t>(seed % 4)];
+    ++clear.shots, clear.now = 0;
+    for (int k = 0; k < 60 * 20 && r.cine.scene() == SceneKind::CornerPrep; ++k, tick(r)) {
+      if (r.cine.view().shot != CineShot::PrepPickUp) continue;
+      const int who = m.restart.taker;
+      REQUIRE(who >= 0);
+      lookAt(r, {who}, {}, clear);
+      const Body& b = r.frame.players[static_cast<size_t>(who)];
+      const Vector3 ball = b.holdingBall ? match::hold::ballPoint(b, false) : r.frame.ball.pos;
+      ++frames;
+      if (onScreen(r, ball) && onScreen(r, Vector3{b.pos.x, ball.y < 0.8f ? 0.9f : b.height, b.pos.y})) ++whole;
+      // (behind his back: more than 105 degrees from the way he faces)
+      const Vector3 c = r.cam.camera().position;
+      if (std::fabs(wrapAngle(angleOf(Vector2{c.x - b.pos.x, c.z - b.pos.y}) - b.facing)) > 105.0f * DEG2RAD) ++behind;
+      if (b.holdingBall && ball.y > 0.8f) ++held;
+      // (the flag, whichever way the wind blows it, over his chest or face)
+      if (match::segmentDistance(Vector2{end * kHalfLength, side * kHalfWidth}, Vector2{c.x, c.z}, b.pos) < 0.4f) ++flagged;
+    }
+  }
+  const float n = static_cast<float>(std::max(1, frames));
+  std::printf("  %d escanteios (%d, %d, %d, %d por canto): visto de costas em %.1f%% dos quadros, atrás da bandeirinha em %.1f%%; ele e a bola na tela em %.1f%%, coberto em %.1f%%, alguém na lente em %.1f%%\n",
+              corners, each[0], each[1], each[2], each[3], 100.0f * static_cast<float>(behind) / n, 100.0f * static_cast<float>(flagged) / n, 100.0f * static_cast<float>(whole) / n, 100.0f * static_cast<float>(clear.hidden) / n,
+              100.0f * static_cast<float>(clear.lens) / n);
+  for (int k : each) CHECK(k >= 5);
+  CHECK(held > 20 * corners);
+  CHECK(static_cast<float>(behind) < 0.05f * n);
+  CHECK(static_cast<float>(flagged) < 0.05f * n);
+  CHECK(static_cast<float>(whole) > 0.95f * n);
+  CHECK(static_cast<float>(clear.hidden) < 0.05f * n);
+  CHECK(static_cast<float>(clear.lens) < 0.03f * n);
+}

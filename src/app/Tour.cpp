@@ -356,6 +356,8 @@ bool inTurn(App& a, const std::vector<std::string>& seq, size_t k) {
 }
 const std::vector<std::string> kCardShots = {"cine:card-shown@0.3", "cine:card-reaction@1.0", "cine:card-walk@0.5", "cine-logo",
                                              "cine-replay-seg1@0.8"};
+const std::vector<std::string> kClashShots = {"cine:clash-arrives@0.8", "cine:clash-pair@1.6", "cine:clash-grip@0.9", "cine:clash-parted@1.2",
+                                              "cine:card-shown@0.4"};
 const std::vector<std::string> kFreeKickShots = {"cine:foul-down@1.1", "cine:prep-taker@0.8", "cine:prep-placing@1.0",
                                                  "cine:prep-wall@1.2", "cine:prep-goalview@1.0"};
 const std::vector<std::string> kPenaltyShots = {
@@ -628,11 +630,11 @@ class ScreenshotTour : public AppDriver {
         // (the transition with the competition's logo, the reverse angle in
         // slow motion); back to the game
         {"29i-cena-cartao-amarelo",
+         [](App& a) { matchScreenCommand(a.top(), "cine-full"); }, 0.3f,
          [](App& a) {
-           matchScreenCommand(a.top(), "cine-full");
-           matchScreenCommand(a.top(), "foul-card");
-         },
-         0.3f, [](App& a) { return inTurn(a, kCardShots, 0); }},
+           if (matchScreenQuery(a.top(), "phase-play")) matchScreenCommand(a.top(), "foul-card");
+           return inTurn(a, kCardShots, 0);
+         }},
         {"29i2-cena-cartao-reacao", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kCardShots, 1); }},
         {"29i3-cena-cartao-afastando", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kCardShots, 2); }},
         {"29i4-cena-replay-falta-transicao", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kCardShots, 3); }},
@@ -642,8 +644,11 @@ class ScreenshotTour : public AppDriver {
         // a red card (more dramatic): the card, then the long lens from ahead
         // of him walking off and the wide shot from behind; skipped (after
         // the 2.5 s it cannot be): the foul again; skipped again: the game
-        {"29j-cena-expulsao", [](App& a) { matchScreenCommand(a.top(), "foul-red"); }, 0.3f,
-         [](App& a) { return matchScreenQuery(a.top(), "cine:card-shown@0.3"); }},
+        {"29j-cena-expulsao", [](App&) {}, 0.3f,
+         [](App& a) {
+           if (matchScreenQuery(a.top(), "phase-play")) matchScreenCommand(a.top(), "foul-red");
+           return matchScreenQuery(a.top(), "cine:card-shown@0.3");
+         }},
         {"29j2-cena-expulsao-saindo", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:card-sentoff@1.5"); }},
         {"29j3-cena-expulsao-saindo-2", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "cine:card-sentoff@4.2"); }},
         {"29j4-cena-expulsao-pulada-replay", [](App& a) { matchScreenCommand(a.top(), "cine-skip"); }, 0.0f,
@@ -653,12 +658,26 @@ class ScreenshotTour : public AppDriver {
            matchScreenCommand(a.top(), "cine-skip");
          },
          1.0f},
+        // the rare confrontation before a straight red, for the opponents: a
+        // teammate of the one brought down comes for the offender, the shove,
+        // the shirts grabbed, the referee between them, the card
+        {"29j6-cena-confronto-chegada", [](App&) {}, 0.3f,
+         [](App& a) {
+           matchScreenCommand(a.top(), "kick-off");
+           if (matchScreenQuery(a.top(), "phase-play") && matchScreenQuery(a.top(), "cine-idle")) matchScreenCommand(a.top(), "foul-clash");
+           return inTurn(a, kClashShots, 0);
+         }},
+        {"29j7-cena-confronto-frente-a-frente", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kClashShots, 1); }},
+        {"29j8-cena-confronto-agarrados", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kClashShots, 2); }},
+        {"29j9-cena-confronto-separados", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kClashShots, 3); }},
+        {"29j9b-cena-confronto-cartao", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kClashShots, 4); }},
         // opponents' restarts with the player's man next to the ball (while the
         // teams are still in their halves): he is walked out of the 9.15 m
         // circle / the penalty area, and the wall forms, before the kick
         {"29a-partida-falta-adversario",
          [](App& a) {
            // (the set pieces of Etapa 2.5 as they were: no scenes)
+           matchScreenCommand(a.top(), "cine-skip");
            matchScreenCommand(a.top(), "cine-stop");
            matchScreenCommand(a.top(), "cine-off");
            matchScreenCommand(a.top(), "free-kick");
@@ -740,7 +759,10 @@ class ScreenshotTour : public AppDriver {
         {"30-partida-penalti-cena-replay", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 4); }},
         // (a taker already by the ball has no walk to it: straight to picking it up)
         {"30-partida-penalti-cena-cobrador", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 5); }},
-        {"30-partida-penalti-cena-bola-nas-maos", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 6); }},
+        {"30-partida-penalti-cena-bola-nas-maos", [](App&) {}, 0.0f,
+         [](App& a) {
+           return (matchScreenQuery(a.top(), "cine:prep-pickup@0.8") && matchScreenQuery(a.top(), "ball-in-hands")) || inTurn(a, kPenaltyShots, 7);
+         }},
         {"30-partida-penalti-cena-bola", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 7); }},
         {"30-partida-penalti-cena-ajuste", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 8); }},
         {"30-partida-penalti-cena-recuo", [](App&) {}, 0.0f, [](App& a) { return inTurn(a, kPenaltyShots, 9); }},
@@ -765,7 +787,7 @@ class ScreenshotTour : public AppDriver {
          [](App& a) {
            // with the ball back in play (the restart after the penalty taken), the contact
            matchScreenCommand(a.top(), "kick-off");
-           if (matchScreenQuery(a.top(), "phase-play")) matchScreenCommand(a.top(), "knock-down");
+           if (matchScreenQuery(a.top(), "phase-play") && matchScreenQuery(a.top(), "camera-main")) matchScreenCommand(a.top(), "knock-down");
            return matchScreenQuery(a.top(), "down-fall@0.3");
          }},
         {"30a5-partida-contato-no-chao", [](App&) {}, 0.0f, [](App& a) { return matchScreenQuery(a.top(), "down-fall@1.5"); }},

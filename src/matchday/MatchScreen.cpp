@@ -32,6 +32,7 @@
 #include "matchday/MatchSession.hpp"
 #include "matchday/TacticsDialog.hpp"
 #include "matchday/ViewOptions.hpp"
+#include "match/BallHold.hpp"
 #include "match/MatchAccess.hpp"
 #include "menus/ControlsScreen.hpp"
 #include "menus/MainMenuScreen.hpp"
@@ -239,6 +240,15 @@ class MatchScreen : public Screen {
              intro_.stageTime() >= after;
     if (!session_) return false;
     if (what == "phase-play") return session_->match().phase() == Phase::Play;
+    // the main camera on the match, no scene or special shot
+    if (what == "camera-main") return !cine_.active() && director_.shot() == matchday::CameraShot::Play;
+    // the ball in the hands of whoever takes the restart, up at his chest
+    if (what == "ball-in-hands") {
+      const match::RestartState& r = session_->match().restart;
+      if (r.taker < 0) return false;
+      const match::Body& b = session_->match().players[static_cast<size_t>(r.taker)].body;
+      return b.holdingBall && match::hold::ballPoint(b, false).y > 0.9f;
+    }
     if (what == "penalty-ring") return session_->human().penaltyRingLive();
     // the player brought down by "knock-down": "down-fall@t" t seconds into
     // his fall, "down-getup@t" into getting up
@@ -310,6 +320,7 @@ class MatchScreen : public Screen {
     int victim = -1, offender = -1;
     float since = -1.0f;
   } tourRun_;
+  float tourFoulSince_ = -1.0f;  // tour: waiting for a duel to give a foul in, since when (match time)
   // tour: the player brought down by contact in open play ("knock-down"),
   // and when (match time)
   int tourDown_ = -1;
@@ -1213,36 +1224,54 @@ bool MatchScreen::commandImpl(std::string_view c) {
         match::MatchAccess::startRestart(m, RestartKind::ThrowIn, 1 - team, spot);
       }
     }
-  } else if (c == "foul-card" || c == "foul-red") {
-    // a foul by the player's team in midfield, a yellow card or a red (the
-    // opponents' free kick: the computer takes it once the scenes are over)
-    const int team = std::max(0, m.config().humanTeam);
-    if (m.phase() == Phase::Play) {
+  } else if (c == "foul-card" || c == "foul-red" || c == "foul-clash") {
+    // A foul outside the boxes in a duel the match has come to: a yellow card
+    // or a red for the player's team (the opponents' free kick: the computer
+    // takes it once the scenes are over), or a red for the opponents with the
+    // confrontation before it. Called again and again while the ball is in
+    // play: the foul comes with the first two opponents side by side at the
+    // ball; after some seconds without them, the man nearest the middle
+    // brings down an opponent put just in front of him.
+    const int team = std::max(0, m.config().humanTeam), by = c == "foul-clash" ? 1 - team : team;
+    const float now = m.simTime();
+    if (m.phase() != Phase::Play) {
+      tourFoulSince_ = -1.0f;
+    } else {
+      if (tourFoulSince_ < 0.0f || now < tourFoulSince_) tourFoulSince_ = now;
+      auto fits = [&](int i, bool offender) {
+        const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
+        return p.active && !p.keeper && (!offender || p.yellows == 0) && std::fabs(p.body.pos.x) < 33.0f;
+      };
+      auto upright = [&](int i) { return m.players[static_cast<size_t>(i)].body.act == match::Act::None; };
+      auto at = [&](int i) { return m.players[static_cast<size_t>(i)].body.pos; };
       int off = -1, vic = -1;
-      float best = 1e9f;
-      for (int k = 0; k < match::kPlayersPerTeam; ++k) {
-        int i = m.first(team) + k;
-        const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
-        if (!p.active || p.keeper || p.yellows > 0 || std::fabs(p.body.pos.x) > 20.0f) continue;
-        float d = std::fabs(p.body.pos.y) + 0.3f * std::fabs(p.body.pos.x);
-        if (d < best) best = d, off = i;
-      }
-      best = 1e9f;
-      for (int k = 0; k < match::kPlayersPerTeam && off >= 0; ++k) {
-        int i = m.first(1 - team) + k;
-        const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
-        if (!p.active || p.keeper) continue;
-        float d = match::dist(p.body.pos, m.players[static_cast<size_t>(off)].body.pos);
-        if (d < best) best = d, vic = i;
+      for (int i = m.first(by); i < m.first(by) + match::kPlayersPerTeam && off < 0; ++i)
+        for (int j = m.first(1 - by); j < m.first(1 - by) + match::kPlayersPerTeam; ++j)
+          if (fits(i, true) && fits(j, false) && upright(i) && upright(j) && match::dist(at(j), m.ballGround()) < 1.6f &&
+              match::dist(at(i), at(j)) < 1.3f) {
+            off = i, vic = j;
+            break;
+          }
+      if (off < 0 && now - tourFoulSince_ > 10.0f) {
+        float best = 1e9f;
+        for (int i = m.first(by); i < m.first(by) + match::kPlayersPerTeam; ++i) {
+          const float d = std::fabs(at(i).y) + 0.3f * std::fabs(at(i).x);
+          if (fits(i, true) && d < best) best = d, off = i;
+        }
+        best = 1e9f;
+        for (int j = m.first(1 - by); j < m.first(1 - by) + match::kPlayersPerTeam && off >= 0; ++j)
+          if (fits(j, false) && match::dist(at(j), at(off)) < best) best = match::dist(at(j), at(off)), vic = j;
+        if (off >= 0 && vic >= 0) {
+          match::Body& vb = m.players[static_cast<size_t>(vic)].body;
+          const match::Body& ob = m.players[static_cast<size_t>(off)].body;
+          const Vector2 ahead = match::fromAngle(ob.facing);
+          vb.pos = match::clampToRect(Vector2{ob.pos.x + ahead.x * 0.9f, ob.pos.y + ahead.y * 0.9f}, 50.0f, 32.0f);
+          vb.vel = Vector2{0.0f, 0.0f};
+        }
       }
       if (off >= 0 && vic >= 0) {
-        // the opponent he brings down, just in front of him
-        match::Body& vb = m.players[static_cast<size_t>(vic)].body;
-        const match::Body& ob = m.players[static_cast<size_t>(off)].body;
-        Vector2 ahead = match::fromAngle(ob.facing);
-        vb.pos = match::clampToRect(Vector2{ob.pos.x + ahead.x * 0.9f, ob.pos.y + ahead.y * 0.9f}, 50.0f, 32.0f);
-        vb.vel = Vector2{0.0f, 0.0f};
-        match::MatchAccess::foul(m, off, vic, c == "foul-red" ? 1.3f : 0.9f);
+        match::MatchAccess::foul(m, off, vic, c == "foul-card" ? 0.9f : c == "foul-red" ? 1.3f : 1.45f, true, c == "foul-clash" ? 1 : -1);
+        tourFoulSince_ = -1.0f;
       }
     }
   } else if (c == "foul-fk") {
