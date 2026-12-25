@@ -669,7 +669,10 @@ void MatchScreen::updatePlay(App& app, float dt) {
   }
   // the people on it move by the time of the picture: slowed down in a
   // replay, still while the match is held (a dialog, a transition)
-  scene_.update(frame_, session_->crowd().mood(), paused_ || dialog ? 0.0f : dt * cine_.view().pace);
+  const float sceneDt = paused_ || dialog ? 0.0f : dt * cine_.view().pace;
+  scene_.showMoment(cine_.replayCut(), sceneDt,
+                    [this](float before, render::SceneFrame& f) { return cine_.fillReplay(f, before); });
+  scene_.update(frame_, session_->crowd().mood(), sceneDt);
   measurePerformance(app, GetFrameTime(), live);  // real frame time, not the capped dt
 }
 

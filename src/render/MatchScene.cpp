@@ -245,6 +245,9 @@ void MatchScene::buildFigure(int slot, const SceneFigure& f) {
     styles_[idx].kitTexture = it->second;
   }
   anim_[idx] = AnimState{};
+  if (!left_.empty()) left_[idx] = AnimState{};
+  if (idx < kSceneFigures)
+    for (Kept& k : kept_) k.anim[idx] = AnimState{};
 }
 
 void MatchScene::setPlayerFigure(int i, const SceneFigure& f) {
@@ -279,11 +282,80 @@ void peopleNear(const SceneFrame& f, int i, AnimState& s) {
     for (int j = 0; j < kSceneOfficials; ++j) consider(f.officials[static_cast<size_t>(j)]);
 }
 
+void MatchScene::keep(const SceneFrame& f) {
+  if (!f.mayReturn || f.moment < 0.0f) return;
+  if (!kept_.empty()) {
+    const float last = kept_[(keepAt_ + kKeep - 1) % kKeep].moment;
+    if (f.moment >= last && f.moment < last + kKeepEvery) return;
+    if (f.moment < last) kept_.clear(), keepAt_ = 0;  // (another match)
+  }
+  if (kept_.size() < kKeep) kept_.emplace_back();
+  Kept& k = kept_[keepAt_];
+  k.moment = f.moment;
+  k.anim.assign(anim_.begin(), anim_.begin() + kSceneFigures);
+  keepAt_ = (keepAt_ + 1) % kKeep;
+}
+
+void MatchScene::showMoment(int cut, float dt, const Earlier& earlier) {
+  if (!ready_ || cut == cut_) return;
+  if (cut_ == 0) left_.assign(anim_.begin(), anim_.end());
+  cut_ = cut;
+  if (cut == 0) {
+    std::copy(left_.begin(), left_.end(), anim_.begin());
+    left_.clear();
+    return;
+  }
+  anim_.fill(AnimState{});
+  drawn_.fill(false);
+  SceneFrame f;
+  if (!earlier || !earlier(0.0f, f)) return;
+  // as they were moving in the match a moment before it, from there on
+  const float to = f.moment - dt;
+  const Kept* from = nullptr;
+  for (const Kept& k : kept_)
+    if (k.moment <= to && k.moment > to - 2.5f * kKeepEvery && (from == nullptr || k.moment > from->moment)) from = &k;
+  std::array<bool, kSceneCast> who{};
+  if (from != nullptr) {
+    std::copy(from->anim.begin(), from->anim.end(), anim_.begin());
+    who.fill(true);
+    const float gap = to - from->moment;
+    const int steps = static_cast<int>(std::ceil(gap / match::kDt - 0.01f));
+    const float now = f.moment;
+    for (int k = 1; k <= steps; ++k) {
+      const float step = gap / static_cast<float>(steps);
+      if (earlier(now - from->moment - step * static_cast<float>(k), f)) poseFigures(f, step, who);
+    }
+    return;
+  }
+  // Not known (the first seconds of a match): each of them is followed for a
+  // step or two of his run before it, and through whatever he is in the
+  // middle of from before it began (somebody getting up: from the fall).
+  constexpr float kSteps = 0.6f, kBefore = 0.2f, kDown = 2.6f, kEvery = 1.0f / 30.0f;
+  std::array<float, kSceneCast> lead{};
+  float most = 0.0f;
+  for (int i = 0; i < kSceneCast; ++i) {
+    const match::Body& b = bodyOf(f, i);
+    float& s = lead[static_cast<size_t>(i)];
+    s = kSteps;
+    if (b.act == match::Act::GetUp) s = kDown;
+    else if (b.act != match::Act::None) s = std::max(s, std::min(b.actTime + kBefore, kDown));
+    if (b.hitAge < 1.0f) s = std::max(s, b.hitAge + kBefore);  // (still shaken by a contact)
+    most = std::max(most, s);
+  }
+  bool any = false;
+  for (int k = static_cast<int>(most / kEvery); k >= 0; --k) {
+    const float before = dt + kEvery * static_cast<float>(k);
+    if (!earlier(before, f)) continue;
+    for (size_t i = 0; i < who.size(); ++i) who[i] = before <= lead[i] + dt;
+    poseFigures(f, any ? kEvery : 0.0f, who);
+    any = true;
+  }
+}
+
 void MatchScene::update(const SceneFrame& f, const CrowdMood& mood, float dt) {
   if (!ready_) return;
   time_ = f.time;
   lastDt_ = dt;
-  for (int i = 0; i < kScenePlayers; ++i) peopleNear(f, i, anim_[static_cast<size_t>(i)]);
   // a presentation: nobody stands ready for a shot, and everybody looks where
   // it has them look
   for (int i = 0; i < kSceneCast; ++i) {
@@ -293,6 +365,23 @@ void MatchScene::update(const SceneFrame& f, const CrowdMood& mood, float dt) {
       placed_[k] = f.ceremony.placed[k];
       anim_[k] = AnimState{};
     }
+  }
+  std::array<bool, kSceneCast> all{};
+  all.fill(true);
+  poseFigures(f, dt, all);
+  if (cut_ == 0) keep(f);
+  ceremony_.prepare(f.ceremony);
+  float wind = atmo_.weather().wind;
+  for (auto& n : nets_) n.update(dt, f.ball, time_, wind);
+  stadium_.update(dt, time_, wind);
+  crowd_.update(dt, time_, wind, mood, lastVisible_);
+  atmo_.updateRain(dt, lastCamPos_, time_);
+}
+
+void MatchScene::poseFigures(const SceneFrame& f, float dt, const std::array<bool, kSceneCast>& who) {
+  for (int i = 0; i < kScenePlayers; ++i) peopleNear(f, i, anim_[static_cast<size_t>(i)]);
+  for (int i = 0; i < kSceneCast; ++i) {
+    auto k = static_cast<size_t>(i);
     anim_[k].gazeAt = f.ceremony.gaze[k].at;
     anim_[k].gazeWeight = f.ceremony.gaze[k].weight;
     // whoever he has in his arms, as that one was posed last
@@ -303,25 +392,19 @@ void MatchScene::update(const SceneFrame& f, const CrowdMood& mood, float dt) {
   }
   for (int i = 0; i < kScenePlayers; ++i) {
     auto k = static_cast<size_t>(i);
-    drawn_[k] = f.active[k];
+    drawn_[k] = f.active[k] && who[k];
     if (drawn_[k]) PlayerModel::computePose(f.players[k], styles_[k], time_, dt, anim_[k], poses_[k]);
   }
   for (int j = 0; j < kSceneOfficials; ++j) {
     auto k = static_cast<size_t>(kScenePlayers + j);
-    drawn_[k] = f.officialsVisible;
+    drawn_[k] = f.officialsVisible && who[k];
     if (drawn_[k]) PlayerModel::computePose(f.officials[static_cast<size_t>(j)], styles_[k], time_, dt, anim_[k], poses_[k]);
   }
   for (int j = 0; j < kSceneExtras; ++j) {
     auto k = static_cast<size_t>(kSceneFigures + j);
-    drawn_[k] = extrasBuilt_ && f.extrasActive[static_cast<size_t>(j)];
+    drawn_[k] = extrasBuilt_ && f.extrasActive[static_cast<size_t>(j)] && who[k];
     if (drawn_[k]) PlayerModel::computePose(f.extras[static_cast<size_t>(j)], styles_[k], time_, dt, anim_[k], poses_[k]);
   }
-  ceremony_.prepare(f.ceremony);
-  float wind = atmo_.weather().wind;
-  for (auto& n : nets_) n.update(dt, f.ball, time_, wind);
-  stadium_.update(dt, time_, wind);
-  crowd_.update(dt, time_, wind, mood, lastVisible_);
-  atmo_.updateRain(dt, lastCamPos_, time_);
 }
 
 const match::Body& MatchScene::bodyOf(const SceneFrame& f, int i) {

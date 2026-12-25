@@ -101,6 +101,8 @@ void MatchSession::fillFrame(render::SceneFrame& out, float presentationTime) co
   out.wear = wear();
   out.time = presentationTime;
   out.tunnelGateOpen = false;
+  out.moment = m.simTime() - (1.0f - t) * kDt;
+  out.mayReturn = m.phase() != match::Phase::GoalPause && m.ceremony().kind == match::CeremonyKind::None;
 }
 
 float MatchSession::wear() const {

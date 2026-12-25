@@ -223,9 +223,9 @@ TEST_CASE("táticas: a função muda onde ele joga e o que faz com a bola") {
     CHECK(m.tuningOf(i).runs == 0.0f);
     CHECK(m.tuningOf(i).shoot < 0.0f);
   }
-  // in a match: the attacking midfielder plays higher up than the volante
-  // (over several matches: in two minutes of one, much depends on where the
-  // ball happened to be)
+  // in a match: the attacking midfielder plays higher up among his teammates
+  // than the volante (measured from them: where the whole team is depends on
+  // where the ball happens to be)
   auto average = [](PlayerRole role, uint64_t seed) {
     Match m(tacConfig(seed, -1));
     m.setSlotRole(0, 5, role);
@@ -236,10 +236,13 @@ TEST_CASE("táticas: a função muda onde ele joga e o que faz com a bola") {
     int n = 0;
     for (int k = 0; k < 60 * 120; ++k) {
       m.step();
-      if (m.phase() == Phase::Play && m.possessionTeam() == 0) {
-        sum += m.players[i].body.pos.x * dir;
-        ++n;
-      }
+      if (m.phase() != Phase::Play || m.possessionTeam() != 0) continue;
+      float mates = 0.0f;
+      int count = 0;
+      for (int j = m.first(0); j < m.first(0) + kPlayersPerTeam; ++j)
+        if (j != i && m.players[j].active && !m.players[j].keeper) mates += m.players[j].body.pos.x * dir, ++count;
+      sum += m.players[i].body.pos.x * dir - mates / static_cast<float>(std::max(1, count));
+      ++n;
     }
     return n > 0 ? static_cast<float>(sum / n) : 0.0f;
   };
@@ -251,9 +254,9 @@ TEST_CASE("táticas: a função muda onde ele joga e o que faz com a bola") {
     vol += deep / kMatches, mo += high / kMatches;
     higher += high > deep;
   }
-  std::printf("  average x with the ball in %d matches: volante %.1f, meia ofensivo %.1f (higher in %d)\n", kMatches, vol, mo, higher);
+  std::printf("  metres ahead of his teammates with the ball in %d matches: volante %.1f, meia ofensivo %.1f (higher in %d)\n", kMatches, vol, mo, higher);
   CHECK(mo > vol + 4.0f);
-  CHECK(higher >= kMatches - 1);
+  CHECK_EQ(higher, kMatches);
   // with the ball at the edge of the box: an atacante de área shoots more than a falso 9
   auto shots = [](PlayerRole role) {
     Match m(tacConfig(31, -1));
@@ -775,9 +778,20 @@ TEST_CASE("substituição: o computador troca os cansados a partir do minuto 58"
   for (uint64_t seed : {51u, 52u}) {
     Match m(tacConfig(seed, -1, 3.0f));
     std::array<float, 2> minEnergy{1.0f, 1.0f};
+    // the coach asks as a stoppage begins; the change comes a few seconds
+    // later (some minutes of this short match's clock)
+    float stopped = 0.0f;
+    bool inPlay = true;
+    size_t made = 0;
     for (int k = 0; k < 60 * 60 * 9 && m.phase() != Phase::FullTime; ++k) {
       if (m.phase() == Phase::HalfTime) m.continueAfterBreak();
       m.step();
+      if (inPlay && m.phase() != Phase::Play) stopped = (m.half() == 1 ? 0.0f : 45.0f) + m.clockSeconds() / 60.0f;
+      inPlay = m.phase() == Phase::Play;
+      for (; made < m.stats.subs.size(); ++made) {
+        CHECK(stopped >= 58.0f && stopped <= 85.0f);
+        CHECK(static_cast<float>(m.stats.subs[made].minute) >= std::floor(stopped));
+      }
       for (int i = 0; i < static_cast<int>(m.players.size()); ++i)
         if (m.players[i].active) minEnergy[static_cast<size_t>(m.teamOf(i))] = std::min(minEnergy[static_cast<size_t>(m.teamOf(i))], m.players[i].energy);
     }
@@ -792,7 +806,6 @@ TEST_CASE("substituição: o computador troca os cansados a partir do minuto 58"
     }
     for (const SubRecord& r : m.stats.subs) {
       std::printf("    %d' %s: %s -> %s\n", r.minute, r.team == 0 ? "casa" : "fora", r.outName.c_str(), r.inName.c_str());
-      CHECK(r.minute >= 58 && r.minute <= 86);
       CHECK(r.outId != r.inId);
     }
     std::set<std::string> ids;

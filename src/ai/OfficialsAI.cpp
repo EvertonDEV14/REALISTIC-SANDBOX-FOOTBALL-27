@@ -21,6 +21,7 @@ struct Errand {
                              // his way there, turned to `watch`
   bool shows = false;        // the card is out: he stays there, whoever else comes near
   Vector2 watch{0.0f, 0.0f};
+  float room = 2.5f;  // left to every player where he goes (m)
 };
 
 // `shuffle`: an assistant on the touchline, who side-steps along it square
@@ -35,7 +36,7 @@ void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool sh
     if (!p.active || i == toPlayer) continue;
     Vector2 d{target.x - p.body.pos.x, target.y - p.body.pos.y};
     float l = len(d);
-    if (l < 2.5f && l > 0.01f) target = Vector2{target.x + d.x / l * (2.5f - l), target.y + d.y / l * (2.5f - l)};
+    if (l < errand.room && l > 0.01f) target = Vector2{target.x + d.x / l * (errand.room - l), target.y + d.y / l * (errand.room - l)};
   }
   Vector2 d{target.x - b.pos.x, target.y - b.pos.y};
   float l = len(d);
@@ -93,6 +94,19 @@ void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool sh
   }
 }
 
+// Where the assistant stands for a corner taken by his flag (`end`, `side`:
+// which one): behind it, as near the line of the goal line as the taker
+// leaves him, who fetches the ball beside the flag and steps back over the
+// lines to his mark.
+Vector2 behindFlag(const RestartState& r, float end, float side) {
+  constexpr float kRoom = 2.0f;  // from the taker's mark
+  const Vector2 at{end * kHalfLength, side * (kHalfWidth + kBoardsBehind - 0.7f)};
+  if (r.stage == PrepStage::None) return at;
+  const float dy = at.y - r.mark.y, aside = std::sqrt(std::max(0.0f, kRoom * kRoom - dy * dy));
+  if (std::fabs(at.x - r.mark.x) >= aside) return at;
+  return Vector2{r.mark.x + ((at.x - r.mark.x) * end >= 0.0f ? end : -end) * aside, at.y};
+}
+
 }  // namespace
 
 void officialsUpdate(Match& m) {
@@ -106,6 +120,9 @@ void officialsUpdate(Match& m) {
     float end = m.restart.spot.x > 0 ? 1.0f : -1.0f;
     tgt = Vector2{m.restart.spot.x - end * 3.0f, -7.0f};
   }
+  // a goal kick: to the middle, where it will come down, while the keeper
+  // fetches the ball
+  if (m.phase() == Phase::Restart && m.restart.kind == RestartKind::GoalKick) tgt = Vector2{m.restart.spot.x > 0.0f ? 14.0f : -14.0f, -9.0f};
   if (m.phase() == Phase::HalfTime || m.phase() == Phase::FullTime) tgt = Vector2{0.0f, -6.0f};
   // a goal: back towards the centre circle for the kick-off
   if (m.phase() == Phase::GoalPause) tgt = Vector2{0.0f, -6.0f};
@@ -145,9 +162,16 @@ void officialsUpdate(Match& m) {
     float x = halfSign > 0 ? std::max(line, bp.x) : std::min(line, bp.x);
     if (x * halfSign < 0.0f) x = 0.0f;
     x = clampf(x, -kHalfLength, kHalfLength);
-    float z = (a == 1 ? -1.0f : 1.0f) * (kHalfWidth + 1.3f);
+    const float side = a == 1 ? -1.0f : 1.0f;
+    Vector2 place{x, side * (kHalfWidth + 1.3f)};
+    Errand post;
+    const RestartState& r = m.restart;
+    if (m.phase() == Phase::Restart && r.kind == RestartKind::Corner && r.spot.x * halfSign > 0.0f && r.spot.y * side > 0.0f) {
+      place = behindFlag(r, halfSign, side);
+      post.room = 1.9f;
+    }
     o.topSpeed = 7.2f;
-    moveOfficial(o, Vector2{x, z}, kDt, m, true);
+    moveOfficial(o, place, kDt, m, true, post);
     if (o.flagUp > 0.0f) o.flagUp -= kDt;
   }
 }

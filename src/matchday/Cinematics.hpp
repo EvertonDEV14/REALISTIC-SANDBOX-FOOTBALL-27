@@ -218,8 +218,9 @@ class CinematicDirector {
   SceneKind scene() const { return scene_; }
   float sceneTime() const { return sceneT_; }
   float shotTime() const { return shotT_; }
-  // The replay's frame: everybody where they were at the moment shown.
-  void fillReplay(render::SceneFrame& f) const;
+  // The replay's frame: everybody where they were at the moment shown, or
+  // `before` seconds earlier (false when that is not kept).
+  bool fillReplay(render::SceneFrame& f, float before = 0.0f) const;
   const ReplayClip& clip() const { return clip_; }
   float replayTime() const { return playT_; }
   // Set when a scene has just ended (read once).
@@ -248,6 +249,9 @@ class CinematicDirector {
   bool foulReplayPending() const { return foulReplayNext_; }
   // The replay's camera on screen (0 the first), -1 when none is playing.
   int replaySegment() const;
+  // What the picture shows: 0 the match as it goes, in a replay another
+  // number at every cut (render::MatchScene::showMoment).
+  int replayCut() const { return view_.replay ? replayCut_ : 0; }
   // The screenshot tour: the next set piece (a corner, a throw-in, a goal
   // kick, a free kick) is presented whatever the match's seed would choose.
   void presentNext() { presentNext_ = true; }
@@ -338,7 +342,7 @@ class CinematicDirector {
   Vector2 axis_{1.0f, 0.0f};  // ... and the way they are laid out along, fixed there
   float roundHim_ = 0.0f;     // which way from the taker the camera stands, his ball in his hands
   bool humanTaker_ = false;
-  float readyAt_ = -1.0f;     // a throw-in, a free kick played short: when it could be taken
+  float readyAt_ = -1.0f;     // a free kick played short: when it could be taken
   bool shootingFk_ = false;   // a free kick: a shot at goal (prepared, the wall; the kick waits for it)
   bool decisive_ = false;
   int restartSerial_ = 0;      // restarts seen
@@ -360,6 +364,7 @@ class CinematicDirector {
   ReplayClip clip_;
   std::vector<Segment> segments_;
   size_t seg_ = 0;
+  int replayCut_ = 0;  // counts the cuts to another moment of all replays
   float playT_ = 0.0f;
   ReplayStage stage_ = ReplayStage::WipeIn;
   float stageT_ = 0.0f;

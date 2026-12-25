@@ -514,6 +514,83 @@ TEST_CASE("reinícios: escanteio organizado, sem sobreposição na pequena área
   CHECK(inBox >= 8);
 }
 
+// The officials' places while the ball is dead: out of the way of the one who
+// takes it, where they will see the next play from.
+TEST_CASE("reinícios: escanteio — o bandeirinha recua para trás da bandeira, longe de quem cobra") {
+  float nearest = 99.0f, off = 0.0f;
+  int corners = 0;
+  for (uint64_t seed = 71; seed <= 78; ++seed) {
+    RestartLab lab(seed);
+    Match& m = lab.m;
+    REQUIRE(m.phase() == Phase::Play);
+    // the corner of one of the two flags an assistant is at (the left one on
+    // the far side, the right one on the near side), for the team attacking it
+    const int a = seed % 2 == 0 ? 1 : 2;
+    const float end = a == 1 ? -1.0f : 1.0f;
+    const int team = m.attackDir(0) == static_cast<int>(end) ? 0 : 1;
+    // (the game going on there: the ball just gone out)
+    m.officials[static_cast<size_t>(a)].body.pos = Vector2{end * 49.0f, end * (kHalfWidth + 1.3f)};
+    MatchAccess::startRestart(m, RestartKind::Corner, team, Vector2{end * (kHalfLength - 0.35f), end * (kHalfWidth - 0.35f)});
+    for (int k = 0; k < 60 * 25 && m.phase() == Phase::Restart; ++k) {
+      if (m.restart.taker >= 0 && m.restart.ready && m.controlled() == m.restart.taker) {
+        PlayerCommand c;
+        c.kick = true;
+        c.order = KickOrder{KickType::Cross, Vector2{end * 42.0f, 0.0f}, 0.6f, -1, -1.0f};
+        m.setHumanCommand(c);
+      } else {
+        m.setHumanCommand(PlayerCommand{});
+      }
+      m.step();
+      if (m.restart.taker < 0 || m.phase() != Phase::Restart) continue;
+      nearest = std::min(nearest, dist(m.officials[static_cast<size_t>(a)].body.pos, m.players[static_cast<size_t>(m.restart.taker)].body.pos));
+      if (m.restart.stage != PrepStage::RunUp) continue;
+      const Vector2 at = m.officials[static_cast<size_t>(a)].body.pos;
+      off = std::max(off, std::fabs(at.x * end - kHalfLength));
+      CHECK(at.y * end > kHalfWidth + 2.0f && at.y * end < kHalfWidth + kBoardsBehind - 0.4f);
+    }
+    corners += m.phase() == Phase::Play ? 1 : 0;
+  }
+  std::printf("  %d escanteios: o bandeirinha nunca a menos de %.2f m de quem cobra; na cobrança, a no máximo %.2f m da linha de fundo\n", corners, nearest, off);
+  CHECK(corners == 8);
+  CHECK(nearest > 1.5f);
+  CHECK(off < 1.6f);
+}
+
+TEST_CASE("reinícios: tiro de meta — o árbitro vai para o meio esperar a bola, sem seguir o goleiro até a área") {
+  float least = 99.0f, back = 0.0f;
+  int kicks = 0;
+  for (uint64_t seed = 81; seed <= 86; ++seed) {
+    RestartLab lab(seed);
+    Match& m = lab.m;
+    REQUIRE(m.phase() == Phase::Play);
+    const float end = seed % 2 == 0 ? -1.0f : 1.0f;
+    const int team = m.attackDir(0) == static_cast<int>(end) ? 1 : 0;
+    Body& ref = m.officials[0].body;
+    ref.pos = Vector2{end * 36.0f, -9.0f};  // (behind the attack that ended there)
+    ref.vel = Vector2{0.0f, 0.0f};
+    const float from = kHalfLength - ref.pos.x * end;
+    MatchAccess::startRestart(m, RestartKind::GoalKick, team, Vector2{end * (kHalfLength - 5.0f), 5.5f});
+    for (int k = 0; k < 60 * 40 && m.phase() == Phase::Restart; ++k) {
+      m.setHumanCommand(PlayerCommand{});
+      if (m.restart.ready && m.controlled() == m.restart.taker) {
+        PlayerCommand c;
+        c.kick = true;
+        c.order = KickOrder{KickType::GoalKick, Vector2{-end * 5.0f, 0.0f}, 0.8f, -1, -1.0f};
+        m.setHumanCommand(c);
+      }
+      m.step();
+      back = std::max(back, from - (kHalfLength - ref.pos.x * end));
+    }
+    if (m.phase() != Phase::Play) continue;
+    ++kicks;
+    least = std::min(least, kHalfLength - ref.pos.x * end);
+  }
+  std::printf("  %d tiros de meta: na cobrança o árbitro a pelo menos %.1f m da linha de fundo; andou no máximo %.1f m para perto dela\n", kicks, least, back);
+  CHECK(kicks == 6);
+  CHECK(least > 24.0f);
+  CHECK(back < 0.5f);
+}
+
 TEST_CASE("reinícios: saída de bola com cada time no seu campo") {
   RestartLab lab(67);
   Match& m = lab.m;

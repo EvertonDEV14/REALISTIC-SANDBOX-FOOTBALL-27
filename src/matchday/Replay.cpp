@@ -102,6 +102,8 @@ void ReplayClip::sample(float t, render::SceneFrame& out) const {
   out.penaltyRing = false;
   out.penaltyAim = false;
   out.tunnelGateOpen = false;
+  out.moment = std::clamp(t, start(), end());
+  out.mayReturn = false;
 }
 
 Vector3 ReplayClip::ballAt(float t) const {

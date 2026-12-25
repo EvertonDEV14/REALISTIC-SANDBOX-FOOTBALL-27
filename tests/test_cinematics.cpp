@@ -40,6 +40,7 @@
 #include "controls/Bindings.hpp"
 #include "controls/HumanController.hpp"
 #include "leagues/Database.hpp"
+#include "match/BallHold.hpp"
 #include "match/Match.hpp"
 #include "match/MatchAccess.hpp"
 #include "match/Tactics.hpp"
@@ -1832,6 +1833,7 @@ TEST_CASE("cinemáticas: escanteio e tiro de meta — a preparação segue o cob
     }
     log.print("tiro de meta");
     CHECK(log.inOrder({CineShot::PrepTaker, CineShot::PrepPlacing, CineShot::PrepStepBack}));
+    CHECK(log.shortest() > 0.95f);  // (the ball put down used to flash by)
     CHECK(!r.cine.active());
     REQUIRE(!r.handbacks.empty());
     CHECK(r.handbacks.back() == Handback::Smooth);
@@ -2892,4 +2894,156 @@ TEST_CASE("cinemáticas: cartões — nenhuma tomada relâmpago, perto da linha 
     CHECK(r.cine.scene() != SceneKind::Card);
   }
   std::printf("  %d cenas (%d junto a uma linha); a tomada mais curta: %.2f s\n", scenes, byLine, shortest);
+}
+
+// The foul again (item 2.5: the player must be able to see why the referee
+// decided so): a natural duel, and from every camera both of them from head
+// to foot, before it, as it happens and where the one brought down ends up.
+TEST_CASE("cinemáticas: replay da falta — quem fez e quem sofreu inteiros na tela em todas as câmeras, um ao lado do outro") {
+  struct Shown {
+    int shots = 0, frames = 0, victim = 0, offender = 0, near = 0, behind = 0, covered = 0;
+    float size = 0.0f;
+    int sized = 0;
+  };
+  std::map<CineShot, Shown> all;
+  int fouls = 0;
+  for (int seed = 1; seed <= 30; ++seed) {
+    Rig r(static_cast<uint64_t>(seed), prefsOf(CinematicLevel::Full, ReplayLevel::GoalsAndFouls), 10.0f);
+    playOn(r, seed);
+    Match& m = r.m();
+    // two opponents beside each other at the ball
+    FoulGiven f;
+    for (int k = 0; k < 60 * 60 && f.victim < 0; ++k) {
+      tick(r);
+      if (m.phase() != Phase::Play || r.cine.active()) continue;
+      for (int i = 0; i < 2 * kPlayersPerTeam && f.victim < 0; ++i)
+        for (int j = 0; j < 2 * kPlayersPerTeam; ++j) {
+          const MatchPlayer &v = m.players[static_cast<size_t>(i)], &o = m.players[static_cast<size_t>(j)];
+          if (!v.active || !o.active || v.keeper || o.keeper || v.team == o.team || v.body.act != Act::None || o.body.act != Act::None) continue;
+          if (dist(v.body.pos, m.ballGround()) > 1.5f || dist(v.body.pos, o.body.pos) > 1.3f) continue;
+          f.victim = i, f.offender = j;
+          break;
+        }
+    }
+    if (f.victim < 0) continue;
+    MatchAccess::foul(m, f.offender, f.victim, 0.9f, seed % 3 != 0);  // (one in three stays on his feet)
+    deliver(r);
+    for (int k = 0; k < 60 * 30 && !r.cine.view().replay; ++k) {
+      if (r.cine.scene() == SceneKind::Card) r.cine.skip(m);
+      tick(r);
+    }
+    REQUIRE(r.cine.scene() == SceneKind::FoulReplay);
+    ++fouls;
+    int cut = -1;
+    for (int k = 0; k < 60 * 40 && r.cine.view().replay; ++k, tick(r)) {
+      if (r.cine.replaySegment() < 0) continue;
+      Shown& s = all[r.cine.view().shot];
+      if (r.cine.replaySegment() != cut) cut = r.cine.replaySegment(), ++s.shots;
+      const Camera3D& cam = r.cam.camera();
+      const Vector2 c{cam.position.x, cam.position.z};
+      const Body &v = r.frame.players[static_cast<size_t>(f.victim)], &o = r.frame.players[static_cast<size_t>(f.offender)];
+      auto whole = [&](const Body& b) {
+        const bool down = b.act == Act::Fall || b.act == Act::Slide;
+        return onScreen(r, Vector3{b.pos.x, 0.05f, b.pos.y}) && onScreen(r, Vector3{b.pos.x, down ? 0.4f : b.height, b.pos.y});
+      };
+      ++s.frames;
+      s.victim += whole(v) ? 1 : 0;
+      if (dist(v.pos, o.pos) < 10.0f) ++s.near, s.offender += whole(o) ? 1 : 0;
+      if (v.act != Act::Fall) {
+        const Vector3 foot = render::screenPoint(cam, Vector3{v.pos.x, 0.0f, v.pos.y}, 16.0f / 9.0f);
+        const Vector3 head = render::screenPoint(cam, Vector3{v.pos.x, v.height, v.pos.y}, 16.0f / 9.0f);
+        s.size += std::fabs(head.y - foot.y), ++s.sized;
+      }
+      if (cam.position.y > 4.0f) continue;  // (from above nobody is hidden)
+      const Vector2 toV{v.pos.x - c.x, v.pos.y - c.y}, toO{o.pos.x - c.x, o.pos.y - c.y};
+      if (std::fabs(cross(toV, toO)) / std::max({len(toV), len(toO), 0.5f}) < 0.25f) ++s.behind;
+      bool covered = false;
+      for (int i = 0; i < render::kSceneFigures; ++i) {
+        if (i == f.victim || i == f.offender || (i < render::kScenePlayers && !r.frame.active[static_cast<size_t>(i)])) continue;
+        const Vector2 q = i < render::kScenePlayers ? r.frame.players[static_cast<size_t>(i)].pos
+                                                    : r.frame.officials[static_cast<size_t>(i - render::kScenePlayers)].pos;
+        const Vector2 to{q.x - c.x, q.y - c.y};
+        const float d = len(to);
+        covered = covered || (d < len(toV) - 0.3f && std::fabs(cross(to, toV)) / len(toV) < 0.24f && dot(to, toV) > 0.0f);
+      }
+      s.covered += covered ? 1 : 0;
+    }
+  }
+  CHECK(fouls >= 24);
+  for (const auto& [shot, s] : all) {
+    const float n = static_cast<float>(std::max(1, s.frames));
+    std::printf("  %-22s %2d vezes: quem sofreu inteiro em %.1f%% dos quadros, quem fez em %.1f%%; um atrás do outro %.1f%%, coberto por outro %.1f%%; "
+                "%.0f%% da altura da tela\n",
+                matchday::cineShotLabel(shot), s.shots, 100.0f * static_cast<float>(s.victim) / n,
+                100.0f * static_cast<float>(s.offender) / static_cast<float>(std::max(1, s.near)), 100.0f * static_cast<float>(s.behind) / n,
+                100.0f * static_cast<float>(s.covered) / n, 100.0f * s.size / static_cast<float>(std::max(1, s.sized)));
+    CHECK(static_cast<float>(s.victim) > 0.98f * n);
+    CHECK(static_cast<float>(s.offender) > 0.97f * static_cast<float>(s.near));
+    CHECK(static_cast<float>(s.behind) < 0.08f * n);
+    CHECK(static_cast<float>(s.covered) < 0.08f * n);
+    // near enough to see it
+    CHECK(s.size / static_cast<float>(std::max(1, s.sized)) > (shot == CineShot::ReplayBroadcast ? 0.14f : 0.25f));
+  }
+  CHECK(all.count(CineShot::ReplayBroadcast) == 1 && all.count(CineShot::ReplayReverse) == 1 && all.count(CineShot::ReplayCloseUp) == 1);
+}
+
+// The taker going to the ball, picking it up and putting it down: all of him
+// in the picture as he runs by or bends down to it, with nobody in front of
+// him (the assistant on the line, players going back to their places).
+TEST_CASE("cinemáticas: lateral e falta — o cobrador inteiro na tela, também correndo e agachado, e ninguém na frente dele") {
+  std::map<CineShot, Spoilt> clear;
+  std::map<CineShot, Framed> framed;
+  int throwIns = 0, freeKicks = 0;
+  float shortest = 99.0f;
+  for (int seed = 1; seed <= 120; ++seed) {
+    Rig r(static_cast<uint64_t>(seed), prefsOf(CinematicLevel::Full, ReplayLevel::Off), 10.0f);
+    playOn(r, seed);
+    Match& m = r.m();
+    REQUIRE(m.phase() == Phase::Play);
+    const bool line = seed % 2 == 0;
+    if (line) MatchAccess::startRestart(m, RestartKind::ThrowIn, seed % 4 / 2, Vector2{m.ballGround().x, m.ballGround().y >= 0.0f ? kHalfWidth : -kHalfWidth});
+    else foulAt(m, 24.0f + 1.5f * static_cast<float>(seed % 20), static_cast<float>(seed % 11) - 5.0f, 0.5f);
+    deliver(r);
+    const SceneKind scene = line ? SceneKind::ThrowInPrep : SceneKind::FreeKickPrep;
+    for (int k = 0; k < 60 && !r.cine.active(); ++k) tick(r);
+    if (r.cine.scene() != scene) continue;  // (a throw-in has its scene now and then)
+    ++(line ? throwIns : freeKicks);
+    CineShot last = CineShot::None;
+    ShotLog log;
+    for (int k = 0; k < 60 * 20 && r.cine.scene() == scene; ++k, tick(r)) {
+      const CineShot shot = r.cine.view().shot;
+      log.add(shot);
+      if (shot != CineShot::PrepTaker && shot != CineShot::PrepPickUp) {
+        last = shot;
+        continue;
+      }
+      const int who = m.restart.taker;
+      REQUIRE(who >= 0);
+      if (shot != last) ++clear[shot].shots, clear[shot].now = 0;
+      last = shot;
+      lookAt(r, {who}, {}, clear[shot]);
+      const Body& b = r.frame.players[static_cast<size_t>(who)];
+      // from head to foot; picking the ball up: him (as low as his hips when
+      // he is down there) and the ball
+      const Vector3 ball = b.holdingBall ? match::hold::ballPoint(b, false) : r.frame.ball.pos;
+      const bool down = ball.y < 0.8f, picks = shot == CineShot::PrepPickUp;
+      Framed& q = framed[shot];
+      ++q.frames;
+      if (onScreen(r, Vector3{b.pos.x, picks && down ? 0.9f : b.height, b.pos.y}) && onScreen(r, picks ? ball : Vector3{b.pos.x, 0.0f, b.pos.y})) ++q.whole;
+    }
+    shortest = std::min(shortest, log.shortest());
+  }
+  std::printf("  %d laterais e %d faltas; a tomada mais curta %.2f s\n", throwIns, freeKicks, shortest);
+  CHECK(shortest > 0.95f);
+  CHECK(throwIns >= 6);
+  CHECK(freeKicks >= 20);
+  for (const auto& [shot, s] : clear) {
+    const float n = static_cast<float>(std::max(1, s.frames));
+    const Framed& q = framed[shot];
+    std::printf("  %-18s %2d tomadas: inteiro em %.1f%% dos quadros, coberto em %.1f%%, alguém na lente em %.1f%%\n", matchday::cineShotLabel(shot), s.shots,
+                100.0f * static_cast<float>(q.whole) / n, 100.0f * static_cast<float>(s.hidden) / n, 100.0f * static_cast<float>(s.lens) / n);
+    CHECK(static_cast<float>(q.whole) > 0.95f * n);
+    CHECK(static_cast<float>(s.hidden) < 0.05f * n);
+    CHECK(static_cast<float>(s.lens) < 0.03f * n);
+  }
 }

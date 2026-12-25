@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -120,6 +121,11 @@ struct SceneFrame {
   bool tunnelGateOpen = false;
   float wear = 0.0f;        // pitch wear 0..1
   float time = 0.0f;        // presentation clock (animation, flags, boards)
+  // The moment of the match on show (Match::simTime(); in a replay the one
+  // shown again), below 0 where there is none, and whether a replay may come
+  // back to it (the ball in play, a kick being taken; not a celebration).
+  float moment = -1.0f;
+  bool mayReturn = false;
 };
 
 // The people on their feet around player `i` of a frame (AnimState::near):
@@ -157,6 +163,16 @@ class MatchScene {
   // Nets wake up at once when the ball hits them (Net / OuterNet events).
   void onEvent(const match::MatchEvent& e);
   void update(const SceneFrame& frame, const CrowdMood& mood, float dt);
+  // A replay shows another moment than the match's. `cut`: what the next
+  // update (of `dt` seconds) draws, 0 the match itself, as it goes, another
+  // number at every cut of a replay. At a cut nobody goes on from the pose of
+  // the last picture: everybody is in the first one of that moment as he was
+  // in the match, in the same stride and with the same foot (from the poses
+  // kept of the last seconds and the frames since: `earlier` fills the one so
+  // many seconds before the moment shown, false when it is not known). Back
+  // at the match everybody goes on from the pose in which it was left.
+  using Earlier = std::function<bool(float secs, SceneFrame& frame)>;
+  void showMoment(int cut, float dt, const Earlier& earlier);
   // Draws the whole world to the screen (renderScale < 1 renders to a
   // smaller texture first). Must be called between BeginDrawing and the 2D canvas.
   // `dof` (a cinematic shot): the subject sharp, the rest out of focus, when
@@ -190,6 +206,11 @@ class MatchScene {
 
  private:
   void buildFigure(int slot, const SceneFigure& f);
+  // The poses of the people of the frame, `dt` seconds after the last ones
+  // (only of those `who` has true).
+  void poseFigures(const SceneFrame& f, float dt, const std::array<bool, kSceneCast>& who);
+  // Keeps how everybody was moving at this moment, now and then (showMoment).
+  void keep(const SceneFrame& f);
   void drawScene(const Camera3D& cam, const SceneFrame& frame, const CrowdMood& mood,
                  const std::array<bool, kSectionCount>& visible);
   void drawDecals(const SceneFrame& frame, const Camera3D& cam) const;
@@ -229,6 +250,18 @@ class MatchScene {
   std::array<FigureStyle, kSceneCast> styles_{};
   std::array<AnimState, kSceneCast> anim_{};
   std::array<uint16_t, kSceneCast> placed_{};  // (CeremonyFrame::placed, the last seen)
+  int cut_ = 0;                                // what the pictures show (showMoment)
+  std::vector<AnimState> left_;                // the match's own, while a replay is on
+  // The players and the officials at the last moments a replay may go back
+  // to, every kKeepEvery seconds of them (a ring; as far as a goal's goes).
+  static constexpr float kKeepEvery = 0.25f;
+  static constexpr size_t kKeep = 34;
+  struct Kept {
+    float moment = -1.0f;
+    std::vector<AnimState> anim;
+  };
+  std::vector<Kept> kept_;
+  size_t keepAt_ = 0;  // where the next one goes (the oldest makes room for it)
   std::array<Pose, kSceneCast> poses_{};
   std::array<bool, kSceneCast> drawn_{};
   std::array<int, kSceneCast> lod_{};
