@@ -1210,6 +1210,7 @@ TouchPoints touchPoints(const FigureStyle& st) {
 
 using MeshBones = std::array<Matrix, figure::kMeshBones>;
 
+// Where one of them meets the grass (loose cloth: pressed as far as it goes).
 Vector3 touchPoint(const TouchPoints& t, size_t k, const MeshBones& M) {
   const auto& bone = t.ground->touch->bone[k];
   const auto& weight = t.ground->touch->weight[k];
@@ -1217,6 +1218,7 @@ Vector3 touchPoint(const TouchPoints& t, size_t k, const MeshBones& M) {
   Vector3 out{};
   for (size_t c = 0; c < 4; ++c)
     if (weight[c] > 0.0f) out = Vector3Add(out, Vector3Scale(Vector3Transform(p, M[bone[c]]), weight[c]));
+  out.y += t.ground->touch->gives[k];
   return out;
 }
 
@@ -4579,7 +4581,7 @@ figure::Expression faceFor(const Body& b, const FigureStyle& st, Act shown, floa
 // towards +z), as the model has it.
 figure::Geometry propGeometry(int style) {
   gfx::MeshBuilder b;
-  const Color c{255, 0, 0, 0};
+  const Color c{255, static_cast<unsigned char>(style == 2 ? 255 : 0), 0, 0};  // (green marks the card: a bright one, the light coming through it)
   if (style == 1) {
     // the pole through the fist and out past the thumb; a two coloured cloth
     const Vector3 grip{0.044f, -0.088f, 0.004f}, dir = Vector3Normalize({0.0f, -0.82f, 0.57f});

@@ -1403,6 +1403,117 @@ TEST_CASE("cinemáticas: pênalti contestado — o árbitro, o grupo, um deles d
 
 namespace {
 
+// How a shot's picture is spoilt, frame by frame: somebody else between the
+// lens and the one it shows, or right against the lens inside the picture.
+struct Spoilt {
+  int shots = 0, frames = 0, hidden = 0, lens = 0;
+  int most = 0;  // the longest it was in one shot (frames)
+  int now = 0;
+};
+
+// Whoever of `shown` is hidden, or somebody else at the lens (metres from it)
+// in this frame. (0-21 players, 22-24 officials.)
+void lookAt(const Rig& r, std::initializer_list<int> shown, std::initializer_list<int> belong, Spoilt& s) {
+  const Camera3D& cam = r.cam.camera();
+  const Vector2 C{cam.position.x, cam.position.z};
+  const float look = angleOf(Vector2{cam.target.x - C.x, cam.target.z - C.y});
+  const float half = std::atan(std::tan(0.5f * cam.fovy * DEG2RAD) * 16.0f / 9.0f);
+  auto there = [&](int id) { return id < 22 ? r.frame.players[static_cast<size_t>(id)].pos : r.frame.officials[static_cast<size_t>(id - 22)].pos; };
+  auto way = [&](Vector2 q) { return angleOf(Vector2{q.x - C.x, q.y - C.y}); };
+  bool hidden = false, lens = false;
+  for (int id = 0; id < 25; ++id) {
+    if (id < 22 && !r.frame.active[static_cast<size_t>(id)]) continue;
+    if (std::find(shown.begin(), shown.end(), id) != shown.end() || std::find(belong.begin(), belong.end(), id) != belong.end()) continue;
+    const Vector2 q = there(id);
+    const float d = std::max(dist(q, C), 0.05f);
+    lens = lens || (d < 1.6f && std::fabs(wrapAngle(way(q) - look)) < half + std::atan(0.22f / d));
+    for (int who : shown) {
+      const Vector2 w = there(who);
+      if (std::fabs(wrapAngle(way(w) - look)) > half) continue;  // (still coming into the picture)
+      hidden = hidden || (d < dist(w, C) - 0.3f && std::fabs(wrapAngle(way(q) - way(w))) < std::atan(0.24f / d));
+    }
+  }
+  ++s.frames;
+  s.hidden += hidden;
+  s.lens += lens;
+  s.now = hidden || lens ? s.now + 1 : 0;
+  s.most = std::max(s.most, s.now);
+}
+
+}  // namespace
+
+// The free kick's places and the players running back to them come between
+// the camera and the referee, and past the lens: the shots of a card and of
+// a protest take a place where nobody does, for as long as they last.
+TEST_CASE("cinemáticas: cartão e protesto — ninguém na frente de quem a câmera mostra, nem encostado na lente") {
+  std::map<CineShot, Spoilt> all;
+  auto watch = [&](Rig& r, SceneKind scene, auto shows) {
+    CineShot last = CineShot::None;
+    for (int k = 0; k < 60 * 25 && r.cine.scene() == scene; ++k) {
+      const CineShot shot = r.cine.view().shot;
+      Spoilt& s = all[shot];
+      if (shot != last) ++s.shots, s.now = 0;
+      last = shot;
+      shows(shot, s);
+      tick(r);
+    }
+  };
+  for (int seed = 1; seed <= 32; ++seed) {
+    Rig r(static_cast<uint64_t>(seed), prefsOf(CinematicLevel::Full, ReplayLevel::Off));
+    runToPlay(r);
+    run(r, 2.0f + 0.5f * static_cast<float>(seed % 12));
+    for (int k = 0; k < 60 * 60 && r.m().phase() != Phase::Play; ++k) tick(r);
+    REQUIRE(r.m().phase() == Phase::Play);
+    // all over the attacking half, one in four sent off
+    const FoulGiven f = foulAt(r.m(), 20.0f + 6.0f * static_cast<float>(seed % 6), -24.0f + 12.0f * static_cast<float>(seed % 5), seed % 4 == 3 ? 1.4f : 0.9f);
+    REQUIRE(f.offender >= 0);
+    deliver(r);
+    tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::Card);
+    const int mate = r.m().ceremony().confrontation ? r.m().ceremony().other : -1;
+    watch(r, SceneKind::Card, [&](CineShot shot, Spoilt& s) {
+      if (shot == CineShot::CardTwoShot) lookAt(r, {f.offender, 22}, {}, s);
+      else if (shot == CineShot::CardShown) lookAt(r, {22}, {f.offender}, s);
+      else lookAt(r, {f.offender}, {mate}, s);
+    });
+  }
+  for (int seed = 1; seed <= 24; ++seed) {
+    Rig r(static_cast<uint64_t>(seed), prefsOf(CinematicLevel::Full, ReplayLevel::Off));
+    runToPlay(r);
+    run(r, 0.5f * static_cast<float>(seed % 40));
+    for (int k = 0; k < 60 * 60 && r.m().phase() != Phase::Play; ++k) tick(r);
+    REQUIRE(r.m().phase() == Phase::Play);
+    penaltyFoulInBox(r);
+    tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::PenaltyProtest);
+    watch(r, SceneKind::PenaltyProtest, [&](CineShot shot, Spoilt& s) {
+      if (shot == CineShot::ProtestAward || shot == CineShot::ProtestWalkAway) lookAt(r, {22}, {}, s);
+      else lookAt(r, {}, {22}, s);
+    });
+  }
+  auto share = [](int n, int of) { return of > 0 ? 100.0f * static_cast<float>(n) / static_cast<float>(of) : 0.0f; };
+  for (const auto& [shot, s] : all)
+    std::printf("  %-28s %3d tomadas: alguém na frente em %4.1f%% dos quadros, na lente em %4.1f%%; o pior trecho %.2f s\n", matchday::cineShotLabel(shot), s.shots,
+                share(s.hidden, s.frames), share(s.lens, s.frames), static_cast<float>(s.most) / 60.0f);
+  for (const CineShot shot : {CineShot::CardShown, CineShot::CardReaction, CineShot::CardWalkAway, CineShot::CardSentOff}) {
+    CHECK(all[shot].shots > 0);
+    CHECK(share(all[shot].hidden, all[shot].frames) < 3.0f);
+    CHECK(share(all[shot].lens, all[shot].frames) < 3.0f);
+  }
+  // (the referee runs up to him from far away, the others cross meanwhile)
+  CHECK(all[CineShot::CardTwoShot].shots > 20);
+  CHECK(share(all[CineShot::CardTwoShot].hidden, all[CineShot::CardTwoShot].frames) < 6.0f);
+  CHECK(share(all[CineShot::CardTwoShot].lens, all[CineShot::CardTwoShot].frames) < 2.0f);
+  // (the group round the referee: somebody's shoulder may come into the close-up)
+  for (const CineShot shot : {CineShot::ProtestAward, CineShot::ProtestGroup, CineShot::ProtestReaction, CineShot::ProtestWalkAway}) {
+    CHECK_EQ(all[shot].shots, 24);
+    CHECK(share(all[shot].hidden, all[shot].frames) < 4.0f);
+    CHECK(share(all[shot].lens, all[shot].frames) < 10.0f);
+  }
+}
+
+namespace {
+
 // In the picture, and in the part of it the black bars leave in the clear.
 bool betweenBars(const Rig& r, Vector3 at) {
   const float bar = matchday::kLetterboxBar * r.cine.view().letterbox;

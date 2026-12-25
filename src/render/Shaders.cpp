@@ -314,6 +314,7 @@ void main() {
   vec3 ln = cross(u, v);
   if (dot(ln, ln) < 0.0001) ln = vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
   int s = int(vertexTexCoord2.y + 0.5);
+  if (s == 0 && vertexPosition.y < 0.98) lp.y = max(lp.y, 0.002);  // the loose edge of the shirt lies on the grass (figure::givesWay)
   if (s == 7 && uSlotColors[7].a < 0.5) lp = vec3(0.0, -60.0, 0.0);  // imported boots replace the built-in ones
   vPos = (matModel * vec4(lp, 1.0)).xyz;
   vNrm = normalize((matModel * vec4(ln, 0.0)).xyz);
@@ -514,7 +515,7 @@ void main() {
     // the inside: of the shirt under its lower edge, of a sleeve, of the hair
     n = -n;
     base = (slot < 0.5 ? vColor : base) * 0.55;
-    open *= 0.45;
+    open = 0.10 + 0.40 * open;
   }
   vec3 v = normalize(uViewPos - vPos);
   // (what is seen faces the one who sees it: deep in a fold of the cloth the
@@ -544,7 +545,11 @@ void main() {
     }
   } else {
     c = base * (amb + uSunColor * lam * sun);
-    if (slot > 14.5) {
+    if (slot > 11.5 && slot < 12.5 && vMark.g > 0.5) {
+      // the referee's card: a bright thin plastic, as clear on the side away
+      // from the light, which comes through it
+      c = base * (uSkyAmb + uSunColor * max(lam, 0.45 + 0.45 * abs(ndl)));
+    } else if (slot > 14.5) {
       c += uSunColor * specTerm(n, vPos, 90.0) * 0.9 + (uSkyAmb + uSunColor * 0.3) * pow(max(dot(reflect(-v, n), normalize(vec3(0.25, 0.9, 0.2))), 0.0), 40.0) * 0.55;
     } else if (slot > 6.5 && slot < 7.5) {
       c += uSunColor * 0.32 * specTerm(n, vPos, 30.0);

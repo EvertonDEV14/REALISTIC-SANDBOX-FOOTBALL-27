@@ -624,6 +624,7 @@ Touch gather(Outfit outfit) {
       std::array<float, 4> w{};
       for (size_t c = 0; c < 4; ++c) w[c] = static_cast<float>(a->weight[k][c]) / 255.0f;
       t.vertex.push_back(k), t.at.push_back(a->pos[k]), t.bone.push_back(a->bone[k]), t.weight.push_back(w);
+      t.gives.push_back(givesWay(p == Part::Shirt || p == Part::Top, a->pos[k]));
     }
   }
   return t;

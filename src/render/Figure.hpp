@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -162,8 +163,15 @@ struct Touch {
   std::vector<Vector3> at;       // bind space, the base shape
   std::vector<std::array<uint8_t, 4>> bone;
   std::vector<std::array<float, 4>> weight;  // (0: no further bone)
+  std::vector<float> gives;                  // how far the grass pushes it back (givesWay)
 };
 const Touch& touchOf(Outfit outfit);
+
+// How far (m) the grass pushes a point of the model back against whoever lies
+// on it: the lower edge of a shirt (`shirt`: a point of one, bind space `at`)
+// hangs loose in front of him, it does not hold him up. The rest does not give
+// way. (The player shader lays the same cloth flat on the grass.)
+inline float givesWay(bool shirt, Vector3 at) { return shirt ? 0.035f * std::clamp((0.98f - at.y) / 0.05f, 0.0f, 1.0f) : 0.0f; }
 
 // The vertices of one level, as the player shader reads them.
 struct Geometry {

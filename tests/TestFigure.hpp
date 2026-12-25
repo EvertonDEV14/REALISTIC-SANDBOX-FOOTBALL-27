@@ -133,6 +133,8 @@ class BodyPoints {
     Vector3 out{};
     for (size_t k = 0; k < static_cast<size_t>(p.bones); ++k)
       out = Vector3Add(out, Vector3Scale(Vector3Transform(p.at, pose.mesh[static_cast<size_t>(p.bone[k])]), p.weight[k]));
+    // (the grass presses the loose edge of the shirt, as far as it gives way)
+    if (out.y < 0.0f) out.y = std::min(0.0f, out.y + rsf::render::figure::givesWay(p.slot == rsf::render::kSlotShirt, p.at));
     return Vector3Transform(out, pose.model);
   }
   // the way out of the body there (world)

@@ -291,6 +291,50 @@ TEST_CASE("boneco: a camisa fica por cima do calção com a coxa erguida, sem qu
   }
 }
 
+// The hem of the shirt between two raised thighs: it is held by both and lies
+// across them, it does not hang down in the middle.
+TEST_CASE("boneco: sentado ou agachado, a barra da camisa fica estendida de uma coxa à outra, sem pender no meio") {
+  struct Sample {
+    const char* name;
+    Act act;
+    float param, dur, into;
+  };
+  const std::array<Sample, 4> samples = {{{"sentado", Act::React, gestureParam(Gesture::Sit), 6.0f, 2.5f}, {"agachado", Act::React, gestureParam(Gesture::Crouch), 4.0f, 1.6f},
+                                          {"um joelho no chão", Act::React, gestureParam(Gesture::PhotoKneel), 4.0f, 1.6f}, {"carrinho", Act::Slide, 0.0f, 1.15f, 0.5f}}};
+  for (const Who& who : people()) {
+    const FigureStyle st = rsftest::person(who);
+    REQUIRE(st.mesh != nullptr);
+    const BodyPoints body(st);
+    std::string line;
+    for (const Sample& s : samples) {
+      const Pose p = during(st, s.act, s.param, s.dur, s.into);
+      const auto joint = [&](int bone) { return Vector3Transform(Vector3Transform(render::restJoint(bone), p.skin[static_cast<size_t>(bone)]), p.model); };
+      // the plane the two thighs lie in: along them, across from one to the
+      // other, and out of the lap
+      const Vector3 hips = Vector3Scale(Vector3Add(joint(render::kThighL), joint(render::kThighR)), 0.5f);
+      const Vector3 knees = Vector3Scale(Vector3Add(joint(render::kShinL), joint(render::kShinR)), 0.5f);
+      const Vector3 along = Vector3Normalize(Vector3Subtract(knees, hips));
+      const Vector3 across = Vector3Normalize(Vector3Subtract(joint(render::kThighL), joint(render::kThighR)));
+      const Vector3 up = Vector3Normalize(Vector3CrossProduct(along, across));
+      float low = 1.0f;
+      int points = 0;
+      for (size_t i = 0; i < body.size(); ++i) {
+        if (body.slot(i) != kSlotShirt) continue;
+        const Vector3 d = Vector3Subtract(body.at(p, i), hips);
+        if (Vector3DotProduct(d, along) < 0.05f || std::fabs(Vector3DotProduct(d, across)) > 0.05f) continue;
+        low = std::min(low, Vector3DotProduct(d, up));
+        ++points;
+      }
+      char text[80];
+      std::snprintf(text, sizeof text, "%s %+.1f cm, ", s.name, 100.0f * low);
+      line += text;
+      CHECK(points > 20);
+      CHECK(low > 0.02f);  // (the middle of the thighs is at 0, their top some 7 cm above)
+    }
+    std::printf("    %d cm, o ponto mais baixo da camisa entre as coxas, acima do meio delas: %s\n", who.heightCm, line.c_str());
+  }
+}
+
 TEST_CASE("boneco: o dedo do silêncio e o apito chegam aos lábios de cada pessoa, sem entrar no rosto") {
   for (const Who& who : people()) {
     const FigureStyle st = rsftest::person(who);

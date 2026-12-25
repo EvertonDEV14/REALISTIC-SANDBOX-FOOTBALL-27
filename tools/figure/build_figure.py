@@ -941,11 +941,11 @@ class Piece:
 
 def over_the_hips(W, P, arm):
     """the lower edge of a shirt goes to the bones that slide over the thighs
-    and the seat; at the sides, and in front between the thighs, it stays with
-    the body"""
-    low = 0.9 * (1 - sstep(0.96, 1.08, P[:, 1])) * (arm < 0.3)
+    and the seat; at the sides it stays with the body, between the thighs it
+    lies across them, held by both. (It gives way over a hand's breadth and
+    more: the cloth folds softly there, a narrow band folds in jags.)"""
+    low = 0.9 * (1 - sstep(0.90, 1.10, P[:, 1])) * (arm < 0.3)
     front, back, left = low * sstep(0.02, 0.09, P[:, 2]), low * sstep(0.0, 0.06, -P[:, 2]), sstep(-0.05, 0.05, P[:, 0])
-    front = front * sstep(0.005, 0.065, np.abs(P[:, 0]))
     W = W * (1 - front - back)[:, None]
     for bone, k in (('lap', front), ('seat', back)):
         W[:, BI[bone + 'L']] += k * left

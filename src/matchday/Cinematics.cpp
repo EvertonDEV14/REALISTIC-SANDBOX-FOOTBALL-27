@@ -343,6 +343,67 @@ int blockers(Vector2 cam, Vector2 subject, const render::SceneFrame& live, int s
   return matchday::blockers(cam, subject, std::span<const Vector2>(people.data(), n), width);
 }
 
+// A camera and the one or two people it must show, at a moment of its shot
+// (on the ground).
+struct Sight {
+  Vector2 cam{0.0f, 0.0f};
+  std::array<Vector2, 2> who{};
+  size_t count = 1;
+};
+constexpr uint32_t sceneBit(int k) { return k >= 0 ? 1U << static_cast<uint32_t>(k) : 0U; }  // (0-21 players, 22-24 officials)
+
+// Of `n` places for a camera (`at(k, t)`: what it has before it `t` seconds
+// into the shot, from the place k), the one where the fewest people get in
+// front of those it shows, or against its lens, while the shot lasts
+// (`secs`): the others go on as they run now, and slow down. Between equals
+// the first. `mine`: the bits of those who belong to the picture.
+template <class At>
+int clearest(int n, At at, const render::SceneFrame& live, uint32_t mine, float secs) {
+  constexpr int kLooks = 4;
+  constexpr float kAgainst = 1.8f;  // metres from the lens
+  constexpr size_t kMost = render::kScenePlayers + render::kSceneOfficials;
+  std::array<std::array<Vector2, kMost>, kLooks> there{};
+  size_t people = 0;
+  auto walks = [&](int id, const Body& b) {
+    if ((mine & sceneBit(id)) != 0) return;
+    for (int l = 0; l < kLooks; ++l) {
+      const float t = secs * static_cast<float>(l) / static_cast<float>(kLooks - 1);
+      there[static_cast<size_t>(l)][people] = add(b.pos, mul(b.vel, 1.1f * (1.0f - std::exp(-t / 1.1f))));
+    }
+    ++people;
+  };
+  for (int i = 0; i < render::kScenePlayers; ++i)
+    if (live.active[static_cast<size_t>(i)]) walks(i, live.players[static_cast<size_t>(i)]);
+  if (live.officialsVisible)
+    for (int i = 0; i < render::kSceneOfficials; ++i) walks(render::kScenePlayers + i, live.officials[static_cast<size_t>(i)]);
+  int best = 0;
+  float least = 1e9f;
+  for (int k = 0; k < n; ++k) {
+    float cost = 0.15f * static_cast<float>(k);
+    for (int l = 0; l < kLooks; ++l) {
+      const float sure = 1.0f - 0.2f * static_cast<float>(l);
+      const std::span<const Vector2> others(there[static_cast<size_t>(l)].data(), people);
+      const Sight s = at(k, secs * static_cast<float>(l) / static_cast<float>(kLooks - 1));
+      const Vector2 cam = insideBoards(s.cam);
+      cost += 0.6f * match::dist(cam, s.cam);  // (pushed in by the boards)
+      for (size_t w = 0; w < s.count; ++w) cost += 4.0f * sure * static_cast<float>(matchday::blockers(cam, s.who[w], others, 0.55f));
+      const float look = match::angleOf(sub(s.count > 1 ? mid(s.who[0], s.who[1]) : s.who[0], cam));
+      for (const Vector2& q : others) {
+        const float d = match::dist(q, cam);
+        if (d < kAgainst && std::fabs(match::wrapAngle(match::angleOf(sub(q, cam)) - look)) < 0.55f + std::atan(0.3f / std::max(d, 0.1f))) cost += 5.0f * sure;
+      }
+    }
+    if (cost < least) least = cost, best = k;
+  }
+  return best;
+}
+
+// Places laid out from somebody: so far along an axis and so far to the side
+// (sideOf) of it.
+Vector2 placed(Vector2 from, Vector2 axis, Vector2 alongSide) {
+  return add(from, add(mul(axis, alongSide.x), mul(sideOf(axis), alongSide.y)));
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -915,47 +976,87 @@ void CinematicDirector::updateCard(Match& m, const render::SceneFrame& live) {
   const Vector2 n = sideOf(u);
   switch (shot_) {
     case CineShot::CardTwoShot: {
-      // the referee walking up to him, both in the picture
-      Vector2 c2 = mid(P, R);
-      Vector2 cp = roomySide(c2, u, 8.5f + 0.6f * gap);
-      float d = match::dist(cp, c2);
-      aim(v3(cp, 1.75f), v3(c2, 1.35f), fovToFit(0.5f * gap + 1.4f, d, aspect_, 18.0f, 40.0f), 4.0f);
-      focusOn(v3(c2, 1.3f), 0.5f * gap + 1.0f, 0.6f);
+      // the referee walking up to him, both in the picture (from far away he
+      // comes into it): from the side, turned as much as needed for nobody to
+      // come between
+      constexpr float kApart = 7.5f;  // metres of the way to him in the picture
+      constexpr std::array<float, 5> kTurns{0.0f, 0.4f, -0.4f, 0.8f, -0.8f};
+      auto shownRef = [&](float far) { return sub(P, mul(u, std::min(far, kApart))); };
+      auto from = [&](int k, Vector2 ref) {
+        const Vector2 way = Vector2Rotate(axis_, kTurns[static_cast<size_t>(k / 2)]);
+        return add(mid(P, ref), mul(way, (k % 2 == 0 ? 1.0f : -1.0f) * (8.5f + 0.6f * match::dist(P, ref))));
+      };
+      if (cut_) {
+        constexpr float kComes = 5.5f;  // (m/s)
+        axis_ = n;
+        place_ = clearest(static_cast<int>(2 * kTurns.size()), [&](int k, float t) {
+          const Vector2 ref = shownRef(std::max(std::min(gap, 2.1f), gap - kComes * t));
+          return Sight{from(k, ref), {P, ref}, 2};
+        }, live, sceneBit(p) | sceneBit(render::kScenePlayers), match::clampf(gap / kComes, 0.6f, 4.0f));
+      }
+      const Vector2 ref = shownRef(gap), c2 = mid(P, ref), cp = insideBoards(from(place_, ref));
+      const float half = 0.5f * match::dist(P, ref) + 1.4f;
+      aim(v3(cp, 1.75f), v3(c2, 1.25f), fovToFit(half, match::dist(cp, c2), aspect_, 18.0f, 40.0f), 4.0f);
+      focusOn(v3(c2, 1.3f), half - 0.4f, 0.6f);
       break;
     }
     case CineShot::CardShown: {
-      // over the player's shoulder, face to face with the referee: him from
+      // past the player's shoulder, face to face with the referee: him from
       // the knees up and the card held up over his head, large in the
       // picture, the card's face to the camera (it is shown to the player)
-      Vector2 cp = insideBoards(add(add(P, mul(u, 2.2f)), mul(n, 0.75f)));
-      const Vector3 pos = v3(cp, 1.75f);
-      const Vector3 keys[3] = {v3(R, 2.55f), v3(R, 0.6f), v3(add(R, mul(n, -0.35f)), 1.6f)};
+      constexpr std::array<Vector2, 8> kPlaces{{{2.2f, 1.3f}, {2.2f, -1.3f}, {1.6f, 1.9f}, {1.6f, -1.9f}, {2.9f, 1.4f}, {2.9f, -1.4f}, {0.8f, 2.4f}, {0.8f, -2.4f}}};
+      if (cut_) {
+        axis_ = u;
+        place_ = clearest(static_cast<int>(kPlaces.size()), [&](int k, float) { return Sight{placed(P, u, kPlaces[static_cast<size_t>(k)]), {R}, 1}; }, live,
+                          sceneBit(p) | sceneBit(render::kScenePlayers), kCardShownFor);
+      }
+      const Vector2 place = kPlaces[static_cast<size_t>(place_)];
+      const Vector3 pos = v3(insideBoards(placed(P, axis_, place)), 1.75f);
+      // (a little of the player at the edge of the picture)
+      const Vector3 keys[3] = {v3(R, 2.55f), v3(R, 0.6f), v3(add(R, mul(sideOf(axis_), place.y > 0.0f ? -0.35f : 0.35f)), 1.6f)};
       Framing f = frameAll(pos, keys, 3, aspect_, 0.12f, 18.0f, 44.0f, clearHeight());
       aim(pos, f.target, f.fov, 6.0f);
       focusOn(v3(R, 1.7f), 0.8f, 1.0f);
       break;
     }
     case CineShot::CardReaction: {
-      if (other_ >= 0 && other_ < render::kScenePlayers && live.active[static_cast<size_t>(other_)]) {
-        // a teammate steps in: both of them
-        Vector2 O = live.players[static_cast<size_t>(other_)].pos;
-        Vector2 c2 = mid(P, O);
-        Vector2 cp = insideBoards(add(sub(c2, mul(u, 3.6f)), mul(n, 2.2f)));
-        float half = 0.5f * match::dist(P, O) + 0.9f;
+      const bool two = other_ >= 0 && other_ < render::kScenePlayers && live.active[static_cast<size_t>(other_)];
+      const Vector2 O = two ? live.players[static_cast<size_t>(other_)].pos : P;
+      // in front of him, off the line to the referee; two of them (a
+      // teammate steps in): a little further off
+      constexpr std::array<Vector2, 8> kPlaces{{{-2.4f, 1.7f}, {-2.4f, -1.7f}, {-1.75f, 2.35f}, {-1.75f, -2.35f}, {-2.65f, 1.25f}, {-2.65f, -1.25f}, {-0.8f, 2.8f}, {-0.8f, -2.8f}}};
+      const float far = two ? 1.45f : 1.0f;
+      const Vector2 c2 = mid(P, O);
+      if (cut_) {
+        axis_ = u;
+        place_ = clearest(static_cast<int>(kPlaces.size()), [&](int k, float) { return Sight{placed(c2, u, mul(kPlaces[static_cast<size_t>(k)], far)), {P, O}, two ? size_t{2} : size_t{1}}; },
+                          live, sceneBit(p) | (two ? sceneBit(other_) : 0U), 1.5f);
+      }
+      const Vector2 cp = insideBoards(placed(c2, axis_, mul(kPlaces[static_cast<size_t>(place_)], far)));
+      if (two) {
+        const float half = 0.5f * match::dist(P, O) + 0.9f;
         aim(v3(cp, 1.6f), v3(c2, 1.45f), fovToFit(half, match::dist(cp, c2), aspect_, 22.0f, 40.0f), 5.0f);
         focusOn(v3(c2, 1.4f), half, 1.0f);
       } else {
         // close on his face
-        Vector2 cp = insideBoards(add(sub(P, mul(u, 2.4f)), mul(n, 1.7f)));
         aim(v3(cp, 1.65f), v3(P, 1.62f), 24.0f, 5.0f);
         focusOn(v3(P, 1.5f), 0.8f, 1.0f);
       }
       break;
     }
     case CineShot::CardWalkAway: {
-      // walking back to his place (or standing there, still protesting)
-      Vector2 face = match::fromAngle(pb.facing);
-      Vector2 cp = insideBoards(add(sub(P, mul(face, 5.5f)), mul(sideOf(face), 2.5f)));
+      // walking back to his place, from behind him; or standing there, still
+      // protesting: from the referee's side
+      constexpr std::array<Vector2, 8> kPlaces{{{-5.5f, 2.5f}, {-5.5f, -2.5f}, {-4.5f, 4.0f}, {-4.5f, -4.0f}, {-6.0f, 1.0f}, {-6.0f, -1.0f}, {-2.8f, 5.2f}, {-2.8f, -5.2f}}};
+      const bool goes = on && (c.card == match::CardScene::YellowAccept || c.card == match::CardScene::YellowHandsOnHips);
+      if (cut_) {
+        axis_ = goes ? Vector2{static_cast<float>(-m.attackDir(mp.team)), 0.0f} : u;
+        place_ = clearest(static_cast<int>(kPlaces.size()), [&](int k, float t) {
+          const Vector2 at = goes ? add(P, mul(axis_, 1.3f * t)) : P;
+          return Sight{placed(at, axis_, kPlaces[static_cast<size_t>(k)]), {at}, 1};
+        }, live, sceneBit(p), 1.4f);
+      }
+      const Vector2 cp = insideBoards(placed(P, axis_, kPlaces[static_cast<size_t>(place_)]));
       aim(v3(cp, 1.7f), v3(P, 1.3f), 28.0f, 3.0f);
       focusOn(v3(P, 1.3f), 1.0f, 0.8f);
       break;
@@ -964,19 +1065,23 @@ void CinematicDirector::updateCard(Match& m, const render::SceneFrame& live) {
       // sent off (more dramatic): a long lens from ahead of him as he walks
       // off, then wide from behind, the pitch he leaves in the picture
       view_.vignette = 0.6f;
-      Vector2 to = unit(sub(mp.exitTo, P), match::fromAngle(pb.facing));
+      constexpr std::array<Vector2, 8> kAhead{{{14.0f, 3.0f}, {14.0f, -3.0f}, {13.0f, 6.0f}, {13.0f, -6.0f}, {15.0f, 0.8f}, {15.0f, -0.8f}, {9.0f, 5.0f}, {9.0f, -5.0f}}};
+      constexpr std::array<Vector2, 8> kBehind{{{-8.0f, 2.0f}, {-8.0f, -2.0f}, {-7.0f, 4.0f}, {-7.0f, -4.0f}, {-9.0f, 0.8f}, {-9.0f, -0.8f}, {-5.0f, 6.0f}, {-5.0f, -6.0f}}};
       if (beat_ == 0 && shotT_ > 3.0f) {
         beat_ = 1;
         cut_ = true;
       }
-      if (beat_ == 0) {
-        Vector2 cp = insideBoards(add(add(P, mul(to, 14.0f)), mul(sideOf(to), 3.0f)));
-        float d = match::dist(cp, P);
-        aim(v3(cp, 1.3f), v3(P, 1.15f), fovForHeight(1.3f / clearHeight(), d, 9.0f, 30.0f), 3.0f);
-      } else {
-        Vector2 cp = insideBoards(add(sub(P, mul(to, 8.0f)), mul(sideOf(to), 2.0f)));
-        aim(v3(cp, 2.4f), v3(add(P, mul(to, 3.0f)), 1.0f), 34.0f, 2.5f);
+      const std::array<Vector2, 8>& places = beat_ == 0 ? kAhead : kBehind;
+      if (cut_) {
+        axis_ = unit(sub(mp.exitTo, P), match::fromAngle(pb.facing));
+        place_ = clearest(static_cast<int>(places.size()), [&](int k, float t) {
+          const Vector2 at = add(P, mul(axis_, 2.2f * t));
+          return Sight{placed(at, axis_, places[static_cast<size_t>(k)]), {at}, 1};
+        }, live, sceneBit(p), 3.0f);
       }
+      const Vector2 cp = insideBoards(placed(P, axis_, places[static_cast<size_t>(place_)]));
+      if (beat_ == 0) aim(v3(cp, 1.3f), v3(P, 1.15f), fovForHeight(1.3f / clearHeight(), match::dist(cp, P), 9.0f, 30.0f), 3.0f);
+      else aim(v3(cp, 2.4f), v3(add(P, mul(axis_, 3.0f)), 1.0f), 34.0f, 2.5f);
       focusOn(v3(P, 1.3f), 1.2f, 1.0f);
       break;
     }
@@ -2298,47 +2403,27 @@ void CinematicDirector::updateProtest(Match& m, const render::SceneFrame& live) 
         }
       }
       other_ = best;
-      // in front of him, off the line to the referee, nobody in the way
-      // (the side chosen now and kept: the camera does not swing round him)
-      const Body& pb = live.players[static_cast<size_t>(best)];
-      const Vector2 P = pb.pos, f = facingDir(pb);
-      float bestView = -1e9f;
-      orbit0_ = 0.8f;
-      for (float ang : {0.8f, -0.8f, 0.5f, -0.5f, 1.15f, -1.15f}) {
-        const Vector2 cp = insideBoards(add(P, mul(Vector2Rotate(f, ang), 2.7f)));
-        const float view = -10.0f * static_cast<float>(blockers(cp, P, live, best, false)) +
-                           std::min(segmentDistance(R, cp, P), 2.0f) - 0.4f * std::fabs(ang);
-        if (view > bestView) {
-          bestView = view;
-          orbit0_ = ang;
-        }
-      }
-    } else if (want == CineShot::ProtestWalkAway) {
-      // ahead of the referee as he walks off (his way, or away from them),
-      // turned as little as needed for nobody to stand in front of him
-      const Vector2 vel{rb.vel.x, rb.vel.y};
-      const Vector2 way = Vector2Length(vel) > 0.4f ? unit(vel, u) : unit(sub(R, G), Vector2{-u.x, -u.y});
-      int fewest = 1 << 20;
-      from_ = way;
-      for (float ang : {0.0f, 0.35f, -0.35f, 0.7f, -0.7f, 1.05f, -1.05f}) {
-        const Vector2 d = Vector2Rotate(way, ang);
-        const Vector2 cp = insideBoards(add(add(R, mul(d, 7.0f)), mul(sideOf(d), 1.6f)));
-        const int b = blockers(cp, R, live, -1, true);
-        if (b < fewest) {
-          fewest = b;
-          from_ = d;
-        }
-      }
     }
   }
   defaultsFor(SceneKind::PenaltyProtest);
   view_.vignette = c.heated ? 0.3f : 0.12f;
   const Vector3 shake = handheld(sceneT_ * 1.5f, 0.05f);
 
+  // (who the pictures are of: the others stand in the way)
+  uint32_t group = sceneBit(render::kScenePlayers);
+  for (int k = 0; k < c.crowdCount; ++k) group |= sceneBit(c.crowd[k]);
+
   if (shot_ == CineShot::ProtestAward) {
     // from the side: the referee's arm out to the spot, them coming at him
-    const Vector2 along = unit(sub(L, R), u);
-    const Vector3 cp = v3(insideBoards(roomySide(add(R, mul(along, 2.0f)), along, 6.5f)), 1.6f);
+    constexpr std::array<Vector2, 8> kPlaces{{{2.0f, 6.5f}, {2.0f, -6.5f}, {4.5f, 5.4f}, {4.5f, -5.4f}, {-0.5f, 6.6f}, {-0.5f, -6.6f}, {6.0f, 3.6f}, {6.0f, -3.6f}}};
+    if (cut_) {
+      axis_ = unit(sub(L, R), u);
+      const float far = match::dist(L, R);
+      place_ = clearest(static_cast<int>(kPlaces.size()), [&](int k, float ahead) {
+        return Sight{placed(R, axis_, kPlaces[static_cast<size_t>(k)]), {R, add(R, mul(axis_, std::max(std::min(far, 1.4f), far - 6.0f * ahead)))}, 2};
+      }, live, sceneBit(render::kScenePlayers) | sceneBit(lead), kProtestGroupAt);
+    }
+    const Vector3 cp = v3(insideBoards(placed(R, axis_, kPlaces[static_cast<size_t>(place_)])), 1.6f);
     const Vector3 pts[2] = {v3(R, 1.6f), v3(L, 1.6f)};
     const Framing fr = frameAll(cp, pts, 2, aspect_, 0.3f, 24.0f, 44.0f, clearHeight());
     aim(Vector3Add(cp, Vector3Scale(shake, 0.6f)), fr.target, fr.fov, 4.0f);
@@ -2346,27 +2431,48 @@ void CinematicDirector::updateProtest(Match& m, const render::SceneFrame& live) 
   } else if (shot_ == CineShot::ProtestGroup) {
     // over the referee's shoulder, a little to the side: their faces and
     // arms, him in the foreground
-    const Vector2 sd = sideOf(u);
-    const Vector2 back = sub(R, mul(u, 3.0f));
-    const Vector2 a = insideBoards(add(back, mul(sd, 2.2f))), b = insideBoards(sub(back, mul(sd, 2.2f)));
-    const Vector3 cp = v3(match::dist(a, R) + 0.3f >= match::dist(b, R) ? a : b, 1.8f);
+    constexpr std::array<Vector2, 6> kPlaces{{{-3.0f, 2.2f}, {-3.0f, -2.2f}, {-2.3f, 3.0f}, {-2.3f, -3.0f}, {-3.6f, 1.5f}, {-3.6f, -1.5f}}};
+    if (cut_) {
+      axis_ = u;
+      place_ = clearest(static_cast<int>(kPlaces.size()), [&](int k, float) { return Sight{placed(R, u, kPlaces[static_cast<size_t>(k)]), {R, G}, 2}; }, live, group, 1.8f);
+    }
+    const Vector3 cp = v3(insideBoards(placed(R, axis_, kPlaces[static_cast<size_t>(place_)])), 1.8f);
     const Framing fr = frameAll(cp, heads, nh, aspect_, 0.22f, 26.0f, 52.0f, clearHeight());
     aim(Vector3Add(cp, shake), fr.target, fr.fov, 3.0f);
     focusOn(v3(L, 1.5f), 2.5f, 0.6f);
   } else if (shot_ == CineShot::ProtestReaction) {
-    // close, in front of him, off the line to the referee (who would be in the way)
+    // close, in front of him, off the line to the referee (who would be in
+    // the way); the side chosen at the cut: the camera does not swing round him
+    // (a turn from the way he faces, and how far away)
+    constexpr std::array<Vector2, 12> kPlaces{{{0.8f, 2.7f}, {-0.8f, 2.7f}, {0.5f, 2.7f}, {-0.5f, 2.7f}, {1.15f, 2.7f}, {-1.15f, 2.7f},
+                                               {0.8f, 1.9f}, {-0.8f, 1.9f}, {0.45f, 1.9f}, {-0.45f, 1.9f}, {1.2f, 1.9f}, {-1.2f, 1.9f}}};
     const int who = other_ >= 0 && other_ < render::kScenePlayers ? other_ : lead;
     const Body& pb = live.players[static_cast<size_t>(who)];
-    const Vector2 P = pb.pos, f = facingDir(pb);
-    const Vector2 cp = insideBoards(add(P, mul(Vector2Rotate(f, orbit0_), 2.7f)));  // (the side chosen at the cut)
+    const Vector2 P = pb.pos;
+    auto from = [&](int k) {
+      const Vector2 at = kPlaces[static_cast<size_t>(k)];
+      return add(P, mul(Vector2Rotate(axis_, at.x), at.y));
+    };
+    if (cut_) {
+      axis_ = facingDir(pb);
+      place_ = clearest(static_cast<int>(kPlaces.size()), [&](int k, float) { return Sight{from(k), {P}, 1}; }, live, sceneBit(who), 1.4f);
+    }
+    const Vector2 cp = insideBoards(from(place_));
     const float d = match::dist(cp, P);
     aim(Vector3Add(v3(cp, 1.55f), Vector3Scale(shake, 0.6f)), v3(P, 1.45f), fovForHeight(0.8f / clearHeight(), d, 14.0f, 38.0f), 5.0f);
     focusOn(v3(P, 1.5f), 0.8f, 1.0f);
   } else {
     // ahead of the referee as he walks away from them, the decision stands;
-    // them behind him
-    const Vector2 dir = from_;
-    const Vector3 cp = v3(insideBoards(add(add(R, mul(dir, 7.0f)), mul(sideOf(dir), 1.6f))), 1.6f);
+    // them behind him; turned as little as needed for nobody to hide him
+    constexpr std::array<Vector2, 8> kPlaces{{{7.0f, 1.6f}, {7.0f, -1.6f}, {6.0f, 3.8f}, {6.0f, -3.8f}, {4.6f, 5.4f}, {4.6f, -5.4f}, {2.6f, 6.5f}, {2.6f, -6.5f}}};
+    if (cut_) {
+      axis_ = match::len(rb.vel) > 0.4f ? unit(rb.vel, u) : unit(sub(R, G), Vector2{-u.x, -u.y});
+      place_ = clearest(static_cast<int>(kPlaces.size()), [&](int k, float ahead) {
+        const Vector2 at = add(R, mul(axis_, 1.4f * ahead));
+        return Sight{placed(at, axis_, kPlaces[static_cast<size_t>(k)]), {at}, 1};
+      }, live, sceneBit(render::kScenePlayers), 1.6f);
+    }
+    const Vector3 cp = v3(insideBoards(placed(R, axis_, kPlaces[static_cast<size_t>(place_)])), 1.6f);
     const Vector3 pts[2] = {v3(R, 1.6f), v3(L, 1.6f)};
     const Framing fr = frameAll(cp, pts, 2, aspect_, 0.3f, 22.0f, 42.0f, clearHeight());
     aim(Vector3Add(cp, shake), fr.target, fr.fov, 3.0f);
