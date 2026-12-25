@@ -156,6 +156,16 @@ Vector2 Match::clashSpot() const {
   return Vector2{0.5f * (a.x + b.x), 0.5f * (a.y + b.y)};
 }
 
+Vector2 Match::clashPlace(int who, Vector2 middle) const {
+  const Clash& k = ceremony_.clash;
+  for (int q = 0; q < 2; ++q) {
+    const float s = q == 0 ? -1.0f : 1.0f;  // (the offender's end of the line between them, the rival's)
+    if (who >= 0 && who == k.holds[q]) return along(along(middle, k.side, 1.55f), k.way, 1.05f * s);
+    if (who >= 0 && who == k.others[q]) return along(along(middle, k.side, 2.5f), k.way, 2.5f * s);
+  }
+  return along(middle, k.side, -kRefWaits);
+}
+
 bool Match::watchesClash(int i) const {
   const Ceremony& c = ceremony_;
   if (i < 0 || c.kind != CeremonyKind::Card || c.clash.rival < 0 || c.clash.stage == ClashStage::None) return false;
@@ -256,7 +266,10 @@ void Match::castClash() {
   };
   k.rival = nearest(theirs, 24.0f, 8.0f);
   if (k.rival < 0) {
-    k.stage = ClashStage::Over;  // nobody near: the referee goes up to him
+    // nobody near to come: the card straight away, as for any other
+    const int who = c.actor, kind = c.cardKind;
+    ceremony_ = Ceremony{};
+    giveCard(who, kind);
     return;
   }
   k.holds[0] = nearest(mine, 34.0f, 0.0f);
@@ -458,11 +471,11 @@ void Match::clashCommands() {
         const Body& his = players[q == 0 ? c.actor : k.rival].body;
         commands[k.holds[q]] = moving(h, withHim(h, along(man, u, atArmsLength(h.body, his)), 3.0f, his), man);
       } else if (c.time > kFollows) {
-        place(k.holds[q], along(along(mid, k.side, 1.55f), k.way, 1.05f * s), 0.75f * h.maxSpeed(), mid);
+        place(k.holds[q], clashPlace(k.holds[q], mid), 0.75f * h.maxSpeed(), mid);
       }
     }
     if (k.others[q] >= 0 && players[k.others[q]].active && c.time > 2.0f * kFollows)
-      place(k.others[q], along(along(mid, k.side, 2.5f), k.way, 2.5f * s), MatchPlayer::kJog * players[k.others[q]].maxSpeed(), mid);
+      place(k.others[q], clashPlace(k.others[q], mid), MatchPlayer::kJog * players[k.others[q]].maxSpeed(), mid);
   }
 }
 
@@ -490,7 +503,7 @@ bool Match::updateClash() {
   } else {
     const Vector2 u = perp(k.way);
     k.side = dot(u, k.side) < 0.0f ? Vector2{-u.x, -u.y} : u;
-    c.refSpot = along(mid, k.side, -kRefWaits);
+    c.refSpot = clashPlace(-1, mid);
   }
   c.refLook = k.stage == ClashStage::Parted ? along(k.spot, k.side, 3.0f) : mid;
   auto whistle = [&] { emit(EventType::Whistle, -1, -1, 0.0f, -1, static_cast<int>(RestartKind::FreeKick)); };

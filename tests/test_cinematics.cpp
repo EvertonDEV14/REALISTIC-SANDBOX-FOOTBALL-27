@@ -237,10 +237,11 @@ bool onScreen(const Rig& r, Vector3 at) {
 // teammates stand between them and the goal (he is not the last man).
 // Severity 0.5: no card. Team 0's free kick (a penalty inside the box).
 // `down` false: he goes down only if the contact is too much for him.
+// `clash` 1: a red one with the confrontation before the card.
 struct FoulGiven {
   int offender = -1, victim = -1;
 };
-FoulGiven foulAt(Match& m, float out, float side, float severity = 0.5f, bool down = true) {
+FoulGiven foulAt(Match& m, float out, float side, float severity = 0.5f, bool down = true, int clash = -1) {
   const float end = static_cast<float>(m.attackDir(0));
   const Vector2 at{end * (kHalfLength - out), side};
   auto nearest = [&](int team, int skip) {
@@ -274,7 +275,7 @@ FoulGiven foulAt(Match& m, float out, float side, float severity = 0.5f, bool do
     p.body.vel = Vector2{0.0f, 0.0f};
     ++placed;
   }
-  MatchAccess::foul(m, f.offender, f.victim, severity, down);
+  MatchAccess::foul(m, f.offender, f.victim, severity, down, clash);
   return f;
 }
 
@@ -1470,11 +1471,10 @@ TEST_CASE("cinemáticas: cartão e protesto — ninguém na frente de quem a câ
     deliver(r);
     tick(r);
     REQUIRE(r.cine.scene() == SceneKind::Card);
-    const int mate = r.m().ceremony().confrontation ? r.m().ceremony().other : -1;
     watch(r, SceneKind::Card, [&](CineShot shot, Spoilt& s) {
       if (shot == CineShot::CardTwoShot) lookAt(r, {f.offender, 22}, {}, s);
       else if (shot == CineShot::CardShown) lookAt(r, {22}, {f.offender}, s);
-      else lookAt(r, {f.offender}, {mate}, s);
+      else lookAt(r, {f.offender}, {}, s);
     });
   }
   for (int seed = 1; seed <= 24; ++seed) {
@@ -2657,4 +2657,239 @@ TEST_CASE("cenas estendidas (E3 6.5): falta perigosa — depois da barreira, a b
   CHECK(r.handbacks.back() == Handback::Cut);
   for (int k = 0; k < 60 * 25 && m.phase() == Phase::Restart; ++k) tick(r);
   CHECK(m.phase() != Phase::Restart);
+}
+
+namespace {
+
+// Where the ball is, the player nearest to it is brought down by the nearest
+// opponent. The rest: a red card's foul, and somebody comes for him (item
+// 2.2; match/Clash.hpp).
+FoulGiven clashAt(Match& m, int seed, float severity = 1.4f, int clash = 1) {
+  auto nearest = [&](int team) {
+    int best = -1;
+    float bd = 1e9f;
+    for (int k = 0; k < kPlayersPerTeam; ++k) {
+      const int i = m.first(team) + k;
+      const MatchPlayer& p = m.players[static_cast<size_t>(i)];
+      if (!p.active || p.keeper) continue;
+      if (const float d = dist(p.body.pos, m.ballGround()); d < bd) bd = d, best = i;
+    }
+    return best;
+  };
+  FoulGiven f;
+  f.victim = nearest(seed % 2);
+  f.offender = nearest(1 - seed % 2);
+  const Vector2 v = m.players[static_cast<size_t>(f.victim)].body.pos;
+  const float a = static_cast<float>(seed);
+  m.players[static_cast<size_t>(f.offender)].body.pos = Vector2{v.x + 0.9f * std::cos(a), v.y + 0.9f * std::sin(a)};
+  MatchAccess::foul(m, f.offender, f.victim, severity, true, clash);
+  return f;
+}
+
+void playOn(Rig& r, int seed) {
+  runToPlay(r);
+  run(r, 2.0f + 0.7f * static_cast<float>(seed % 17));
+  for (int k = 0; k < 60 * 60 && r.m().phase() != Phase::Play; ++k) tick(r);
+}
+
+bool clashShot(CineShot s) {
+  return s == CineShot::ClashArrives || s == CineShot::ClashPair || s == CineShot::ClashGrip || s == CineShot::ClashParted;
+}
+
+}  // namespace
+
+// The confrontation is on the screen from the rival's arrival to the card
+// (which comes at its end), then the foul again.
+TEST_CASE("cinemáticas: o confronto antes do vermelho — a chegada, frente a frente, agarrados, o árbitro no meio, o cartão, o replay") {
+  std::map<CineShot, Spoilt> all;
+  std::map<CineShot, Framed> framed;
+  int seen = 0, one = 0;  // confrontations; frames with one of the two behind the other
+  float shortest = 99.0f, longest = 0.0f;
+  for (int seed = 1; seed <= 24; ++seed) {
+    Rig r(static_cast<uint64_t>(seed), prefsOf(CinematicLevel::Full, ReplayLevel::GoalsAndFouls), 10.0f);
+    playOn(r, seed);
+    Match& m = r.m();
+    REQUIRE(m.phase() == Phase::Play);
+    const size_t cards = m.stats.cards.size();  // (some may have been booked already)
+    const FoulGiven f = clashAt(m, seed);
+    deliver(r);
+    if (m.ceremony().clash.rival < 0) {
+      // nobody near enough: the card straight away, its scene too
+      CHECK_EQ(m.stats.cards.size(), cards + 1);
+      tick(r);
+      CHECK(r.cine.scene() == SceneKind::Card);
+      CHECK(r.cine.view().shot == CineShot::CardTwoShot || r.cine.view().shot == CineShot::CardShown);
+      continue;
+    }
+    ++seen;
+    const int rival = m.ceremony().clash.rival;
+    CHECK_EQ(m.stats.cards.size(), cards);
+    // the match camera keeps the foul for a moment
+    float before = 0.0f;
+    for (int k = 0; k < 60 && !r.cine.active(); ++k, before += 1.0f / 60.0f) tick(r);
+    CHECK(before > 0.3f && before < 0.8f);
+    REQUIRE(r.cine.scene() == SceneKind::Card);
+    ShotLog log;
+    bool shown = false;
+    CineShot last = CineShot::None;
+    for (int k = 0; k < 60 * 40 && r.cine.scene() == SceneKind::Card; ++k) {
+      const CineShot shot = r.cine.view().shot;
+      const Ceremony& c = m.ceremony();
+      log.add(shot);
+      shown = shown || m.stats.cards.size() > cards;
+      CHECK(!clashShot(shot) || !shown);  // (the card cuts to its own shot)
+      if (clashShot(shot)) {
+        Spoilt& s = all[shot];
+        if (shot != last) ++s.shots, s.now = 0;
+        const bool to = c.clash.stage == ClashStage::Over;  // (the referee turned to him)
+        if (shot == CineShot::ClashParted && to) lookAt(r, {f.offender, 22}, {rival, c.clash.holds[0], c.clash.holds[1]}, s);
+        else if (shot == CineShot::ClashParted) lookAt(r, {f.offender, rival, 22}, {c.clash.holds[0], c.clash.holds[1]}, s);
+        else if (shot == CineShot::ClashArrives) lookAt(r, {f.offender}, {rival}, s);
+        else lookAt(r, {f.offender, rival}, {}, s);
+        // both of them (the rival once he is there) between the bars, from the waist up
+        Framed& fr = framed[shot];
+        bool whole = true;
+        for (const int who : {f.offender, rival}) {
+          if (who == rival && (shot == CineShot::ClashArrives || (shot == CineShot::ClashParted && to))) continue;
+          const Body& b = r.frame.players[static_cast<size_t>(who)];
+          whole = whole && betweenBars(r, Vector3{b.pos.x, b.height, b.pos.y}) && betweenBars(r, Vector3{b.pos.x, 1.0f, b.pos.y});
+        }
+        ++fr.frames;
+        fr.whole += whole;
+        if (shot == CineShot::ClashPair || shot == CineShot::ClashGrip) {
+          // neither hides the other
+          const Vector3& cam = r.cam.camera().position;
+          const Vector2 a = r.frame.players[static_cast<size_t>(f.offender)].pos, b = r.frame.players[static_cast<size_t>(rival)].pos;
+          const float off = std::fabs(wrapAngle(angleOf(Vector2{a.x - cam.x, a.y - cam.z}) - angleOf(Vector2{b.x - cam.x, b.y - cam.z})));
+          one += off * dist(a, Vector2{cam.x, cam.z}) < 0.32f;
+        }
+      }
+      last = shot;
+      tick(r);
+    }
+    CHECK(log.inOrder({CineShot::ClashArrives, CineShot::ClashPair, CineShot::ClashParted, CineShot::CardShown, CineShot::CardReaction, CineShot::CardSentOff}));
+    CHECK(!log.has(CineShot::CardTwoShot));
+    for (size_t k = 0; k < log.shots.size(); ++k)
+      if (clashShot(log.shots[k])) {
+        shortest = std::min(shortest, static_cast<float>(log.frames[k]) / 60.0f);
+        longest = std::max(longest, static_cast<float>(log.frames[k]) / 60.0f);
+      }
+    CHECK_EQ(m.stats.cards.size(), cards + 1);
+    // then the foul again: why he was sent off
+    CHECK(r.cine.scene() == SceneKind::FoulReplay);
+  }
+  auto share = [](int n, int of) { return of > 0 ? 100.0f * static_cast<float>(n) / static_cast<float>(of) : 0.0f; };
+  std::printf("  %d confrontos; tomadas de %.1f a %.1f s; um atrás do outro em %d quadros\n", seen, shortest, longest, one);
+  for (const auto& [shot, s] : all)
+    std::printf("  %-28s %3d tomadas: alguém na frente em %4.1f%% dos quadros, na lente em %4.1f%%; inteiros entre as barras em %5.1f%%\n", matchday::cineShotLabel(shot),
+                s.shots, share(s.hidden, s.frames), share(s.lens, s.frames), share(framed[shot].whole, framed[shot].frames));
+  CHECK(seen >= 20);
+  CHECK(shortest > 1.05f);
+  CHECK_EQ(one, 0);
+  for (const auto& [shot, s] : all) {
+    // (the others run over to them, the referee too, some across the picture:
+    // 6% of the frames over 640 of them)
+    CHECK(share(s.hidden, s.frames) < (shot == CineShot::ClashArrives || shot == CineShot::ClashPair ? 16.0f : 3.0f));
+    CHECK(share(s.lens, s.frames) < 4.0f);
+    CHECK(share(framed[shot].whole, framed[shot].frames) > 97.0f);
+  }
+}
+
+TEST_CASE("cinemáticas: pular o confronto — só depois de 2,5 s; o cartão dado uma vez, e o replay da falta logo em seguida") {
+  for (int seed = 1; seed <= 8; ++seed) {
+    Rig r(static_cast<uint64_t>(seed), prefsOf(CinematicLevel::Full, ReplayLevel::GoalsAndFouls), 10.0f);
+    playOn(r, seed);
+    Match& m = r.m();
+    const FoulGiven f = clashAt(m, seed);
+    deliver(r);
+    if (m.ceremony().clash.rival < 0) continue;
+    for (int k = 0; k < 60 && !r.cine.active(); ++k) tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::Card);
+    run(r, 2.2f);
+    CHECK(!r.cine.view().skippable);
+    CHECK(!skipScene(r));
+    run(r, 0.4f + 0.9f * static_cast<float>(seed - 1));
+    REQUIRE(r.cine.scene() == SceneKind::Card);
+    CHECK(skipScene(r));
+    // no picture of the match in between: the transition to the replay straight away
+    CHECK(r.cine.scene() == SceneKind::FoulReplay);
+    CHECK(m.ceremony().kind != CeremonyKind::Card);
+    CHECK(!m.players[static_cast<size_t>(f.offender)].active);
+    tick(r);
+    CHECK(r.cine.scene() == SceneKind::FoulReplay);
+    CHECK_EQ(m.stats.cards.size(), static_cast<size_t>(1));
+    for (int k = 0; k < 60 * 60 && m.phase() != Phase::Play; ++k) tick(r);
+    CHECK(m.phase() == Phase::Play);
+    CHECK_EQ(m.stats.cards.size(), static_cast<size_t>(1));
+  }
+  // the scenes switched off: the match camera stays, the card is given all the same
+  Rig r(5, prefsOf(CinematicLevel::Off, ReplayLevel::Off), 10.0f);
+  playOn(r, 5);
+  clashAt(r.m(), 5);
+  deliver(r);
+  for (int k = 0; k < 60 * 60 && r.m().phase() != Phase::Play; ++k) {
+    tick(r);
+    CHECK(!r.cine.active());
+  }
+  CHECK_EQ(r.m().stats.cards.size(), static_cast<size_t>(1));
+  CHECK(r.m().phase() == Phase::Play);
+}
+
+TEST_CASE("cinemáticas: cartões — nenhuma tomada relâmpago, perto da linha ou com o árbitro já ao lado") {
+  int scenes = 0, byLine = 0;
+  float shortest = 99.0f;
+  for (int seed = 1; seed <= 60; ++seed) {
+    Rig r(static_cast<uint64_t>(seed), prefsOf(CinematicLevel::Full, ReplayLevel::Off), 10.0f);
+    playOn(r, seed);
+    Match& m = r.m();
+    REQUIRE(m.phase() == Phase::Play);
+    // half of them by a touchline or a goal line: the way off is short
+    const bool line = seed % 2 == 0;
+    if (line) {
+      const float side = seed % 4 == 0 ? 1.0f : -1.0f;
+      const Vector2 at = seed % 3 == 0 ? Vector2{side * (kHalfLength - 1.5f), 14.0f} : Vector2{6.0f, side * (kHalfWidth - 1.5f)};
+      for (int i = 0; i < 2 * kPlayersPerTeam; ++i) {
+        // (the two of them there, whoever was there somewhere else)
+        Body& b = m.players[static_cast<size_t>(i)].body;
+        if (dist(b.pos, at) < 3.0f) b.pos = Vector2{0.0f, 3.0f * static_cast<float>(i - 11)};
+      }
+      const int v = midfielder(m, seed % 2), o = midfielder(m, 1 - seed % 2);
+      m.players[static_cast<size_t>(v)].body.pos = at;
+      m.players[static_cast<size_t>(o)].body.pos = Vector2{at.x - 0.9f, at.y};
+      MatchAccess::foul(m, o, v, seed % 3 == 1 ? 0.9f : 1.4f, true, seed % 3 == 0 ? 1 : -1);
+      ++byLine;
+    } else {
+      clashAt(m, seed, seed % 3 == 1 ? 0.9f : 1.4f, seed % 3 == 0 ? 1 : -1);
+    }
+    deliver(r);
+    for (int k = 0; k < 60 && !r.cine.active(); ++k) tick(r);
+    REQUIRE(r.cine.scene() == SceneKind::Card);
+    ++scenes;
+    // (a cut: another shot, or the same one from somewhere else)
+    CineShot shot = CineShot::None;
+    Vector3 was{0.0f, 0.0f, 0.0f};
+    int frames = 0;
+    auto over = [&] {
+      if (shot == CineShot::None) return;
+      const float secs = static_cast<float>(frames) / 60.0f;
+      if (secs < 1.0f) std::printf("    semente %d: %s so por %.2f s\n", seed, matchday::cineShotLabel(shot), secs);
+      CHECK(secs > 1.0f);
+      shortest = std::min(shortest, secs);
+    };
+    for (int k = 0; k < 60 * 40 && r.cine.scene() == SceneKind::Card; ++k) {
+      const Vector3 cam = r.cam.camera().position;
+      const float jump = std::hypot(cam.x - was.x, cam.y - was.y, cam.z - was.z);
+      if (r.cine.view().shot != shot || jump > 1.0f) {
+        over();
+        shot = r.cine.view().shot;
+        frames = 0;
+      }
+      was = cam;
+      ++frames;
+      tick(r);
+    }
+    over();
+    CHECK(r.cine.scene() != SceneKind::Card);
+  }
+  std::printf("  %d cenas (%d junto a uma linha); a tomada mais curta: %.2f s\n", scenes, byLine, shortest);
 }

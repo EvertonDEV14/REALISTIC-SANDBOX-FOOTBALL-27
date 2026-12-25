@@ -376,6 +376,9 @@ class Match {
   // way (the card not shown yet); `i` is in it, or being walked away from it.
   bool clashOn() const;
   Vector2 clashSpot() const;  // (the middle of the two)
+  // ... and where one of those who come over (their teammates; the referee:
+  // anybody else) waits by them, `middle` the middle of the two
+  Vector2 clashPlace(int who, Vector2 middle) const;
   // `i` stands and watches it: the one who was fouled, up again, and whoever
   // takes the free kick, until they are all gone from round the ball.
   bool watchesClash(int i) const;

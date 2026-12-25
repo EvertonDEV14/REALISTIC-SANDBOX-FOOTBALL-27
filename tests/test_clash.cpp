@@ -387,3 +387,34 @@ TEST_CASE("confronto: o tempo não acaba no meio dele — primeiro o cartão, de
     CHECK(!stillAtIt(m));
   }
 }
+
+TEST_CASE("confronto: nenhum companheiro da vítima por perto — o vermelho na hora, sem esperar por ninguém") {
+  for (const uint64_t seed : {1u, 2u, 3u, 4u}) {
+    Match m = inPlay(seed);
+    const size_t cards = m.stats.cards.size();
+    // the fouled one alone on his side of the pitch
+    const int team = static_cast<int>(seed % 2), victim = nearest(m, team, m.ballGround());
+    const Vector2 at = m.players[static_cast<size_t>(victim)].body.pos;
+    for (int k = 0; k < kPlayersPerTeam; ++k) {
+      const int i = m.first(team) + k;
+      if (i != victim) m.players[static_cast<size_t>(i)].body.pos = Vector2{at.x > 0.0f ? at.x - 40.0f : at.x + 40.0f, -25.0f + 5.0f * static_cast<float>(k)};
+    }
+    const Foul f = bringDown(m, seed, 1.35f, 1);
+    CHECK_EQ(f.victim, victim);
+    CHECK_EQ(m.stats.cards.size(), cards + 1);
+    CHECK_EQ(m.stats.cards.back().player, f.offender);
+    CHECK_EQ(m.stats.cards.back().kind, 2);
+    CHECK(showsCard(m));
+    CHECK(!m.clashOn());
+    CHECK(m.ceremony().clash.rival < 0);
+    // the referee walks up to him and shows it: an ordinary red
+    float shown = -1.0f;
+    for (float t = 0.0f; t < 12.0f && shown < 0.0f; t += kDt) {
+      m.step();
+      if (m.ceremony().kind == CeremonyKind::Card && m.ceremony().cardAt >= 0.0f) shown = t;
+    }
+    CHECK(shown >= 0.0f && shown < 7.0f);
+    CHECK(playsOn(m));
+    CHECK_EQ(m.stats.cards.size(), cards + 1);
+  }
+}

@@ -134,6 +134,11 @@ enum class CineShot : uint8_t {
   GoalConceded,     // a goal: the other side beaten, the keeper and the defenders
   PrepBox,          // a corner: the box waiting for it, from behind the goal
   PrepGoalView,     // a free kick at goal: the wall and the taker, from behind the goal
+  // the confrontation before a straight red, now and then (match/Clash.hpp)
+  ClashArrives,     // the rival running at the one who brought his teammate down
+  ClashPair,        // nose to nose, the shoves
+  ClashGrip,        // holding each other by the shirt: closer, held by hand
+  ClashParted,      // the referee between the two, their teammates holding them back
 };
 const char* cineShotLabel(CineShot s);  // "Câmera atrás do gol"...
 const char* cineShotKey(CineShot s);    // "replay-behind"... (the screenshot tour's names)
@@ -273,6 +278,8 @@ class CinematicDirector {
   void pollNewScenes(match::Match& m);
   void onGoal(const match::Match& m, const match::GoalRecord& g);
   void onCard(const match::Match& m, const match::CardRecord& c);
+  void hearCards(const match::Match& m);  // the cards given since the last look
+  void onClash(const match::Match& m);    // a confrontation under way, its card still to come
   float eventTime(match::EventType type, int player, float fallback) const;
   void capture(const match::Match& m, bool force);
   bool startGoalReplay(const match::Match& m);
