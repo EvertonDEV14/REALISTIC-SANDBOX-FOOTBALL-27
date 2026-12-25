@@ -37,6 +37,16 @@ float bend(Vector2 pos, Vector2 want, std::span<const Walker> others, float now)
 // The next bend of the run, from `now` towards `target`, within a step.
 float ease(float now, float target, float dt);
 
+// The velocity `want` of somebody the match moves by itself, bent round
+// everybody else on the pitch: an official (`self` < 0), a player walking off,
+// the people of a scene (`to`: whoever he is going to, not in his way).
+// `bend` is his, eased on by this step.
+Vector2 round(const Match& m, int self, Vector2 pos, Vector2 want, float& bend, int to, float dt);
+
+// Where somebody on his way from `p` to `at` heads for to keep `room` from
+// `c`: straight there, or past it by the side his place is on.
+Vector2 past(Vector2 p, Vector2 at, Vector2 c, float room);
+
 // Bends the commands of the players the computer moves (before the restart
 // zones, which have the last word: zones::steer).
 void steer(Match& m);

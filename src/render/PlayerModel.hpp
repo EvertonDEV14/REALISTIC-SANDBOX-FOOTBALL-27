@@ -53,6 +53,12 @@ struct Lengths {
   figure::Rest headTop{{0.070f, 1.734f, 0.025f}, {0.94f, 0.34f, -0.03f}}, headBack{{0.033f, 1.709f, -0.061f}, {0.40f, 0.14f, -0.91f}};
   // ... and on his back, where whoever hugs him has a hand
   figure::Rest backHigh{{0.05f, 1.36f, -0.125f}, {0.0f, 0.0f, -1.0f}}, backLow{{0.06f, 1.17f, -0.110f}, {0.0f, 0.0f, -1.0f}};
+  // ... and on his chest, where whoever squares up to him has one (figure::Front)
+  std::array<figure::Rest, figure::kFronts> front{{{{0.030f, 1.355f, 0.140f}, {0.0f, 0.0f, 1.0f}},
+                                                   {{0.088f, 1.335f, 0.130f}, {0.1f, 0.0f, 1.0f}},
+                                                   {{0.100f, 1.215f, 0.120f}, {0.1f, 0.0f, 1.0f}},
+                                                   {{0.105f, 1.060f, 0.120f}, {0.1f, 0.0f, 1.0f}},
+                                                   {{0.075f, 1.405f, 0.110f}, {0.1f, 0.2f, 1.0f}}}};
 };
 
 // The body of one person on the GPU, a mesh for each level of detail (see
@@ -170,11 +176,20 @@ struct AnimState {
   // new action starts from the feet of the gait, nor when the one that ended
   // had handed them back to it)
   bool fadeFeet = true;
-  // Cross-fade between actions: the last output pose is frozen when the
-  // action changes and faded out over a few frames.
+  // Cross-fade between actions: the last output pose is kept when the action
+  // changes and faded out over a few frames. What it had of the gait goes on
+  // meanwhile (somebody whistling at a run would have his feet held back
+  // where they were otherwise), what it had of the action stays: the share
+  // of that in the trunk and the arms and in the pelvis and the legs (which
+  // a whistle or a gesture leaves to the gait).
   float fade = 0.0f;
   std::array<float, 72> from{};
   std::array<float, 72> last{};
+  std::array<float, 72> fromGait{}, lastGait{};  // the gait alone at those moments
+  struct Own {
+    float arms = 0.0f, legs = 0.0f;
+  };
+  Own own, fromOwn;
   float lastWeight = 0.0f;  // of the action in it (0: walking, running or standing alone)
   // the last pose had its legs by their angles on the ground (lying,
   // sliding, diving, getting up), and so does the one faded from
@@ -191,6 +206,11 @@ struct AnimState {
   // ... and of its wrist, when a gesture places the hand by a part of it
   std::array<bool, 2> ikHand{};
   std::array<Quaternion, 2> ikWrist{};
+  struct WristOff {
+    Vector3 at{};  // ... from the place of that part, in the chest's frame
+    bool known = false;
+  };
+  std::array<WristOff, 2> wristOff{};
   float bend = 0.0f;  // how far he is bent down to a low ball (0..1): he straightens up gradually
   float bendWalks = 0.0f;  // ... and how much of it from the hips, on the move (0..1)
   // Ball caught in a dive: where it was in the hands (figure space), the
@@ -274,6 +294,15 @@ struct AnimState {
   Vector3 gazeAt{};
   float gazeWeight = 0.0f;
   float gazeOn = 0.0f, gazeTurn = 0.0f, gazeUp = 0.0f;
+  // From one gesture of the hands to the next one an arm goes over from where
+  // the last had it: the arm then, and how much of it is left.
+  struct ArmWas {
+    Quaternion rot{0.0f, 0.0f, 0.0f, 1.0f}, wrist{0.0f, 0.0f, 0.0f, 1.0f};
+    float elbow = 0.0f, weight = 0.0f, left = 0.0f;
+    bool placed = false;
+  };
+  std::array<ArmWas, 2> armWas{};
+  bool armGesture = false;  // the hands were a gesture's in the last pose
   // The hands (0 left, 1 right) and the face, easing from one thing to the next.
   std::array<HandShape, 2> hands{};
   figure::Expression face{};

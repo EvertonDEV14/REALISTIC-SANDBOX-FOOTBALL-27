@@ -151,8 +151,8 @@ void Match::callFoul(int offender, int victim, float severity, bool down, Vector
     }
   }
   int card = 0;
-  if (severity > 1.18f) card = 2;
-  else if (severity > 0.74f) card = 1;
+  if (severity > kRedFoul) card = 2;
+  else if (severity > kYellowFoul) card = 1;
   if (dogso) card = std::max(card, penalty ? 1 : 2);
 
   // Advantage: the fouled team keeps the ball in a promising position.
@@ -172,7 +172,11 @@ void Match::callFoul(int offender, int victim, float severity, bool down, Vector
     officials[0].body.actDir = Vector2{static_cast<float>(attackDir(vicTeam)), 0.0f};
     return;
   }
-  if (card) giveCard(offender, card);
+  // (a straight red for the foul itself: now and then they square up to each
+  // other first, and the card comes at the end of it: MatchClash.cpp)
+  const bool clash = card == 2 && !dogso && clashComes(offender, victim, severity);
+  if (clash) startClash(offender, victim);
+  else if (card) giveCard(offender, card);
   if (penalty) {
     int end = attackDir(vicTeam);
     startRestart(RestartKind::Penalty, vicTeam, Vector2{static_cast<float>(end) * (kHalfLength - kPenaltySpot), 0.0f}, offender,
@@ -181,6 +185,7 @@ void Match::callFoul(int offender, int victim, float severity, bool down, Vector
     Vector2 spot = clampToRect(where, kHalfLength - 0.5f, kHalfWidth - 0.5f);
     startRestart(RestartKind::FreeKick, vicTeam, spot, offender, victim);
   }
+  if (clash) castClash();
 }
 
 void Match::giveCard(int player, int kind) {
@@ -409,11 +414,14 @@ void Match::chooseTaker() {
 void Match::updateRestart() {
   if (phase_ != Phase::Restart && phase_ != Phase::Kickoff) return;
   restart.timer += kDt;
+  if (ceremonyHolds()) restart.held = restart.timer;
   // Everybody must respect the distances before the ball can be played; a
   // player who cannot get clear does not hold the game up for ever.
+  const float since = restart.timer - restart.held;  // (or since a scene that kept it waiting was over)
+  const bool waited = since > kZoneWait;
   if (phase_ == Phase::Kickoff) {
     if (!restart.ready && restart.timer > 1.0f && !substitutionUnderway() && !ceremonyHolds() && !presentationHold() &&
-        (zones::allClear(*this, kZoneTolerance) || restart.timer > kZoneWait)) {
+        (zones::allClear(*this, kZoneTolerance) || waited)) {
       restart.ready = true;
       restart.readyTime = restart.timer;
     }
@@ -439,7 +447,7 @@ void Match::updateRestart() {
     // ready at the start of his run-up, once the others have cleared the area
     // (a penalty: the keeper on his line, and his moment there first)
     bool set = restart.stage == PrepStage::Set;
-    bool clearNow = zones::allClear(*this, kZoneTolerance) || restart.stageTime >= kZoneWait;
+    bool clearNow = zones::allClear(*this, kZoneTolerance) || (restart.stageTime >= kZoneWait && waited);
     if (set && restart.kind == RestartKind::Penalty && restart.stageTime < 6.0f) {
       int gk = keeperOf(other(restart.team));
       float lineX = static_cast<float>(attackDir(restart.team)) * (kHalfLength - 0.25f);
@@ -467,7 +475,7 @@ void Match::updateRestart() {
   if (restart.kind == RestartKind::ThrowIn) {
     // at his place behind the line, still and facing the pitch (held up on
     // his way: from wherever he reaches the ball)
-    const bool late = restart.timer > 5.5f;
+    const bool late = since > 5.5f;
     const float turned = std::fabs(wrapAngle(p.body.facing - hold::throwInFacing(restart.spot)));
     atBall = dist(p.body.pos, hold::throwInPlace(restart.spot, scale)) < (late ? 0.4f : 0.11f) &&
              len(p.body.vel) < (late ? 0.9f : 0.45f) && turned < (late ? 0.6f : 0.25f);
@@ -477,10 +485,10 @@ void Match::updateRestart() {
     int gk = keeperOf(other(restart.team));
     if (gk >= 0) {
       float lineX = static_cast<float>(attackDir(restart.team)) * (kHalfLength - 0.25f);
-      if (std::fabs(players[gk].body.pos.x - lineX) > 0.8f && restart.timer < 8.0f) atBall = false;
+      if (std::fabs(players[gk].body.pos.x - lineX) > 0.8f && since < 8.0f) atBall = false;
     }
   }
-  if (restart.timer > 9.0f && !atBall) {
+  if (since > 9.0f && !atBall) {
     // safety net: the taker is moved next to the ball (a penalty: to his mark)
     Vector2 dir = norm(Vector2{oppGoal(p.team).x - restart.spot.x, oppGoal(p.team).y - restart.spot.y});
     p.body.pos = restart.kind == RestartKind::Penalty   ? restart.mark
@@ -490,7 +498,7 @@ void Match::updateRestart() {
     p.body.vel = Vector2{0, 0};
     atBall = true;
   }
-  bool clear = zones::allClear(*this, kZoneTolerance) || restart.timer >= minTime + kZoneWait;
+  bool clear = zones::allClear(*this, kZoneTolerance) || (restart.timer >= minTime + kZoneWait && waited);
   if (atBall && restart.timer >= minTime && clear && !substitutionUnderway() && !ceremonyHolds() && !presentationHold()) {
     restart.ready = true;
     restart.readyTime = restart.timer;
@@ -704,6 +712,8 @@ void Match::updateHalfEnd() {
 bool Match::refereeWaits() const {
   // Law 7.4: the half is extended until the penalty kick is completed.
   if (phase_ == Phase::Restart && restart.kind == RestartKind::Penalty) return true;
+  // a confrontation is ended and its card shown first
+  if (ceremony_.kind == CeremonyKind::Card && ceremony_.clash.rival >= 0) return true;
   // the whistle for the stoppage comes first, the end a moment later
   if (phase_ == Phase::Restart && restart.timer < halfend::kWhistleGap) return true;
   if (extendedPenalty_) return penaltyKickOpen();

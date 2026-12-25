@@ -25,16 +25,21 @@ struct MatchAccess {
   // A foul by `offender` on `victim` where the victim is, with the ball loose
   // (no advantage): he goes down (`down` false: or not, by the contact), and
   // the referee's decision as in play (severity > 0.74 a yellow, > 1.18 a
-  // red; the free kick or the penalty).
-  static void foul(Match& m, int offender, int victim, float severity, bool down = true) {
+  // red; the free kick or the penalty). A straight red is shown without the
+  // confrontation that now and then comes before it (`clash` 1: with it, if
+  // somebody of the victim's team is near enough to come; 0: as the foul has
+  // it in play).
+  static void foul(Match& m, int offender, int victim, float severity, bool down = true, int clash = -1) {
     m.owner = -1;
     m.lastTeam = m.teamOf(offender);
+    m.clashWish_ = clash;
     m.callFoul(offender, victim, severity, down, m.players[static_cast<size_t>(victim)].body.pos);
+    m.clashWish_ = 0;
   }
   // The same foul made by a standing tackle: `offender` lunges at `victim`
   // (the tackle's motion, already resolved: the foul is its contact, it
   // wins no ball) and the referee gives it.
-  static void tackleFoul(Match& m, int offender, int victim, float severity) {
+  static void tackleFoul(Match& m, int offender, int victim, float severity, int clash = -1) {
     MatchPlayer& o = m.players[static_cast<size_t>(offender)];
     const Vector2 v = m.players[static_cast<size_t>(victim)].body.pos;
     const Vector2 d{v.x - o.body.pos.x, v.y - o.body.pos.y};
@@ -46,7 +51,7 @@ struct MatchAccess {
     o.body.actTime = 0.0f;
     o.body.actDur = 0.42f;
     o.kickReleased = true;  // resolved: tackleContacts leaves it alone
-    foul(m, offender, victim, severity);
+    foul(m, offender, victim, severity, true, clash);
   }
   // The contact of `by` on `victim` (Match::knock): the push it gives him,
   // as a challenge in play would (a foul called right after keeps it).

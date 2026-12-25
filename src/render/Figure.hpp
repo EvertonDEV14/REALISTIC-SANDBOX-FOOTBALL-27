@@ -214,6 +214,11 @@ struct Rest {
   Vector3 at{}, out{0.0f, 1.0f, 0.0f};
 };
 
+// Places on the front of his shirt (on his left side) where whoever squares
+// up to him has a hand: a finger at the breastbone, a palm on the chest, the
+// shirt taken by the ribs, by the waist and by the collar.
+enum Front : int { kFrontJab, kFrontPalm, kFrontShirt, kFrontWaist, kFrontCollar, kFronts };
+
 // One person's figure: the shape of his body and face with the clothes, the
 // hair and the beard, at the three levels. No GPU needed.
 struct Mold {
@@ -231,6 +236,7 @@ struct Mold {
   // where the palm of someone who hugs him rests on his back, on his left
   // side: high, behind the shoulder, and low, above the waist
   Rest backHigh, backLow;
+  std::array<Rest, kFronts> front{};
   std::vector<Vector3> touch;  // where touchOf(outfit) are on him
   // from the middle of the body to his side above the hips and to the front
   // of the shirt at the breastbone (m)

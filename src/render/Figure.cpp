@@ -788,6 +788,8 @@ bool buildMold(const Physique& body, const Appearance& look, Outfit outfit, uint
   out.headTop = underPalm(out.level[0], kSkull, {0.85f, 0.52f, 0.0f}), out.headBack = underPalm(out.level[0], kSkull, {0.35f, 0.20f, -0.90f});
   out.backHigh = underPalm(out.level[0], {0.132f, 1.393f, 0.0f}, {0.0f, 0.0f, -1.0f}, kSlotShirt, -1);
   out.backLow = underPalm(out.level[0], {0.041f, 1.129f, 0.0f}, {0.0f, 0.0f, -1.0f}, kSlotShirt, -1);
+  constexpr Vector3 kFront[kFronts]{{0.030f, 1.355f, 0.0f}, {0.088f, 1.335f, 0.0f}, {0.100f, 1.215f, 0.0f}, {0.105f, 1.060f, 0.0f}, {0.075f, 1.405f, 0.0f}};
+  for (size_t k = 0; k < out.front.size(); ++k) out.front[k] = underPalm(out.level[0], kFront[k], {0.0f, 0.0f, 1.0f}, kSlotShirt, -1);
   // ... and of his body
   for (uint16_t k : touchOf(outfit).vertex) out.touch.push_back(s.pos[k]);
   const Asset::Range c = a.piece(outfit == Outfit::Player ? Part::Shirt : Part::Top).vertices;

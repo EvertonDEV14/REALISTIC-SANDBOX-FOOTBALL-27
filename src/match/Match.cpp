@@ -3,7 +3,6 @@
 #include <algorithm>
 
 #include "match/BallHold.hpp"
-#include "match/Hug.hpp"
 #include "match/Traffic.hpp"
 
 namespace rsf::match {
@@ -390,7 +389,7 @@ void Match::step() {
   // The taker preparing a restart (fetching the ball, putting it down, the
   // run-up) goes through it by himself; a kick ordered at the start of the
   // run-up is struck at the end of it.
-  if (phase_ == Phase::Restart && restart.stage != PrepStage::None) prepTakerCommand();
+  if (phase_ == Phase::Restart && restart.stage != PrepStage::None && !watchesClash(restart.taker)) prepTakerCommand();
   // Restart distances and the room of a keeper holding the ball apply to
   // every command, the human's included.
   zones::steer(*this);
@@ -1751,17 +1750,18 @@ void Match::playerCollisions() {
   int n = static_cast<int>(players.size());
   for (int i = 0; i < n; ++i) {
     MatchPlayer& a = players[i];
-    if (!a.active) continue;
+    if (!a.active && !a.leaving) continue;
     for (int j = i + 1; j < n; ++j) {
       MatchPlayer& b = players[j];
-      if (!b.active) continue;
+      // (one who is walking off is out of the match, not out of the way)
+      if (!(a.active && b.active) && !(a.active && b.leaving) && !(a.leaving && b.active)) continue;
       Vector2 d{b.body.pos.x - a.body.pos.x, b.body.pos.y - a.body.pos.y};
       float dl = len(d);
       float minD = 2.0f * kPlayerRadius;
       bool groundA = a.body.act == Act::Fall || a.body.act == Act::Slide;
       bool groundB = b.body.act == Act::Fall || b.body.act == Act::Slide;
       if (groundA || groundB) minD = 0.5f;
-      if (hugging(i, j)) minD = hug::gap(a.body, b.body) - 0.02f;  // (in each other's arms)
+      if (const float near = sceneGap(i, j); near > 0.0f) minD = near;  // (in each other's arms, or by the shirt)
       if (dl >= minD || dl < 1e-5f) continue;
       Vector2 nrm{d.x / dl, d.y / dl};
       float pen = minD - dl;
@@ -1774,6 +1774,10 @@ void Match::playerCollisions() {
       const bool downA = a.body.act == Act::Fall, downB = b.body.act == Act::Fall;
       if (downA != downB) {
         wa = downA ? 0.0f : 1.0f;
+        wb = 1.0f - wa;
+      }
+      if (a.active != b.active) {  // (nobody shoves him: he goes round them, updateLeaving)
+        wa = a.active ? 1.0f : 0.0f;
         wb = 1.0f - wa;
       }
       // during a restart nobody is pushed into the area he must keep out of:
@@ -1793,7 +1797,7 @@ void Match::playerCollisions() {
       // opponents running into each other in play: both shaken by it (how
       // hard and from where; not again while the last knock is still fresh)
       bool shakenA = false, shakenB = false;
-      if (!groundA && !groundB && -vn > 1.8f && a.team != b.team && phase_ == Phase::Play) {
+      if (!groundA && !groundB && -vn > 1.8f && a.team != b.team && phase_ == Phase::Play && a.active && b.active) {
         if (a.body.hitAge > 0.4f) knock(i, j, 0.65f, 0.0f, -vn), shakenA = true;
         if (b.body.hitAge > 0.4f) knock(j, i, 0.65f, 0.0f, -vn), shakenB = true;
       }

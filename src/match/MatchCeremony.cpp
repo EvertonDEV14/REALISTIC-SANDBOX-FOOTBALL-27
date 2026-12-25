@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "match/BallHold.hpp"
+#include "match/CeremonyMoves.hpp"
 #include "match/Hug.hpp"
 #include "match/Match.hpp"
 
@@ -60,27 +61,13 @@ const char* keeperReactionName(KeeperReaction r) {
 
 namespace {
 
-constexpr float kWalk = 0.3f, kJog = 0.7f, kRun = 1.0f;
+constexpr float kWalk = kWalkPace, kJog = kJogPace, kRun = kRunPace;
 constexpr float kCardWalkMax = 5.0f;  // the referee shows the card by then wherever he is
+// After a confrontation he turns to the one he sends off and looks at him
+// before he shows it (s).
+constexpr float kSquaresUp = 1.0f;
 // the decisive miss: down on the knees, face down on the grass, back on the knees (Gesture::Despair)
 constexpr float kDespairLength = 5.4f;
-
-// Command towards a point at a pace (0..1, `sprint` for full speed), easing
-// off over the last metres; facing `face` once there.
-void goTo(PlayerCommand& c, const MatchPlayer& p, Vector2 target, float pace, bool sprint, Vector2 face, float within = 0.25f) {
-  c = PlayerCommand{};
-  Vector2 d{target.x - p.body.pos.x, target.y - p.body.pos.y};
-  float L = len(d);
-  if (L > within) {
-    float m = within < 0.25f ? pace : std::min(pace, std::max(0.15f, L * 0.45f));
-    c.sprint = sprint && L > 4.0f;
-    if (c.sprint) m = std::min(m, std::max(MatchPlayer::kJog, p.arriveSpeed(L - 1.0f) / std::max(1.0f, p.maxSpeed())));
-    c.move = Vector2{d.x / L * m, d.y / L * m};
-  }
-  c.hasFace = true;
-  c.face = L > 1.2f ? target : face;
-  c.lookOnly = L > 1.2f;
-}
 
 // The moment a goal sinks in (seconds): the scorer runs on with what is left
 // of his run, slowing down, before anybody celebrates (it never starts the
@@ -130,10 +117,6 @@ bool canStartAction(const MatchPlayer& p) {
   return p.active && p.recover <= 0.0f &&
          (p.body.act == Act::None || p.body.act == Act::GkHold || p.body.act == Act::GkCatch);
 }
-
-// True on the one step at which a clock going from `prev` to `now` reaches
-// `at`: a moment of the ceremony happens once.
-bool crossed(float prev, float now, float at) { return prev < at && now >= at; }
 
 }  // namespace
 
@@ -346,6 +329,7 @@ CelebrationStyle Match::chooseCelebration(int who, int scoring, int assist, bool
 
 bool Match::skipCeremony() {
   if (ceremony_.kind == CeremonyKind::None) return false;
+  giveHeldCard();  // (a confrontation: the card it would have ended with)
   auto calm = [&](int i) {
     if (i < 0) return;
     Body& b = players[i].body;
@@ -747,6 +731,8 @@ void Match::ceremonyCommands() {
   if (c.kind == CeremonyKind::None) return;
   if (c.kind == CeremonyKind::Card) {
     if (c.actor < 0) return;
+    if (c.clash.rival >= 0) clashCommands();
+    if (clashOn()) return;
     MatchPlayer& p = players[c.actor];
     Vector2 ref = officials[0].body.pos;
     if (p.active) {
@@ -763,12 +749,17 @@ void Match::ceremonyCommands() {
       if (len(f) > 0.1f) p.body.facing = approachAngle(p.body.facing, angleOf(f), 5.0f * kDt);
     }
     if (c.confrontation && c.other >= 0 && players[c.other].active) {
-      // the teammate comes between him and the referee
+      // the teammate comes between him and the referee (after a
+      // confrontation, from the side he had him by)
       Vector2 a = p.body.pos;
       Vector2 toRef{ref.x - a.x, ref.y - a.y};
       float L = std::max(0.1f, len(toRef));
-      Vector2 at{a.x + toRef.x / L * 0.75f - toRef.y / L * 0.45f, a.y + toRef.y / L * 0.75f + toRef.x / L * 0.45f};
-      goTo(commands[c.other], players[c.other], at, kRun, true, a);
+      const float s = c.clash.rival >= 0 && cross(toRef, c.clash.side) < 0.0f ? -1.0f : 1.0f;
+      // (out of reach of his arms, whatever he makes of the card)
+      Vector2 at{a.x + toRef.x / L * 0.65f - s * toRef.y / L * 0.80f, a.y + toRef.y / L * 0.65f + s * toRef.x / L * 0.80f};
+      const MatchPlayer& mate = players[c.other];
+      goTo(commands[c.other], mate, at, std::min(kRun, mate.lastSteps(dist(mate.body.pos, at)) / std::max(1.0f, MatchPlayer::kJog * mate.maxSpeed())), true, a,
+           0.05f);
     }
     return;
   }
@@ -938,6 +929,7 @@ void Match::updateCeremony() {
     }
     Official& ref = officials[0];
     MatchPlayer& p = players[c.actor];
+    if (updateClash()) return;  // (the two of them taken apart first)
     if (c.cardAt < 0.0f) {
       // the referee's spot goes with the player (a couple of metres from him,
       // on the referee's side)
@@ -950,8 +942,13 @@ void Match::updateCeremony() {
     // Etapa 3, bug 4 of item 9), or as close as the others let him come
     // (stopped)
     const float gap = dist(ref.body.pos, p.body.pos);
-    const bool there = dist(ref.body.pos, c.refSpot) < 0.6f || gap < 2.4f || (gap < 3.2f && len(ref.body.vel) < 0.4f);
-    if (c.cardAt < 0.0f && (there || c.time > kCardWalkMax)) {
+    bool there = dist(ref.body.pos, c.refSpot) < 0.6f || gap < 2.4f || (gap < 3.2f && len(ref.body.vel) < 0.4f);
+    if (c.clash.rival >= 0) {
+      const float to = angleOf(Vector2{p.body.pos.x - ref.body.pos.x, p.body.pos.y - ref.body.pos.y});
+      there = there && c.time > c.walkFrom + kSquaresUp && std::fabs(wrapAngle(to - ref.body.facing)) < 0.35f;
+    }
+    if (c.cardAt < 0.0f && (there || c.time > c.walkFrom + kCardWalkMax)) {
+      giveHeldCard();
       // the card, held up facing him (a second yellow: the yellow, then the
       // red); he has turned to him on the way (officialsUpdate), and keeps
       // turning to him if he is not square yet: no snap

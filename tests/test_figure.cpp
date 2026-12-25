@@ -14,6 +14,7 @@
 #include "TestFigure.hpp"
 #include "TestFramework.hpp"
 #include "core/Parallel.hpp"
+#include "match/Clash.hpp"
 #include "match/Hug.hpp"
 #include "match/MatchPlayer.hpp"
 #include "raymath.h"
@@ -614,5 +615,161 @@ TEST_CASE("boneco: o abraço — as mãos espalmadas nas costas do outro, peito 
       CHECK(chest < 0.065f);
       CHECK(heads > 0.005f);
     }
+  }
+}
+
+namespace {
+
+// Which arm a point belongs to (0 left, 1 right, -1 neither).
+int armOf(const BodyPoints& p, size_t i) {
+  const int bone = p.bone(i);
+  if (const int hand = handOf(p, i); hand >= 0) return hand;
+  if (bone == kUpperArmL || bone == kForearmL || bone == figure::kElbowHalfL) return 0;
+  return bone == kUpperArmR || bone == kForearmR || bone == figure::kElbowHalfR ? 1 : -1;
+}
+
+}  // namespace
+
+TEST_CASE("boneco: o confronto — dedo, palmas e punhos no peito do outro, os pés firmes, ninguém dentro de ninguém, braço nenhum salta") {
+  namespace clash = match::clash;
+  enum Moment { kFace, kShoved, kGripped, kHeld };
+  const char* names[] = {"dedo no peito", "empurrão", "pela camisa", "segurando"};
+  struct Pair {
+    Who a, b;
+    float deep;  // how far an arm may press into him or be against his (m)
+  };
+  const Pair pairs[] = {
+      {{180, FigureRole::Outfield, "a"}, {180, FigureRole::Outfield, "b"}, 0.060f},
+      {{175, FigureRole::Outfield, "c", 0.95f}, {186, FigureRole::Outfield, "d", 1.05f}, 0.060f},
+      {{170, FigureRole::Outfield, "e", 1.1f}, {174, FigureRole::Outfield, "f", 0.9f}, 0.060f},
+      {{190, FigureRole::Outfield, "l", 1.05f}, {168, FigureRole::Outfield, "k"}, 0.060f},
+      {{162, FigureRole::Outfield, "q", 0.9f}, {203, FigureRole::Outfield, "r", 1.1f}, 0.095f},
+  };
+  // how far in and how far off the hands may be, in the moment they are on him
+  // (m; the finger jabs: from his chest to a hand's breadth off it), the
+  // largest jolt of a joint (second difference at 60 fps, m)
+  const float in[] = {-0.015f, -0.075f, -0.035f, -0.095f}, off[] = {0.12f, 0.035f, 0.025f, 0.035f}, jerk[] = {0.02f, 0.11f, 0.12f, 0.14f};
+  for (const Moment what : {kFace, kShoved, kGripped, kHeld}) {
+    float nearest = 1.0f, farthest = -1.0f, deepest = 1.0f, chests = 1.0f, jolt = 0.0f, slips = 0.0f;
+    std::string joltAt, deepAt;
+    for (const Pair& pair : pairs) {
+      // 0: the offender; 1: who jabs at him, shoves him, holds him back
+      std::array<FigureStyle, 2> st = {rsftest::person(pair.a), rsftest::person(pair.b)};
+      const std::array<BodyPoints, 2> body = {BodyPoints(st[0]), BodyPoints(st[1])};
+      std::array<match::Body, 2> b;
+      std::array<AnimState, 2> s;
+      std::array<Pose, 2> pose;
+      for (size_t k = 0; k < 2; ++k) b[k].height = static_cast<float>(k == 0 ? pair.a.heightCm : pair.b.heightCm) / 100.0f;
+      const float between = clash::gap(b[0], b[1], what == kGripped ? clash::kGripGap : what == kHeld ? clash::kHoldGap : clash::kFaceGap);
+      b[0].pos = {-between, 0.0f};
+      b[1].facing = PI;
+      auto does = [&](size_t k, match::Gesture g, float dur, float how) {
+        b[k].act = Act::React, b[k].actParam = gestureParam(g), b[k].actDur = dur, b[k].actTime = 0.0f, b[k].actSpeed = how;
+      };
+      std::array<std::array<Vector3, kBoneCount>, 2> last{}, before{};
+      std::array<Vector3, 2> stood{};
+      const float lasts = what == kShoved ? clash::kShove : 2.2f;
+      const int begins = 60;
+      for (int f = 0; f < begins + static_cast<int>(lasts / kDt); ++f) {
+        const float t = static_cast<float>(f - begins) * kDt;
+        if (f == begins) {
+          if (what == kFace) does(0, Gesture::FaceOff, 2.6f, 0.0f), does(1, Gesture::FaceOff, 2.6f, 1.0f);
+          if (what == kShoved) does(0, Gesture::FaceOff, 9.0f, 0.0f), does(1, Gesture::Shove, clash::kShove, 0.0f);
+          if (what == kGripped) does(0, Gesture::Grab, 4.8f, 0.0f), does(1, Gesture::Grab, 4.8f, 1.0f);
+          if (what == kHeld) does(0, Gesture::FaceOff, 9.0f, 0.0f), does(1, Gesture::HoldBack, 9.0f, 0.0f);
+        }
+        // moved as the match moves them (MatchClash.cpp)
+        std::array<Vector2, 2> want{};
+        if (f >= begins && what == kShoved) {
+          if (t >= clash::kShoveHit && b[0].act != Act::None) b[0].act = Act::None, b[0].hitPush = {-1.7f, 0.0f}, b[0].hitHeight = 0.8f, b[0].hitAge = 0.0f;
+          if (t < clash::kShoveOut) want[1].x = -0.55f;
+          if (t > clash::kShoveHit && t < clash::kShoveHit + 0.42f) want[0].x = -1.55f;
+        }
+        if (f >= begins && what == kGripped) want[0].x = want[1].x = 0.45f * clash::tug(t) * std::clamp(t / 0.4f, 0.0f, 1.0f);
+        if (f >= begins && what == kHeld) want[0].x = -1.35f * match::smooth01(t / 0.35f) * (1.0f - match::smooth01((t - 0.8f) / 0.5f));
+        for (size_t k = 0; k < (what == kHeld ? 1u : 2u); ++k) {
+          const Vector2 dv = Vector2Subtract(want[k], b[k].vel);
+          const float most = (k == 0 && what == kShoved ? 40.0f : 6.0f) * kDt, l = Vector2Length(dv);
+          b[k].vel = l > most ? Vector2Add(b[k].vel, Vector2Scale(dv, most / l)) : want[k];
+          b[k].pos = Vector2Add(b[k].pos, Vector2Scale(b[k].vel, kDt));
+        }
+        if (what == kHeld) {
+          // he takes hold of him from the side they come from and gets in
+          // front of him as the man goes back
+          const float a = 0.26f + 0.7f * (1.0f - match::smooth01(t / 0.7f)), reach = clash::gap(b[0], b[1], clash::kHoldGap + 0.14f * std::min(1.0f, Vector2Length(b[0].vel) / 1.1f));
+          const Vector2 at = Vector2Add(b[0].pos, Vector2Scale({std::cos(a), -std::sin(a)}, reach));
+          b[1].vel = f > 0 ? Vector2Scale(Vector2Subtract(at, b[1].pos), 1.0f / kDt) : Vector2{0.0f, 0.0f};
+          b[1].pos = at;
+          b[1].facing = match::angleOf(Vector2Subtract(b[0].pos, at));
+        } else {
+          for (size_t k = 0; k < 2; ++k) b[k].facing = clash::facing(b[k], b[1 - k]);
+        }
+        for (size_t k = 0; k < 2; ++k) {
+          s[k].mate = {&b[1 - k], &st[1 - k], &pose[1 - k]};
+          if (what == kHeld && k == 0) s[k].mate = {};
+          PlayerModel::computePose(b[k], st[k], 10.0f + t, kDt, s[k], pose[k]);
+          if (f >= begins) b[k].actTime += kDt;
+          b[k].hitAge += kDt;
+          for (int bone = 0; bone < kBoneCount; ++bone) {
+            const size_t i = static_cast<size_t>(bone);
+            const Vector3 p = Vector3Transform(Vector3Transform(restJoint(bone), pose[k].skin[i]), pose[k].model);
+            const float j = Vector3Length(Vector3Add(Vector3Subtract(p, Vector3Scale(last[k][i], 2.0f)), before[k][i]));
+            // (the one who is shoved: his is the shove)
+            if (f > 10 && j > jolt && !(what == kShoved && k == 0)) {
+              jolt = j;
+              char where[96];
+              std::snprintf(where, sizeof where, "%d cm, articulação %d, %.2f s", k == 0 ? pair.a.heightCm : pair.b.heightCm, bone, t);
+              joltAt = where;
+            }
+            before[k][i] = last[k][i], last[k][i] = p;
+          }
+        }
+        // nose to nose the feet stay where they stand
+        if (what == kFace && f == begins - 1) stood = {last[0][kFootL], last[1][kFootR]};
+        if (what == kFace && f >= begins) slips = std::max({slips, Vector3Distance(stood[0], last[0][kFootL]), Vector3Distance(stood[1], last[1][kFootR])});
+        const bool on = what == kShoved ? t >= clash::kShoveHit && t < 0.46f : t > 0.45f;
+        if (f < begins || f % (what == kShoved ? 4 : 13) != 0) continue;
+        for (size_t k = 0; k < 2; ++k) {
+          const BodyPoints &me = body[k], &him = body[1 - k];
+          const Surface trunk = him.surface(pose[1 - k], [&](size_t i) { return armOf(him, i) < 0 && (him.slot(i) == kSlotShirt || him.slot(i) == kSlotShorts); });
+          std::array<float, 2> hand{1.0f, 1.0f};
+          const Vector3 his = Vector3Transform(Vector3Transform({0.0f, 1.25f, 0.0f}, pose[1 - k].skin[kSpine]), pose[1 - k].model);
+          for (size_t i = 0; i < me.size(); i += 2) {
+            const int a = armOf(me, i);
+            if (a < 0 && me.slot(i) != kSlotShirt) continue;
+            const Vector3 p = me.at(pose[k], i);
+            if (Vector3Distance(p, his) > (a < 0 ? 0.40f : 0.45f)) continue;  // (nowhere near)
+            const float d = trunk.distance(p);
+            if (a < 0) {
+              chests = std::min(chests, d);
+              continue;
+            }
+            if (handOf(me, i) >= 0) hand[static_cast<size_t>(a)] = std::min(hand[static_cast<size_t>(a)], d);
+            if (d + pair.deep < deepest) {
+              deepest = d + pair.deep;
+              char where[96];
+              std::snprintf(where, sizeof where, "%d cm, osso %d, %.2f s: %.1f cm", k == 0 ? pair.a.heightCm : pair.b.heightCm, me.bone(i), t, d * 100.0f);
+              deepAt = where;
+            }
+          }
+          // whose hands are on him: both of who shoves, holds, has him by the
+          // shirt; the finger of the one who came
+          const bool hands = on && (what == kGripped || k == 1);
+          if (!hands) continue;
+          for (size_t side = what == kFace ? 1 : 0; side < 2; ++side) {
+            nearest = std::min(nearest, hand[side]);
+            farthest = std::max(farthest, hand[side]);
+          }
+        }
+      }
+    }
+    std::printf("    %s: mãos entre %.1f e %.1f cm do peito, o mais fundo %s, camisas a %.1f cm, maior tranco %.3f m (%s), pés andam %.3f m\n", names[what], nearest * 100, farthest * 100,
+                deepAt.c_str(), chests * 100, jolt, joltAt.c_str(), slips);
+    CHECK(nearest > in[what]);
+    CHECK(farthest < off[what]);
+    CHECK(deepest > 0.0f);
+    CHECK(chests > 0.08f);
+    CHECK(jolt < jerk[what]);
+    CHECK(slips < 0.01f);
   }
 }

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "match/Match.hpp"
+#include "match/Traffic.hpp"
 
 namespace rsf::match {
 
@@ -245,7 +246,8 @@ void Match::updateSubstitutions() {
   if (pendingSubs_.empty() || !subsMayStart()) return;
   for (PendingSub& s : pendingSubs_) {
     // the man about to take the restart is replaced at the next stoppage
-    if (s.started || s.out == restart.taker) continue;
+    // (and nobody is taken off in the middle of a confrontation)
+    if (s.started || s.out == restart.taker || clashing(s.out)) continue;
     startSubstitution(s);
   }
   // asked for a player who is no longer on the pitch (sent off meanwhile)
@@ -347,7 +349,8 @@ void Match::updateLeaving() {
     Vector2 dir{d.x / L, d.y / L};
     float pace = p.subBench >= 0 ? std::min(kLeaveSpeed, 0.72f * p.maxSpeed()) : std::min(kSentOffSpeed, 0.5f * p.maxSpeed());
     float want = std::min(pace, std::max(1.3f, L * 1.5f));
-    Vector2 dv{dir.x * want - b.vel.x, dir.y * want - b.vel.y};
+    const Vector2 go = traffic::round(*this, i, b.pos, Vector2{dir.x * want, dir.y * want}, p.bend, -1, kDt);
+    Vector2 dv{go.x - b.vel.x, go.y - b.vel.y};
     float maxDv = 4.5f * kDt, dvl = len(dv);
     if (dvl > maxDv) dv = Vector2{dv.x * maxDv / dvl, dv.y * maxDv / dvl};
     b.vel = Vector2{b.vel.x + dv.x, b.vel.y + dv.y};

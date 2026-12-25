@@ -144,7 +144,7 @@ Region regionFor(const Match& m, int i) {
   // referee shows him the card; once it is over he goes out of the zone
   // like everybody (the restart waits for the ceremony in any case)
   const Ceremony& c = m.ceremony();
-  if (c.kind == CeremonyKind::Card && (i == c.actor || i == c.other)) return r;
+  if (c.kind == CeremonyKind::Card && (i == c.actor || i == c.other || m.clashing(i) || m.watchesClash(i))) return r;
   // a penalty contested: nobody is held to the distances until it is over
   // (the group round the referee in the area; the kick waits for it anyway)
   if (c.kind == CeremonyKind::Protest) return r;

@@ -52,6 +52,39 @@ const char* keeperReactionName(KeeperReaction r);
 
 enum class MissReaction : uint8_t { HandsOnHead, Crouch, LookUp, Disbelief, Kneel, Count };
 
+// The confrontation that now and then comes before a straight red card
+// (match/Clash.hpp): the offender (Ceremony::actor) and a teammate of the one
+// he fouled, until they are taken apart. The card waits for its end.
+enum class ClashStage : uint8_t {
+  None,     // there is none (or not yet: nobody has been found for it)
+  Comes,    // the rival runs at the offender, who gets up and faces him
+  FaceOff,  // nose to nose
+  Shove,    // one of them shoves the other in the chest
+  Back,     // ... who comes back at him
+  Grab,     // each has the other by the shirt
+  Parted,   // the referee between them, a teammate holding each of them back
+  Over,     // taken apart: the card is shown
+};
+const char* clashStageName(ClashStage s);
+struct Clash {
+  ClashStage stage = ClashStage::None;
+  float at = 0.0f;            // when this stage began (Ceremony::time)
+  float until = 0.0f;         // how long it lasts (s; Comes, Back, Grab: at the most)
+  bool pending = false;       // the card is still to be given (Match::giveCard)
+  int victim = -1;            // the one who was fouled
+  int rival = -1;             // who runs at the offender
+  int holds[2] = {-1, -1};    // who takes them away: a teammate of the offender, one of the rival
+  int others[2] = {-1, -1};   // one more of each team who comes over
+  Vector2 spot{0.0f, 0.0f};   // where the offender goes to meet him, clear of the one on the grass; then
+                              // the middle the two are taken apart from
+  Vector2 way{1.0f, 0.0f};    // from the offender to the rival (unit)
+  Vector2 side{0.0f, 1.0f};   // square to it: their teammates come from there, the referee from the other side
+  bool returns = false;       // the shoved one will shove back
+  bool shoved = false;        // ... has done so
+  bool offenderShoves = false;  // the shove under way is the offender's
+  bool protests = false;      // the offender has had his say as the rival came
+};
+
 struct Ceremony {
   CeremonyKind kind = CeremonyKind::None;
   float time = 0.0f;     // seconds since it began
@@ -66,6 +99,9 @@ struct Ceremony {
   Vector2 refSpot{0.0f, 0.0f};
   bool confrontation = false;  // a teammate steps in to take him away (rare)
   int other = -1;              // that teammate
+  float walkFrom = 0.0f;       // when the referee set off to show it (after a confrontation: its end)
+  Clash clash;                 // the confrontation before a straight red (rarer still)
+  Vector2 refLook{0.0f, 0.0f}; // ... and what the referee is turned to in it
   // ---- goal ----
   CelebrationStyle style = CelebrationStyle::ArmsUp;
   Vector2 spot{0.0f, 0.0f};    // where the scorer celebrates (a corner flag, the crowd)

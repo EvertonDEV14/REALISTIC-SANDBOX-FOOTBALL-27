@@ -143,6 +143,7 @@ struct RestartState {
   bool ready = false;     // taker at the ball (the restart can be taken)
   float readyTime = 0.0f;
   float cpuDelay = 1.0f;  // a CPU taker waits this long once ready
+  float held = 0.0f;      // `timer` when a ceremony (a card shown) last kept it waiting: people get clear from then on
   int offender = -1;      // foul / offside
   int victim = -1;
   std::array<int, 6> wall{-1, -1, -1, -1, -1, -1};
@@ -347,6 +348,10 @@ class Match {
   // A player walking off the pitch holds the restart up.
   bool substitutionUnderway() const;
 
+  // ---- Cards ----
+  // A foul of this severity and over is a yellow, a straight red.
+  static constexpr float kYellowFoul = 0.74f, kRedFoul = 1.18f;
+
   // ---- Ceremonies (MatchCeremony.cpp) ----
   const Ceremony& ceremony() const { return ceremony_; }
   // The ceremony under way holds the restart (the card being shown, the
@@ -367,6 +372,14 @@ class Match {
   // fits the moment and was not seen in the last goals (the same as the
   // computer's choice). Returns whether it started.
   bool celebrateNow();
+  // The confrontation before a straight red (match/Clash.hpp): it is under
+  // way (the card not shown yet); `i` is in it, or being walked away from it.
+  bool clashOn() const;
+  Vector2 clashSpot() const;  // (the middle of the two)
+  // `i` stands and watches it: the one who was fouled, up again, and whoever
+  // takes the free kick, until they are all gone from round the ball.
+  bool watchesClash(int i) const;
+  bool clashing(int i) const;
   // The scorer stays within the stadium while the player runs him round it:
   // inside the advertising boards, out of the goals.
   static Vector2 celebrationBounds(Vector2 p);
@@ -558,6 +571,18 @@ class Match {
 
   // MatchCeremony.cpp
   void startCardCeremony(int player, int kind);
+  // The confrontation before a straight red (MatchClash.cpp): whether this
+  // foul brings one; it begins (the card held back until it is shown); who
+  // comes into it, once the restart has its taker (nobody near: the referee
+  // walks up to him as for any card); its commands and its stages; the card
+  // held back is given.
+  bool clashComes(int offender, int victim, float severity) const;
+  void startClash(int offender, int victim);
+  void castClash();
+  void clashCommands();
+  bool updateClash();  // (true while the card waits for it)
+  void clashStage(ClashStage s, float until);
+  void giveHeldCard();
   void startGoalCeremony(int scoringTeam, int scorer, int assist, int end);
   void startMissCeremony(int shooter, bool decisive);
   // A penalty given: the defending team at the referee (item 6.2 of the
@@ -572,6 +597,8 @@ class Match {
   void updateHug();
   void hugCommands();
   bool hugging(int i, int j) const;  // these two (nothing keeps them apart)
+  // How near two people of a scene may stand to each other (m; 0: as anybody).
+  float sceneGap(int i, int j) const;
   float goalPauseLength() const;
   // How the scorer celebrates, from the moment of the match, never one of the
   // last three seen in this match unless the moment asks for nothing else.
@@ -665,6 +692,7 @@ class Match {
   Ceremony ceremony_;
   // the celebrations of the last goals of the match, newest first (-1: none)
   std::array<int8_t, 3> recentCelebrations_{-1, -1, -1};
+  int clashWish_ = 0;  // a confrontation: by the foul (clashComes); staged ones: always (1), never (-1)
   bool presentationHold_ = false;   // setPresentationHold
   float presentationHeld_ = 0.0f;   // match time it has held the restart
   Presentation presentation_ = Presentation::Live;  // setPresentation

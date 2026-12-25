@@ -32,7 +32,7 @@ inline bool shape(rsf::render::FigureStyle& st, const rsf::Appearance& look, int
   if (!rsf::render::figure::buildMold(st.body, look, st.outfit, st.seed, body->mold, levels)) return false;
   st.len.waist = body->mold.waist, st.len.chest = body->mold.chest, st.len.lap = body->mold.lap, st.len.seat = body->mold.seat;
   st.len.lips = body->mold.lips, st.len.headTop = body->mold.headTop, st.len.headBack = body->mold.headBack;
-  st.len.backHigh = body->mold.backHigh, st.len.backLow = body->mold.backLow;
+  st.len.backHigh = body->mold.backHigh, st.len.backLow = body->mold.backLow, st.len.front = body->mold.front;
   st.mesh = std::move(body);
   return true;
 }

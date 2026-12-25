@@ -7,6 +7,7 @@
 
 #include "core/Paths.hpp"
 #include "match/BallHold.hpp"
+#include "match/Clash.hpp"
 #include "match/Hug.hpp"
 #include "match/MatchTypes.hpp"
 #include "render/Gfx.hpp"
@@ -149,6 +150,37 @@ Angles blend(const Angles& a, const Angles& b, float t) {
   r.flatL = l(a.flatL, b.flatL);
   r.flatR = l(a.flatR, b.flatR);
   return r;
+}
+
+// A pose kept from a moment ago as it would have gone on: what it had of the
+// gait moves with it (the gait alone `then` and `now`; `arms` of it in the
+// trunk and the arms, `legs` in the pelvis and the legs), what it had of an
+// action stays.
+void goesOn(Angles& p, const Angles& then, const Angles& now, float arms, float legs) {
+  auto l = [](float& x, float a, float b, float k) { x += (b - a) * k; };
+  auto v = [&](Vector3& x, Vector3 a, Vector3 b, float k) { l(x.x, a.x, b.x, k), l(x.y, a.y, b.y, k), l(x.z, a.z, b.z, k); };
+  v(p.body, then.body, now.body, legs);
+  v(p.offset, then.offset, now.offset, legs);
+  v(p.pelvis, then.pelvis, now.pelvis, legs);
+  v(p.spine, then.spine, now.spine, arms);
+  v(p.head, then.head, now.head, arms);
+  v(p.shL, then.shL, now.shL, arms);
+  v(p.shR, then.shR, now.shR, arms);
+  l(p.elL, then.elL, now.elL, arms);
+  l(p.elR, then.elR, now.elR, arms);
+  if (legs <= 0.0f || p.ik <= 0.0f || then.ik <= 0.0f || now.ik <= 0.0f) return;
+  auto foot = [&](Angles::Foot& x, const Angles::Foot& a, const Angles::Foot& b) {
+    v(x.ankle, a.ankle, b.ankle, legs);
+    x.yaw += std::remainder(b.yaw - a.yaw, 2.0f * PI) * legs;
+    l(x.pitch, a.pitch, b.pitch, legs);
+    l(x.hold, a.hold, b.hold, legs);
+    l(x.stands, a.stands, b.stands, legs);
+    l(x.keeps, a.keeps, b.keeps, legs);
+    v(x.over, a.over, b.over, legs);
+    l(x.clear, a.clear, b.clear, legs);
+  };
+  foot(p.footL, then.footL, now.footL);
+  foot(p.footR, then.footR, now.footR);
 }
 
 float smooth01(float t) {
@@ -2129,6 +2161,27 @@ float getUpFromFall(const FigureStyle& st, const AnimState& s, float t, Angles& 
 
 void trophyPose(const Body& b, const FigureStyle& st, Angles& a);  // (with the hands, below)
 
+// The figure of whoever he is with (AnimState::mate) in figure units of his
+// own, how tall that one is against him, and his chest (as the model has it)
+// there. on: somebody is.
+struct Other {
+  bool on = false;
+  float size = 1.0f;
+  Matrix where{}, chest{};
+};
+// `lean`: of that one's trunk, when he has not been posed yet.
+Other otherOne(const Body& b, const FigureStyle& st, const AnimState& s, float lean) {
+  Other o;
+  const AnimState::Mate& m = s.mate;
+  if (!m.body || !m.style) return o;
+  const float hs = std::max(0.3f, st.heightScale), his = std::max(0.3f, m.style->heightScale);
+  o.on = true;
+  o.size = his / hs;
+  o.where = mul(MatrixInvert(figureModel(b.pos, b.floorY, b.facing, hs)), figureModel(m.body->pos, m.body->floorY, m.body->facing, his));
+  o.chest = mul(o.where, m.pose ? m.pose->mesh[kSpine] : mul(mul(T(kJ[kSpine]), R(lean, 0.0f, -0.05f)), T(Vector3Negate(kJ[kSpine]))));
+  return o;
+}
+
 // Whoever he has in his arms (match::Gesture::Hug, AnimState::mate), as he
 // has him: in figure units of his own.
 struct Embraced {
@@ -2140,23 +2193,28 @@ struct Embraced {
 };
 Embraced embraced(const Body& b, const FigureStyle& st, const AnimState& s) {
   Embraced e;
-  const AnimState::Mate& m = s.mate;
-  if (!m.body || !m.style) return e;
-  const float hs = std::max(0.3f, st.heightScale), his = std::max(0.3f, m.style->heightScale);
-  const Matrix where = mul(MatrixInvert(figureModel(b.pos, b.floorY, b.facing, hs)), figureModel(m.body->pos, m.body->floorY, m.body->facing, his));
-  const float gap = where.m14;  // (in front of him)
-  if (gap < 0.1f || gap > match::hug::kReach || std::fabs(where.m12) > 0.45f) return e;
+  const Other o = otherOne(b, st, s, 0.0f);
+  if (!o.on) return e;
+  const float gap = o.where.m14, aside = std::fabs(o.where.m12);  // (in front of him, and to a side)
+  if (gap < 0.1f || gap > match::hug::kReach || aside > 0.45f) return e;
   e.on = true;
   // (coming nearer, and turning to him)
-  e.near = smooth01((match::hug::kReach - gap) / (match::hug::kReach - 0.52f)) * smooth01((0.45f - std::fabs(where.m12)) / 0.25f);
-  e.size = his / hs;
+  e.near = smooth01((match::hug::kReach - gap) / (match::hug::kReach - 0.52f)) * smooth01((0.45f - aside) / 0.25f);
+  e.size = o.size;
   // (a chest comes this much nearer for each radian of it)
   constexpr float kNearer = 0.26f;
-  e.lean = e.near * std::asin(std::clamp((gap - st.len.chest - e.size * m.style->len.chest - 0.005f) / (2.0f * kNearer), 0.0f, 0.30f));
+  e.lean = e.near * std::asin(std::clamp((gap - st.len.chest - e.size * s.mate.style->len.chest - 0.005f) / (2.0f * kNearer), 0.0f, 0.30f));
   // (his chest as he had it a moment ago; not posed yet: leaning like this one)
-  const Matrix chest = m.pose ? m.pose->mesh[kSpine] : mul(mul(T(kJ[kSpine]), R(e.lean, 0.0f, -0.05f)), T(Vector3Negate(kJ[kSpine])));
-  e.chest = mul(where, chest);
+  e.chest = s.mate.pose ? o.chest : otherOne(b, st, s, e.lean).chest;
   return e;
+}
+
+// His hands on somebody in front of him (match/Clash.hpp): that one's chest;
+// none when he is out of reach.
+Other squaredUp(const Body& b, const FigureStyle& st, const AnimState& s) {
+  Other o = otherOne(b, st, s, 0.0f);
+  o.on = o.on && o.where.m14 > 0.15f && o.where.m14 < 1.25f && std::fabs(o.where.m12) < 0.6f;
+  return o;
 }
 
 // Gestures of the ceremonies of a stoppage (match::Gesture): celebrations,
@@ -2296,6 +2354,85 @@ float gesturePose(const Body& b, const FigureStyle& st, const AnimState& s, floa
       a.spine.x += 0.16f;
       a.head.x = 0.6f;
       return in;
+    case Gesture::FaceOff:
+    case Gesture::Shove:
+    case Gesture::Grab:
+    case Gesture::HoldBack: {
+      // Two of them at each other, or one held back by a teammate: the chest
+      // and the chin at him, the eyes on his; the hands on him are solved to
+      // his chest as he has it (gestureHands).
+      a.ik = ik0;
+      const Other o = squaredUp(b, st, s);
+      const float to = o.on ? std::clamp(std::atan2(o.where.m12, o.where.m14), -0.6f, 0.6f) : 0.0f;
+      float lean = 0.10f, into = 0.22f, away = 0.30f;  // (s: into it, and out of it)
+      switch (g) {
+        case Gesture::FaceOff: {
+          // the arms low and out, the palms to him: what? (or, actSpeed 1, a
+          // finger at his chest, the other hand a fist; held back, nobody in
+          // reach: the chest at him, the arms thrown back, out of the way of
+          // whoever gets hold of him)
+          const float beat = std::sin(sec * 2.0f * PI * 0.85f);
+          lean = 0.12f + 0.03f * beat;
+          a.shL = a.shR = {-0.12f + 0.10f * beat, 0.0f, 0.52f + 0.08f * beat};
+          a.elL = a.elR = 0.75f;
+          if (b.actSpeed > 0.5f) a.shL = {-0.22f, 0.0f, 0.34f}, a.elL = 0.6f, a.shR = {0.35f, 0.0f, 0.25f}, a.elR = 2.0f;
+          if (!s.mate.body) lean += 0.04f, a.shL = a.shR = {-0.50f + 0.10f * beat, 0.0f, 0.44f + 0.06f * beat}, a.elL = a.elR = 0.55f;
+          a.head.y = 0.05f * std::sin(sec * 2.0f * PI * 0.6f);
+          a.head.z = 0.07f * beat;
+          break;
+        }
+        case Gesture::Shove: {
+          // drawn back, into his chest, the arms driven out after him
+          using namespace match::clash;
+          into = 0.10f, away = 0.26f;
+          lean = keys(sec, {{0.0f, 0.08f}, {0.10f, -0.03f}, {kShoveHit, 0.17f}, {kShoveOut, 0.27f}, {0.64f, 0.12f}, {kShove, 0.06f}});
+          a.shL.x = a.shR.x = keys(sec, {{0.0f, 0.35f}, {kShoveOut, 0.75f}, {kShove, 0.35f}});
+          a.shL.z = a.shR.z = 0.18f;
+          a.elL = a.elR = keys(sec, {{0.0f, 2.0f}, {kShoveOut, 1.45f}, {kShove, 0.9f}});
+          break;
+        }
+        case Gesture::Grab: {
+          // his shirt in both hands: pulling and pushing, one gives as the
+          // other comes, and the two of them turning with it
+          const float way = b.actSpeed > 0.5f ? 1.0f : -1.0f;
+          lean = 0.20f + 0.08f * way * match::clash::tug(sec);
+          a.pelvis.y = 0.10f * std::sin(sec * 2.9f);
+          a.spine.y = 0.10f * std::sin(sec * 2.9f + 0.5f);
+          a.spine.z = 0.05f * std::sin(sec * 2.3f);
+          a.shL = a.shR = {0.55f, 0.0f, b.actSpeed > 0.5f ? 0.60f : 0.20f};
+          a.elL = a.elR = 1.9f;
+          break;
+        }
+        default:
+          // both palms on the chest of a teammate, his weight into it
+          lean = 0.18f + 0.03f * std::sin(sec * 2.0f * PI * 1.1f);
+          a.shL = a.shR = {0.55f, 0.0f, 0.25f};
+          a.elL = a.elR = 1.9f;
+          a.head.y = 0.06f * std::sin(sec * 2.0f * PI * 0.7f);
+          break;
+      }
+      a.pelvis.x += 0.45f * lean;
+      a.spine.x = 0.55f * lean;
+      a.offset.z -= 0.04f * std::sin(lean);
+      // (up or down to the eyes of somebody taller or shorter)
+      float up = 0.0f;
+      if (const AnimState::Mate& m = s.mate; m.body && m.style)
+        up = std::atan(1.63f * (m.style->heightScale - st.heightScale) / std::max(0.45f, match::dist(m.body->pos, b.pos)));
+      a.head.x = -0.05f - 0.9f * lean - std::clamp(0.8f * up, -0.4f, 0.4f);
+      a.head.y += to - 0.8f * (a.pelvis.y + a.spine.y);
+      return smooth01(sec / into) * smooth01((b.actDur - sec) / away);
+    }
+    case Gesture::Part: {  // between two of them: the arms out to either side, looking at one and at the other
+      a.ik = ik0;
+      const float beat = std::sin(sec * 2.0f * PI * 1.2f);
+      a.shL = {0.28f, 0.0f, 1.26f + 0.05f * beat};
+      a.shR = {0.28f, 0.0f, 1.26f - 0.05f * beat};
+      a.elL = 0.30f + 0.12f * beat;
+      a.elR = 0.30f - 0.12f * beat;
+      a.head.y = 0.75f * std::sin(sec * 2.0f * PI * 0.55f + 0.6f);
+      a.head.x = -0.03f;
+      return smooth01(sec / 0.30f) * smooth01((b.actDur - sec) / 0.35f);
+    }
     case Gesture::Calm:  // hands out in front, palms down: easy, easy
       a.ik = ik0;
       a.shL = a.shR = {1.0f, 0.0f, 0.25f};
@@ -2735,7 +2872,9 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
       if (swingPhase(b) <= 0.0f) break;
       a.ik = ik0;
       return strikePose(b, st.heightScale, s, a);
+    // (the referee's: the arms alone, walking or running too)
     case Act::Signal: {
+      a.ik = ik0;
       if (std::fabs(lat) > 0.35f) {  // point with the arm on that side
         (lat > 0 ? a.shL : a.shR) = {0.2f, 0.0f, 1.55f};
         (lat > 0 ? a.elL : a.elR) = 0.05f;
@@ -2749,6 +2888,7 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
     case Act::Card: {
       // the arm straight up and a little forward, towards the player the
       // card is shown to; the head up to him, not to the sky
+      a.ik = ik0;
       a.shR = {2.88f, 0.0f, 0.1f};
       a.elR = 0.04f;
       a.head.x = -0.06f;
@@ -2756,6 +2896,7 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
       return keys(t, {{0.0f, 0.0f}, {0.12f, 1.0f}, {0.9f, 1.0f}, {1.0f, 0.0f}});
     }
     case Act::Whistle: {
+      a.ik = ik0;
       a.shR = {0.95f, 0.0f, -0.1f};
       a.elR = 2.15f;
       return keys(t, {{0.0f, 0.0f}, {0.15f, 1.0f}, {0.85f, 1.0f}, {1.0f, 0.0f}});
@@ -2769,6 +2910,7 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
   // until he has straightened up from putting it there
   const match::hold::Point ball = match::hold::path(b, st.role == FigureRole::Keeper, st.heightScale);
   if ((b.holdingBall && ball.inHands) || b.act == Act::PlaceBall) {
+    a.ik = ik0;
     const float low = 1.0f - smooth01((ball.local.y - 0.45f) / 0.55f);
     const Vector3 held = lerp3({0.35f, 0.0f, 0.25f}, {0.60f, 0.0f, 0.12f}, low);
     // (they come to it from how they swung as he walked up)
@@ -2866,7 +3008,7 @@ const HandShape kRelaxedHand = fingers(25, 30, 18, 22, 8, 10), kRunningHand = fi
                 kOpenHand = fingers(8, 10, 5, 8, 0, 2), kFlatHand = fingers(3, 3, 3, 3, 0, 0), kFist = fingers(80, 95, 78, 95, 25, 40),
                 kPointing = fingers(80, 95, 4, 4, 30, 35), kGrip = fingers(68, 78, 62, 74, 20, 32), kPinch = fingers(52, 62, 25, 88, -5, 30),
                 kBallHand = fingers(20, 24, 17, 20, 4, 6), kCupped = fingers(18, 24, 14, 20, 6, 10),
-                kRestingHand = fingers(8, 12, 6, 10, 2, 4), kHeadHand = fingers(18, 16, 22, 30, -14, -8), kNapeHand = fingers(5, 12, 22, 15, 5, 0);
+                kRestingHand = fingers(8, 12, 6, 10, 2, 4), kPressing = fingers(-7, 3, -6, 2, -4, 0), kHeadHand = fingers(18, 16, 22, 30, -14, -8), kNapeHand = fingers(5, 12, 22, 15, 5, 0);
 
 // The wrist bent (rad): `flex` the palm towards the forearm (< 0: the back of
 // the hand), `side` towards the thumb, `turn` the palm to the back (the arm
@@ -3293,6 +3435,8 @@ const HandPart kIndexSide{{-0.050f, -0.156f, 0.052f}, {-0.42f, -0.90f, 0.13f}, {
     // the back of it (kNapeHand)
     kSkullPalm{{-0.0309f, -0.0769f, -0.0117f}, {-0.159f, -0.969f, -0.189f}, {-0.981f, 0.176f, -0.079f}},
     kNapePalm{{-0.0290f, -0.0915f, -0.0098f}, {-0.007f, -1.000f, 0.026f}, {-0.997f, 0.005f, -0.079f}};
+// the front of a fist (kFist), pressed on something
+const HandPart kKnuckles{{-0.030f, -0.105f, 0.0f}, kFingersAlong, kPalmOut};
 // the flat hand (kFlatHand) this far from the wrist, as it lies on something
 HandPart palmAt(float from) {
   return {Vector3Add(Vector3Scale(kPalmOut, kWristOver), Vector3Scale(kFingersAlong, from)), kFingersAlong, kPalmOut};
@@ -3475,6 +3619,76 @@ GestureHands gestureHands(const Body& b, const FigureStyle& st, const AnimState&
         to = Vector3Transform(to, e.chest);
         to.y -= sk.lift;
         placeIn(i, palmAt(kPalmAlong), to, e.chest, way.along, {r.out.x, -r.out.y, -r.out.z}, way.pole);
+      }
+      break;
+    }
+    case Gesture::FaceOff:
+    case Gesture::Shove:
+    case Gesture::Grab:
+    case Gesture::HoldBack: {
+      // On the chest of the one in front of him (his left hand on the right
+      // side of it).
+      const Gesture g = match::gestureOf(b.actParam);
+      const bool rival = b.actSpeed > 0.5f;
+      const Other e = squaredUp(b, st, s);
+      if (!e.on || (g == Gesture::FaceOff && !rival)) break;
+      const auto& front = s.mate.style->len.front;
+      // a place on it `off` it, for the left hand (1: for the right one)
+      auto on = [&](size_t i, const figure::Rest& r, float off) {
+        Vector3 to = Vector3Add(r.at, Vector3Scale(r.out, off));
+        if (i == 0) to.x = -to.x;
+        to = Vector3Transform(to, e.chest);
+        to.y -= sk.lift;
+        return to;
+      };
+      auto into = [](const figure::Rest& r) { return Vector3{r.out.x, -r.out.y, -r.out.z}; };
+      // The hands go to him from in front of his own chest (`own`, in the
+      // frame of it, for the left one) and come back there before the gesture
+      // ends: never through him on their way up or down. `from`, `till`: s.
+      auto way = [&](size_t i, Vector3 own, Vector3 to, float from, float till) {
+        if (i == 1) own.x = -own.x;
+        const float go = smooth01((b.actTime - from) / (till - from)) * smooth01((b.actDur - b.actTime - 0.20f) / 0.28f);
+        return lerp3(at(kSpine, own), to, go);
+      };
+      if (g == Gesture::FaceOff) {
+        // the finger of his right hand, again and again
+        const float u = std::fmod(b.actTime + 0.25f, 0.62f) / 0.62f;
+        // (from the pad of the finger, whose tip is beyond it)
+        const float off = 0.032f + 0.10f * (1.0f - keys(u, {{0.0f, 0.0f}, {0.30f, 1.0f}, {0.48f, 1.0f}, {1.0f, 0.0f}}));
+        // (from below: this near, the hand held level would have the wrist
+        // at his own shoulder)
+        const figure::Rest& r = front[figure::kFrontJab];
+        placeIn(1, kIndexPad, way(1, {0.17f, 0.27f, 0.34f}, on(1, r, off), 0.08f, 0.40f), e.chest, {0.25f, 0.75f, -1.0f}, {0.0f, -1.0f, -0.75f},
+                {0.7f, -1.0f, -0.2f});
+        break;
+      }
+      if (g == Gesture::Grab) {
+        // by the collar with the elbows out, or by the ribs from below them
+        // (the taller one over the arms of the other, who takes him lower)
+        const bool over = e.size < 0.96f || (rival && e.size < 1.04f);
+        figure::Rest r = front[over ? figure::kFrontCollar : figure::kFrontShirt];
+        if (!over) r.at = lerp3(r.at, front[figure::kFrontWaist].at, std::clamp((e.size - 1.0f) / 0.20f, 0.0f, 1.0f));
+        const Vector3 own = over ? Vector3{0.16f, 0.36f, 0.26f} : Vector3{0.12f, 0.16f, 0.26f};
+        for (size_t i = 0; i < 2; ++i)
+          placeIn(i, kKnuckles, way(i, own, on(i, r, 0.012f), 0.06f, 0.32f), e.chest, into(r),
+                  over ? Vector3{0.55f, -0.85f, 0.0f} : Vector3{0.95f, -0.20f, 0.0f}, over ? Vector3{1.0f, 0.10f, -0.1f} : Vector3{0.45f, -1.0f, -0.2f});
+        break;
+      }
+      // the palms, the fingers up (out to the sides on somebody much shorter:
+      // the forearms come down to him, and a wrist bends only so far)
+      const figure::Rest& r = front[figure::kFrontPalm];
+      const Vector3 fingersTo = lerp3({-0.30f, 0.95f, 0.0f}, {-0.98f, 0.12f, 0.0f}, std::clamp((1.0f - e.size) / 0.15f, 0.0f, 1.0f));
+      if (g == Gesture::HoldBack) {
+        for (size_t i = 0; i < 2; ++i)
+          placeIn(i, palmAt(kPalmAlong), way(i, {0.14f, 0.26f, 0.22f}, on(i, r, 0.006f), 0.08f, 0.36f), e.chest, fingersTo, into(r), {0.8f, -0.8f, -0.1f});
+        break;
+      }
+      // the shove: onto his chest, and after him as far as the arms go
+      const float go = smooth01((b.actTime - 0.06f) / (match::clash::kShoveHit - 0.06f));
+      h.weight = 1.0f - smooth01((b.actTime - 0.50f) / 0.24f);
+      for (size_t i = 0; i < 2; ++i) {
+        const Vector3 drawn = at(kSpine, {i == 0 ? 0.15f : -0.15f, 0.28f, 0.21f});
+        placeIn(i, palmAt(kPalmAlong), lerp3(drawn, on(i, r, 0.006f), go), e.chest, fingersTo, into(r), {0.8f, -1.0f, -0.3f});
       }
       break;
     }
@@ -4343,7 +4557,7 @@ void dressFigure(FigureStyle& s, const Appearance& look, int headSide, const std
   }
   s.len.waist = body->mold.waist, s.len.chest = body->mold.chest, s.len.lap = body->mold.lap, s.len.seat = body->mold.seat;
   s.len.lips = body->mold.lips, s.len.headTop = body->mold.headTop, s.len.headBack = body->mold.headBack;
-  s.len.backHigh = body->mold.backHigh, s.len.backLow = body->mold.backLow;
+  s.len.backHigh = body->mold.backHigh, s.len.backLow = body->mold.backLow, s.len.front = body->mold.front;
   Image head = figure::paintHead(look, s.body, s.seed, headSide, savesRoot);
   if (head.data) {
     s.headTexture = gfx::textureFromImage(head, true, false, false);
@@ -4483,6 +4697,14 @@ std::array<HandShape, 2> handsFor(const Body& b, const FigureStyle& st, Act show
         case Gesture::Jump: both(kFist); break;
         case Gesture::ArmsOpen: bothBent(kOpenHand, -0.25f, 0.0f, -0.5f); break;
         case Gesture::Hug: both(kRestingHand); break;
+        case Gesture::Shove:
+        case Gesture::HoldBack: both(kPressing); break;
+        case Gesture::FaceOff:
+          bothBent(kOpenHand, -0.25f, 0.0f, -0.7f);
+          if (b.actSpeed > 0.5f) h[0] = kFist, h[1] = kPointing;
+          break;
+        case Gesture::Grab: both(kFist); break;
+        case Gesture::Part: bothBent(kOpenHand, -1.15f, 0.0f, 0.0f); break;
         case Gesture::ArmsUp: both(fists ? kFist : kOpenHand); break;
         case Gesture::Applaud: both(kFlatHand); break;
         case Gesture::HandsOnHips: bothBent(kCupped, -0.75f, -0.1f, 0.0f); break;
@@ -4563,6 +4785,11 @@ figure::Expression faceFor(const Body& b, const FigureStyle& st, Act shown, floa
         case Gesture::Protest:
         case Gesture::Plead:
         case Gesture::WaveOff: e[figure::mBrowsDown] = 0.55f, e[figure::mMouthOpen] = 0.15f + 0.55f * voice; break;
+        case Gesture::FaceOff:
+        case Gesture::Grab: e[figure::mBrowsDown] = 0.85f, e[figure::mTeeth] = 0.45f, e[figure::mMouthOpen] = 0.12f + 0.5f * voice; break;
+        case Gesture::Shove: e[figure::mBrowsDown] = 0.9f, e[figure::mTeeth] = 0.75f, e[figure::mMouthOpen] = 0.15f; break;
+        case Gesture::Part: e[figure::mBrowsDown] = 0.5f, e[figure::mMouthOpen] = 0.15f + 0.55f * voice; break;
+        case Gesture::HoldBack:
         case Gesture::Calm: e[figure::mBrowsUp] = 0.35f, e[figure::mMouthOpen] = 0.3f * voice; break;
         case Gesture::Winded: e[figure::mMouthOpen] = 0.4f + 0.2f * voice, e[figure::mBrowsDown] = 0.2f; break;
         default: break;
@@ -4769,7 +4996,12 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
     const bool strikes = swings(shown) || (shown == Act::None && handed);
     const bool byItself = strikes && s.lastWeight < 0.02f && s.fade <= 0.0f;
     s.from = s.last;
+    s.fromGait = s.lastGait;
+    s.fromOwn = s.own;
     s.fadeGround = s.lastGround;
+    if (s.armGesture)
+      for (size_t i = 0; i < 2; ++i)
+        if (s.ikWeight[i] > 0.0f && s.ikGone[i] <= 0.0f) s.armWas[i] = {s.ikRot[i], s.ikWrist[i], s.ikElbow[i], s.ikWeight[i], 1.0f, s.ikHand[i]};
     // (up from the physics of a fall: the bones go from where it left them
     // (kRagBlend), not from the angles of the pose the fall had before)
     s.fade = s.upFromRag || byItself ? 0.0f : 1.0f;
@@ -4795,23 +5027,48 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   }
   Angles loco;
   locomotion(b, st, time, dt, s, loco);
-  Angles act = loco;
+  // Watching the ball while running another way: the head turns to it and
+  // the shoulders take a part of a larger turn (Body::lookTurn, + towards a
+  // larger facing angle, which is to the right; a turn about the figure's
+  // vertical goes to its left). An action that drives the body has its own
+  // way to look; one of the arms alone (a whistle, a signal, a gesture on his
+  // feet) leaves him looking where he did.
+  Angles moves = loco;
+  if (b.lookTurn != 0.0f) {
+    const float lt = std::clamp(b.lookTurn, -match::kMaxLookTurn, match::kMaxLookTurn);
+    // (less of it with the hips turned the other way already)
+    const float chest = std::clamp(std::clamp(0.35f * lt, -0.5f, 0.5f), -kTwistMost - s.gait.hips, kTwistMost - s.gait.hips);
+    moves.spine.y -= chest;
+    moves.head.y -= std::clamp(lt - chest, -1.3f, 1.3f);
+  }
+  const bool groundGesture = (shown == Act::Celebrate || shown == Act::React) && match::groundGesture(match::gestureOf(b.actParam));
+  const bool armsAlone = shown == Act::Whistle || shown == Act::Signal || shown == Act::Card ||
+                         ((shown == Act::Celebrate || shown == Act::React) && !groundGesture);
+  Angles act = armsAlone ? moves : loco;
   float w = shown == b.act || shown == Act::GkHold ? std::clamp(actionPose(b, st, s, act), 0.0f, 1.0f) : 0.0f;
   s.lastWeight = shown == Act::GkHold ? 0.0f : w;  // (he walks with the ball: nothing but the arms)
-  Angles a = blend(loco, act, w);
+  Angles a = blend(moves, act, w);
   // Lying, sliding, diving, getting up: the legs of the pose go by their
   // angles, and between it and another pose they reach ankles on the way
   // from the one to the other (see reachLegs).
-  bool groundGesture = (shown == Act::Celebrate || shown == Act::React) && match::groundGesture(match::gestureOf(b.actParam));
   bool ground = (shown == Act::Slide || shown == Act::Fall || shown == Act::GetUp || shown == Act::GkDive || groundGesture) &&
                 act.ik < 1.0f;
   LegEnds ends{};
   if (ground) ends = lerpEnds(legEnds(loco), legEnds(act), w);
   bool faded = false, reach = ground;
+  // (standing or walking with the ball in the hands the legs are the gait's too)
+  const bool legsToo = !(armsAlone || shown == Act::None || shown == Act::GkHold || shown == Act::PlaceBall);
+  s.own = {w, legsToo ? w : 0.0f};
   if (s.fade > 0.0f && !first) {
     Angles from;
     std::memcpy(static_cast<void*>(&from), s.from.data(), sizeof(Angles));
     float f = smooth01(s.fade);
+    s.own = {Lerp(s.own.arms, s.fromOwn.arms, f), Lerp(s.own.legs, s.fromOwn.legs, f)};
+    if (!ground && !s.fadeGround) {
+      Angles then;
+      std::memcpy(static_cast<void*>(&then), s.fromGait.data(), sizeof(Angles));
+      goesOn(from, then, moves, 1.0f - s.fromOwn.arms, 1.0f - s.fromOwn.legs);
+    }
     if (ground || s.fadeGround) {
       if (!ground) {
         // from the ground to a pose standing on its feet: from the legs it has
@@ -4836,6 +5093,10 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   // pelvis (blending the angles of two legs with their feet in the same
   // place would move the foot) — the last frame of a fade too.
   bool between = (w > 0.0f && w < 1.0f) || faded;
+  // (... and with the pelvis moved by a gesture that leaves the legs to the
+  // gait: somebody leaning in stands where he stood)
+  if (w > 0.0f && (shown == Act::Celebrate || shown == Act::React) && a.ik > 0.0f)
+    between = between || Vector3Distance(a.pelvis, loco.pelvis) + Vector3Distance(a.offset, loco.offset) + Vector3Distance(a.body, loco.body) > 1e-4f;
   const TouchPoints touch = touchPoints(st);
   if (between && reach) reachLegs(a, ends);
   else if (between && a.ik > 0.0f) mixSolvedLegs(b, hs0, a);
@@ -4855,19 +5116,8 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   }
   const Lengths& len = st.len;
   const float hs = st.heightScale;
-  // Watching the ball while running another way: the head turns to it and
-  // the shoulders take a part of a larger turn (Body::lookTurn, + towards a
-  // larger facing angle, which is to the right; a turn about the figure's
-  // vertical goes to its left). An action that drives the body has its own.
-  if (b.lookTurn != 0.0f && w < 1.0f) {
-    float lt = std::clamp(b.lookTurn, -match::kMaxLookTurn, match::kMaxLookTurn) * (1.0f - w);
-    // (less of it with the hips turned the other way already)
-    float chest = std::clamp(std::clamp(0.35f * lt, -0.5f, 0.5f), -kTwistMost - s.gait.hips, kTwistMost - s.gait.hips);
-    float head = std::clamp(lt - chest, -1.3f, 1.3f);
-    a.spine.y -= chest;
-    a.head.y -= head;
-  }
   std::memcpy(s.last.data(), &a, sizeof(Angles));
+  std::memcpy(s.lastGait.data(), &moves, sizeof(Angles));
   // (what follows comes after the pose is kept: the next one fades from the
   // pose, and the bend to the ball and the look go on by themselves)
   // The ball in the hands: a low ball bends the body until the hands reach it.
@@ -4992,6 +5242,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
     if (plan.active) handTargets(plan, reaching, hs, tl, tr);
     GestureHands gh;
     if (!plan.active && w > 0.0f) gh = gestureHands(b, st, s, sk);
+    s.armGesture = gh.on[0] || gh.on[1];
     for (int i = 0; i < 2; ++i) {
       bool left = i == 0;
       bool gesture = !plan.active && gh.on[static_cast<size_t>(i)];
@@ -4999,6 +5250,10 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
       bool on = (plan.active && holds > 0.0f) || gesture;
       float want = !on ? 0.0f : gesture ? w * gh.weight : plan.reach * holds;
       float& wk = s.ikWeight[static_cast<size_t>(i)];
+      AnimState::ArmWas& was = s.armWas[static_cast<size_t>(i)];
+      was.left = std::max(0.0f, was.left - dt / 0.18f);
+      const float still = smooth01(was.left);
+      want = std::max(want, was.weight * still);
       if (on || first) {
         wk = first ? want : (want > wk ? std::min(want, wk + dt / 0.09f) : std::max(want, wk - dt / 0.12f));
         s.ikHeld[static_cast<size_t>(i)] = wk, s.ikGone[static_cast<size_t>(i)] = 0.0f;
@@ -5008,6 +5263,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
         float& gone = s.ikGone[static_cast<size_t>(i)];
         gone = std::min(1.0f, gone + dt / kLetsGo);
         wk = s.ikHeld[static_cast<size_t>(i)] * (1.0f - smooth01(gone));
+        s.wristOff[static_cast<size_t>(i)].known = false;
       }
       if (wk <= 0.0f) continue;
       int upper = left ? kUpperArmL : kUpperArmR, fore = left ? kForearmL : kForearmR;
@@ -5033,24 +5289,67 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
           const Matrix& turned = gh.turned[static_cast<size_t>(i)];
           const Vector3 part = gh.part[static_cast<size_t>(i)];
           const Matrix shoulder = mul(W[kSpine], T(boneOffset(upper, kSpine, len))), elbow = T(elbowOffset(left, len));
-          Vector3 wristAt = Vector3Subtract(target, dirOut(turned, part));
-          for (int it = 0; it < 4; ++it) {
-            solveArm(sk, left, len, wristAt, pole, rot, bend, 0.0f);
-            const Matrix f = mul(mul(mul(shoulder, rot), elbow), MatrixRotateX(-bend));
-            Matrix level = f;
-            level.m12 = level.m13 = level.m14 = 0.0f;
-            const Quaternion q = withinWrist(QuaternionFromMatrix(mul(MatrixTranspose(level), turned)));
-            s.ikWrist[static_cast<size_t>(i)] = q;
-            const Vector3 miss = Vector3Subtract(target, Vector3Transform(Vector3Add(wristOffset(left, len), Vector3RotateByQuaternion(part, q)), f));
-            if (Vector3Length(miss) < 0.0005f) break;
-            wristAt = Vector3Add(wristAt, miss);
-          }
+          struct Reach {
+            Matrix rot{};
+            float bend = 0.0f;
+            Quaternion wrist{};
+            Vector3 at{};           // where the wrist is with it ...
+            float missed = 1e9f;    // ... and how far the part of the hand from its target
+          };
+          auto from = [&](Vector3 wristAt) {
+            Reach best;
+            // (with the wrist at its limit the hand goes with the forearm, and
+            // that, near full stretch, turns far for a little way: a whole
+            // step goes to and fro. Each is as long as the last one says.)
+            Vector3 lastMiss{};
+            float step = 1.0f;
+            for (int it = 0; it < 8; ++it) {
+              Reach r;
+              solveArm(sk, left, len, wristAt, pole, r.rot, r.bend, 0.0f);
+              const Matrix f = mul(mul(mul(shoulder, r.rot), elbow), MatrixRotateX(-r.bend));
+              Matrix level = f;
+              level.m12 = level.m13 = level.m14 = 0.0f;
+              r.wrist = withinWrist(QuaternionFromMatrix(mul(MatrixTranspose(level), turned)));
+              r.at = Vector3Transform(wristOffset(left, len), f);
+              const Vector3 miss = Vector3Subtract(target, Vector3Add(r.at, dirOut(f, Vector3RotateByQuaternion(part, r.wrist))));
+              r.missed = Vector3Length(miss);
+              if (r.missed < best.missed) best = r;
+              if (r.missed < 0.0005f) break;
+              const Vector3 less = Vector3Subtract(miss, lastMiss);
+              if (it > 0) step = std::clamp(-step * Vector3DotProduct(lastMiss, less) / std::max(1e-9f, Vector3DotProduct(less, less)), 0.1f, 2.0f);
+              lastMiss = miss;
+              wristAt = Vector3Add(r.at, Vector3Scale(miss, step));
+            }
+            return best;
+          };
+          // From where it was in the last picture; if that does not do (or
+          // there is none), from where it would be with the hand turned all
+          // the way. (That alone went to and fro between two bends of the
+          // wrist, at its limit, now and then: the arm shot straight.)
+          AnimState::WristOff& off = s.wristOff[static_cast<size_t>(i)];
+          Reach r;
+          if (off.known) r = from(Vector3Add(target, dirOut(W[kSpine], off.at)));
+          if (r.missed > 0.003f)
+            if (const Reach again = from(Vector3Subtract(target, dirOut(turned, part))); again.missed < r.missed - 0.001f) r = again;
+          off = {dirIn(W[kSpine], Vector3Subtract(r.at, target)), true};
+          rot = r.rot;
+          bend = r.bend;
+          s.ikWrist[static_cast<size_t>(i)] = r.wrist;
         } else {
           solveArm(reaching, left, len, target, pole, rot, bend);
+          s.wristOff[static_cast<size_t>(i)].known = false;
         }
         s.ikHand[static_cast<size_t>(i)] = placed;
         s.ikRot[static_cast<size_t>(i)] = QuaternionFromMatrix(rot);
         s.ikElbow[static_cast<size_t>(i)] = bend;
+        if (still > 0.0f) {
+          Quaternion& q = s.ikWrist[static_cast<size_t>(i)];
+          const Quaternion shape = hands[static_cast<size_t>(i)].wrist;
+          if (placed || was.placed) q = QuaternionSlerp(placed ? q : shape, was.placed ? was.wrist : shape, still);
+          s.ikHand[static_cast<size_t>(i)] = placed || was.placed;
+          s.ikRot[static_cast<size_t>(i)] = QuaternionSlerp(s.ikRot[static_cast<size_t>(i)], was.rot, still);
+          s.ikElbow[static_cast<size_t>(i)] += (was.elbow - s.ikElbow[static_cast<size_t>(i)]) * still;
+        }
       }
       if (s.ikHand[static_cast<size_t>(i)]) {
         Quaternion& wrist = hands[static_cast<size_t>(i)].wrist;

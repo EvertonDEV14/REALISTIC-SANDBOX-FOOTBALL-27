@@ -616,3 +616,76 @@ TEST_CASE("animação: quem arranca ou anda rápido — o calcanhar de trás sob
     CHECK_EQ(trembles, 0);
   }
 }
+
+TEST_CASE("animação: apitar, apontar, acenar ou reclamar correndo não prende os pés nem joga a cabeça") {
+  // The same run with and without something done with the arms in it: the
+  // legs are the gait's all the while, and the head, turned to the ball, goes
+  // from one look to the other without a jerk.
+  using match::Act;
+  using match::Gesture;
+  struct Does {
+    const char* name;
+    Act act;
+    Gesture gesture;
+    float dur;
+  };
+  const Does all[] = {{"apito", Act::Whistle, Gesture::Point, 0.6f},   {"sinal", Act::Signal, Gesture::Point, 1.2f},
+                      {"cartão", Act::Card, Gesture::Point, 1.2f},      {"aponta", Act::Celebrate, Gesture::Point, 1.4f},
+                      {"braços para o alto", Act::Celebrate, Gesture::ArmsUp, 1.4f}, {"reclama", Act::React, Gesture::Protest, 1.5f},
+                      {"dispensa", Act::React, Gesture::WaveOff, 1.2f}, {"pede calma", Act::React, Gesture::Calm, 1.2f}};
+  FigureStyle st;
+  auto headYaw = [](const Pose& p) {
+    const Matrix m = MatrixMultiply(p.skin[kHead], p.model);
+    const Vector3 f = Vector3Subtract(Vector3Transform({0.0f, 0.0f, 1.0f}, m), Vector3Transform({0.0f, 0.0f, 0.0f}, m));
+    return std::atan2(f.x, f.z);
+  };
+  for (const float v : {1.6f, 5.0f, 7.2f}) {
+    float feet = 0.0f, knees = 0.0f, head = 0.0f;
+    std::string feetAt, kneesAt, headAt;
+    for (const Does& d : all)
+      for (int start = 60; start < 90; start += 5) {
+        match::Body b;
+        b.facing = 0.0f;
+        b.lookTurn = 1.0f;
+        AnimState with, without;
+        Pose p, q;
+        float last = 0.0f, rate = 0.0f;
+        const int over = start + static_cast<int>(d.dur / kDt);
+        for (int k = 0; k < over + 30; ++k) {
+          b.pos.x += v * kDt;
+          b.vel = {v, 0.0f};
+          match::Body c = b;
+          if (k >= start && k < over) {
+            b.act = d.act, b.actDur = d.dur, b.actTime = static_cast<float>(k - start) * kDt;
+            b.actParam = d.act == Act::Card ? 1.0f : match::gestureParam(d.gesture);
+            b.actDir = {1.0f, 0.0f};
+          } else {
+            b.act = Act::None, b.actTime = 0.0f;
+          }
+          c.act = Act::None, c.actTime = 0.0f;
+          const float t = static_cast<float>(k) * kDt;
+          PlayerModel::computePose(b, st, t, kDt, with, p);
+          PlayerModel::computePose(c, st, t, kDt, without, q);
+          const float yaw = headYaw(p), r = std::remainder(yaw - last, 2.0f * PI);
+          if (k >= start) {
+            const std::string at = std::string(d.name) + " aos " + std::to_string(k - start) + " quadros";
+            for (int foot = 0; foot < 2; ++foot) {
+              const float df = Vector3Distance(ankleOf(p, foot), ankleOf(q, foot));
+              if (df > feet) feet = df, feetAt = at;
+              const int shin = foot == 0 ? kShinL : kShinR;
+              const Vector3 j = restJoint(shin);
+              const float dk = Vector3Distance(Vector3Transform(Vector3Transform(j, p.skin[shin]), p.model), Vector3Transform(Vector3Transform(j, q.skin[shin]), q.model));
+              if (dk > knees) knees = dk, kneesAt = at;
+            }
+            if (std::fabs(r - rate) > head) head = std::fabs(r - rate), headAt = at;
+          }
+          last = yaw, rate = r;
+        }
+      }
+    std::printf("    %.1f m/s: pés a até %.3f m de onde estariam (%s), joelhos %.3f (%s), tranco da cabeça %.3f rad (%s)\n", v, feet, feetAt.c_str(), knees,
+                kneesAt.c_str(), head, headAt.c_str());
+    CHECK(feet < 0.005f);
+    CHECK(knees < 0.01f);
+    CHECK(head < 0.06f);
+  }
+}

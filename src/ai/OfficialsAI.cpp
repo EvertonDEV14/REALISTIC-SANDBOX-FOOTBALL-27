@@ -1,7 +1,6 @@
 // Referee (diagonal system, keeps a clear view of play without getting in
 // the way) and the two assistants (following the second-to-last defender).
 #include <algorithm>
-#include <array>
 #include <cmath>
 
 #include "ai/AiCommon.hpp"
@@ -13,13 +12,22 @@ namespace {
 
 constexpr float kStepAside = 4.0f;  // m/s
 
+// What takes the referee to somebody instead of following the play.
+struct Errand {
+  int toPlayer = -1;         // the player he walks straight up to (a card to show him), not kept away from
+  bool standGround = false;  // players round him (a penalty contested): he stays where he is, turned to
+                             // `toPlayer`, instead of keeping his distance from them
+  bool among = false;        // two of them at each other: in among them to part them, round whoever is in
+                             // his way there, turned to `watch`
+  bool shows = false;        // the card is out: he stays there, whoever else comes near
+  Vector2 watch{0.0f, 0.0f};
+};
+
 // `shuffle`: an assistant on the touchline, who side-steps along it square
-// to the play for longer than the referee does. `toPlayer`: the player the
-// referee walks straight up to (a card to show him), not kept away from.
-// `standGround`: players round him (a penalty contested): he stays where he
-// is, turned to `toPlayer`, instead of keeping his distance from them.
-void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool shuffle, int toPlayer = -1,
-                  bool standGround = false) {
+// to the play for longer than the referee does.
+void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool shuffle, const Errand& errand = {}) {
+  const int toPlayer = errand.toPlayer;
+  const bool standGround = errand.standGround || errand.among || errand.shows;
   Body& b = o.body;
   // avoid players and the ball
   for (int i = 0; i < static_cast<int>(m.players.size()) && !standGround; ++i) {
@@ -36,15 +44,9 @@ void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool sh
   if (l > 15.0f) want = o.topSpeed;
   else if (l < 6.0f && !straight) want = std::min(want, 4.0f);
   Vector2 desired = l > 0.01f ? Vector2{d.x / l * want, d.y / l * want} : Vector2{0.0f, 0.0f};
-  if (!straight && !standGround) {
+  if ((!straight && !standGround) || (errand.among && l > 1.6f)) {
     // round whoever is on his way there (as the players do: traffic::steer)
-    std::array<traffic::Walker, 32> others;
-    size_t n = 0;
-    for (const MatchPlayer& p : m.players)
-      if ((p.active || p.leaving) && n < others.size()) others[n++] = traffic::Walker{p.body.pos, p.body.vel};
-    o.bend = traffic::ease(o.bend, traffic::bend(b.pos, desired, std::span<const traffic::Walker>(others.data(), n), o.bend), dt);
-    const float c = std::cos(o.bend), sn = std::sin(o.bend);
-    desired = Vector2{desired.x * c - desired.y * sn, desired.x * sn + desired.y * c};
+    desired = traffic::round(m, -1, b.pos, desired, o.bend, -1, dt);
   } else {
     o.bend = 0.0f;
   }
@@ -56,7 +58,7 @@ void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool sh
   b.pos = Vector2{b.pos.x + b.vel.x * dt, b.pos.y + b.vel.y * dt};
   // ... and somebody who comes at him all the same: he steps out of the way
   for (const MatchPlayer& p : m.players) {
-    if (!p.active || standGround || straight) continue;
+    if ((!p.active && !p.leaving) || errand.standGround) continue;
     const Vector2 away{b.pos.x - p.body.pos.x, b.pos.y - p.body.pos.y};
     const float gap = len(away);
     if (gap >= 2.0f * kPlayerRadius || gap < 1e-4f) continue;
@@ -73,7 +75,7 @@ void moveOfficial(Official& o, Vector2 target, float dt, const Match& m, bool sh
   // shown face to face and he never snaps round as it goes up: official
   // Etapa 3, bug 4 of item 9.)
   float old = b.facing;
-  Vector2 bp = toPlayer >= 0 ? m.players[toPlayer].body.pos : m.ballGround();
+  Vector2 bp = errand.among ? errand.watch : toPlayer >= 0 ? m.players[toPlayer].body.pos : m.ballGround();
   Vector2 f{bp.x - b.pos.x, bp.y - b.pos.y};
   float lookYaw = len(f) > 0.1f ? angleOf(f) : b.facing;
   bool free = b.act != Act::Signal && b.act != Act::Card;
@@ -116,7 +118,13 @@ void officialsUpdate(Match& m) {
   bool contested = cer.kind == CeremonyKind::Protest && cer.time < cer.refLeaves;
   if (showing || contested) tgt = cer.refSpot;
   else tgt = clampToRect(tgt, kHalfLength - 4.0f, kHalfWidth - 3.0f);
-  moveOfficial(ref, tgt, kDt, m, false, showing || contested ? cer.actor : -1, contested);
+  Errand errand;
+  if (showing || contested) errand.toPlayer = cer.actor;
+  errand.standGround = contested;
+  errand.among = m.clashOn();  // (before a straight red, now and then)
+  errand.shows = showing && cer.cardAt >= 0.0f;
+  errand.watch = cer.refLook;
+  moveOfficial(ref, tgt, kDt, m, false, errand);
   if (!m.events.empty()) {
     for (const auto& e : m.events) {
       if ((e.type == EventType::Whistle || e.type == EventType::Foul || e.type == EventType::Goal) && ref.body.act == Act::None) {

@@ -76,6 +76,13 @@ enum class Gesture : uint8_t {
   RaiseArm,    // one arm straight up, the hand open: the signal before the corner is taken (the arm on Body::actDir's side)
   // Short of breath at a stoppage (official Etapa 3, item 8.2)
   Winded,      // bent over, the hands on the knees, breathing hard
+  // The confrontation before a straight red (Etapa 3, item 2.2; match/Clash.hpp),
+  // with Body::mate the other one of the two
+  FaceOff,     // squared up to him, chin out: the arms out and low, or (actSpeed 1) a finger jabbed at his chest
+  Shove,       // both palms into his chest, the arms driven out (clash::kShoveHit)
+  Grab,        // his shirt in both hands: at the chest, or (actSpeed 1) at the shoulders, pulled and pushed
+  HoldBack,    // both hands kept on the chest of a teammate, leaning into him: "leave it"
+  Part,        // the referee between two of them: the arms out to either side, the palms to them
   Count
 };
 inline float gestureParam(Gesture g) { return static_cast<float>(g); }
@@ -258,8 +265,9 @@ struct Body {
   float jostle = 0.0f;
   // Out of breath: 0 fresh .. 1 spent (MatchPlayer::breathe).
   float tired = 0.0f;
-  // Whoever he has in his arms (Gesture::Hug, match/Hug.hpp), by the place
-  // of that one among the people of the scene (the players first); -1: nobody.
+  // Whoever he has in his arms (Gesture::Hug, match/Hug.hpp) or his hands on
+  // (match/Clash.hpp), by the place of that one among the people of the scene
+  // (the players first); -1: nobody.
   int mate = -1;
   // His physique for the physics of contacts and falls, estimated from his
   // height, build and strength (setPhysique): mass (kg) and how firmly he

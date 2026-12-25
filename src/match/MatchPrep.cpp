@@ -253,6 +253,7 @@ void Match::putPrepBallDown(Vector3 where) {
 
 void Match::updatePrep() {
   RestartState& r = restart;
+  if (watchesClash(r.taker)) return;  // (he has not set about it yet)
   r.stageTime += kDt;
   int tk = r.taker;
   if (tk < 0 || !players[tk].active) return;

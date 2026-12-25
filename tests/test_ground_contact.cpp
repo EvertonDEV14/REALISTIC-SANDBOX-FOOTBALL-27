@@ -276,7 +276,9 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
                         {Gesture::HandsOnHips, 2.4f, 0.0f}, {Gesture::ArmsUp, 2.2f, 3.0f}, {Gesture::ArmsOpen, 3.0f, 6.0f},
                         {Gesture::Hug, 2.4f, 0.0f},       {Gesture::Point, 2.4f, 2.0f},    {Gesture::Protest, 2.2f, 0.0f},
                         {Gesture::Despair, 5.4f, 0.0f},   {Gesture::BadgeKiss, 2.8f, 0.0f}, {Gesture::CupEar, 2.5f, 0.0f},
-                        {Gesture::Shush, 2.5f, 1.0f},     {Gesture::SkyPoint, 2.4f, 0.0f}};
+                        {Gesture::Shush, 2.5f, 1.0f},     {Gesture::SkyPoint, 2.4f, 0.0f}, {Gesture::FaceOff, 2.4f, 0.0f},
+                        {Gesture::Shove, 0.85f, 0.5f},    {Gesture::Grab, 2.4f, 0.4f},     {Gesture::HoldBack, 2.4f, 1.0f},
+                        {Gesture::Part, 2.4f, 0.0f}};
   for (const Case& cs : cases) {
     match::Body b;
     b.height = 1.8f;
