@@ -153,6 +153,7 @@ struct AnimState {
   float breath = 0.0f;   // how far his breathing has run ahead of a rested man's (rad)
   float guard = 0.0f;    // a keeper: how far down in his ready stance (0..1), eased
   float carriage = 0.0f;  // how far the trunk and the arms have gone over from a walk to a run (0..1)
+  float stride = 0.0f, strideVel = 0.0f;  // how far they have taken up the stride from standing (0..1), and how fast (1/s)
   // Walking and running: feet planted in the world while on the ground (the
   // legs are solved to them), see render/Gait.hpp; the plan of this frame.
   gait::State gait;

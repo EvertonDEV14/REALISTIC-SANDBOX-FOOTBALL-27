@@ -809,10 +809,21 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   opt.turns = stride.turns(), opt.lists = stride.lists();
   for (auto* sway : {&opt.turns, &opt.lists})
     for (float& k : *sway) k *= std::clamp(pace / 0.6f, 0.0f, 1.0f);
+  const bool known = s.gait.init;
   gait::Plan g = gait::update(s.gait, b, hs, dt, opt);
   s.plan = g;
   float run = g.run;
   float moving = g.stepping ? std::clamp(g.speed / 0.6f, 0.0f, 1.0f) : 0.0f;
+  // (the hips go with the legs from the first step; the trunk and the arms
+  // that hung take the stride up, and let it go again, in the time of a step)
+  if (known) {
+    constexpr float kTakesUp = 13.0f;  // rad/s, critically damped
+    const float over = s.stride - moving, push = (s.strideVel + kTakesUp * over) * dt, left = std::exp(-kTakesUp * dt);
+    s.strideVel = (s.strideVel - kTakesUp * push) * left, s.stride = moving + (over + push) * left;
+  } else {
+    s.stride = moving, s.strideVel = 0.0f;
+  }
+  const float strides = s.stride;
   motion::Upper u;
   if (motion::ready()) {
     u = stride.at(s.gait.phase);
@@ -836,17 +847,17 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   const float upright = b.holdingBall ? smooth01((match::hold::path(b, st.role == FigureRole::Keeper, hs).local.y - 0.45f) / 0.55f) : 0.0f;
   const float goes = drive * (1.0f - 0.85f * upright);
   a.body.x = 0.55f * goes - 0.34f * brake;
-  a.spine.x = Lerp(0.03f, u.spine.x, moving) * (1.0f - 0.5f * upright) + 0.22f * goes + 0.16f * brake + 0.07f * spent * moving;
-  a.spine.y = -hips + u.spine.y * moving;
+  a.spine.x = Lerp(0.03f, u.spine.x, strides) * (1.0f - 0.5f * upright) + 0.22f * goes + 0.16f * brake + 0.07f * spent * strides;
+  a.spine.y = -hips + u.spine.y * strides;
   a.body.z = intoTurn;
-  a.spine.z = u.spine.z * moving + 0.22f * a.body.z;  // (+ to his right: the chest a little less into the turn)
+  a.spine.z = u.spine.z * strides + 0.22f * a.body.z;  // (+ to his right: the chest a little less into the turn)
   a.head.x = -0.85f * (a.pelvis.x + a.spine.x) - 0.7f * a.body.x + own.chin + 0.07f * spent;
   a.head.y = -0.85f * (a.spine.y + a.pelvis.y);
-  a.head.z = 0.5f * a.body.z - 0.85f * (u.spine.z + u.pelvis.z) * moving;
+  a.head.z = 0.5f * a.body.z - 0.85f * (u.spine.z * strides + u.pelvis.z * moving);
   // Arms: swinging against the legs; short of breath they hang lower and
   // swing less; a keeper ready for the shot has them ready (below).
   {
-    const float swings = moving * (1.0f - 0.8f * keeper), lower = 0.3f * spent * run;
+    const float swings = strides * (1.0f - 0.8f * keeper), lower = 0.3f * spent * run;
     auto arm = [&](Vector3& sh, float& el, Vector3 of, float bent) {
       sh = {Lerp(0.02f, of.x * (1.0f - 0.12f * spent), swings), of.y * swings, Lerp(0.10f, of.z, swings)};
       el = Lerp(0.22f, bent - lower, swings);
@@ -3359,6 +3370,101 @@ void steadyArms(Skeleton& sk, const Lengths& len, float dt, std::array<std::arra
   set = true;
 }
 
+// The way out of a cross-section of his body, a little squarer than an
+// ellipse, for a point that is (x, z) from the middle of it: straight away
+// from there (none: it is not inside).
+Vector3 outOfSection(float x, float z, float side, float deep) {
+  const float across = std::fabs(x) / side, ahead = std::fabs(z) / deep;
+  if (across >= 1.0f || ahead >= 1.0f) return {};
+  constexpr float kSquare = 2.3f;
+  const float far = std::pow(std::pow(across, kSquare) + std::pow(ahead, kSquare), 1.0f / kSquare);
+  return far >= 1.0f || far < 1e-3f ? Vector3{} : Vector3Scale({x, 0.0f, z}, 1.0f / far - 1.0f);
+}
+
+// ... of his trunk (shirt, shorts at the hips and whoever is in them), for a
+// point of the chest's frame, `round` wider than he is.
+Vector3 outOfTheTrunk(const Lengths& len, Vector3 p, float round) {
+  const float y = p.y / len.trunk;
+  const float there = smooth01((y + 0.26f) / 0.08f) * smooth01((0.47f - y) / 0.07f);
+  if (there <= 0.0f) return {};
+  // (from the hips by the waist to the ribs, as wide as the figures are)
+  const float hips = 1.0f - smooth01((y + 0.03f) / 0.08f), ribs = smooth01((y - 0.12f) / 0.15f);
+  const float side = len.waist + 0.004f * hips + 0.022f * ribs - 0.010f * (1.0f - hips) * (1.0f - ribs) + round;
+  const float deep = (p.z >= 0.0f ? len.chest + 0.008f * (1.0f - ribs) : 0.088f + 0.026f * std::max(hips, ribs)) + round;
+  return Vector3Scale(outOfSection(p.x, p.z, side, deep), there);
+}
+
+// ... and of the legs of his shorts, for a point of the frame of the thigh of
+// that side (the left one; the right one is its mirror image).
+Vector3 outOfTheShorts(Vector3 p) {
+  const float there = smooth01((-0.02f - p.y) / 0.05f) * smooth01((p.y + 0.35f) / 0.05f);
+  if (there <= 0.0f) return {};
+  constexpr float kBetween = 0.0975f;  // from the thigh to the middle of him
+  return Vector3Scale(outOfSection(p.x + kBetween, p.z - 0.045f, kBetween + 0.097f + 0.012f * std::clamp(-p.y / 0.25f, 0.0f, 1.0f), 0.115f), there);
+}
+
+// The arms swing as those of the person they were captured from, on a body of
+// his own: where a hand or a forearm would go through his shirt or his shorts
+// the arm opens at the shoulder and goes round him. (`share` of it: 0 when his
+// arms are busy with something else; `walks` 0: running the hands are carried
+// too high for the shorts.)
+void armsRoundHim(Skeleton& sk, const Lengths& len, const TouchPoints& pts, const std::array<HandShape, 2>& hands, float share, float walks) {
+  if (share <= 0.0f) return;
+  const Matrix inwards = MatrixInvert(sk.W[kSpine]);
+  static thread_local MeshBones M;
+  for (const bool left : {true, false}) {
+    const int upper = left ? kUpperArmL : kUpperArmR, fore = left ? kForearmL : kForearmR, thigh = left ? kThighL : kThighR;
+    const size_t side = left ? 0 : 1;
+    const float m = left ? 1.0f : -1.0f;
+    const Vector3 hand = handOffset(left, len), joined = origin(sk.W[upper]);
+    // (the elbow, the forearm and the hand are often nowhere near him)
+    auto near = [&](float along, float round) {
+      const Vector3 p = Vector3Transform(Vector3Transform(Vector3Scale(hand, along), sk.W[fore]), inwards);
+      return std::fabs(p.x) < len.waist + 0.03f + round && std::fabs(p.z) < len.chest + 0.03f + round && p.y > -0.42f - round && p.y < 0.47f + round;
+    };
+    if (!near(0.0f, 0.05f) && !near(0.5f, 0.06f) && !near(1.0f, 0.12f)) continue;
+    const Matrix toThigh = MatrixInvert(sk.W[thigh]);
+    // The turn at the shoulder that takes the arm, from the elbow down, out of
+    // him: what the deepest of it needs, the others less and less.
+    auto way = [&] {
+      armMesh(sk.W, len, static_cast<int>(side), hands[side], M);
+      Vector3 by{};
+      float sum = 0.0f;
+      for (size_t k : pts.ground->arm[side]) {
+        const Vector3 p = touchPoint(pts, k, M);
+        Vector3 out = dirOut(sk.W[kSpine], outOfTheTrunk(len, Vector3Transform(p, inwards), 0.003f));
+        if (walks > 0.0f) {
+          Vector3 q = Vector3Transform(p, toThigh);
+          q.x *= m;
+          Vector3 shorts = Vector3Scale(outOfTheShorts(q), walks);
+          shorts.x *= m;
+          if (Vector3LengthSqr(shorts) > Vector3LengthSqr(out)) out = dirOut(sk.W[thigh], shorts);
+        }
+        const float d = Vector3LengthSqr(out);
+        if (d <= 0.0f) continue;
+        const Vector3 r = Vector3Subtract(p, joined);
+        by = Vector3Add(by, Vector3Scale(Vector3CrossProduct(r, out), d * d / Vector3LengthSqr(r))), sum += d * d;
+      }
+      return sum > 0.0f ? Vector3Scale(by, 1.0f / sum) : by;
+    };
+    Vector3 by = way();
+    if (Vector3LengthSqr(by) < 1e-8f) continue;
+    const Matrix arm = sk.W[upper], forearm = sk.W[fore];
+    Quaternion all{0.0f, 0.0f, 0.0f, 1.0f};
+    auto turned = [&](Quaternion q) {
+      const Matrix about = mul(mul(T(joined), QuaternionToMatrix(q)), T(Vector3Negate(joined)));
+      sk.W[upper] = mul(about, arm), sk.W[fore] = mul(about, forearm);
+    };
+    for (int it = 0; it < 4 && Vector3LengthSqr(by) > 1e-5f; ++it) {
+      const float angle = Vector3Length(by);
+      all = QuaternionNormalize(QuaternionMultiply(QuaternionFromAxisAngle(Vector3Scale(by, 1.0f / angle), angle), all));
+      turned(all);
+      by = way();
+    }
+    if (share < 1.0f) turned(QuaternionSlerp(Quaternion{0.0f, 0.0f, 0.0f, 1.0f}, all, share));
+  }
+}
+
 // An arm of a body falling, lying or getting up that comes into the grass (its
 // forearm or hand) goes over it, the elbow kept the way it points. Where what
 // is in the grass lies out from the shoulder, the arm is turned up there as
@@ -5279,6 +5385,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
     ragdollSkeleton(b, st, s, !first, loco, sk);
   } else {
     forward(a, len, sk);
+    armsRoundHim(sk, len, touch, hands, 1.0f - s.own.arms, 1.0f - s.plan.run);
     if (!takesOver) s.rag.active = false;
     if (shown == Act::GetUp && s.upFromRag && w > 0.0f)
       getUpHands(upFrom(s), std::clamp(b.actTime / std::max(0.05f, b.actDur), 0.0f, 1.0f), st, sk, hands);
@@ -5446,13 +5553,14 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
           };
           // From where it was in the last picture; if that does not do (or
           // there is none), from where it would be with the hand turned all
-          // the way. (That alone went to and fro between two bends of the
-          // wrist, at its limit, now and then: the arm shot straight.)
+          // the way, if that gets much closer. (Out of its reach, or with the
+          // wrist at its limit, a bent arm and a straight one do about as well
+          // as each other: going to and fro between them it shot out and back.)
           AnimState::WristOff& off = s.wristOff[static_cast<size_t>(i)];
           Reach r;
           if (off.known) r = from(Vector3Add(target, dirOut(W[kSpine], off.at)));
           if (r.missed > 0.003f)
-            if (const Reach again = from(Vector3Subtract(target, dirOut(turned, part))); again.missed < r.missed - 0.001f) r = again;
+            if (const Reach again = from(Vector3Subtract(target, dirOut(turned, part))); !off.known || again.missed < 0.6f * r.missed - 0.002f) r = again;
           off = {dirIn(W[kSpine], Vector3Subtract(r.at, target)), true};
           rot = r.rot;
           bend = r.bend;
@@ -5477,7 +5585,8 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
         Quaternion& wrist = hands[static_cast<size_t>(i)].wrist;
         wrist = QuaternionSlerp(wrist, s.ikWrist[static_cast<size_t>(i)], wk);
       }
-      const Quaternion posed = QuaternionFromMatrix(upperArmRot(a, left)), there = s.ikRot[static_cast<size_t>(i)];
+      // (from the arm of the pose as it is by now: armsRoundHim)
+      const Quaternion posed = QuaternionFromMatrix(mul(MatrixTranspose(W[kSpine]), W[upper])), there = s.ikRot[static_cast<size_t>(i)];
       const Quaternion q = plan.dive || plan.fromDive ? swingArm(posed, there, wk) : QuaternionSlerp(posed, there, wk);
       float el = (left ? a.elL : a.elR) + (s.ikElbow[static_cast<size_t>(i)] - (left ? a.elL : a.elR)) * wk;
       W[upper] = mul(mul(W[kSpine], T(boneOffset(upper, kSpine, len))), QuaternionToMatrix(q));
