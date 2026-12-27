@@ -19,6 +19,7 @@
 #include "TestWindow.hpp"
 #include "controls/Bindings.hpp"
 #include "controls/HumanController.hpp"
+#include "core/Paths.hpp"
 #include "leagues/Database.hpp"
 #include "match/Match.hpp"
 #include "match/MatchAccess.hpp"
@@ -121,7 +122,7 @@ struct Screen {
 
 TEST_CASE("replay: em cada câmera todos aparecem como foram vistos no lance, e a partida continua da pose em que parou") {
   REQUIRE(rsftest::glWindow());
-  render::figure::setAssetFolder(rsftest::root() / "assets" / "models");
+  render::figure::setAssetFolder(pathToUtf8(rsftest::root() / "assets" / "models"));
   AppPaths paths;
   paths.root = rsftest::root();
   paths.saves = rsftest::tempDir("replay-figures");

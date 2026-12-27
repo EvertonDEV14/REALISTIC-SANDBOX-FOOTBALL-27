@@ -90,6 +90,26 @@ importados ficam na pasta "saves", ao lado do executável. Se essa pasta não
 puder ser gravada, o jogo usa %APPDATA%\RealisticSandboxFootball27.
 Para levar seu progresso para outro PC, copie a pasta "saves".
 
+NOVIDADES DA VERSÃO 0.3.1 (e onde ver cada uma)
+A versão aparece em Configurações > Sobre.
+- Rostos e corpos novos: rosto com relevo, olhos, dentes, cabelo e barba;
+  corpos diferentes entre si (altura, porte, massa); mãos com dedos. Veja na
+  apresentação dos times, nas comemorações e em Personalização > Jogadores.
+- Andar e correr com movimentos capturados de pessoas reais: cada jogador tem
+  a sua passada. Veja em qualquer partida, com a câmera próxima (tecla V).
+- Chutes, passes e desarmes: a chuteira encontra a bola, com o pé de apoio ao
+  lado dela.
+- Contato entre jogadores: ombro a ombro, trombadas e quedas pela física, com
+  o corpo se levantando de onde caiu. Quem corre desvia de quem está parado.
+- Goleiro: mergulho, defesa, levantar com a bola, reposição com a mão e chute
+  das mãos refeitos.
+- Comemorações: abraços depois do gol e do título.
+- Antes de alguns cartões vermelhos diretos (é raro) os times se confrontam e
+  o árbitro separa.
+- Escanteio, lateral, tiro de meta e falta: o cobrador anda até a bola, pega,
+  coloca no lugar e só então cobra.
+- Câmeras das cenas e dos replays: quem importa fica inteiro na tela.
+
 ETAPA ATUAL (Etapa 3 - carreira, torneios, cenários, cenas e finais; em
 andamento)
 Modos de jogo:

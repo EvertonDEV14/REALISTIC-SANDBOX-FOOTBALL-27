@@ -59,8 +59,11 @@ struct Walker {
 
   explicit Walker(FigureStyle style) : st(std::move(style)) { b.height = 1.8f * st.heightScale; }
   explicit Walker(uint32_t seed) { st.seed = seed; }
-  void step(float speed) {
-    b.vel = {speed * std::cos(b.facing), speed * std::sin(b.facing)};
+  void step(float speed) { goes(speed, b.facing, b.facing); }
+  // goes one way (rad) and looks another
+  void goes(float speed, float way, float facing) {
+    b.turn = t > 0.0f ? std::remainder(facing - b.facing, 2.0f * PI) / kDt : 0.0f, b.facing = facing;
+    b.vel = {speed * std::cos(way), speed * std::sin(way)};
     b.pos = {b.pos.x + b.vel.x * kDt, b.pos.y + b.vel.y * kDt};
     if (b.act != match::Act::None && (b.actTime += kDt) >= b.actDur) b.act = match::Act::None;
     PlayerModel::computePose(b, st, t, kDt, s, pose);
@@ -237,6 +240,77 @@ TEST_CASE("movimento capturado: de parado ao disparo e de volta, braços, tronco
   }
   std::printf("    12 pessoas: maior tranco %.3f m (%s, aos %.2f s)\n", worst.worst, kJoint[std::max(0, worst.joint)], worst.when);
   CHECK(worst.worst < 0.05f);
+}
+
+TEST_CASE("movimento capturado: girar andando, ser parado ou empurrado de repente e parar com um pé atrás não dão tranco em braço nem em perna") {
+  REQUIRE(motion::ready());
+  // What a match does to somebody: he looks round while he walks (hips and
+  // chest turned against each other, a hand over a thigh), a knock takes his
+  // speed or gives him some within one picture, he comes to a stop with a foot
+  // still behind him and sways there. In whole matches elbows went .33 m off
+  // their way and feet in the air .31 m, from one picture to the next. (Here
+  // .42, .40, .42 and .25 m before; a knee nearly straight still gives by up
+  // to .19 where the hip above it is thrown about.)
+  enum Case { TurnsWalking, Stopped, Pushed, ComesToAStop, kCases };
+  const char* const kNames[kCases] = {"gira andando", "parado de repente", "empurrado", "para com um pé atrás"};
+  const char* const kPoints[] = {"cotovelo E", "cotovelo D", "punho E", "punho D", "joelho E", "joelho D", "tornozelo E", "tornozelo D"};
+  for (int c = 0; c < kCases; ++c) {
+    float worst = 0.0f, when = 0.0f;
+    int point = 0;
+    uint32_t who = 0;
+    for (uint32_t k = 1; k <= 24; ++k) {
+      Walker w(k * 7919u);
+      uint32_t dice = k * 2654435761u + static_cast<uint32_t>(c);
+      auto chance = [&dice] {  // 0..1
+        dice ^= dice << 13, dice ^= dice >> 17, dice ^= dice << 5;
+        return static_cast<float>(dice >> 8) / static_cast<float>(1u << 24);
+      };
+      std::array<std::array<Vector3, 8>, 3> p{};
+      // (how he goes and where to, over the ground; which way he looks, against that)
+      Vector2 vel{1.6f, 0.0f}, to = vel;
+      float looks = 0.0f, next = 0.8f, facing = 0.0f;
+      auto along = [](float speed, float way) { return Vector2{speed * std::cos(way), speed * std::sin(way)}; };
+      for (int f = 0; f < 60 * 12; ++f) {
+        const float t = static_cast<float>(f) * kDt, way = std::atan2(vel.y, vel.x), speed = std::hypot(vel.x, vel.y);
+        if (t >= next) {
+          switch (static_cast<Case>(c)) {
+            case TurnsWalking:
+              to = along(1.0f + 1.6f * chance(), 0.0f), looks = 2.8f * chance() - 1.4f, next = t + 0.25f + 0.5f * chance();
+              break;
+            case Stopped:
+              // (up to a run, then most of it gone at once)
+              vel = along((0.15f + 0.4f * chance()) * speed, way), to = along(2.5f + 3.5f * chance(), way), next = t + 1.3f + 0.6f * chance();
+              break;
+            case Pushed:
+              vel = along(speed + 1.0f + 1.5f * chance(), way + 1.2f * chance() - 0.6f), to = along(1.0f + 2.0f * chance(), way), next = t + 0.8f + 0.6f * chance();
+              break;
+            default:
+              // (goes, stops within a step, sways about where he stands)
+              if (speed > 1.2f || chance() < 0.75f) to = along(0.10f + 0.25f * chance(), 2.0f * PI * chance()), next = t + 0.10f + 0.20f * chance();
+              else to = along(1.6f + 1.6f * chance(), 2.0f * PI * chance()), next = t + 0.6f + 0.5f * chance();
+              break;
+          }
+        }
+        const Vector2 more{to.x - vel.x, to.y - vel.y};
+        const float share = std::min(1.0f, 6.0f * kDt / std::max(1e-4f, std::hypot(more.x, more.y)));
+        vel = {vel.x + more.x * share, vel.y + more.y * share};
+        const float goes = std::atan2(vel.y, vel.x);
+        facing += std::clamp(std::remainder((c == ComesToAStop && speed < 0.6f ? facing : goes + looks) - facing, 2.0f * PI), -12.0f * kDt, 12.0f * kDt);
+        w.goes(std::hypot(vel.x, vel.y), goes, facing);
+        p[0] = p[1], p[1] = p[2];
+        p[2] = {w.at(kForearmL, {0.205f, 1.155f, 0.0f}), w.at(kForearmR, {-0.205f, 1.155f, 0.0f}), w.at(kForearmL, {0.21f, 0.885f, 0.0f}), w.at(kForearmR, {-0.21f, 0.885f, 0.0f}),
+                w.at(kShinL, {0.10f, 0.52f, 0.0f}),      w.at(kShinR, {-0.10f, 0.52f, 0.0f}),      w.at(kFootL, {0.10f, 0.085f, 0.0f}),    w.at(kFootR, {-0.10f, 0.085f, 0.0f})};
+        for (Vector3& q : p[2]) q.x -= w.b.pos.x, q.z -= w.b.pos.y;
+        if (f < 30) continue;
+        for (size_t i = 0; i < p[2].size(); ++i) {
+          const float d = Vector3Length(Vector3Add(Vector3Subtract(p[2][i], Vector3Scale(p[1][i], 2.0f)), p[0][i]));
+          if (d > worst) worst = d, point = static_cast<int>(i), when = t, who = k;
+        }
+      }
+    }
+    std::printf("    %-22s maior tranco %.3f m (%s, pessoa %u, aos %.2f s)\n", kNames[c], worst, kPoints[point], who, when);
+    CHECK(worst < 0.20f);
+  }
 }
 
 TEST_CASE("movimento capturado: parado, andando ou correndo, mãos e antebraços passam ao lado da camisa e do calção sem atravessá-los") {

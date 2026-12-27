@@ -205,6 +205,9 @@ struct AnimState {
   // which way round an elbow goes that is kept out of the grass with the hands
   // on the ball (0: it is not in it)
   std::array<float, 2> elbowRound{};
+  // how far each arm is turned at the shoulder to go round his own body (a
+  // rotation vector in the frame of the chest)
+  std::array<Vector3, 2> armRound{};
   // ... and of its wrist, when a gesture places the hand by a part of it
   std::array<bool, 2> ikHand{};
   std::array<Quaternion, 2> ikWrist{};

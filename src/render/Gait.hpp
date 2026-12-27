@@ -30,6 +30,16 @@ Vector3 rollAnkle(Vector2 at, float yaw, float pitch, float scale);
 // world) low or well ahead of it, the heel comes up.
 float heelUp(Vector3 hip, Vector2 at, float yaw, float pitch, float scale);
 
+// Something that has a weight and is given a way to go, picture by picture.
+// Where that way jumps, or changes its speed at once (he is knocked, stops
+// dead, turns about), it goes on as it was going and comes over to the new one
+// in a moment; else it is where it is told to be.
+struct Follows {
+  Vector3 way{}, goes{};     // the way last given, and how fast it goes along it
+  Vector3 off{}, offGoes{};  // how far off it is, and how fast that changes
+  int seen = 0;              // pictures it has been told (2: enough to know how it was going)
+};
+
 // One foot. `at` and `yaw` stay fixed in the world while it is on the ground,
 // so it cannot slide; in the air it goes from where it left the ground to
 // where it will land, predicted from the body's motion every frame.
@@ -64,6 +74,7 @@ struct Foot {
   // over to that).
   float needs = 0.0f;
   float pitchOff = 0.0f, yawOff = 0.0f;
+  Follows follows;  // (the ankle in the air, world)
 };
 
 struct State {
@@ -77,6 +88,7 @@ struct State {
   float level = -1.0f;         // the same without the wave of the step (-1: to be found from the pelvis)
   float rising = 0.0f;         // how fast that goes up (figure metres a second)
   Vector2 way{0.0f, 0.0f};     // the way he was last going (a unit vector; stepping)
+  float shape = 0.0f;          // the speed his stride is shaped for: the one he has, but it does not jump
   float back = 0.0f;           // how much of it backwards (0..1) ...
   float along = 1.0f;          // ... and along the feet, not across them (0..1), as the feet roll to it
   float hips = 0.0f;           // Options::hips of the last frame
@@ -135,9 +147,17 @@ struct Plan {
   std::array<float, 2> landYaw{}, landPitch{};
   float pelvis = 0.0f;             // pelvis height against the upright stance (figure metres)
   float run = 0.0f;                // 0 walking .. 1 running
-  float speed = 0.0f;              // figure speed (m/s of the 1.80 m figure)
+  float speed = 0.0f;              // the speed the stride is shaped for (figure m/s)
   bool stepping = false;
 };
+
+// What his stride goes by in the frame that comes: the speed it is shaped for
+// (figure m/s) and the way he goes (a unit vector). They are what he has, but
+// a knock that stops him or sends him off does not change them at once, nor
+// does the way turn about while he hardly moves. (Put somewhere else, for a
+// restart, he starts afresh there.)
+float shapeNext(const State& s, const match::Body& b, float scale, float dt);
+Vector2 wayNext(const State& s, const match::Body& b, float dt);
 
 // Advances the gait of a body by `dt` and returns where the feet go. `scale`
 // is the figure's height scale (1 = 1.80 m).
