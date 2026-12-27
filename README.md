@@ -5,33 +5,34 @@ Simulador de futebol em estilo *sandbox*, feito em **C++20** com **raylib**,
 2026**, a **Premier League 2026/27** e **La Liga 2026/27**, com 60 clubes e cerca
 de 1.700 jogadores reais. Todas as avaliações são estimativas próprias do jogo.
 
-> Status: **Etapa 3 — Expansão de gameplay, cenas cinematográficas e sistemas
-> táticos** (em andamento, sobre as Etapas 2 e 2.5). Prontos: partida jogável
-> em 3D pela Partida Rápida (física da bola, controles, IA, regras, árbitro,
-> estádios, torcida, apresentação e resumo), editores de clubes, estádios,
-> jogadores, rostos, cabelo, bolas, chuteiras, placas de publicidade e sons, e
-> o que é editado vale automaticamente nas partidas. A Etapa 3 trouxe a falta
-> com mira e efeito, o pênalti com estilos por jogador, a tática na pausa
-> (formação livre, funções e substituições), as cenas cinematográficas, os
-> replays do gol e da falta, o relógio a 1 segundo de jogo por segundo real
-> nas paradas mostradas por inteiro, as quedas físicas (*ragdoll*) nas faltas
-> e as **finais de campeonato**: a entrada dos dois times com a taça no centro
-> do campo e a premiação num palco com o nome da competição. O que ainda falta
-> está em [`docs/RELATORIO-ETAPA3.md`](docs/RELATORIO-ETAPA3.md). A Etapa 2.5
-> refinou gramado, passes, bola nas mãos, animações, modelos dos
-> jogadores e da torcida, goleiros, reinícios, câmeras, HUD, rede do gol,
-> áudio da torcida e o fim dos acréscimos — veja
-> [`docs/RELATORIO-ETAPA2.5.md`](docs/RELATORIO-ETAPA2.5.md). O Modo Carreira
-> (só como técnico de clube) é jogável: calendário, liga e copas, partidas da
-> temporada em 3D ou simuladas, temporadas seguidas, mercado, coletivas,
-> treinos, patrocínios fictícios e central de notícias. O **Modo Torneio** joga
-> as competições do jogo com os seus formatos ou um torneio criado por você
-> (nome, cores, três troféus 3D, pontos corridos, mata-mata ou grupos +
-> mata-mata, regras, participantes de qualquer liga ou criados por você e o
-> estádio da final), rodada a rodada até a tela do campeão. O **Criador de
-> Cenários** monta universos alternativos para a carreira (ligas com divisões,
-> acesso e rebaixamento, clubes transferidos, copiados ou criados e competições
-> próprias) sem alterar as ligas e as competições do jogo.
+> Status: **Etapa 3 concluída** (versão 0.3.2), sobre as Etapas 2 e 2.5. O que
+> ficou parcial ou para depois está em
+> [`docs/RELATORIO-ETAPA3.md`](docs/RELATORIO-ETAPA3.md).
+
+O que há no jogo:
+
+- **Partida Rápida**: partida 3D com física da bola, regras, árbitro, IA,
+  estádios, torcida, apresentação, tática na pausa e resumo.
+- **Modo Carreira** (técnico de clube): calendário, liga e copas, partidas em
+  3D ou simuladas, temporadas seguidas, mercado, coletivas, treinos,
+  patrocínios fictícios e central de notícias.
+- **Modo Torneio**: as competições do jogo ou um torneio criado por você (nome,
+  cores, troféu 3D, formato, regras, participantes e estádio da final), rodada
+  a rodada até a tela do campeão.
+- **Criador de Cenários**: universos alternativos para a carreira (ligas com
+  divisões, acesso e rebaixamento, clubes transferidos, copiados ou criados e
+  competições próprias), sem alterar as ligas do jogo.
+- **Finais de campeonato**: entrada em campo com a taça no centro do gramado e
+  premiação num palco com o nome da competição.
+- **Jogadores**: rosto e corpo próprios para cada um, mãos com dedos, andar e
+  correr a partir de pessoas capturadas, contato, fôlego e quedas físicas.
+- **Cenas e replays**: gol, cartões, confrontos, pênaltis, faltas, escanteios.
+- **Editores**: clubes, uniformes, estádios, jogadores, rostos, cabelo, bolas,
+  chuteiras, placas de publicidade, cenários e sons; o que é editado vale nas
+  partidas.
+
+Relatórios das etapas anteriores: [`Etapa 2`](docs/RELATORIO-ETAPA2.md) e
+[`Etapa 2.5`](docs/RELATORIO-ETAPA2.5.md).
 
 ## Baixar e jogar (Windows)
 
@@ -257,6 +258,22 @@ de qualidade.
 O controle (gamepad) navega pelos menus, mas não é necessário: a partida é
 jogada com teclado e mouse.
 
+## Corpo, contato e fôlego
+
+- **Cada pessoa é uma.** Rosto, altura, porte, cabelo e jeito de correr são
+  próprios e sempre os mesmos. São gerados a partir dos dados do jogo, não são
+  retratos.
+- **Contato.** Um esbarrão tira o equilíbrio: o jogador balança, abre os braços
+  e perde passada. Só cai quem não consegue mais se segurar, e nem toda falta
+  derruba. Lado a lado na corrida, o mais forte desloca o outro.
+- **Quedas.** Quem cai segue a física do contato e se levanta de onde parou.
+- **Fôlego.** O pique cansa em segundos; andar ou parar devolve quase tudo, mas
+  o desgaste da partida fica. Quem está ofegante corre menos, perde mais
+  divididas e, na bola parada, apoia as mãos nos joelhos.
+- **Confronto.** Antes de alguns vermelhos diretos, um companheiro de quem
+  sofreu a falta vai tirar satisfação, e o árbitro separa os dois. É raro
+  (cerca de uma partida em 23) e pode ser pulado.
+
 ## Finais de campeonato
 
 A final de uma copa ou de um torneio (na Carreira, no Modo Torneio ou num
@@ -404,7 +421,7 @@ calendário do clube); carreiras de seleções nacionais não existem.
   Baixa só o nível mais simples. Cada torcedor tem físico, altura, tom de pele,
   cabelo e roupas próprios, senta-se no assento e reage ao jogo (levanta,
   aplaude, ergue os punhos, comemora o gol, lamenta e acompanha a bola).
-- Jogadores com **dois níveis de detalhe** escolhidos pela altura na tela (o
+- Jogadores com **três níveis de detalhe** escolhidos pela altura na tela (o
   limite depende da qualidade); cada jogador desenha só o próprio cabelo,
   barba e adereço, e as sombras usam a versão leve.
 - **F3** durante a partida mostra FPS, tempo de quadro, lógica e cena,
@@ -458,8 +475,9 @@ src/
   matchday/       tela da partida, HUD, apresentação, entrada das finais,
                   cerimônia do título, cenas, câmera, resumo
   render/         cena 3D: shaders, gramado, gols e rede, estádio, torcida,
-                  jogadores, bola, troféus, palco da premiação, ragdoll,
-                  sombras, céu e chuva, níveis de qualidade
+                  pessoas (corpo, rosto, passada capturada, chute, queda),
+                  bola, troféus, palco da premiação, sombras, céu e chuva,
+                  níveis de qualidade
   career/         Modo Carreira (dados, calendário, saves, menu, criação, hub)
   competitions/   motor das competições (liga, mata-mata, grupos + mata-mata)
   tournament/     Modo Torneio (modelos do jogo, criador, hub, saves)
@@ -476,11 +494,12 @@ src/
   leagues/ teams/ players/ storage/ core/   modelo de dados e persistência
 data/             universo 2026/27 (ligas, clubes, jogadores, estádios, regras)
 assets/           fontes (Barlow, OFL), ícone, textura do gramado (CC0), corpo
-                  humano (CC0) e movimentos capturados (CC BY 4.0)
+                  humano (CC0) e passadas capturadas (CC BY 4.0)
 config/           configurações padrão
 saves/            dados do jogador (criada pelo jogo, fora do Git)
 tests/            testes unitários (rsf_tests)
-tools/            pipeline de dados (Python) e empacotamento
+tools/            pipeline de dados (Python), corpo das pessoas (figure),
+                  passadas capturadas (motion) e empacotamento
 docs/             plano e relatório da Etapa 2, relatórios das Etapas 2.5 e 3,
                   IA facial, leia-me do pacote Windows
 ```
