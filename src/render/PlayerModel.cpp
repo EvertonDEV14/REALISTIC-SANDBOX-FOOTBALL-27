@@ -1252,7 +1252,15 @@ struct Ground {
   std::array<std::vector<size_t>, 2> arm, leg;  // left, right
   std::vector<size_t> trunk;                    // the head, the trunk, the seat and the thighs: what he sits and lies on
   std::vector<size_t> knees;                    // from the knees to the feet: what he kneels on
+  std::array<std::vector<size_t>, 2> armPatches;  // the patches that only the bones of an arm hold (armMesh)
 };
+
+// The bones of an arm from the elbow down.
+bool fromTheElbow(int bone, int side) {
+  const int fingers = side == 0 ? figure::kThumb1L : figure::kThumb1R;
+  return bone == (side == 0 ? kForearmL : kForearmR) || bone == figure::kElbowHalfL + side || bone == figure::kHandL + side ||
+         (bone >= fingers && bone < fingers + 6);
+}
 
 const Ground& groundOf(figure::Outfit outfit) {
   static const std::array<Ground, figure::kOutfits> all = [] {
@@ -1274,13 +1282,11 @@ const Ground& groundOf(figure::Outfit outfit) {
         if (knee > 0.55f) g[o].knees.push_back(k);
         for (int side = 0; side < 2; ++side) {
           const int thigh = side == 0 ? kThighL : kThighR, shin = thigh + 1, foot = thigh + 2, knee = figure::kKneeHalfL + side;
-          const int fore = side == 0 ? kForearmL : kForearmR, hand = figure::kHandL + side, elbow = figure::kElbowHalfL + side;
-          const int fingers = side == 0 ? figure::kThumb1L : figure::kThumb1R;
           bool arm = true, leg = true, thighOnly = true;
           for (size_t c = 0; c < 4; ++c) {
             if (t.weight[k][c] <= 0.0f) continue;
             const int b = t.bone[k][c];
-            arm = arm && (b == fore || b == hand || b == elbow || (b >= fingers && b < fingers + 6));
+            arm = arm && fromTheElbow(b, side);
             leg = leg && (b == thigh || b == knee || b == shin || b == foot);
             thighOnly = thighOnly && b == thigh;
           }
@@ -1289,6 +1295,11 @@ const Ground& groundOf(figure::Outfit outfit) {
           if (leg && !thighOnly) g[o].leg[static_cast<size_t>(side)].push_back(k);
         }
       }
+      for (size_t i = 0; i < t.patches.size(); ++i)
+        for (int side = 0; side < 2; ++side) {
+          auto ofArm = [&](int b) { return b == (side == 0 ? kUpperArmL : kUpperArmR) || fromTheElbow(b, side); };
+          if (std::all_of(t.patches[i].bones.begin(), t.patches[i].bones.end(), ofArm)) g[o].armPatches[static_cast<size_t>(side)].push_back(i);
+        }
     }
     return g;
   }();
@@ -1299,11 +1310,12 @@ const Ground& groundOf(figure::Outfit outfit) {
 struct TouchPoints {
   const Ground* ground;
   const std::vector<Vector3>* at;
+  const std::vector<figure::Ball>* balls;  // round the patches of them
 };
 TouchPoints touchPoints(const FigureStyle& st) {
   const Ground& g = groundOf(st.outfit);
   const bool own = st.mesh && st.mesh->mold.touch.size() == g.touch->at.size();
-  return {&g, own ? &st.mesh->mold.touch : &g.touch->at};
+  return {&g, own ? &st.mesh->mold.touch : &g.touch->at, own ? &st.mesh->mold.balls : &g.touch->balls};
 }
 
 using MeshBones = std::array<Matrix, figure::kMeshBones>;
@@ -1318,6 +1330,45 @@ Vector3 touchPoint(const TouchPoints& t, size_t k, const MeshBones& M) {
     if (weight[c] > 0.0f) out = Vector3Add(out, Vector3Scale(Vector3Transform(p, M[bone[c]]), weight[c]));
   out.y += t.ground->touch->gives[k];
   return out;
+}
+
+// How far the points of a patch can be from where a bone takes the middle of
+// it (no body is stretched by as much: boneScale).
+float ballReach(const figure::Ball& b) { return 1.15f * b.radius + 0.001f; }
+
+// How low the lowest point of him is in the grass (0: nothing of him is in
+// it). Of somebody on his feet only those come near it.
+float lowestInGrass(const TouchPoints& t, const MeshBones& M) {
+  float lowest = 0.0f;
+  for (size_t i = 0; i < t.balls->size(); ++i) {
+    const figure::Touch::Patch& patch = t.ground->touch->patches[i];
+    const figure::Ball& ball = (*t.balls)[i];
+    const float reach = ballReach(ball);
+    if (std::none_of(patch.bones.begin(), patch.bones.end(), [&](uint8_t b) { return Vector3Transform(ball.middle, M[b]).y < reach; })) continue;
+    for (size_t k : patch.points) lowest = std::min(lowest, touchPoint(t, k, M).y);
+  }
+  return lowest;
+}
+
+// If a patch is all on one side of a box (`to` takes things to the frame of
+// it): no point of it is in there.
+struct Box {
+  Vector3 middle, half;
+};
+bool clearOf(const TouchPoints& t, size_t patch, const MeshBones& M, const Matrix& to, const Box& box) {
+  const auto& [middle, half] = box;
+  const figure::Ball& ball = (*t.balls)[patch];
+  const float reach = ballReach(ball);
+  unsigned sides = 63;
+  for (uint8_t b : t.ground->touch->patches[patch].bones) {
+    const Vector3 c = Vector3Subtract(Vector3Transform(Vector3Transform(ball.middle, M[b]), to), middle);
+    unsigned s = 0;
+    s |= c.x > half.x + reach ? 1u : c.x < -half.x - reach ? 2u : 0u;
+    s |= c.y > half.y + reach ? 4u : c.y < -half.y - reach ? 8u : 0u;
+    s |= c.z > half.z + reach ? 16u : c.z < -half.z - reach ? 32u : 0u;
+    sides &= s;
+  }
+  return sides != 0;
 }
 
 // The points of the hull of the left foot, from its ankle (the frame of the
@@ -3398,6 +3449,10 @@ Vector3 outOfTheTrunk(const Lengths& len, Vector3 p, float round) {
   const float deep = (p.z >= 0.0f ? len.chest + 0.008f * (1.0f - ribs) : 0.088f + 0.026f * std::max(hips, ribs)) + round;
   return Vector3Scale(outOfSection(p.x, p.z, side, deep, 0.4f), there);
 }
+// (nothing outside of this box is inside of him)
+Box trunkBox(const Lengths& len, float round) {
+  return {{0.0f, 0.105f * len.trunk, 0.0f}, {len.waist + 0.026f + round, 0.365f * len.trunk, std::max(len.chest + 0.008f, 0.114f) + round}};
+}
 
 // ... and of the legs of his shorts, for a point of the frame of the thigh of
 // that side (the left one; the right one is its mirror image).
@@ -3407,6 +3462,8 @@ Vector3 outOfTheShorts(Vector3 p) {
   constexpr float kBetween = 0.0975f;  // from the thigh to the middle of him
   return Vector3Scale(outOfSection(p.x + kBetween, p.z - 0.045f, kBetween + 0.097f + 0.012f * std::clamp(-p.y / 0.25f, 0.0f, 1.0f), 0.115f, 0.7f), there);
 }
+// (... `m` -1: of the right thigh)
+Box shortsBox(float m) { return {{-0.0975f * m, -0.185f, 0.045f}, {0.2065f, 0.165f, 0.115f}}; }
 
 // The arms swing as those of the person they were captured from, on a body of
 // his own: where a hand or a forearm would go through his shirt or his shorts
@@ -3417,8 +3474,13 @@ Vector3 outOfTheShorts(Vector3 p) {
 void armsRoundHim(Skeleton& sk, const Lengths& len, const TouchPoints& pts, const std::array<HandShape, 2>& hands, float share, float walks, float dt, bool first,
                   std::array<Vector3, 2>& was) {
   constexpr float kQuickest = 8.0f;  // rad/s
+  constexpr float kApart = 0.003f;   // m between the arm and him
   const Matrix inwards = MatrixInvert(sk.W[kSpine]);
+  const Box trunk = trunkBox(len, kApart);
   static thread_local MeshBones M;
+  // each patch of an arm: nowhere near his trunk, nor near his shorts
+  static thread_local std::vector<std::array<bool, 2>> clear;
+  clear.assign(pts.balls->size(), {false, walks <= 0.0f});
   for (const bool left : {true, false}) {
     const int upper = left ? kUpperArmL : kUpperArmR, fore = left ? kForearmL : kForearmR, thigh = left ? kThighL : kThighR;
     const size_t side = left ? 0 : 1;
@@ -3452,16 +3514,20 @@ void armsRoundHim(Skeleton& sk, const Lengths& len, const TouchPoints& pts, cons
       continue;
     }
     const Matrix toThigh = MatrixInvert(sk.W[thigh]);
+    const Box shortsOf = shortsBox(m);
     // The turn at the shoulder that takes the arm, from the elbow down, out of
     // him: what the deepest of it needs, the others less and less.
     auto way = [&] {
       armMesh(sk.W, len, static_cast<int>(side), hands[side], M);
+      for (size_t i : pts.ground->armPatches[side]) clear[i] = {clearOf(pts, i, M, inwards, trunk), walks <= 0.0f || clearOf(pts, i, M, toThigh, shortsOf)};
       Vector3 by{};
       float sum = 0.0f;
       for (size_t k : pts.ground->arm[side]) {
+        const auto [ofTrunk, ofShorts] = clear[pts.ground->touch->patch[k]];
+        if (ofTrunk && ofShorts) continue;
         const Vector3 p = touchPoint(pts, k, M);
-        Vector3 out = dirOut(sk.W[kSpine], outOfTheTrunk(len, Vector3Transform(p, inwards), 0.003f));
-        if (walks > 0.0f) {
+        Vector3 out = ofTrunk ? Vector3{} : dirOut(sk.W[kSpine], outOfTheTrunk(len, Vector3Transform(p, inwards), kApart));
+        if (!ofShorts) {
           Vector3 q = Vector3Transform(p, toThigh);
           q.x *= m;
           Vector3 shorts = Vector3Scale(outOfTheShorts(q), walks);
@@ -3510,8 +3576,11 @@ void armsOverGrass(Skeleton& sk, const Lengths& len, const TouchPoints& pts, con
     const int upper = left ? kUpperArmL : kUpperArmR, fore = left ? kForearmL : kForearmR;
     const HandShape& hand = hands[static_cast<size_t>(i)];
     Vector3 at{};
-    float low = lowestOfArm(sk.W, len, i, hand, pts, &at);
     float& way = round[static_cast<size_t>(i)];
+    // (nobody's forearm and hand are as long as that: an elbow further up
+    // than it has nothing of them in the grass)
+    constexpr float kLongest = 0.65f;
+    float low = origin(sk.W[fore]).y > kLongest ? 0.0f : lowestOfArm(sk.W, len, i, hand, pts, &at);
     if (low >= -kHandSink) {
       way = 0.0f;
       continue;
@@ -5631,9 +5700,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   bodyMesh(W, len, hands, out.mesh);
   out.groundLift = 0.0f;
   if (low) {
-    float lowest = 0.0f;
-    for (size_t k = 0; k < touch.at->size(); ++k) lowest = std::min(lowest, touchPoint(touch, k, out.mesh).y);
-    const float up = std::max(0.0f, -lowest - kSoleSink);
+    const float up = std::max(0.0f, -lowestInGrass(touch, out.mesh) - kSoleSink);
     if (up > 0.0f) {
       for (Matrix& m : W) m.m13 += up;
       for (Matrix& m : out.mesh) m.m13 += up;

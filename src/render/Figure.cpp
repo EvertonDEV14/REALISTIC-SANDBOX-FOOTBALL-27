@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
+#include <set>
 
 #include "core/Log.hpp"
 #include "core/Paths.hpp"
@@ -613,6 +615,50 @@ std::vector<Part> partsOf(Outfit outfit) {
   return parts;
 }
 
+// The box round some points (`at`: where each is).
+BoundingBox boxRound(const std::vector<uint16_t>& points, const std::vector<Vector3>& at) {
+  BoundingBox b{at[points.front()], at[points.front()]};
+  for (uint16_t k : points) b.min = Vector3Min(b.min, at[k]), b.max = Vector3Max(b.max, at[k]);
+  return b;
+}
+
+// Points that one bone holds more than any other, halved until each patch of
+// them is small.
+void addPatches(Touch& t, const std::vector<uint16_t>& points) {
+  constexpr float kAcross = 0.09f;  // m
+  const BoundingBox box = boxRound(points, t.at);
+  const Vector3 size = Vector3Subtract(box.max, box.min), middle = Vector3Scale(Vector3Add(box.min, box.max), 0.5f);
+  if (std::max({size.x, size.y, size.z}) <= kAcross) {
+    std::set<uint8_t> bones;
+    for (uint16_t k : points) {
+      t.patch[k] = static_cast<uint16_t>(t.patches.size());
+      for (size_t c = 0; c < 4; ++c)
+        if (t.weight[k][c] > 0.0f) bones.insert(t.bone[k][c]);
+    }
+    t.patches.push_back({{bones.begin(), bones.end()}, points});
+    return;
+  }
+  std::array<std::vector<uint16_t>, 2> half;
+  for (uint16_t k : points) {
+    const Vector3 p = t.at[k];
+    const bool past = size.x >= size.y && size.x >= size.z ? p.x > middle.x : size.y >= size.z ? p.y > middle.y : p.z > middle.z;
+    half[past ? 1 : 0].push_back(k);
+  }
+  for (const std::vector<uint16_t>& h : half) addPatches(t, h);
+}
+
+// `at`: where the points of `t` are on somebody.
+std::vector<Ball> ballsRound(const Touch& t, const std::vector<Vector3>& at) {
+  std::vector<Ball> balls;
+  for (const Touch::Patch& p : t.patches) {
+    const BoundingBox box = boxRound(p.points, at);
+    Ball b{Vector3Scale(Vector3Add(box.min, box.max), 0.5f), 0.0f};
+    for (uint16_t k : p.points) b.radius = std::max(b.radius, Vector3Distance(at[k], b.middle));
+    balls.push_back(b);
+  }
+  return balls;
+}
+
 Touch gather(Outfit outfit) {
   Touch t;
   const Asset* a = asset();
@@ -627,6 +673,16 @@ Touch gather(Outfit outfit) {
       t.gives.push_back(givesWay(p == Part::Shirt || p == Part::Top, a->pos[k]));
     }
   }
+  std::map<uint8_t, std::vector<uint16_t>> held;
+  for (size_t k = 0; k < t.at.size(); ++k) {
+    size_t most = 0;
+    for (size_t c = 1; c < 4; ++c)
+      if (t.weight[k][c] > t.weight[k][most]) most = c;
+    held[t.bone[k][most]].push_back(static_cast<uint16_t>(k));
+  }
+  t.patch.resize(t.at.size());
+  for (const auto& [bone, points] : held) addPatches(t, points);
+  t.balls = ballsRound(t, t.at);
   return t;
 }
 
@@ -792,6 +848,7 @@ bool buildMold(const Physique& body, const Appearance& look, Outfit outfit, uint
   for (size_t k = 0; k < out.front.size(); ++k) out.front[k] = underPalm(out.level[0], kFront[k], {0.0f, 0.0f, 1.0f}, kSlotShirt, -1);
   // ... and of his body
   for (uint16_t k : touchOf(outfit).vertex) out.touch.push_back(s.pos[k]);
+  out.balls = ballsRound(touchOf(outfit), out.touch);
   const Asset::Range c = a.piece(outfit == Outfit::Player ? Part::Shirt : Part::Top).vertices;
   for (int i = c.first; i < c.first + c.count; ++i) {
     const size_t k = static_cast<size_t>(i);

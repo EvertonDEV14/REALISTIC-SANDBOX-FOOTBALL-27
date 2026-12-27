@@ -155,6 +155,11 @@ Physique physiqueOf(const Appearance& look, const Person& who, uint32_t seed);
 enum class Outfit : uint8_t { Player, Keeper, Suit };
 inline constexpr int kOutfits = 3;
 
+// A ball round some points (bind space).
+struct Ball {
+  Vector3 middle{};
+  float radius = 0.0f;
+};
 // The points of somebody in an outfit that can touch the ground, whatever he
 // does (the lowest of them is his lowest point to within a millimetre), and
 // the bones that hold them. (Not the studs, which go into the grass.)
@@ -164,6 +169,16 @@ struct Touch {
   std::vector<std::array<uint8_t, 4>> bone;
   std::vector<std::array<float, 4>> weight;  // (0: no further bone)
   std::vector<float> gives;                  // how far the grass pushes it back (givesWay)
+  // The points in patches a few centimetres across, and all the bones that
+  // hold something of each: where the ball round a patch does not get to,
+  // wherever those bones take it, none of its points needs looking at.
+  struct Patch {
+    std::vector<uint8_t> bones;
+    std::vector<uint16_t> points;
+  };
+  std::vector<Patch> patches;
+  std::vector<uint16_t> patch;  // the one each point is in
+  std::vector<Ball> balls;      // round them, on the base shape
 };
 const Touch& touchOf(Outfit outfit);
 
@@ -238,6 +253,7 @@ struct Mold {
   Rest backHigh, backLow;
   std::array<Rest, kFronts> front{};
   std::vector<Vector3> touch;  // where touchOf(outfit) are on him
+  std::vector<Ball> balls;     // ... and round each patch of them
   // from the middle of the body to his side above the hips and to the front
   // of the shirt at the breastbone (m)
   float waist = 0.0f, chest = 0.0f;

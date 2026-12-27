@@ -5,15 +5,22 @@
 // poses keep themselves out of the grass (the ground constraint of the
 // renderer has little to lift: a pose going through the ground, lifted out
 // of it, would hop), and a diving keeper's hands are where the match reaches
-// the ball with them.
+// the ball with them. In a match the same goes for everybody on the pitch,
+// whatever he does.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 #include "TestFigure.hpp"
 #include "TestFramework.hpp"
+#include "controls/Bindings.hpp"
+#include "leagues/Database.hpp"
 #include "match/MatchPlayer.hpp"
+#include "match/TeamSheetBuilder.hpp"
+#include "matchday/MatchSession.hpp"
 #include "raymath.h"
 #include "render/PlayerModel.hpp"
 
@@ -363,4 +370,68 @@ TEST_CASE("animação: gestos das cerimônias — de joelhos, sentado e agachado
     if (cs.g == Gesture::CupEar) CHECK(oneAtEar < 0.1f);
     if (cs.g == Gesture::SkyPoint) CHECK(handsOverCrown > 0.18f);  // both arms straight up to the sky (0.25 m at most)
   }
+}
+
+TEST_CASE("animação: na partida — andando, correndo, chutando ou caindo, nada do corpo de ninguém entra no gramado") {
+  Database db;
+  AppPaths p;
+  p.root = rsftest::root(), p.saves = rsftest::tempDir("gramado-db");
+  std::string err;
+  db.loadAll(p, &err);
+  const Club* home = db.club("bra-flamengo");
+  const Club* away = db.club("bra-palmeiras");
+  REQUIRE(home && away);
+  controls::ControlMap map = controls::defaultControls();
+  controls::AimInfo aim;
+  match::MatchConfig cfg;
+  cfg.teams[0] = match::makeTeamSheet(db, *home, "home", autoLineup(db.squad(home->id), formationById("4-3-3"), 9));
+  cfg.teams[1] = match::makeTeamSheet(db, *away, "away", autoLineup(db.squad(away->id), formationById("4-4-2"), 9));
+  cfg.humanTeam = -1, cfg.halfMinutes = 5.0f, cfg.seed = 41;
+  matchday::MatchSession session(cfg);
+  // (short and tall, thin and broad: each has his own reach)
+  constexpr size_t kPeople = 25;
+  std::array<FigureStyle, kPeople> st;
+  std::vector<rsftest::BodyPoints> pts;
+  for (size_t i = 0; i < kPeople; ++i) {
+    rsftest::Who who;
+    who.id = "gramado-" + std::to_string(i);
+    who.heightCm = 160 + static_cast<int>(i % 9) * 5, who.build = 0.8f + 0.1f * static_cast<float>(i % 6);
+    who.role = i == 0 || i == 11 ? FigureRole::Keeper : i < 22 ? FigureRole::Outfield : i == 22 ? FigureRole::Referee : FigureRole::Assistant;
+    st[i] = rsftest::person(who), st[i].seed = static_cast<uint32_t>(100 + i);
+    pts.emplace_back(st[i]);
+  }
+  const Vector3 elbows[2]{figure::asset()->bones[kForearmL].pivot, figure::asset()->bones[kForearmR].pivot};
+  std::array<AnimState, kPeople> anim;
+  std::array<Pose, kPeople> pose;
+  render::SceneFrame frame;
+  float t = 0.0f, lowest = 1.0f, arm = 0.0f;
+  long seen = 0, down = 0;
+  for (int n = 0; n < 60 * 150; ++n, t += kDt) {
+    session.frame(kDt, true, map, aim, false);
+    session.fillFrame(frame, t);
+    for (size_t k = 0; k < kPeople; ++k) {
+      if (k < 22 && !frame.active[k]) continue;
+      const match::Body& b = k < 22 ? frame.players[k] : frame.officials[k - 22];
+      PlayerModel::computePose(b, st[k], t, kDt, anim[k], pose[k]);
+      const bool onGround = b.act == Act::Fall || b.act == Act::GetUp || b.act == Act::Slide || b.act == Act::GkDive;
+      if ((static_cast<size_t>(n) + k) % (onGround ? 2 : 12) != 0) continue;
+      ++seen, down += onGround;
+      lowest = std::min(lowest, pts[k].lowest(pose[k]));
+      // (armsOverGrass leaves out an arm by how far up its elbow is)
+      const float scale = Vector3Length({pose[k].model.m0, pose[k].model.m1, pose[k].model.m2});
+      for (size_t v = static_cast<size_t>(n) % 7; v < pts[k].size(); v += 7) {
+        const int bone = pts[k].bone(v);
+        const bool left = bone == kForearmL || bone == figure::kHandL || (bone >= figure::kThumb1L && bone <= figure::kFingers2L);
+        const bool right = bone == kForearmR || bone == figure::kHandR || (bone >= figure::kThumb1R && bone <= figure::kFingers2R);
+        if (!left && !right) continue;
+        const Vector3 elbow = Vector3Transform(Vector3Transform(elbows[left ? 0 : 1], pose[k].mesh[left ? kForearmL : kForearmR]), pose[k].model);
+        arm = std::max(arm, Vector3Distance(elbow, pts[k].at(pose[k], v)) / scale);
+      }
+    }
+  }
+  std::printf("    %ld poses vistas (%ld no chão): o ponto mais baixo a %+.4f m; do cotovelo à ponta dos dedos no máximo %.3f m\n", seen, down, lowest, arm);
+  CHECK(seen > 10000);
+  CHECK(down > 100);
+  CHECK(lowest > -0.006f);
+  CHECK(arm < 0.60f);
 }

@@ -90,8 +90,9 @@ importados ficam na pasta "saves", ao lado do executável. Se essa pasta não
 puder ser gravada, o jogo usa %APPDATA%\RealisticSandboxFootball27.
 Para levar seu progresso para outro PC, copie a pasta "saves".
 
-NOVIDADES DA VERSÃO 0.3.1 (e onde ver cada uma)
-A versão aparece em Configurações > Sobre.
+NOVIDADES DAS VERSÕES 0.3.1 E 0.3.2 (e onde ver cada uma)
+A versão aparece em Configurações > Sobre. A 0.3.2 é a 0.3.1 com o cálculo dos
+movimentos dos jogadores mais leve para o processador.
 - Rostos e corpos novos: rosto com relevo, olhos, dentes, cabelo e barba;
   corpos diferentes entre si (altura, porte, massa); mãos com dedos. Veja na
   apresentação dos times, nas comemorações e em Personalização > Jogadores.
@@ -110,8 +111,8 @@ A versão aparece em Configurações > Sobre.
   coloca no lugar e só então cobra.
 - Câmeras das cenas e dos replays: quem importa fica inteiro na tela.
 
-ETAPA ATUAL (Etapa 3 - carreira, torneios, cenários, cenas e finais; em
-andamento)
+O QUE HÁ NO JOGO (Etapa 3 concluída: carreira, torneios, cenários, cenas e
+finais)
 Modos de jogo:
 - Partida Rápida: a partida em 3D com bola física, controles, IA, regras,
   árbitro, cartões, estádio, torcida, apresentação, intervalo e resumo.
