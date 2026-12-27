@@ -17,6 +17,7 @@
 #include "menus/LoadingScreen.hpp"
 #include "render/Minifaces.hpp"
 #include "render/ModelFile.hpp"
+#include "render/Motion.hpp"
 #include "rlgl.h"
 #include "ui/Widgets.hpp"
 
@@ -95,6 +96,7 @@ int App::run() {
   if (!fontsOk_) log::error("%s", err.c_str());
   textures().setRoot(paths_);
   render::figure::setAssetFolder(pathToUtf8(paths_.assets() / "models"));
+  render::motion::setAssetFolder(pathToUtf8(paths_.assets() / "models"));
   audio_.init();
   std::string mediaWarning;
   media_.load(paths_, &mediaWarning);

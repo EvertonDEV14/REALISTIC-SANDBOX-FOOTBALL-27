@@ -542,7 +542,7 @@ Foot swing(State& s, const Body& b, float scale, float dt, Vector3 hip, float hi
   // the foot hangs from the shin on the way and is held firm at the ball
   f.hold = std::max(s.hold * (1.0f - smooth01(u / 0.35f)), smooth01((u - 0.5f) / 0.4f));
   f.stands = s.stands * (1.0f - smooth01(u / 0.4f));
-  f.clear = 0.004f;
+  f.clear = 0.004f + 0.008f * smooth01(s.since / 0.03f) * smooth01(left / 0.04f);
   return f;
 }
 

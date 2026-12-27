@@ -709,6 +709,8 @@ class SettingsScreen : public Screen {
         {"raylib 5.5", "Licença zlib/libpng — gráficos, janela, entrada e áudio (inclui stb, miniaudio e dr_libs)."},
         {"nlohmann/json 3.11", "Licença MIT — leitura e gravação de arquivos JSON."},
         {"Barlow e Barlow Condensed", "SIL Open Font License 1.1 — tipografia da interface."},
+        {"MakeHuman", "CC0 1.0 — a base do corpo humano dos jogadores."},
+        {"Movimentos capturados de pessoas reais", "CC BY 4.0 — Universidade de Bath (Carter e outros, 2024) e 100STYLE (Mason, Starke e Komura, 2022), adaptados ao jogo."},
         {"C++20 e CMake", "Código-fonte modular, preparado para Windows e para uma futura versão WebAssembly."},
     };
     for (const auto& l : kLic) {

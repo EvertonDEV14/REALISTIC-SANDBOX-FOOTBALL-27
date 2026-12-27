@@ -38,6 +38,11 @@ constexpr float kReact = 0.12f;       // s: the contact comes as a surprise, the
 constexpr float kSlack = 0.15f;       // how much of them holds the limbs until then
 constexpr float kActiveAfterLanding = 0.12f;  // s the muscles still brace once he is down
 constexpr float kLetGo = 0.35f;               // s they take to let go then
+// rad: arranging himself to get up he rolls over and draws his limbs in with
+// no more than the strength it takes to be this far from it (a leg thrown
+// round with all of it goes at 10 m/s)
+constexpr float kRollsBy = 0.45f;
+constexpr float kUnhurried = 4.0f, kUnhurriedIn = 0.03f;  // rad/s: ... and turns no joint faster than this (s: down to it in so long)
 // Steering the centre of mass along the way the match takes him (1/s^2,
 // 1/s, and at most m/s^2: a third of the pull of gravity, which the grass
 // can hold once he lies still).
@@ -459,13 +464,20 @@ void limit(State& s, int c) {
   turnApart(a, s.def[static_cast<size_t>(dc.parent)], b, dc, logq(qmul(want, conj(b.q))), 0.0f);
 }
 
-void motor(State& s, int c, Quaternion target, float stiffness, float h) {
+// (`most`: farther from where they take the joint than this (rad) the muscles
+// pull no harder)
+Vector3 noFarther(Vector3 phi, float most) {
+  const float th = len(phi);
+  return th > most ? scl(phi, most / th) : phi;
+}
+
+void motor(State& s, int c, Quaternion target, float stiffness, float h, float most = 10.0f) {
   if (stiffness <= 0.0f) return;
   const PartDef& dc = s.def[static_cast<size_t>(c)];
   Part& a = s.now[static_cast<size_t>(dc.parent)];
   Part& b = s.now[static_cast<size_t>(c)];
   Quaternion want = qmul(a.q, target);
-  turnApart(a, s.def[static_cast<size_t>(dc.parent)], b, dc, logq(qmul(want, conj(b.q))), 1.0f / (stiffness * h * h));
+  turnApart(a, s.def[static_cast<size_t>(dc.parent)], b, dc, noFarther(logq(qmul(want, conj(b.q))), most), 1.0f / (stiffness * h * h));
 }
 
 // Arranging the body to get up: rolled onto his front or his back the way
@@ -482,7 +494,7 @@ void beginSettle(State& s) {
 // the trunk turned towards the way it lies to get up (about the grass,
 // with `compliance`): he rolls himself onto his front or his back
 void turnTo(Part& p, const PartDef& d, Quaternion want, float compliance) {
-  Vector3 phi = logq(qmul(want, conj(p.q)));
+  const Vector3 phi = noFarther(logq(qmul(want, conj(p.q))), kRollsBy);
   float th = len(phi);
   if (th < 1e-7f) return;
   Vector3 n = scl(phi, 1.0f / th);
@@ -842,6 +854,27 @@ void brake(State& s) {
   }
 }
 
+// Arranging himself to get up nobody throws his limbs about, or himself round
+// (kUnhurried).
+void unhurried(State& s, float h) {
+  const float share = 1.0f - std::exp(-h / kUnhurriedIn);
+  Part& trunk = s.now[kPelvis];
+  if (const float l = len(trunk.w); l > kUnhurried) trunk.w = scl(trunk.w, 1.0f - share * (l - kUnhurried) / l);
+  for (int c = 0; c < kParts; ++c) {
+    const PartDef& dc = s.def[static_cast<size_t>(c)];
+    if (dc.parent < 0) continue;
+    Part& a = s.now[static_cast<size_t>(dc.parent)];
+    Part& b = s.now[static_cast<size_t>(c)];
+    const PartDef& da = s.def[static_cast<size_t>(dc.parent)];
+    const Vector3 dw = sub(b.w, a.w);
+    const float l = len(dw);
+    if (l <= kUnhurried) continue;
+    const Vector3 n = scl(dw, 1.0f / l), j = scl(n, share * (l - kUnhurried) / (weightTurn(a, da, n) + weightTurn(b, dc, n)));
+    b.w = sub(b.w, invInertia(b, dc, j));
+    a.w = add(a.w, invInertia(a, da, j));
+  }
+}
+
 Vector3 comVelocity(const State& s) {
   Vector3 v{};
   float m = 0.0f;
@@ -912,7 +945,7 @@ void step(State& s, float to) {
     const auto& tg = s.settleSide == 0 ? s.start.lieDown : s.start.lieUp;
     for (int c = 0; c < kParts; ++c)
       if (s.def[static_cast<size_t>(c)].parent >= 0)
-        motor(s, c, tg[static_cast<size_t>(c)], s.def[static_cast<size_t>(c)].stiffness * firm * (0.12f + 0.68f * ramp), h);
+        motor(s, c, tg[static_cast<size_t>(c)], s.def[static_cast<size_t>(c)].stiffness * firm * (0.12f + 0.68f * ramp), h, kRollsBy);
     const Quaternion yaw{0.0f, std::sin(0.5f * s.settleYaw), 0.0f, std::cos(0.5f * s.settleYaw)};
     const Quaternion trunk = qmul(yaw, s.settleSide == 0 ? s.start.lieDownPelvis : s.start.lieUpPelvis);
     turnTo(s.now[kPelvis], s.def[kPelvis], trunk, 1.0f / (400.0f * firm * ramp * h * h + 1e-6f));
@@ -955,6 +988,7 @@ void step(State& s, float to) {
   }
   // (the muscles first: what he touches has the last word)
   brake(s);
+  if (settling(s)) unhurried(s, h);
   friction(s, cs, h);
   limbFriction(s, cs, h);
   comeApart(s, to, h);

@@ -11,6 +11,7 @@
 #include "match/Hug.hpp"
 #include "match/MatchTypes.hpp"
 #include "render/Gfx.hpp"
+#include "render/Motion.hpp"
 #include "rlgl.h"
 
 namespace rsf::render {
@@ -92,6 +93,7 @@ struct Angles {
     // for a planted foot whose ankle does not turn as far as asked, and one
     // that has just left the grass still hangs by some of it.
     Vector3 over{0, 0, 0};
+    float hangs = 0.2f;  // the ankle of a foot that is not held (rad, + toes down)
   };
   Foot footL, footR;
   float ik = 0.0f;
@@ -140,6 +142,7 @@ Angles blend(const Angles& a, const Angles& b, float t) {
     f.stands = l(x.stands, y.stands);
     f.keeps = l(x.keeps, y.keeps);
     f.over = v(x.over, y.over);
+    f.hangs = l(x.hangs, y.hangs);
     return f;
   };
   r.footL = foot(a.footL, b.footL);
@@ -177,6 +180,7 @@ void goesOn(Angles& p, const Angles& then, const Angles& now, float arms, float 
     l(x.stands, a.stands, b.stands, legs);
     l(x.keeps, a.keeps, b.keeps, legs);
     v(x.over, a.over, b.over, legs);
+    l(x.hangs, a.hangs, b.hangs, legs);
     l(x.clear, a.clear, b.clear, legs);
   };
   foot(p.footL, then.footL, now.footL);
@@ -228,7 +232,8 @@ float wrapPi(float x) { return std::remainder(x, 2.0f * PI); }
 // ground shift), the foot turned by `yaw` (figure space, + towards the
 // left side) and pitched by `pitch` (+ toes down), for the pelvis of `a`.
 // `hold` (0..1) is how firmly the pitch is kept: 1 for a foot on or near the
-// ground, 0 for one in the middle of its swing, which hangs from the shin. A
+// ground, 0 for one in the middle of its swing, which hangs from the shin
+// (its ankle at `hangs`: a little pointed, or as a stride has it). A
 // foot in the air keeps its sole `clear` above the ground (figure metres; < 0
 // for none) by turning at the ankle, toes up or heel up. `stands` (0..1) is
 // how much the leg stands over the foot: at 1 the knee points the way the
@@ -304,7 +309,7 @@ Vector3 hipAngles(const Matrix& m, float twist) {
 }
 
 LegSolution solveLegOnce(const Angles& a, bool left, Vector3 ankle, float yaw, float pitch, float hold, float clear, float stands,
-                         float keeps = 1.0f) {
+                         float keeps = 1.0f, float hangs = 0.2f) {
   Matrix P = pelvisMatrix(a);
   int thigh = left ? kThighL : kThighR;
   Vector3 hip = Vector3Transform(Vector3Subtract(kJ[thigh], kJ[kPelvis]), P);
@@ -375,32 +380,47 @@ LegSolution solveLegOnce(const Angles& a, bool left, Vector3 ankle, float yaw, f
       out.wantAn = std::atan2(w.y, u.y) + std::asin(std::clamp(std::sin(pitch) / rr, -1.0f, 1.0f));
       out.shin = shin;
       float held = std::clamp(out.wantAn, -0.7f, 1.2f);
-      // (a foot in the air hangs a little pointed from the shin)
-      an = 0.2f + (held - 0.2f) * hold;
+      an = hangs + (held - hangs) * hold;
       if (clear >= 0.0f) {
-        // height of the tip of the boot and of the heel for an ankle angle
-        auto sole = [&](float ang, float z) {
-          float py = -0.081f, c = std::cos(ang), sn2 = std::sin(ang);
-          return ankle.y + u.y * (py * c - z * sn2) + w.y * (py * sn2 + z * c);
+        // A point of the sole `z` ahead of the ankle is so high for an ankle
+        // angle: ankle.y + far * cos(angle - lowest); it is off the grass as
+        // far as `free` from that. The tip of the boot goes up to there, then
+        // the heel does.
+        auto off = [&](float z, bool up) {
+          const float py = -0.081f, across = u.y * py + w.y * z, along = w.y * py - u.y * z;
+          const float highest = std::atan2(along, across), share = (clear - ankle.y) / std::max(1e-3f, std::hypot(across, along));
+          const float free = std::acos(std::clamp(share, -1.0f, 1.0f));
+          if (std::fabs(wrapPi(an - highest)) <= free) return;
+          float by = up ? an - (highest + free) : highest - free - an;
+          by -= 2.0f * PI * std::floor(by / (2.0f * PI));
+          an = std::clamp(up ? an - by : an + by, -0.7f, 1.2f);
         };
-        for (int k = 0; k < 16 && sole(an, 0.205f) < clear && an > -0.7f; ++k) an = std::max(-0.7f, an - 0.06f);
-        for (int k = 0; k < 16 && sole(an, -0.055f) < clear && an < 1.2f; ++k) an = std::min(1.2f, an + 0.06f);
+        off(0.205f, true);
+        off(-0.055f, false);
       }
       // roll of the foot about its length: the sole level from side to side
       Matrix pitched = mul(shin, MatrixRotateX(an));
+      // (the more it points down, up on its toes and off them, the less: it
+      // goes the way the leg leans)
       Vector3 fx = dirOut(pitched, {1.0f, 0.0f, 0.0f}), fy = dirOut(pitched, {0.0f, 1.0f, 0.0f});
-      ar = hold * std::clamp(std::atan2(-fx.y, fy.y), -0.5f, 0.5f);
+      const Vector3 foot = dirOut(pitched, {0.0f, 0.0f, 1.0f});
+      const float level = std::hypot(foot.x, foot.z);
+      ar = hold * std::clamp(smooth01((level - 0.2f) / 0.5f) * std::atan2(-fx.y, fy.y), -0.5f, 0.5f);
       out.hx = hx, out.ty = twist, out.hz = hz, out.kn = kn, out.an = an, out.ar = ar, out.tu = turned;
       // heading of the foot seen from above (only for one the leg stands over
       // and not so steep that it has none; up on its toes at the end of a step
       // of a run, the heel some 50 degrees up, it has: the toes stay where they
       // are). In the air, or steeper, it points by as much less the way asked
       // and by as much more where the leg takes it: let go of all at once, the
-      // knee would swing over to another place in a frame.
-      Vector3 foot = dirOut(pitched, {0.0f, 0.0f, 1.0f});
-      head = std::atan2(foot.x, foot.z);
+      // knee would swing over to another place in a frame. (It is how far the
+      // foot is turned about the vertical, by its length and by the line
+      // across its toes. By its length alone, a steep foot under a leg leaning
+      // a little to the side pointed a right angle away from where the toes
+      // are, and the knee went after it.)
+      const Vector3 toes = Vector3Add(Vector3Scale(fx, std::cos(ar)), Vector3Scale(fy, std::sin(ar)));
+      head = std::atan2(foot.x - toes.z, foot.z + toes.x);
       if (it == 0 && pass == 0) {
-        const float kept = asks * smooth01((std::hypot(foot.x, foot.z) - 0.35f) / 0.15f);
+        const float kept = asks * smooth01((level - 0.2f) / 0.15f);
         if (kept <= 0.0f) return out;
         want = head + wrapPi(want - head) * kept;
       }
@@ -445,19 +465,22 @@ Matrix levelFoot(const Matrix& shin, float an) {
 }
 
 void solveLeg(Angles& a, bool left, Vector3 ankle, float yaw, float pitch, float hold = 1.0f, float clear = -1.0f, float stands = 1.0f,
-              float keeps = 1.0f, Vector3 over = {}) {
+              float keeps = 1.0f, Vector3 over = {}, float hangs = 0.2f) {
   const bool planted = hold >= 0.999f && clear < 0.0f && keeps >= 0.999f;
   if (planted) over = {};
   else ankle = Vector3Add(ankle, over);
-  LegSolution leg = solveLegOnce(a, left, ankle, yaw, pitch, hold, clear, stands, keeps);
+  LegSolution leg = solveLegOnce(a, left, ankle, yaw, pitch, hold, clear, stands, keeps, hangs);
   // A planted foot the ankle cannot turn as far as asked (a leg spread far
   // to the side, whose ankle turns the sole out only so far; a heel put down
   // with the shin already well forward; a deep lunge) stands on what touches
   // the grass, as a real one does: on its edge, on its heel, on its toes. It
   // turns about that point, which stays where the plan has it on the grass,
   // not about the ankle, which would push the point into the ground or lift
-  // it, and slide the sole: the ankle goes over by as much.
-  for (int k = 0; planted && k < 3; ++k) {
+  // it, and slide the sole: the ankle goes over by as much. (Up on its toes
+  // that is where they are with the foot pointing the way asked, whichever
+  // way it does.)
+  const float toes = smooth01((pitch - 0.35f) / 0.35f), way = left ? yaw : -yaw;
+  for (int k = 0; planted && k < 4; ++k) {
     Matrix plan = levelFoot(leg.shin, leg.wantAn), now = mul(mul(leg.shin, MatrixRotateX(leg.an)), MatrixRotateZ(leg.ar));
     float ground = 1e9f;
     for (Vector3 c : kSole) ground = std::min(ground, dirOut(plan, c).y);
@@ -469,6 +492,9 @@ void solveLeg(Angles& a, bool left, Vector3 ankle, float yaw, float pitch, float
       if (q.y >= lowest) continue;
       lowest = q.y;
       Vector3 p = dirOut(plan, c);
+      const float on = c.z * std::cos(pitch) + c.y * std::sin(pitch);
+      p.x += (on * std::sin(way) + c.x * std::cos(way) - p.x) * toes;
+      p.z += (on * std::cos(way) - c.x * std::sin(way) - p.z) * toes;
       move = {p.x - q.x, ground - q.y, p.z - q.z};
     }
     if (!left) move.x = -move.x;
@@ -487,7 +513,7 @@ void solveLeg(Angles& a, bool left, Vector3 ankle, float yaw, float pitch, float
     const float lacks = clear - (ankle.y + up + low);
     if (lacks < 2e-4f) break;
     up += lacks;
-    leg = solveLegOnce(a, left, {ankle.x, ankle.y + up, ankle.z}, yaw, pitch, hold, clear, stands, keeps);
+    leg = solveLegOnce(a, left, {ankle.x, ankle.y + up, ankle.z}, yaw, pitch, hold, clear, stands, keeps, hangs);
   }
   (left ? a.hipL : a.hipR) = {leg.hx, leg.ty, leg.hz};
   (left ? a.knL : a.knR) = leg.kn;
@@ -510,8 +536,8 @@ void solveLegs(const Body& b, float hs, Angles& a) {
   auto figYaw = [&](float worldYaw) { return wrapPi(b.facing - worldYaw); };
   const Angles::Foot& l = a.footL;
   const Angles::Foot& r = a.footR;
-  solveLeg(a, true, toFigure(b, hs, l.ankle), figYaw(l.yaw), l.pitch, l.hold, l.clear, l.stands, l.keeps, l.over);
-  solveLeg(a, false, toFigure(b, hs, r.ankle), figYaw(r.yaw), r.pitch, r.hold, r.clear, r.stands, r.keeps, r.over);
+  solveLeg(a, true, toFigure(b, hs, l.ankle), figYaw(l.yaw), l.pitch, l.hold, l.clear, l.stands, l.keeps, l.over, l.hangs);
+  solveLeg(a, false, toFigure(b, hs, r.ankle), figYaw(r.yaw), r.pitch, r.hold, r.clear, r.stands, r.keeps, r.over, r.hangs);
 }
 
 // The legs `a.ik` of the way from the angles of the pose to the feet of
@@ -680,9 +706,10 @@ void feelContact(const Body& b, float dt, AnimState& s) {
 }
 
 // His own way of moving, from the figure's seed: nobody runs quite like
-// another. Small differences in how hard the arms swing, how bent they are
-// and how far out the elbows go, how much the trunk leans and turns, how
-// wide apart the feet come down.
+// another. How wide apart his feet come down and how high he holds his chin;
+// the rest he has from the captured people (motion::wayOf), or, without
+// them, small differences in how hard the arms swing, how bent they are and
+// how far out the elbows go, how much the trunk leans and turns.
 constexpr float kHipsMost = 0.6f;    // rad: the hips turned this far from the chest running
 constexpr float kTwistMost = 0.75f;  // ... and with the shoulders turned the other way, to look
 struct Manner {
@@ -693,11 +720,29 @@ Manner mannerOf(uint32_t seed) {
   return {1.0f + 0.2f * r(1), 0.24f * r(2), 0.055f * r(3), 0.035f * r(4), 1.0f + 0.28f * r(5), 0.011f * r(6), 0.03f * r(7)};
 }
 
+// The body above the legs by the formulas of the game, for want of the
+// captured movement: `swing` + the left leg ahead of the right one.
+motion::Upper typicalUpper(const Manner& own, float speed, float run, float swing) {
+  motion::Upper u;
+  u.pelvis.y = -0.14f * swing * (1.0f - 0.4f * run);
+  u.spine = {0.03f + 0.016f * speed + own.lean, 0.26f * swing * (0.6f + 0.4f * run) * own.twist, 0.0f};
+  // (running the elbow goes further behind him than ahead: the hands come up
+  // to the chest at a jog, to the chin in a sprint)
+  const float quick = std::clamp((speed - 2.5f) / 6.5f, 0.0f, 1.0f), ahead = Lerp(0.35f, 0.95f, quick), behind = Lerp(0.60f, 0.95f, quick);
+  const float middle = Lerp(0.05f, 0.5f * (ahead - behind), run), far = Lerp(0.3f + 0.078f * speed, 0.5f * (ahead + behind), run) * own.swing;
+  const float out = 0.10f + 0.05f * run + 0.06f * std::clamp(speed / 8.0f, 0.0f, 1.0f) + own.out * run;
+  u.shL = {middle - far * swing, 0.0f, out}, u.shR = {middle + far * swing, 0.0f, out};
+  const float bent = 0.22f + (1.15f + own.elbow) * run;
+  u.elL = bent + 0.35f * run * std::max(0.0f, -swing), u.elR = bent + 0.35f * run * std::max(0.0f, swing);
+  return u;
+}
+
 Vector3 fromFigure(const Body& b, float hs, Vector3 f);
 
 // Walking, running, turning and standing. The feet come from the gait
 // (planted in the world while on the ground); the legs are solved to them
-// and the trunk and arms move with the stride.
+// and the pelvis, the trunk and the arms move with the stride, as those of
+// captured people do (render/Motion.hpp).
 void locomotion(const Body& b, const FigureStyle& st, float time, float dt, AnimState& s, Angles& a) {
   Vector2 fwd{std::cos(b.facing), std::sin(b.facing)};
   float speed = std::hypot(b.vel.x, b.vel.y);
@@ -749,60 +794,66 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
   const float hips = opt.hips;
   const float intoTurn = 0.66f * leanLeft;
   opt.roll = intoTurn + 0.42f * swayLeft + b.jostle;  // (a.body.z, in the end)
+  // His stride above the legs at this pace, the way he goes (cos(off - hips):
+  // stepping sideways the hips and the arms hardly turn). The arms go over
+  // from a walk to a run, and back, in a moment.
+  const float pace = speed / hs, onward = std::cos(off - hips);
+  {
+    const float runs = smooth01((pace - 1.9f) / 0.5f);
+    s.carriage = s.gait.init ? s.carriage + (runs - s.carriage) * approach(9.0f, dt) : runs;
+  }
+  const motion::Way way = motion::wayOf(st.seed);
+  const motion::Stride stride = motion::strideOf(way, pace, s.carriage, onward, gait::duty(pace));
+  opt.stepScale *= Lerp(way.walkTime, way.runTime, gait::runAmount(pace));
+  opt.bounce = way.bounce;
+  opt.turns = stride.turns(), opt.lists = stride.lists();
+  for (auto* sway : {&opt.turns, &opt.lists})
+    for (float& k : *sway) k *= std::clamp(pace / 0.6f, 0.0f, 1.0f);
   gait::Plan g = gait::update(s.gait, b, hs, dt, opt);
   s.plan = g;
   float run = g.run;
-  Vector3 fl = toFigure(b, hs, g.ankle[0]), fr = toFigure(b, hs, g.ankle[1]);
   float moving = g.stepping ? std::clamp(g.speed / 0.6f, 0.0f, 1.0f) : 0.0f;
-  // + the left leg ahead of the right one: from the phase of the stride when
-  // stepping (the left foot lands at whole strides, the right one half a
-  // stride later; a running leg folds up behind, so the feet alone would
-  // not say it), from where the feet stand otherwise
-  float feet = std::clamp((fl.z - fr.z) / (1.1f * std::max(0.25f, gait::stepLength(g.speed))), -1.0f, 1.0f);
-  // (as much as the body goes forwards or backwards: stepping sideways the
-  // hips and arms hardly turn)
-  float swing = moving * std::cos(off - hips) * std::cos(2.0f * PI * s.gait.phase) + (1.0f - moving) * feet;
-  // + the left foot carries the body alone, - the right one
-  float carry = 0.0f;
-  if (g.planted[0] && !g.planted[1]) carry = std::sin(PI * g.stance[0]);
-  if (g.planted[1] && !g.planted[0]) carry = -std::sin(PI * g.stance[1]);
+  motion::Upper u;
+  if (motion::ready()) {
+    u = stride.at(s.gait.phase);
+  } else {
+    // + the left leg ahead of the right one: the left foot lands at whole
+    // strides, the right one half a stride later
+    u = typicalUpper(own, speed, run, onward * std::cos(2.0f * PI * s.gait.phase));
+  }
 
-  // Pelvis: height from the gait, over the supporting foot when walking,
-  // turning with the legs (less when running).
+  // Pelvis: its height from the gait, turning and listing with the legs.
   a.offset.y = g.pelvis;
-  a.offset.x = 0.022f * carry * (1.0f - run) * std::cos(hips);
-  a.offset.z = -0.022f * carry * (1.0f - run) * std::sin(hips);
-  a.pelvis.y = hips - 0.14f * swing * (1.0f - 0.4f * run);
-  a.pelvis.z = -0.035f * carry * (1.0f - run);
-  // Trunk: a little forward with the speed, the whole body into the lean
-  // (driving off the chest goes ahead too; braking he sits back, the trunk
-  // curled over the hips), the shoulders turning against the hips, the head
-  // held up, looking ahead and level. (With the ball in his hands in front
-  // of his chest he does not throw the trunk ahead, over it.)
+  a.offset.x = u.side * moving * std::cos(hips);
+  a.offset.z = -u.side * moving * std::sin(hips);
+  a.pelvis = {u.pelvis.x * moving, hips + u.pelvis.y * moving, u.pelvis.z * moving};
+  // Trunk: the way he carries it, the whole body into the lean (driving off
+  // the chest goes ahead too; braking he sits back, the trunk curled over the
+  // hips), the shoulders turning against the hips, the head held up, looking
+  // ahead and level whatever the trunk does. (With the ball in his hands in
+  // front of his chest he does not throw the trunk ahead, over it, and walks
+  // more upright behind it.)
   const float upright = b.holdingBall ? smooth01((match::hold::path(b, st.role == FigureRole::Keeper, hs).local.y - 0.45f) / 0.55f) : 0.0f;
   const float goes = drive * (1.0f - 0.85f * upright);
   a.body.x = 0.55f * goes - 0.34f * brake;
-  a.spine.x = 0.03f + 0.016f * speed * std::max(cf, 0.0f) + 0.22f * goes + 0.16f * brake + (own.lean + 0.07f * spent) * moving;
-  a.spine.y = -hips + 0.26f * swing * (0.6f + 0.4f * run) * own.twist;
+  a.spine.x = Lerp(0.03f, u.spine.x, moving) * (1.0f - 0.5f * upright) + 0.22f * goes + 0.16f * brake + 0.07f * spent * moving;
+  a.spine.y = -hips + u.spine.y * moving;
   a.body.z = intoTurn;
-  a.spine.z = 0.22f * a.body.z;  // (+ to his right: the chest a little less into the turn)
-  a.head.x = -0.45f * a.spine.x - 0.7f * a.body.x + own.chin + 0.07f * spent;
-  a.head.y = -0.6f * (a.spine.y + a.pelvis.y);
-  a.head.z = 0.5f * a.body.z;
-  // Arms swing against the legs, bent more and swung harder when running,
-  // held a little away from the body for balance.
-  // (running the elbow goes further behind him than ahead: the hands come up
-  // to the chest at a jog, to the chin in a sprint; short of breath they hang
-  // lower and swing less)
-  const float quick = std::clamp((speed - 2.5f) / 6.5f, 0.0f, 1.0f), ahead = Lerp(0.35f, 0.95f, quick), behind = Lerp(0.60f, 0.95f, quick);
-  const float armMid = Lerp(0.05f, 0.5f * (ahead - behind), run);
-  const float armAmp = Lerp(0.3f + 0.078f * speed, 0.5f * (ahead + behind), run) * moving * own.swing * (1.0f - 0.18f * spent);
-  a.shL.x = armMid - armAmp * swing;
-  a.shR.x = armMid + armAmp * swing;
-  a.shL.z = a.shR.z = 0.10f + 0.05f * run + 0.06f * std::clamp(speed / 8.0f, 0.0f, 1.0f) + own.out * run;
-  const float bent = 0.22f + (1.15f + own.elbow - 0.3f * spent) * run;
-  a.elL = bent + 0.35f * run * std::max(0.0f, -swing);
-  a.elR = bent + 0.35f * run * std::max(0.0f, swing);
+  a.spine.z = u.spine.z * moving + 0.22f * a.body.z;  // (+ to his right: the chest a little less into the turn)
+  a.head.x = -0.85f * (a.pelvis.x + a.spine.x) - 0.7f * a.body.x + own.chin + 0.07f * spent;
+  a.head.y = -0.85f * (a.spine.y + a.pelvis.y);
+  a.head.z = 0.5f * a.body.z - 0.85f * (u.spine.z + u.pelvis.z) * moving;
+  // Arms: swinging against the legs; short of breath they hang lower and
+  // swing less; a keeper ready for the shot has them ready (below).
+  {
+    const float swings = moving * (1.0f - 0.8f * keeper), lower = 0.3f * spent * run;
+    auto arm = [&](Vector3& sh, float& el, Vector3 of, float bent) {
+      sh = {Lerp(0.02f, of.x * (1.0f - 0.12f * spent), swings), of.y * swings, Lerp(0.10f, of.z, swings)};
+      el = Lerp(0.22f, bent - lower, swings);
+    };
+    arm(a.shL, a.elL, u.shL, u.elL);
+    arm(a.shR, a.elR, u.shR, u.elR);
+  }
   // braking and cutting the arms go out for the balance, the one outside the
   // turn the most
   const float poise = std::clamp((std::hypot(aAhead < 0.0f ? aAhead : 0.0f, aLeft) - 1.5f) / 6.0f, 0.0f, 1.0f);
@@ -898,6 +949,7 @@ void locomotion(const Body& b, const FigureStyle& st, float time, float dt, Anim
     const float u = g.swing[i], out = i == 0 ? -1.0f : 1.0f;
     const float then = std::clamp(out * wrapPi(g.landYaw[i] - facesTo), -0.6f, 0.6f);
     const float with = facesTo + out * (s.liftTurn[i] + (then - s.liftTurn[i]) * smooth01(u));
+    f.hangs = g.hangs[i];
     f.keeps = std::max(1.0f - smooth01(u / 0.2f), smooth01((u - 0.75f) / 0.25f));
     f.yaw = with + f.keeps * wrapPi(f.yaw - with);
     f.over = Vector3Scale(s.liftOver[i], 1.0f - smooth01(u / 0.5f));
@@ -2347,13 +2399,26 @@ float gesturePose(const Body& b, const FigureStyle& st, const AnimState& s, floa
       a.head.x = -0.08f;
       return in;
     }
-    case Gesture::HeadDown:  // shoulders down, looking at the grass
+    case Gesture::HeadDown: {
+      // Shoulders down, looking at the grass, the arms hanging. On the way
+      // somewhere he walks as somebody dejected does: the captured walk of
+      // one (render/Motion.hpp), who acted it: three quarters of the way to it.
       a.ik = ik0;
       a.shL = a.shR = {0.02f, 0.0f, 0.07f};
       a.elL = a.elR = 0.15f;
       a.spine.x += 0.16f;
       a.head.x = 0.6f;
+      if (motion::ready() && s.plan.stepping) {
+        const float k = 0.75f * std::clamp(s.plan.speed / 0.6f, 0.0f, 1.0f) * (1.0f - s.plan.run);
+        const motion::Upper u = motion::dejected().at(s.gait.phase);
+        a.pelvis.x += (u.pelvis.x - a.pelvis.x) * k, a.pelvis.z += (u.pelvis.z - a.pelvis.z) * k;
+        a.spine.x += (u.spine.x - a.spine.x) * k, a.spine.z += (u.spine.z - a.spine.z) * k;
+        a.head = lerp3(a.head, u.head, k);
+        a.shL = lerp3(a.shL, u.shL, k), a.shR = lerp3(a.shR, u.shR, k);
+        a.elL += (u.elL - a.elL) * k, a.elR += (u.elR - a.elR) * k;
+      }
       return in;
+    }
     case Gesture::FaceOff:
     case Gesture::Shove:
     case Gesture::Grab:
@@ -2730,11 +2795,6 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
       a.knL = a.knR = 0.85f;
       a.anL = a.anR = 0.45f;
       a.arL = a.arR = 0.0f;
-      // (the feet of the gait go up with the body: they leave the grass
-      // without scraping it)
-      a.footL.ankle.y += up * st.heightScale;
-      a.footR.ankle.y += up * st.heightScale;
-      a.ik = 1.0f - smooth01(air);
       a.shL = {0.8f + 0.5f * air, 0.0f, 0.55f + 0.2f * air};
       a.shR = a.shL;
       a.elL = a.elR = 0.9f;
@@ -2743,7 +2803,23 @@ float actionPose(const Body& b, const FigureStyle& st, const AnimState& s, Angle
       // the follow-through: fast, not instant)
       a.spine.x = keys(ph, {{0.0f, 0.1f}, {0.25f, 0.16f}, {0.65f, -0.22f}, {1.25f, 0.32f}, {2.0f, 0.06f}});
       a.head.x = keys(ph, {{0.0f, 0.0f}, {0.65f, -0.25f}, {1.25f, 0.3f}, {2.0f, 0.0f}});
-      if (a.ik > 0.0f) mixSolvedLegs(b, st.heightScale, a);
+      // (the feet of the gait go up with the body, off the grass without
+      // scraping it, and from there to where the tuck has them: over it all
+      // the way, whichever leg was behind)
+      const float tucks = smooth01(air), hs = st.heightScale;
+      for (bool of : {true, false}) {
+        Angles::Foot& f = of ? a.footL : a.footR;
+        float pitch = 0.0f;
+        const Vector3 at = fromFigure(b, hs, ankleOf(a, of, pitch));
+        f.ankle.y += up * hs;
+        f.ankle = lerp3(f.ankle, at, tucks);
+        f.pitch = Lerp(f.pitch, pitch, tucks);
+        f.yaw += wrapPi(b.facing - f.yaw) * tucks;
+        f.stands *= 1.0f - tucks;
+        if (up > 0.0f) f.hold = Lerp(f.hold, 1.0f, tucks), f.clear = std::max(f.clear, 0.01f * tucks);
+      }
+      a.ik = 1.0f;
+      mixSolvedLegs(b, hs, a);
       return smooth01(ph / 0.12f);
     }
     case Act::Tackle: a.ik = ik0; return strikePose(b, st.heightScale, s, a);
@@ -3254,6 +3330,33 @@ void handsStraight(const std::array<Matrix, kBoneCount>& from, const std::array<
     sk.W[upper] = mul(mul(shoulder, mul(rot, MatrixTranspose(was))), arm);
     sk.W[fore] = mul(mul(mul(sk.W[upper], elbow), MatrixRotateX(bent - bend)), joint);
   }
+}
+
+// Getting up from a fall, the way a hand goes to its place can change over
+// from one side of the shoulder to the other, and the elbow's with it: the arm
+// goes after them no quicker than kArmTurns, at the shoulder and at the elbow.
+// (`was`: how they were turned the frame before; `set` false: nothing yet.)
+constexpr float kArmTurns = 14.0f;  // rad/s
+void steadyArms(Skeleton& sk, const Lengths& len, float dt, std::array<std::array<Quaternion, 2>, 2>& was, bool& set) {
+  auto after = [&](Quaternion from, Quaternion to) {
+    const float dot = std::fabs(from.x * to.x + from.y * to.y + from.z * to.z + from.w * to.w);
+    const float turn = 2.0f * std::acos(std::min(1.0f, dot)), most = kArmTurns * dt;
+    return turn <= most ? to : QuaternionSlerp(from, to, most / turn);
+  };
+  for (const bool left : {true, false}) {
+    const int upper = left ? kUpperArmL : kUpperArmR, fore = left ? kForearmL : kForearmR;
+    std::array<Quaternion, 2>& w = was[left ? 0 : 1];
+    const Matrix shoulder = mul(sk.W[kSpine], T(boneOffset(upper, kSpine, len))), elbow = T(elbowOffset(left, len));
+    std::array<Quaternion, 2> now{QuaternionFromMatrix(mul(MatrixInvert(shoulder), sk.W[upper])),
+                                  QuaternionFromMatrix(mul(MatrixInvert(mul(sk.W[upper], elbow)), sk.W[fore]))};
+    if (set) {
+      for (size_t k = 0; k < 2; ++k) now[k] = after(w[k], now[k]);
+      sk.W[upper] = mul(shoulder, QuaternionToMatrix(now[0]));
+      sk.W[fore] = mul(mul(sk.W[upper], elbow), QuaternionToMatrix(now[1]));
+    }
+    w = now;
+  }
+  set = true;
 }
 
 // An arm of a body falling, lying or getting up that comes into the grass (its
@@ -3981,7 +4084,7 @@ void crouch(Angles& a, float c, float walks, const std::array<const Angles::Foot
       } else {
         const Angles::Foot& f = *air[i];
         const float with = std::atan2(front.x, front.z) + twist[i];
-        solveLeg(a, left, ankle[i], with + f.keeps * wrapPi(yaw[i] - with), pitch[i], f.hold, f.clear, f.stands, f.keeps);
+        solveLeg(a, left, ankle[i], with + f.keeps * wrapPi(yaw[i] - with), pitch[i], f.hold, f.clear, f.stands, f.keeps, {}, f.hangs);
       }
       float at = 0.0f;
       const Vector3 foot = ankleOf(a, left, at);
@@ -4103,20 +4206,21 @@ constexpr float kSameMoment = 0.004f;  // s: two poses closer than this are the 
 // skeleton held together on the way. (Each bone moved on its own between
 // the two would cut across: an arm brought down from over the head to the
 // side would swing its hand through the grass rather than over it.)
-// `turn`: where each bone's turn led the frame before (nothing yet: `set`
-// false). The pose moves on meanwhile: a turn that grows past half a turn
-// goes on the way round it began, where the shorter way would throw an arm
-// over to the other side from one frame to the next.
+// `began`, `turn`: where each bone's turn came from and where it led the frame
+// before (nothing yet: `set` false). The fall and the pose move on meanwhile:
+// a turn that grows past half a turn goes on the way round it began, where the
+// shorter way would throw an arm over to the other side from one frame to the
+// next.
 void blendSkeleton(const std::array<Matrix, kBoneCount>& from, std::array<Matrix, kBoneCount>& to, float t,
-                   std::array<Quaternion, kBoneCount>& turn, bool& set) {
+                   std::array<Quaternion, kBoneCount>& began, std::array<Quaternion, kBoneCount>& turn, bool& set) {
   static constexpr std::array<int, kBoneCount> kParent{-1,      kPelvis, kSpine,  kSpine, kUpperArmL, kSpine, kUpperArmR,
                                                        kPelvis, kThighL, kShinL, kPelvis, kThighR,    kShinR};
   auto dot4 = [](Quaternion a, Quaternion b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; };
   auto between = [&](size_t k, const Matrix& a, const Matrix& b) {
-    const Quaternion qa = QuaternionFromMatrix(a);
-    Quaternion qb = QuaternionFromMatrix(b);
+    Quaternion qa = QuaternionFromMatrix(a), qb = QuaternionFromMatrix(b);
+    if (set && dot4(qa, began[k]) < 0.0f) qa = {-qa.x, -qa.y, -qa.z, -qa.w};
     if (dot4(qb, set ? turn[k] : qa) < 0.0f) qb = {-qb.x, -qb.y, -qb.z, -qb.w};
-    turn[k] = qb;
+    began[k] = qa, turn[k] = qb;
     // (slerped the way they are given, the long way round as well; not so
     // far round that the way there is lost)
     float half = std::acos(std::clamp(dot4(qa, qb), -1.0f, 1.0f));
@@ -4205,6 +4309,7 @@ void legsRound(const std::array<Matrix, kBoneCount>& from, const FigureStyle& st
   for (size_t i = 0; i < 2; ++i) {
     const LegWay a = legWay(from, upFrom(s), i == 0), b = legWay(lie.W, upFrom(s), i == 0);
     const float far = std::fabs(a.round - b.round);
+    s.legFrom[i] = {a.round, a.roll};
     s.legRound[i] = far < kLegRound ? 0.0f : std::clamp(1.5f * std::max(far, std::fabs(a.roll - b.roll)) / kLegRoundSpeed, kRagBlend, kLegRoundMost);
   }
 }
@@ -4212,11 +4317,16 @@ void legsRound(const std::array<Matrix, kBoneCount>& from, const FigureStyle& st
 // That leg `t` of its way there: swept round his side over the grass. (Turned
 // at the hip from the one's angles to the other's, with the pelvis turning
 // too, it would go straight across: under him, through the grass.) The rest
-// of the skeleton, the hips with it, is where it is by then.
+// of the skeleton, the hips with it, is where it is by then. `was`: the turns
+// the fall had it at the frame before (AnimState::legFrom): it goes on from
+// there, never the other way round from one frame to the next.
 void sweepLeg(const std::array<Matrix, kBoneCount>& from, const std::array<Matrix, kBoneCount>& pose, std::array<Matrix, kBoneCount>& to,
-              const UpFrom& u, bool left, float t) {
+              const UpFrom& u, bool left, float t, Vector2& was) {
   const int thigh = left ? kThighL : kThighR, shin = left ? kShinL : kShinR, foot = left ? kFootL : kFootR;
-  const LegWay a = legWay(from, u, left), b = legWay(pose, u, left);
+  LegWay a = legWay(from, u, left);
+  const LegWay b = legWay(pose, u, left);
+  a.round = was.x + wrapPi(a.round - was.x), a.roll = was.y + wrapPi(a.roll - was.y);
+  was = {a.round, a.roll};
   auto part = [&](float p, float q) { return p + (q - p) * t; };
   const float roll = 0.5f * (left ? 1.0f : -1.0f) * part(a.roll, b.roll);
   const Quaternion turn = QuaternionMultiply(QuaternionSlerp(a.rest, b.rest, t), {0.0f, std::sin(roll), 0.0f, std::cos(roll)});
@@ -4299,6 +4409,29 @@ Body goneOn(Body b, float dt) {
 
 bool sameFall(const Body& b, Vector2 vel) { return std::fabs(b.fallVel.x - vel.x) <= 1e-3f && std::fabs(b.fallVel.y - vel.y) <= 1e-3f; }
 
+// The body `t` s into the fall, the people around him where they are now: its
+// bones in the figure's space (`out`) and in the world (AnimState::ragWorld).
+void followFall(const Body& b, float hs, float t, AnimState& s, std::array<Matrix, kBoneCount>& out) {
+  // the people standing around him, in the frame of the fall
+  s.rag.obstacleCount = 0;
+  for (int k = 0; k < s.nearCount && k < ragdoll::kMaxObstacles; ++k) {
+    const AnimState::Near& o = s.near[static_cast<size_t>(k)];
+    const Vector3 at = intoFigure(s.ragFacing, hs, Vector2{o.at.x - s.ragFrom.x, o.at.y - s.ragFrom.y});
+    const Vector3 vel = intoFigure(s.ragFacing, hs, o.vel);
+    s.rag.obstacles[static_cast<size_t>(s.rag.obstacleCount++)] = {{at.x, at.z}, 0.24f / hs, 1.85f / hs, {vel.x, vel.z}};
+  }
+  ragdoll::advance(s.rag, t);
+  s.ragTime = t;
+  std::array<Matrix, kBoneCount> w;
+  ragdoll::bones(s.rag, t, w);
+  const Matrix toWorld = figureModel(s.ragFrom, b.floorY, s.ragFacing, hs);
+  const Matrix toFigure = mul(MatrixInvert(figureModel(b.pos, b.floorY, b.facing, hs)), toWorld);
+  for (size_t i = 0; i < w.size(); ++i) {
+    out[i] = mul(toFigure, w[i]);
+    s.ragWorld[i] = mul(toWorld, w[i]);
+  }
+}
+
 // Knocked down: the bones by the physics of the fall (render/Ragdoll), in the
 // figure's frame. It starts from the pose he was last drawn in, the one he
 // had when the contact came (`seen`), or, when the fall is the first thing
@@ -4363,23 +4496,7 @@ void ragdollSkeleton(const Body& b, const FigureStyle& st, AnimState& s, bool se
     s.ragVel = v0;
   }
   s.ragFrom = from;
-  // the people standing around him, in the frame of the fall
-  s.rag.obstacleCount = 0;
-  for (int k = 0; k < s.nearCount && k < ragdoll::kMaxObstacles; ++k) {
-    const AnimState::Near& o = s.near[static_cast<size_t>(k)];
-    const Vector3 at = intoFigure(s.ragFacing, hs, Vector2{o.at.x - from.x, o.at.y - from.y});
-    const Vector3 vel = intoFigure(s.ragFacing, hs, o.vel);
-    s.rag.obstacles[static_cast<size_t>(s.rag.obstacleCount++)] = {{at.x, at.z}, 0.24f / hs, 1.85f / hs, {vel.x, vel.z}};
-  }
-  ragdoll::advance(s.rag, b.actTime);
-  std::array<Matrix, kBoneCount> w;
-  ragdoll::bones(s.rag, b.actTime, w);
-  const Matrix toWorld = figureModel(from, b.floorY, s.ragFacing, hs);
-  const Matrix toFigure = mul(MatrixInvert(figureModel(b.pos, b.floorY, b.facing, hs)), toWorld);
-  for (int i = 0; i < kBoneCount; ++i) {
-    sk.W[static_cast<size_t>(i)] = mul(toFigure, w[static_cast<size_t>(i)]);
-    s.ragWorld[static_cast<size_t>(i)] = mul(toWorld, w[static_cast<size_t>(i)]);
-  }
+  followFall(b, hs, b.actTime, s, sk.W);
   sk.lift = 0.0f;
 }
 
@@ -4978,6 +5095,9 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
       // lying where it is, turned the way it is (the get-up starts there)
       s.upFromRag = true;
       s.upOnBack = ragdoll::onBack(s.rag);
+      // (a frame on from the last one of the fall: what is left of that frame
+      // after the end of it is not lost)
+      s.upRagTime = std::clamp(s.ragTime + dt - b.actTime, s.rag.start.getUpAt, s.rag.start.getUpAt + 0.05f);
       const float hs = std::max(0.3f, st.heightScale);
       Matrix inv = MatrixInvert(figureModel(b.pos, b.floorY, b.facing, hs));
       Matrix pelvis = mul(inv, s.ragWorld[kPelvis]), spine = mul(inv, s.ragWorld[kSpine]);
@@ -4991,6 +5111,7 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
       for (size_t i = 0; i < rag.size(); ++i) rag[i] = mul(inv, s.ragWorld[i]);
       legsRound(rag, st, s);
       s.upTurnSet = false;
+      s.armTurnSet = false;
     }
     // (a kick comes in over the run by itself, and goes out again)
     const bool strikes = swings(shown) || (shown == Act::None && handed);
@@ -5152,35 +5273,36 @@ void PlayerModel::computePose(const Body& b, const FigureStyle& st, float time, 
   Skeleton sk;
   // Knocked down by a contact: the bones go by the physics of the fall
   // (render/Ragdoll), from the pose he had when it came. Getting up, the pose
-  // takes over from where the fall left the body.
+  // takes over from them, still moving as they were (nothing stops dead).
+  const bool takesOver = shown == Act::GetUp && s.upFromRag && b.actTime < std::max({kRagBlend, s.legRound[0], s.legRound[1]});
   if (knocked) {
     ragdollSkeleton(b, st, s, !first, loco, sk);
   } else {
     forward(a, len, sk);
-    if (shown != Act::Fall) s.rag.active = false;
+    if (!takesOver) s.rag.active = false;
     if (shown == Act::GetUp && s.upFromRag && w > 0.0f)
       getUpHands(upFrom(s), std::clamp(b.actTime / std::max(0.05f, b.actDur), 0.0f, 1.0f), st, sk, hands);
   }
   const bool fromRag = shown == Act::GetUp && s.upFromRag && b.actTime < kRagBlend;
-  if (shown == Act::GetUp && s.upFromRag && b.actTime < std::max({kRagBlend, s.legRound[0], s.legRound[1]})) {
+  if (takesOver) {
     const float g = smooth01(b.actTime / kRagBlend);
-    const Matrix inv = MatrixInvert(figureModel(b.pos, b.floorY, b.facing, std::max(0.3f, hs)));
     std::array<Matrix, kBoneCount> rag;
-    for (int i = 0; i < kBoneCount; ++i) {
-      rag[static_cast<size_t>(i)] = mul(inv, s.ragWorld[static_cast<size_t>(i)]);
-      sk.W[static_cast<size_t>(i)].m13 += sk.lift;
-    }
+    followFall(b, std::max(0.3f, hs), s.upRagTime + b.actTime, s, rag);
+    for (Matrix& bone : sk.W) bone.m13 += sk.lift;
     const std::array<Matrix, kBoneCount> up = sk.W;
-    if (fromRag) blendSkeleton(rag, sk.W, g, s.upTurn, s.upTurnSet);
+    if (fromRag) blendSkeleton(rag, sk.W, g, s.upTurnFrom, s.upTurn, s.upTurnSet);
     for (size_t i = 0; i < 2; ++i)
-      if (b.actTime < s.legRound[i]) sweepLeg(rag, up, sk.W, upFrom(s), i == 0, smooth01(b.actTime / s.legRound[i]));
+      if (b.actTime < s.legRound[i]) sweepLeg(rag, up, sk.W, upFrom(s), i == 0, smooth01(b.actTime / s.legRound[i]), s.legFrom[i]);
+    if (fromRag) handsStraight(rag, up, g, len, sk);
+    steadyArms(sk, len, dt, s.armTurn, s.armTurnSet);
     if (fromRag) {
-      handsStraight(rag, up, g, len, sk);
       handsOnGrass(sk, len, touch, 1.0f - g, hands);  // (as they lay in the fall)
       armsOverGrass(sk, len, touch, hands, false, s.elbowRound);
     }
     legsOverGrass(sk, touch);
     sk.lift = 0.0f;
+  } else if (shown == Act::GetUp && s.upFromRag) {
+    steadyArms(sk, len, dt, s.armTurn, s.armTurnSet);
   }
   s.ragShown = knocked;
   if (knocked) s.ikWeight = {0.0f, 0.0f};

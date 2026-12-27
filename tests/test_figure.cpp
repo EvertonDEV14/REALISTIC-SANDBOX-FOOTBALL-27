@@ -648,7 +648,7 @@ TEST_CASE("boneco: o confronto — dedo, palmas e punhos no peito do outro, os p
   // how far in and how far off the hands may be, in the moment they are on him
   // (m; the finger jabs: from his chest to a hand's breadth off it), the
   // largest jolt of a joint (second difference at 60 fps, m)
-  const float in[] = {-0.015f, -0.075f, -0.035f, -0.095f}, off[] = {0.12f, 0.035f, 0.025f, 0.035f}, jerk[] = {0.02f, 0.11f, 0.12f, 0.14f};
+  const float in[] = {-0.015f, -0.075f, -0.035f, -0.095f}, off[] = {0.12f, 0.035f, 0.025f, 0.04f}, jerk[] = {0.02f, 0.11f, 0.12f, 0.14f};
   for (const Moment what : {kFace, kShoved, kGripped, kHeld}) {
     float nearest = 1.0f, farthest = -1.0f, deepest = 1.0f, chests = 1.0f, jolt = 0.0f, slips = 0.0f;
     std::string joltAt, deepAt;

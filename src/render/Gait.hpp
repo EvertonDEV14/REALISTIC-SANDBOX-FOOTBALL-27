@@ -74,7 +74,8 @@ struct State {
   Vector2 lastPos{0.0f, 0.0f};
   float lastFacing = 0.0f;
   float pelvis = 0.0f;         // height of the pelvis against the upright stance (figure metres)
-  float rising = 0.0f;         // how fast it goes up (figure metres a second)
+  float level = -1.0f;         // the same without the wave of the step (-1: to be found from the pelvis)
+  float rising = 0.0f;         // how fast that goes up (figure metres a second)
   Vector2 way{0.0f, 0.0f};     // the way he was last going (a unit vector; stepping)
   float back = 0.0f;           // how much of it backwards (0..1) ...
   float along = 1.0f;          // ... and along the feet, not across them (0..1), as the feet roll to it
@@ -100,6 +101,12 @@ struct Options {
   // The lean of the body to the side (rad, + to his left): into a turn the
   // hip outside it is the higher one, and that leg has less to spare.
   float roll = 0.0f;
+  // How the pelvis turns (rad, + to his left) and lists (+ to his right)
+  // through a stride: the cosine and sine of its phase, and of three times the
+  // phase (motion::Stride). The hips are where the legs begin.
+  std::array<float, 4> turns{}, lists{};
+  // How high the hips go up and down running, against most people.
+  float bounce = 1.0f;
 };
 
 // The legs this frame.
@@ -111,8 +118,9 @@ struct Plan {
   std::array<float, 2> stance{};   // 0..1 through the time on the ground (planted feet)
   std::array<float, 2> swing{};    // 0..1 through the swing (feet in the air; 1 for a foot that is down)
   // how firmly the pitch of each foot is kept: 1 near the ground, less in the
-  // middle of the swing, where the foot just follows the shin
-  std::array<float, 2> hold{};
+  // middle of the swing, where the foot just follows the shin, its ankle at
+  // `hangs` (rad, + toes down)
+  std::array<float, 2> hold{}, hangs{0.2f, 0.2f};
   // how much the leg stands over its foot, the knee over the toes, pointing
   // where they do: 1 on the ground; in the swing it lets go little by little
   // (0: the leg hangs from the hip)

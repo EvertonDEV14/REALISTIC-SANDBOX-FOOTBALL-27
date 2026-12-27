@@ -152,6 +152,7 @@ struct AnimState {
   float contactAge = 1.0e3f;  // Body::hitAge of the last pose (a new contact starts it again)
   float breath = 0.0f;   // how far his breathing has run ahead of a rested man's (rad)
   float guard = 0.0f;    // a keeper: how far down in his ready stance (0..1), eased
+  float carriage = 0.0f;  // how far the trunk and the arms have gone over from a walk to a run (0..1)
   // Walking and running: feet planted in the world while on the ground (the
   // legs are solved to them), see render/Gait.hpp; the plan of this frame.
   gait::State gait;
@@ -255,6 +256,8 @@ struct AnimState {
   Vector2 ragVel{};   // the velocity it started with (Body::fallVel: another one is another fall)
   std::array<Matrix, kBoneCount> ragWorld{};
   bool ragShown = false;  // the last pose was the physics'
+  float ragTime = 0.0f;   // ... so long into the fall (s) ...
+  float upRagTime = 0.0f; // ... and how long that was as the get-up began: the body goes on moving while it takes over
   // Getting up from it: on his back (sitting up first) or his front, and
   // where the body lay against the pose he gets up from (figure units at
   // the pelvis, and the turn about it), which fade as he gets up.
@@ -263,12 +266,19 @@ struct AnimState {
   float upYaw = 0.0f;
   // a leg the fall left far round from where he gets up (under his chest, up
   // past his head): how long it takes to come round his side (s; 0: it goes
-  // with the rest of the body)
+  // with the rest of the body); the turns round him and about itself the fall
+  // had that leg at, the frame before (it is still moving)
   std::array<float, 2> legRound{};
-  // ... and the turn each bone goes through on the way there, as it was the
-  // frame before (it goes on the way round it began: see blendSkeleton)
-  std::array<Quaternion, kBoneCount> upTurn{};
+  std::array<Vector2, 2> legFrom{};
+  // ... and the turn each bone goes through on the way there, from where to
+  // where, as it was the frame before (it goes on the way round it began: see
+  // blendSkeleton)
+  std::array<Quaternion, kBoneCount> upTurn{}, upTurnFrom{};
   bool upTurnSet = false;
+  // ... and how his arms were turned the frame before (0 left, 1 right: the
+  // upper arm against the trunk, the forearm against it)
+  std::array<std::array<Quaternion, 2>, 2> armTurn{};
+  bool armTurnSet = false;
   // People standing near this one (where they are and how they move, world
   // XZ), set by the scene before each pose: a falling body does not go
   // through them.

@@ -1,0 +1,36 @@
+motion.bin — como pessoas reais levam a bacia, o tronco e os braços andando e
+correndo (jogadores, goleiros, árbitros e comissões)
+
+Origem: duas capturas de movimento de pessoas reais, publicadas com a licença
+Creative Commons Atribuição 4.0 Internacional (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+  1. J. Carter, X. Chen, D. Cazzola, G. Trewartha e E. Preatoni (2024). Full
+     Body Kinematics and Ground Reaction Forces of Fifty Heterogeneous Runners
+     Completing Treadmill Running at Various Speeds and Gradients. Bath:
+     University of Bath Research Data Archive.
+     https://doi.org/10.15125/BATH-01341
+     (os homens, andando a 3 e 5 km/h e correndo a quatro velocidades, com
+     marcadores no corpo todo)
+  2. I. Mason, S. Starke e T. Komura (2022). 100STYLE Dataset — do artigo
+     "Real-Time Style Modelling of Human Locomotion via Feature-Wise
+     Transformations and Local Motion Phases"
+     (https://doi.org/10.1145/3522618).
+     https://doi.org/10.5281/zenodo.8127870
+     (o andar abatido)
+
+O que foi mudado (tools/motion/build_motion.py): nenhum arquivo original faz
+parte do jogo. Dos marcadores e dos esqueletos foram calculados os ângulos do
+boneco do jogo; de cada pessoa ficou uma passada média, igual dos dois lados,
+guardada como a média e as quatro primeiras ondas de cada ângulo, andando a
+1,1 m/s e correndo a 3,2 m/s, e o quanto cada ângulo muda com a velocidade.
+São 24 pessoas (anônimas na origem) em 7 KB. O jogo mistura duas delas em cada
+jogador e adapta o resultado à altura, à velocidade e ao que ele está fazendo;
+das corridas mais rápidas que as capturadas (acima de 4,7 m/s) para a
+arrancada, é o próprio jogo que continua o movimento.
+
+As tabelas da passada em src/render/Gait.cpp (o tempo de cada pé no chão, o
+giro do pé, a perna no ar e o sobe e desce da bacia) foram medidas nas mesmas
+capturas da Universidade de Bath.
+
+Os autores das capturas não têm ligação com o RSF27 nem o endossam.

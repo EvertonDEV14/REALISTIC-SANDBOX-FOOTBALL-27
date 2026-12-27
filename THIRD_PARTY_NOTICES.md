@@ -47,6 +47,33 @@ altura das folhas, sem as variações maiores que alguns centímetros) com
 `tools/textures/make_grass_detail.py`; as cores, as faixas de corte e as linhas
 do campo são do próprio jogo.
 
+## Corpo humano — MakeHuman, CC0 1.0 Universal
+
+O corpo dos jogadores (`assets/models/figure.bin` e `face_maps.png`) foi feito a
+partir da malha base, das variações de forma e dos pesos do esqueleto do projeto
+MakeHuman (https://github.com/makehumancommunity/makehuman), liberados como
+Creative Commons CC0 1.0 Universal. Origem e o que foi mudado:
+`assets/models/figure-CC0.txt`.
+
+## Movimentos capturados de pessoas reais — CC BY 4.0
+
+O jeito de andar e de correr (`assets/models/motion.bin` e as tabelas da passada em
+`src/render/Gait.cpp`) vem de duas capturas de movimento publicadas com a licença
+Creative Commons Atribuição 4.0 Internacional
+(https://creativecommons.org/licenses/by/4.0/):
+
+- Carter, J., Chen, X., Cazzola, D., Trewartha, G., Preatoni, E., 2024. *Full Body
+  Kinematics and Ground Reaction Forces of Fifty Heterogeneous Runners Completing
+  Treadmill Running at Various Speeds and Gradients*. Bath: University of Bath
+  Research Data Archive. https://doi.org/10.15125/BATH-01341
+- Mason, I., Starke, S., Komura, T., 2022. *100STYLE Dataset* (do artigo
+  https://doi.org/10.1145/3522618). https://doi.org/10.5281/zenodo.8127870
+
+Os dados foram mudados: o jogo só leva passadas médias, convertidas para o boneco
+do jogo por `tools/motion/build_motion.py`; nenhum arquivo original o acompanha. Os
+detalhes estão em `assets/models/motion-CC-BY.txt`. Os autores não têm ligação com o
+RSF27 nem o endossam.
+
 ## Dados do universo 2026/27
 
 Os fatos dos clubes e jogadores (participantes das ligas, elencos, números,

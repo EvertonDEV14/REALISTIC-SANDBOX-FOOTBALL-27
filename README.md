@@ -475,7 +475,8 @@ src/
   equipment/      bolas e chuteiras
   leagues/ teams/ players/ storage/ core/   modelo de dados e persistência
 data/             universo 2026/27 (ligas, clubes, jogadores, estádios, regras)
-assets/           fontes (Barlow, OFL), ícone, textura do gramado (CC0)
+assets/           fontes (Barlow, OFL), ícone, textura do gramado (CC0), corpo
+                  humano (CC0) e movimentos capturados (CC BY 4.0)
 config/           configurações padrão
 saves/            dados do jogador (criada pelo jogo, fora do Git)
 tests/            testes unitários (rsf_tests)

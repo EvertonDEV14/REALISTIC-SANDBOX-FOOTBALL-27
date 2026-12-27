@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <functional>
 #include <string>
 #include <vector>
@@ -42,7 +43,8 @@ struct Run {
   float worstContactHeight = 0;  // highest point of contact of a planted foot above the grass (IK not reaching)
   float lowestSole = 1;          // lowest any heel or toe went (below 0: into the grass)
   float worstIk = 0;             // ankle drawn against the ankle of the gait (any foot)
-  float worstPlantedIk = 0;      // the same for feet on the ground
+  float worstPlantedIk = 0;      // the same for feet flat on the ground (or nearly) ...
+  float worstToesIk = 0;         // ... and for those up on their toes
   int touchdowns = 0;
   float footprintTravel = 0;     // how far the footprints advanced along the path
   float bodyTravel = 0;          // how far the body went meanwhile
@@ -88,7 +90,8 @@ Run simulate(const Path& path, float seconds, float heightScale = 1.0f, FigureRo
       }
       bool same = ft.planted && wasPlanted[k] && at[k].x == ft.at.x && at[k].y == ft.at.y;
       if (measure && ft.planted) {
-        r.worstPlantedIk = std::max(r.worstPlantedIk, ik);
+        float& worst = ft.pitchNow < 0.5f ? r.worstPlantedIk : r.worstToesIk;
+        worst = std::max(worst, ik);
         r.worstContactHeight = std::max(r.worstContactHeight, std::min(he.y, to.y));
       }
       if (measure && same) {
@@ -184,9 +187,12 @@ TEST_CASE("animação: os pés apoiados não deslizam pelo gramado (andando, cor
       // the old animation slid 0.8 m/s walking and 7 m/s running
       CHECK(m < 0.03f);
       CHECK(mx < 0.2f);  // less than 3.5 mm in any frame
-      // a planted foot really is on the grass (the leg reaches it)
+      // a planted foot really is on the grass (the leg reaches it; up on its
+      // toes in a curve it leans with the leg over them, some 5 degrees, the
+      // ankle with it)
       CHECK(r.worstContactHeight < 0.006f);
       CHECK(r.worstPlantedIk < 0.006f);
+      CHECK(r.worstToesIk < 0.02f);
     }
   }
 }
@@ -445,7 +451,8 @@ TEST_CASE("animação: correndo com o corpo virado para a bola — os joelhos v�
       std::array<Vector2, 2> at{};
       std::array<Vector3, 2> toes{};
       std::array<bool, 2> down{};
-      float way = 0.4f;
+      std::deque<std::pair<float, float>> swung;  // {strides so far, the hips against his way}
+      float way = 0.4f, sum = 0.0f;
       for (int f = 0; f < 60 * 6; ++f) {
         const float t = f * kDt;
         way += turnedTo * kDt * 5.0f;
@@ -473,9 +480,17 @@ TEST_CASE("animação: correndo com o corpo virado para a bola — os joelhos v�
             if (ft.planted && down[k] && ft.at.x == at[k].x && ft.at.y == at[k].y && toe.y < 0.01f)
               slip = std::max(slip, std::hypot(toe.x - toes[k].x, toe.z - toes[k].z) / kDt);
           }
-          const float hips = std::remainder(way - std::atan2(front.z, front.x), PI);  // (backwards: along the way he goes all the same)
-          twist += std::fabs(hips);
-          ++n;
+          // the line from one hip to the other (backwards: along the way he goes all the same)
+          const Vector3 across = Vector3Subtract(hip[0], hip[1]);
+          const float hips = std::remainder(way - std::atan2(across.x, -across.z), PI);
+          // (they swing to and fro with the stride: over a whole one of them)
+          swung.push_back({s.gait.phase, hips});
+          sum += hips;
+          while (swung.back().first - swung.front().first > 1.0f) {
+            sum -= swung.front().second;
+            swung.pop_front();
+          }
+          if (t >= 2.0f) twist += std::fabs(sum / static_cast<float>(swung.size())), ++n;
         }
         for (size_t k = 0; k < 2; ++k) {
           down[k] = s.gait.feet[k].planted;
@@ -610,7 +625,9 @@ TEST_CASE("animação: quem arranca ou anda rápido — o calcanhar de trás sob
     }
     std::printf("    %-26s calcanhar até %.2f rad num quadro; quadril até %.3f m num quadro (tranco %.3f), no mínimo %+.3f m; tremidas %d\n", c.name, heel, drop, jolt,
                 lowest, trembles);
-    CHECK(heel < 0.25f);
+    // (the faster he runs the less time the foot has to roll over the toes:
+    // sprinters turn it at some 1100 degrees a second)
+    CHECK(heel < 0.25f * std::max(1.0f, c.to / 4.8f));
     CHECK(drop < 0.035f);
     CHECK(jolt < 0.03f);
     CHECK_EQ(trembles, 0);
