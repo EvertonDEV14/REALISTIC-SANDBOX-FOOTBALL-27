@@ -418,6 +418,84 @@ TEST_CASE("carreira em cenário: duas divisões, temporada inteira, acesso e reb
   CHECK(w.db.league("bra-serie-a")->clubs == gameLeague);
 }
 
+TEST_CASE("carreira em cenário: uma liga criada com clubes de três países ao lado de uma liga e das copas importadas — quem já joga em outra liga fica nela, e a temporada se joga até o fim") {
+  ScWorld w("sc-import");
+  REQUIRE(w.loaded);
+  const std::vector<std::string> game = w.db.league("bra-serie-a")->clubs;
+  Scenario s = scenario::blank("Ligas misturadas");
+  s.leagues.push_back(scenario::newLeague(w.db, s, "Liga dos Amigos", "BRA"));
+  const std::string own = s.leagues[0].id;
+  const std::vector<std::string> brazilians = {"bra-flamengo", "bra-palmeiras", "bra-santos"};
+  for (const std::string& id : brazilians) CHECK_EQ(scenario::addClub(s, own, id), std::string());
+  for (const char* id : {"eng-arsenal", "eng-chelsea", "esp-racing-santander"}) CHECK_EQ(scenario::addClub(s, own, id), std::string());
+
+  // the game's league beside it: the three that play in the player's stay there
+  std::vector<std::string> kept;
+  const ScenarioLeague brought = scenario::importLeague(w.db, s, "bra-serie-a", &kept);
+  CHECK_EQ(brought.origin, std::string("bra-serie-a"));
+  CHECK_EQ(brought.clubs.size(), game.size() - brazilians.size());
+  CHECK_EQ(kept.size(), brazilians.size());
+  for (const std::string& id : game) {
+    const bool stays = has(brazilians, id);
+    CHECK_EQ(has(kept, id), stays);
+    CHECK_EQ(has(brought.clubs, id), !stays);
+  }
+  s.leagues.push_back(brought);
+  // once more: its own id, and nobody left to bring
+  kept.clear();
+  const ScenarioLeague again = scenario::importLeague(w.db, s, "bra-serie-a", &kept);
+  CHECK(again.id != brought.id);
+  CHECK(again.clubs.empty());
+  CHECK_EQ(kept.size(), game.size());
+  CHECK(scenario::importLeague(w.db, s, "liga-que-nao-existe").id.empty());
+
+  // the game's cups, played by the scenario's clubs: the national one by those
+  // of both leagues of the country, the international one by the best of them
+  scenario::computeTiers(s);
+  for (const auto& [origin, title] : scenario::gameCups(w.db, s)) {
+    CHECK(!title.empty());
+    s.cups.push_back(scenario::importCup(w.db, s, origin));
+  }
+  REQUIRE(s.cups.size() == static_cast<size_t>(2));
+  const std::vector<std::string> national = scenario::cupClubs(s, s.cups[0], scenario::strengthRanking(w.db));
+  CHECK_EQ(national.size(), static_cast<size_t>(s.clubCount()));
+  CHECK(has(national, "eng-arsenal"));
+  CHECK(scenario::cupClubs(s, s.cups[1], scenario::strengthRanking(w.db)).size() >= 2);
+  CHECK(scenario::importCup(w.db, s, "copa-que-nao-existe").id.empty());
+  const auto issues = scenario::problems(w.db, s);
+  for (const std::string& p : issues) std::printf("    %s\n", p.c_str());
+  REQUIRE(issues.empty());
+
+  // a career in the player's league, a whole season
+  NewCareerOptions opt;
+  opt.clubId = "eng-arsenal";
+  opt.managerName = "Treinador Teste";
+  opt.scenario = s;
+  CareerSave c;
+  std::string err;
+  const bool created = createCareer(w.db, opt, c, &err);
+  if (!created) std::printf("    %s\n", err.c_str());
+  REQUIRE(created);
+  CHECK_EQ(c.leagueId, own);
+  CHECK_EQ(career::universeLeagues(w.db, c).size(), static_cast<size_t>(2));
+  CHECK(career::calendarClashes(c).empty());
+  const int mine = playSeason(w.db, c);
+  REQUIRE(career::seasonOver(c));
+  CHECK(mine >= 10);
+  for (const comp::Competition& k : c.competitions) {
+    CHECK(k.finished);
+    CHECK(comp::takesPart(k, k.champion));
+    std::printf("    %s: %s (%d clubes)\n", k.name.c_str(), k.champion.c_str(), static_cast<int>(k.clubs.size()));
+  }
+  // the next season has the same leagues: nobody goes up or down without divisions
+  REQUIRE(career::startNextSeason(w.db, c, &err));
+  CHECK(c.scenario.league(own)->clubs == s.leagues[0].clubs);
+  CHECK(c.scenario.league(brought.id)->clubs == brought.clubs);
+  // and the game's league is as it was
+  CHECK(w.db.league("bra-serie-a")->clubs == game);
+  CHECK_EQ(w.db.club("bra-flamengo")->leagueId, std::string("bra-serie-a"));
+}
+
 TEST_CASE("carreira em cenário: um clube copiado substitui um da liga e a carreira começa com ele") {
   ScWorld w("sc-copy-career");
   REQUIRE(w.loaded);

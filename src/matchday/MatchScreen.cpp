@@ -1231,7 +1231,8 @@ bool MatchScreen::commandImpl(std::string_view c) {
     // confrontation before it. Called again and again while the ball is in
     // play: the foul comes with the first two opponents side by side at the
     // ball; after some seconds without them, the man nearest the middle
-    // brings down an opponent put just in front of him.
+    // brings down an opponent put just in front of him. (The red card's: well
+    // inside the pitch, by the line there is no shot of him walking off.)
     const int team = std::max(0, m.config().humanTeam), by = c == "foul-clash" ? 1 - team : team;
     const float now = m.simTime();
     if (m.phase() != Phase::Play) {
@@ -1240,7 +1241,8 @@ bool MatchScreen::commandImpl(std::string_view c) {
       if (tourFoulSince_ < 0.0f || now < tourFoulSince_) tourFoulSince_ = now;
       auto fits = [&](int i, bool offender) {
         const match::MatchPlayer& p = m.players[static_cast<size_t>(i)];
-        return p.active && !p.keeper && (!offender || p.yellows == 0) && std::fabs(p.body.pos.x) < 33.0f;
+        return p.active && !p.keeper && (!offender || p.yellows == 0) && std::fabs(p.body.pos.x) < 33.0f &&
+               (c != "foul-red" || std::fabs(p.body.pos.y) < 22.0f);
       };
       auto upright = [&](int i) { return m.players[static_cast<size_t>(i)].body.act == match::Act::None; };
       auto at = [&](int i) { return m.players[static_cast<size_t>(i)].body.pos; };

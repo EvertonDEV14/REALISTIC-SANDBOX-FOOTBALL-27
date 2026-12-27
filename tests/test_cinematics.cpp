@@ -678,6 +678,61 @@ TEST_CASE("cinemáticas: expulsão — mais dramática; a câmera o segue saindo
   CHECK(r.cine.scene() == SceneKind::FoulReplay);
 }
 
+// Wherever he is sent off, the camera stays with him until he is off the
+// pitch (seven seconds at the most): with the shots of him walking off if he
+// has some way to go, on him as he is if the line is a few steps away.
+TEST_CASE("cinemáticas: expulsão em qualquer lugar do campo — longe da linha, a tomada dele saindo; junto dela, a câmera fica nele") {
+  int with = 0, without = 0, seen = 0, frames = 0;
+  float longest = 0.0f, nearest = 1e9f;
+  int seed = 0;
+  for (const float side : {0.0f, 9.0f, 18.0f, 24.0f, 28.0f, 30.0f, 31.5f, 33.0f})
+    for (const float sign : {1.0f, -1.0f}) {
+      ++seed;
+      Rig r(static_cast<uint64_t>(seed), prefsOf(CinematicLevel::Full, ReplayLevel::Off));
+      runToPlay(r);
+      run(r, 2.0f + 0.4f * static_cast<float>(seed % 7));
+      Match& m = r.m();
+      for (int k = 0; k < 60 * 60 && m.phase() != Phase::Play; ++k) tick(r);
+      REQUIRE(m.phase() == Phase::Play);
+      const FoulGiven f = foulAt(m, 24.0f + 5.0f * static_cast<float>(seed % 5), sign * side, 1.4f);
+      REQUIRE(f.offender >= 0);
+      deliver(r);
+      REQUIRE(m.stats.cards.back().kind == 2);
+      tick(r);
+      REQUIRE(r.cine.scene() == SceneKind::Card);
+      const MatchPlayer& p = m.players[static_cast<size_t>(f.offender)];
+      ShotLog card;
+      float way = -1.0f, followed = 0.0f;
+      for (int k = 0; k < 60 * 40 && r.cine.scene() == SceneKind::Card; ++k) {
+        const CineShot shot = r.cine.view().shot;
+        card.add(shot);
+        if (p.leaving && way < 0.0f) way = dist(p.body.pos, p.exitTo);  // (as he starts to go)
+        if (p.leaving) followed += 1.0f / 60.0f;
+        if (p.leaving && shot != CineShot::CardShown) {  // (the card held up: the referee)
+          const Vector3 at = render::screenPoint(r.cam.camera(), Vector3{p.body.pos.x, 1.2f, p.body.pos.y}, 16.0f / 9.0f);
+          ++frames;
+          seen += at.z > 0.1f && at.x > 0.0f && at.x < 1.0f && at.y > 0.0f && at.y < 1.0f;
+        }
+        tick(r);
+      }
+      const bool own = card.has(CineShot::CardSentOff);
+      if (own) nearest = std::min(nearest, way);
+      else longest = std::max(longest, way);
+      (own ? with : without) += 1;
+      std::printf("    a %.1f m da lateral: %.1f m até sair", static_cast<double>(34.0f - side), static_cast<double>(way));
+      card.print("");
+      CHECK(card.inOrder({CineShot::CardShown, CineShot::CardReaction}));
+      CHECK(!card.has(CineShot::CardWalkAway));
+      CHECK(followed > 6.5f || !onPitch(p.body.pos));
+    }
+  std::printf("  %d expulsões com a tomada da saída (a mais perto, com %.1f m a andar), %d sem (a mais longe, %.1f m); da reação em diante, ele na tela em %.1f%% dos quadros\n", with,
+              static_cast<double>(nearest), without, static_cast<double>(longest), 100.0 * seen / std::max(1, frames));
+  CHECK(with >= 8);
+  CHECK(without >= 2);
+  CHECK(longest < 6.0f);
+  CHECK_EQ(seen, frames);
+}
+
 TEST_CASE("cinemáticas: gol — o artilheiro, os companheiros, a torcida, a transição e o replay; o reinício só depois") {
   Rig r(21);
   runToPlay(r);
